@@ -717,16 +717,21 @@ describe('Cannon Islands', () => {
 
   it('shows a disconnected player asleep; they hold fire and never hold up the volley', () => {
     const t = start({ players: 3 });
+    const strips = t.hud.scores.length;
     t.link.disconnect('p3');
     t.run(100);
     expect(t.avatarOf('p3')!.options.expression).toBe('asleep');
+    // The score strip is redrawn, so it shows them asleep too.
+    expect(t.hud.scores.length).toBeGreaterThan(strips);
     fire(t, 'p1');
     fire(t, 'p2');
     t.run(READY_GRACE_MS + 800);
     expect(t.sfx.filter((s) => s === 'shoot')).toHaveLength(2);
+    const before = t.hud.scores.length;
     t.link.reconnect('p3');
     t.run(100);
     expect(t.avatarOf('p3')!.options.expression).not.toBe('asleep');
+    expect(t.hud.scores.length).toBeGreaterThan(before);
   });
 
   for (const n of [2, 12]) {

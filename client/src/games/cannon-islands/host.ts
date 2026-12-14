@@ -517,6 +517,10 @@ export default defineGame<Saved>({
       if (stage === 'aim' && standing().length <= 1) finishRound(standing()[0] ?? null);
     });
 
+    // The score strip shows who is asleep.
+    ctx.on('playerDisconnected', () => stage !== 'idle' && stage !== 'over' && showScores());
+    ctx.on('playerReconnected', () => stage !== 'idle' && stage !== 'over' && showScores());
+
     // --- The aim phase, step by step ---
 
     const aimStep = (now: number, dtMs: number): void => {
