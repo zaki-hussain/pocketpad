@@ -220,7 +220,9 @@ Part ids are yours to choose. The same id on every player's screen is normal.
 `down` and `up` events are not delivered, but `held` keeps the truth. A game that
 starts something on `down` and ends it on `up` (a charge, an aim, a hold to drive) must
 check `held` in `update` and in `paused(false)`, and drop a hold whose button is no
-longer down, or it stays charging after the resume (Boom Toss found this).
+longer down, or it stays charging after the resume (Boom Toss found this). After a
+drop, a phone still holding a button says so when its screen comes again, and `held`
+turns true again without a new `down` reaching your handlers (added after the freeze).
 
 ### Time (`ctx.time`)
 

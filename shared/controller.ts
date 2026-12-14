@@ -478,7 +478,12 @@ export const TEMPLATE_ORIENTATION: Record<TemplateId, Orientation> = {
  *   draw          stroke-start · stroke-add · stroke-end · undo · clear · drawing
  */
 export type PartEvent =
-  | { n: 'down' }
+  /**
+   * `again`: the phone is still holding a press it already sent, and says so
+   * because its screen came again (the host may have lost track in a drop).
+   * The SDK marks it held; games never see it as a new press. Added after the freeze.
+   */
+  | { n: 'down'; again?: true }
   | { n: 'up'; ms: number }
   | { n: 'pick'; ids: string[] }
   | { n: 'choose'; ids: string[] }

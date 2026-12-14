@@ -232,6 +232,27 @@ describe('controller', () => {
     for (const id of ['p1', 'p2', 'p3']) expect(link.screensTo(id)).toHaveLength(3);
   });
 
+  it('takes a phone saying a press is still held as held, never as a new press', () => {
+    const { probe, link, go, frames } = setup();
+    go();
+    const seen: string[] = [];
+    probe.ctx.input.on('fire', (p, e) => seen.push(`${p.id}:${e.n}`));
+    // The host's link drops while p1 holds Fire: what was held is forgotten.
+    link.event('p1', 'fire', { n: 'down' });
+    frames.steps(1);
+    link.hostDown();
+    link.hostUp();
+    expect(probe.ctx.input.held('p1', 'fire')).toBe(false);
+    // The screen comes again; the phone says Fire is still down.
+    link.event('p1', 'fire', { n: 'down', again: true });
+    expect(probe.ctx.input.held('p1', 'fire')).toBe(true);
+    expect(probe.ctx.input.pressed('p1', 'fire')).toBe(false);
+    expect(seen).toEqual(['p1:down']);
+    link.event('p1', 'fire', { n: 'up', ms: 900 });
+    expect(probe.ctx.input.held('p1', 'fire')).toBe(false);
+    expect(seen).toEqual(['p1:down', 'p1:up']);
+  });
+
   it('does not take events from a screen the game replaced, only from one sent again unchanged', () => {
     const { probe, link, go } = setup();
     go();

@@ -143,6 +143,9 @@ export const tapZone: PartFactory<TapZonePart> = (initial, ctx) => {
     release() {
       for (const id of [...fingers]) lift(id);
     },
+    resync() {
+      if (fingers.size > 0) ctx.emit({ n: 'down', again: true });
+    },
     roomChanged: drawFace,
     destroy() {
       if (beatFrame) cancelAnimationFrame(beatFrame);
@@ -281,6 +284,9 @@ export const bigButton: PartFactory<ButtonPart> = (initial, ctx) => {
       render();
     },
     release: lift,
+    resync() {
+      if (heldBy !== null) ctx.emit({ n: 'down', again: true });
+    },
     destroy() {
       if (frame) cancelAnimationFrame(frame);
       frame = 0;
