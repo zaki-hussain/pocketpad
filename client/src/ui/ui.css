@@ -1,0 +1,655 @@
+/*
+ * Shared UI parts. Sizes are in em so a part grows with its context
+ * (.pp-tv doubles everything); shape comes from the scaled tokens in base.css.
+ */
+
+/* ---- Button ---- */
+
+.pp-btn {
+  --_fill: var(--cta-fill, var(--accent));
+  --_edge: var(--cta-edge, var(--accent-edge));
+  --_ink: var(--cta-ink, var(--on-accent));
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5em;
+  min-height: 3.1em;
+  min-width: 3.1em;
+  margin: 0 0 var(--lp);
+  padding: 0 1.4em;
+  font-family: var(--font-display);
+  font-weight: var(--weight-display);
+  font-size: 1.125em;
+  line-height: 1;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+  color: var(--_ink);
+  background: var(--_fill);
+  border: var(--ow) solid var(--_edge);
+  border-radius: var(--r-m);
+  box-shadow:
+    0 var(--lp) 0 var(--_edge),
+    inset 0 0.16em 0 color-mix(in srgb, var(--surface) 28%, transparent);
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-user-select: none;
+  user-select: none;
+  transition:
+    transform var(--dur-fast) var(--ease-spring),
+    box-shadow var(--dur-fast) var(--ease-spring),
+    filter var(--dur-fast) var(--ease-out);
+}
+
+.pp-btn:hover {
+  filter: brightness(1.05);
+}
+
+.pp-btn:active,
+.pp-btn.is-pressed {
+  transform: translateY(var(--lp));
+  box-shadow:
+    0 0 0 var(--_edge),
+    inset 0 0.16em 0 color-mix(in srgb, var(--surface) 28%, transparent);
+  transition-duration: 50ms;
+}
+
+.pp-btn:focus-visible {
+  outline: var(--ow) solid var(--text, var(--ink));
+  outline-offset: var(--ow);
+}
+
+.pp-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+  pointer-events: none;
+}
+
+.pp-btn .pp-icon {
+  width: 1.3em;
+  height: 1.3em;
+  margin: 0 -0.15em;
+}
+
+.pp-btn--soft {
+  --_fill: var(--soft-fill, var(--surface-2));
+  --_edge: var(--soft-edge, var(--surface-edge));
+  --_ink: var(--soft-ink, var(--ink));
+}
+
+.pp-btn--player {
+  --_fill: var(--player);
+  --_edge: var(--player-dark);
+  --_ink: var(--on-player);
+}
+
+.pp-btn--danger {
+  --_fill: var(--bad);
+  --_edge: color-mix(in srgb, var(--bad) 68%, var(--ink));
+  --_ink: var(--surface);
+}
+
+.pp-btn--ghost {
+  --_fill: transparent;
+  --_edge: transparent;
+  --_ink: var(--text, currentColor);
+  box-shadow: none;
+}
+
+.pp-btn--ghost:active,
+.pp-btn--ghost.is-pressed {
+  transform: scale(0.94);
+  box-shadow: none;
+}
+
+.pp-btn--s {
+  font-size: 0.9375em;
+  min-height: 2.5em;
+  min-width: 2.5em;
+  padding: 0 1em;
+}
+
+.pp-btn--l {
+  font-size: 1.5em;
+  min-height: 3.2em;
+  padding: 0 1.8em;
+  border-radius: var(--r-l);
+}
+
+.pp-btn--block {
+  display: flex;
+  width: 100%;
+}
+
+.pp-btn--icon {
+  padding: 0;
+}
+
+/* ---- Card ---- */
+
+.pp-card {
+  color: var(--ink);
+  background: var(--surface);
+  border: var(--ow) solid var(--surface-edge);
+  border-radius: var(--r-l);
+  box-shadow:
+    0 var(--lp) 0 var(--surface-edge),
+    var(--shadow-soft);
+  padding: 1.25em;
+  margin-bottom: var(--lp);
+  --text: var(--ink);
+  --text-soft: var(--ink-soft);
+  --cta-fill: var(--accent);
+  --cta-edge: var(--accent-edge);
+  --cta-ink: var(--on-accent);
+  --soft-fill: var(--surface-2);
+  --soft-edge: var(--surface-edge);
+  --soft-ink: var(--ink);
+  --well: var(--surface-2);
+}
+
+.pp-card--s {
+  padding: 0.75em;
+  border-radius: var(--r-m);
+}
+
+.pp-card--l {
+  padding: 2em;
+}
+
+.pp-card--flat {
+  box-shadow: none;
+  margin-bottom: 0;
+}
+
+.pp-card__title {
+  font-family: var(--font-display);
+  font-weight: var(--weight-display);
+  font-size: 1.375em;
+  line-height: 1.1;
+  margin-bottom: 0.6em;
+}
+
+/* ---- Player chip ---- */
+
+.pp-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5em;
+  max-width: 100%;
+  padding: 0.25em 0.9em 0.25em 0.25em;
+  margin-bottom: calc(var(--lp) * 0.6);
+  font-family: var(--font-display);
+  font-weight: var(--weight-display);
+  font-size: 1.125em;
+  line-height: 1;
+  color: var(--on-player);
+  background: var(--player);
+  border: var(--ow) solid var(--player-dark);
+  border-radius: var(--radius-pill);
+  box-shadow: 0 calc(var(--lp) * 0.6) 0 var(--player-dark);
+  transition:
+    opacity var(--dur) var(--ease-out),
+    filter var(--dur) var(--ease-out);
+}
+
+.pp-chip__face {
+  display: grid;
+  place-items: center;
+  width: 2em;
+  height: 2em;
+  flex: none;
+  border-radius: 50%;
+  background: var(--player-light);
+}
+
+.pp-chip__face .pp-avatar {
+  width: 1.9em;
+  height: 1.9em;
+  margin-top: -0.22em;
+}
+
+.pp-chip__name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 0.15em 0;
+}
+
+.pp-chip__tail {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25em;
+  margin-left: 0.15em;
+  font-variant-numeric: tabular-nums;
+}
+
+.pp-chip__tail:empty {
+  display: none;
+}
+
+.pp-chip__tail .pp-icon {
+  width: 1.05em;
+  height: 1.05em;
+}
+
+.pp-chip--s {
+  font-size: 0.875em;
+}
+
+.pp-chip--l {
+  font-size: 1.5em;
+}
+
+.pp-chip[data-state='asleep'] {
+  opacity: 0.62;
+  filter: saturate(0.45);
+}
+
+.pp-chip[data-state='out'] {
+  opacity: 0.5;
+  filter: saturate(0.2);
+}
+
+/* Stacked: a big avatar standing on its name plate, for the lobby grid and podium. */
+.pp-chip--stack {
+  flex-direction: column;
+  gap: 0;
+  padding: 0;
+  color: inherit;
+  background: none;
+  border: 0;
+  box-shadow: none;
+  margin-bottom: 0;
+}
+
+.pp-chip--stack .pp-chip__face {
+  width: auto;
+  height: auto;
+  background: none;
+  border-radius: 0;
+}
+
+.pp-chip--stack .pp-chip__face .pp-avatar {
+  width: 4.6em;
+  height: 4.6em;
+  margin: 0 0 -0.75em;
+  animation: pp-bob 2.6s ease-in-out infinite;
+}
+
+.pp-chip--stack[data-state='asleep'] .pp-avatar,
+.pp-chip--stack[data-state='out'] .pp-avatar {
+  animation: none;
+}
+
+.pp-chip--stack .pp-chip__plate {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3em;
+  max-width: 9em;
+  padding: 0.3em 0.8em;
+  margin-bottom: calc(var(--lp) * 0.6);
+  color: var(--on-player);
+  background: var(--player);
+  border: var(--ow) solid var(--player-dark);
+  border-radius: var(--radius-pill);
+  box-shadow: 0 calc(var(--lp) * 0.6) 0 var(--player-dark);
+}
+
+@keyframes pp-bob {
+  0%,
+  100% {
+    transform: translateY(0) scale(1, 1);
+  }
+  50% {
+    transform: translateY(-4%) scale(0.98, 1.03);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pp-chip--stack .pp-chip__face .pp-avatar {
+    animation: none;
+  }
+}
+
+/* ---- Meter (hearts, pips) ---- */
+
+.pp-meter {
+  display: inline-flex;
+  gap: 0.12em;
+  color: var(--meter, var(--player));
+}
+
+.pp-meter .pp-icon {
+  width: 1.3em;
+  height: 1.3em;
+  stroke: var(--meter-edge, var(--player-dark));
+  paint-order: stroke;
+}
+
+.pp-meter .pp-icon.is-empty {
+  color: var(--well, var(--surface-2));
+  stroke: var(--soft-edge, var(--surface-edge));
+}
+
+/* ---- Timers ---- */
+
+.pp-timerbar {
+  position: relative;
+  height: 0.9em;
+  min-width: 6em;
+  overflow: hidden;
+  background: var(--well, var(--surface-2));
+  border: var(--ow) solid var(--soft-edge, var(--surface-edge));
+  border-radius: var(--radius-pill);
+}
+
+.pp-timerbar__fill {
+  position: absolute;
+  inset: 0;
+  transform-origin: left center;
+  transform: scaleX(var(--p, 1));
+  background: var(--timer-fill, var(--player));
+  border-radius: var(--radius-pill);
+  box-shadow: inset 0 0.16em 0 color-mix(in srgb, var(--surface) 35%, transparent);
+}
+
+.pp-timerbar.is-low .pp-timerbar__fill {
+  background: var(--bad);
+}
+
+.pp-clock {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  width: 4.2em;
+  height: 4.2em;
+  flex: none;
+  font-family: var(--font-display);
+  font-weight: var(--weight-display);
+  color: var(--text, var(--ink));
+}
+
+.pp-clock svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  transform: rotate(-90deg);
+}
+
+.pp-clock__track {
+  fill: none;
+  stroke: var(--well, var(--surface-2));
+}
+
+.pp-clock__ring {
+  fill: none;
+  stroke: var(--timer-fill, var(--player));
+  stroke-linecap: round;
+}
+
+.pp-clock__digits {
+  position: relative;
+  font-size: 1.5em;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+
+.pp-clock.is-long .pp-clock__digits {
+  font-size: 1.05em;
+}
+
+.pp-clock.is-low .pp-clock__ring {
+  stroke: var(--bad);
+}
+
+.pp-clock.is-low .pp-clock__digits {
+  animation: pp-tick 1s var(--ease-spring) infinite;
+}
+
+@keyframes pp-tick {
+  0% {
+    transform: scale(1.22);
+  }
+  35%,
+  100% {
+    transform: scale(1);
+  }
+}
+
+/* ---- Text field ---- */
+
+.pp-field {
+  width: 100%;
+  min-height: 3.1em;
+  padding: 0 1em;
+  font-family: var(--font-display);
+  font-weight: var(--weight-display);
+  font-size: 1.125em;
+  color: var(--ink);
+  background: var(--surface);
+  border: var(--ow) solid var(--outline);
+  border-radius: var(--r-m);
+  box-shadow: inset 0 0.22em 0 var(--surface-2);
+  outline: none;
+  transition: box-shadow var(--dur-fast) var(--ease-out);
+}
+
+.pp-field::placeholder {
+  color: var(--ink-soft);
+  opacity: 0.7;
+}
+
+.pp-field:focus {
+  box-shadow:
+    inset 0 0.22em 0 var(--surface-2),
+    0 0 0 var(--ow) var(--player);
+}
+
+.pp-field--big {
+  font-size: 1.75em;
+  text-align: center;
+}
+
+/* ---- Toggle ---- */
+
+.pp-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.6em;
+  padding: 0;
+  font-family: var(--font-display);
+  font-weight: var(--weight-display);
+  font-size: 1.125em;
+  color: var(--text, inherit);
+  background: none;
+  border: 0;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.pp-toggle__track {
+  position: relative;
+  width: 3em;
+  height: 1.7em;
+  flex: none;
+  background: var(--well, var(--surface-2));
+  border: var(--ow) solid var(--soft-edge, var(--surface-edge));
+  border-radius: var(--radius-pill);
+  transition: background var(--dur-fast) var(--ease-out);
+}
+
+.pp-toggle__knob {
+  position: absolute;
+  top: 50%;
+  left: 0.12em;
+  width: 1.2em;
+  height: 1.2em;
+  margin-top: -0.6em;
+  background: var(--surface);
+  border: var(--ow) solid var(--outline);
+  border-radius: 50%;
+  transition: transform var(--dur) var(--ease-spring);
+}
+
+.pp-toggle[aria-checked='true'] .pp-toggle__track {
+  background: var(--good);
+  border-color: color-mix(in srgb, var(--good) 65%, var(--ink));
+}
+
+.pp-toggle[aria-checked='true'] .pp-toggle__knob {
+  transform: translateX(1.3em);
+}
+
+/* ---- Stepper ---- */
+
+.pp-stepper {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5em;
+}
+
+.pp-stepper__value {
+  min-width: 2.2em;
+  text-align: center;
+  font-family: var(--font-display);
+  font-weight: var(--weight-display);
+  font-size: 1.5em;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---- Toasts ---- */
+
+.pp-toasts {
+  position: absolute;
+  z-index: 60;
+  top: max(1em, env(safe-area-inset-top));
+  left: 0;
+  right: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.5em;
+  pointer-events: none;
+}
+
+.pp-toast {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5em;
+  max-width: min(90%, 28em);
+  padding: 0.65em 1.1em;
+  font-family: var(--font-display);
+  font-weight: var(--weight-display);
+  font-size: 1.125em;
+  line-height: 1.1;
+  color: var(--ink);
+  background: var(--surface);
+  border: var(--ow) solid var(--outline);
+  border-radius: var(--radius-pill);
+  box-shadow: var(--shadow-soft);
+  animation: pp-pop var(--dur-slow) var(--ease-spring) both;
+}
+
+.pp-toast.is-leaving {
+  animation: pp-leave var(--dur) var(--ease-out) both;
+}
+
+.pp-toast[data-tone='good'] .pp-icon {
+  color: var(--good);
+}
+
+.pp-toast[data-tone='bad'] .pp-icon {
+  color: var(--bad);
+}
+
+.pp-toast[data-tone='warn'] .pp-icon {
+  color: var(--warn);
+}
+
+@keyframes pp-pop {
+  from {
+    opacity: 0;
+    transform: translateY(-60%) scale(0.7);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes pp-leave {
+  to {
+    opacity: 0;
+    transform: translateY(-40%) scale(0.9);
+  }
+}
+
+/* ---- Modal ---- */
+
+.pp-scrim {
+  position: absolute;
+  z-index: 50;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 1.5em;
+  background: var(--overlay);
+  animation: pp-fade var(--dur) var(--ease-out) both;
+}
+
+.pp-modal {
+  width: min(100%, 24em);
+  text-align: center;
+  animation: pp-rise var(--dur-slow) var(--ease-spring) both;
+}
+
+.pp-modal:focus {
+  outline: none;
+}
+
+.pp-modal__body {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.75em;
+}
+
+.pp-modal__actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.75em;
+  margin-top: 1.25em;
+}
+
+.pp-scrim.is-leaving {
+  animation: pp-fade var(--dur) var(--ease-out) reverse both;
+}
+
+@keyframes pp-fade {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes pp-rise {
+  from {
+    opacity: 0;
+    transform: translateY(12%) scale(0.86);
+  }
+}
+
+/* ---- Confetti ---- */
+
+.pp-confetti {
+  position: absolute;
+  z-index: 70;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}

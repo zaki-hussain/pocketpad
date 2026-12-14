@@ -36,20 +36,20 @@ export interface PlayerColor {
 }
 
 export const PLAYER_COLORS: readonly PlayerColor[] = [
-  { id: 'cherry', name: 'Cherry', base: '#FF4D5E', dark: '#AE3C53', light: '#FFCDD2', on: '#2B2140' },
-  { id: 'tangerine', name: 'Tangerine', base: '#FF8A1F', dark: '#AE622C', light: '#FFDEC0', on: '#2B2140' },
-  { id: 'honey', name: 'Honey', base: '#FFC71F', dark: '#AE882C', light: '#FFEFC0', on: '#2B2140' },
-  { id: 'lime', name: 'Lime', base: '#A5DC2F', dark: '#779535', light: '#E6F5C5', on: '#2B2140' },
-  { id: 'clover', name: 'Clover', base: '#2FBF5B', dark: '#2D8351', light: '#C5EDD1', on: '#2B2140' },
-  { id: 'teal', name: 'Teal', base: '#12A5A5', dark: '#1C737F', light: '#BDE6E6', on: '#2B2140' },
-  { id: 'sky', name: 'Sky', base: '#45B8FF', dark: '#3B7FB6', light: '#CBEBFF', on: '#2B2140' },
-  { id: 'cobalt', name: 'Cobalt', base: '#3D5BF5', dark: '#3645B0', light: '#C9D1FC', on: '#FFFFFF' },
-  { id: 'grape', name: 'Grape', base: '#8E54E9', dark: '#6841A9', light: '#DFCFF9', on: '#FFFFFF' },
-  { id: 'orchid', name: 'Orchid', base: '#D36BFF', dark: '#934FB6', light: '#F3D6FF', on: '#2B2140' },
-  { id: 'bubblegum', name: 'Bubblegum', base: '#FF6FB5', dark: '#AE5189', light: '#FFD7EA', on: '#2B2140' },
-  { id: 'cocoa', name: 'Cocoa', base: '#9C6B4A', dark: '#714F46', light: '#E3D6CC', on: '#FFFFFF' },
-  { id: 'slate', name: 'Slate', base: '#6F7F99', dark: '#555B77', light: '#D7DBE2', on: '#FFFFFF' },
-  { id: 'snow', name: 'Snow', base: '#F4F1EA', dark: '#A8A2A9', light: '#FCFBF9', on: '#2B2140' },
+  { id: 'cherry', name: 'Cherry', base: '#F0353D', dark: '#AA001B', light: '#FFE4E1', on: '#FFFFFF' },
+  { id: 'tangerine', name: 'Tangerine', base: '#FF8510', dark: '#B95E00', light: '#FFE6D5', on: '#2B2140' },
+  { id: 'honey', name: 'Honey', base: '#FFCB3D', dark: '#B08700', light: '#F8EACA', on: '#2B2140' },
+  { id: 'lime', name: 'Lime', base: '#97E03A', dark: '#5E9500', light: '#DEF4CD', on: '#2B2140' },
+  { id: 'clover', name: 'Clover', base: '#12A446', dark: '#006E2A', light: '#D6F5D9', on: '#FFFFFF' },
+  { id: 'teal', name: 'Teal', base: '#0BAAB0', dark: '#007579', light: '#D4F2F3', on: '#2B2140' },
+  { id: 'sky', name: 'Sky', base: '#63CFFF', dark: '#0089B5', light: '#D5F0FE', on: '#2B2140' },
+  { id: 'cobalt', name: 'Cobalt', base: '#2456EC', dark: '#0515B4', light: '#E2EBFF', on: '#FFFFFF' },
+  { id: 'grape', name: 'Grape', base: '#8B3DDB', dark: '#5B009B', light: '#EFE6FF', on: '#FFFFFF' },
+  { id: 'orchid', name: 'Orchid', base: '#F29CFF', dark: '#A958B6', light: '#FAE2FE', on: '#2B2140' },
+  { id: 'bubblegum', name: 'Bubblegum', base: '#F95CAE', dark: '#C0207D', light: '#FFE2EE', on: '#2B2140' },
+  { id: 'cocoa', name: 'Cocoa', base: '#8A5522', dark: '#542C00', light: '#F9E8DA', on: '#FFFFFF' },
+  { id: 'slate', name: 'Slate', base: '#6D7693', dark: '#414964', light: '#E8EBF4', on: '#FFFFFF' },
+  { id: 'snow', name: 'Snow', base: '#F4F1EA', dark: '#B8AFA6', light: '#FFFFFF', on: '#2B2140' },
 ];
 
 const BY_ID = new Map<ColorId, PlayerColor>(PLAYER_COLORS.map((c) => [c.id, c]));

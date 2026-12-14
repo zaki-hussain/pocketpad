@@ -1,0 +1,249 @@
+/*
+ * Base styles: reset, the three page contexts, type, and the phone lock-down.
+ * Every value comes from a token in tokens.css.
+ *
+ * Contexts set where an element sits and how big it is:
+ *   .pp-backdrop  straight on the dark backdrop (host screen)
+ *   .pp-surface   on a pale surface (phone page, cards)
+ *   .pp-tv        host sizing, for a 1920 x 1080 stage: doubles the scale
+ * Components read --scale and the --cta-* variables these set, so the same
+ * button is right on a phone, on a card and on the TV.
+ */
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+  -webkit-tap-highlight-color: transparent;
+}
+
+body {
+  margin: 0;
+  font-family: var(--font-body);
+  font-weight: var(--weight-body);
+  font-size: 16px;
+  line-height: 1.35;
+  color: var(--on-bg);
+  background: var(--bg);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+h1,
+h2,
+h3,
+p {
+  margin: 0;
+}
+
+button,
+input,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+
+:root {
+  --scale: 1;
+}
+
+/* ---- Contexts ---- */
+
+.pp-backdrop {
+  color: var(--on-bg);
+  background:
+    radial-gradient(120% 80% at 50% -10%, var(--bg-2) 0%, transparent 70%),
+    radial-gradient(70% 60% at 100% 100%, var(--bg-2) 0%, transparent 65%), var(--bg);
+}
+
+/* What parts look like on the dark backdrop. Also the default, since the body is dark. */
+:root,
+.pp-backdrop {
+  --text: var(--on-bg);
+  --text-soft: var(--on-bg-soft);
+  --cta-fill: var(--surface);
+  --cta-edge: var(--surface-edge);
+  --cta-ink: var(--ink);
+  --soft-fill: color-mix(in srgb, var(--on-bg) 14%, transparent);
+  --soft-edge: color-mix(in srgb, var(--on-bg) 26%, transparent);
+  --soft-ink: var(--on-bg);
+  --well: color-mix(in srgb, var(--on-bg) 9%, transparent);
+}
+
+.pp-surface {
+  color: var(--ink);
+  background: var(--surface);
+}
+
+/* What parts look like on a pale surface: the phone page and anything marked .pp-surface. */
+html.pp-phone body,
+.pp-surface {
+  --text: var(--ink);
+  --text-soft: var(--ink-soft);
+  --cta-fill: var(--accent);
+  --cta-edge: var(--accent-edge);
+  --cta-ink: var(--on-accent);
+  --soft-fill: var(--surface-2);
+  --soft-edge: var(--surface-edge);
+  --soft-ink: var(--ink);
+  --well: var(--surface-2);
+}
+
+.pp-tv {
+  --scale: 2;
+  font-size: 32px;
+}
+
+/* Shape tokens multiplied by the scale of the context. Components use these. */
+:root,
+.pp-tv {
+  --ow: calc(var(--outline-width) * var(--scale));
+  --lp: calc(var(--lip) * var(--scale));
+  --r-s: calc(var(--radius-s) * var(--scale));
+  --r-m: calc(var(--radius-m) * var(--scale));
+  --r-l: calc(var(--radius-l) * var(--scale));
+}
+
+/* Slow drifting shapes behind the host screen. Built by backdrop() in ui/. */
+.pp-drift {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.pp-drift > i {
+  position: absolute;
+  display: block;
+  border-radius: 32%;
+  background: var(--on-bg);
+  opacity: 0.05;
+  animation: pp-drift 28s var(--ease-out) infinite alternate;
+}
+
+.pp-drift > i:nth-child(3n) {
+  border-radius: 50%;
+}
+
+@keyframes pp-drift {
+  from {
+    transform: translate3d(0, 0, 0) rotate(0deg);
+  }
+  to {
+    transform: translate3d(4%, -9%, 0) rotate(40deg);
+  }
+}
+
+/* ---- Type ---- */
+
+.pp-display,
+.pp-title,
+.pp-label,
+.pp-number {
+  font-family: var(--font-display);
+  font-weight: var(--weight-display);
+  line-height: 1.05;
+  letter-spacing: 0.005em;
+}
+
+.pp-display {
+  font-size: 3em;
+}
+
+.pp-title {
+  font-size: 1.75em;
+}
+
+.pp-label {
+  font-size: 1.125em;
+}
+
+.pp-number {
+  font-variant-numeric: tabular-nums;
+}
+
+.pp-body {
+  font-size: 1em;
+}
+
+.pp-small {
+  font-size: 0.875em;
+  font-weight: var(--weight-bold);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-soft, var(--ink-soft));
+}
+
+.pp-soft {
+  color: var(--text-soft, var(--ink-soft));
+}
+
+/* ---- Icons and avatars ---- */
+
+.pp-icon {
+  display: inline-block;
+  width: 1.25em;
+  height: 1.25em;
+  flex: none;
+  vertical-align: -0.25em;
+}
+
+.pp-avatar {
+  display: inline-block;
+  flex: none;
+  overflow: visible;
+  vertical-align: middle;
+}
+
+/* ---- Phone lock-down (PLAN 4.3). Put .pp-phone on <html>. ---- */
+
+html.pp-phone,
+html.pp-phone body {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  overscroll-behavior: none;
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
+html.pp-phone body {
+  color: var(--ink);
+  background: var(--surface);
+}
+
+/* Typing still needs a caret, and 16px stops iOS zooming into the field. */
+html.pp-phone input,
+html.pp-phone textarea {
+  -webkit-user-select: text;
+  user-select: text;
+  touch-action: manipulation;
+  font-size: max(16px, 1em);
+}
+
+html.pp-phone img,
+html.pp-phone svg,
+html.pp-phone canvas {
+  -webkit-user-drag: none;
+}
+
+/* A full-screen page that respects the notch and the dynamic browser bars. */
+.pp-page {
+  position: absolute;
+  inset: 0;
+  height: 100vh;
+  height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  padding: max(var(--space-4), env(safe-area-inset-top)) max(var(--space-4), env(safe-area-inset-right))
+    max(var(--space-4), env(safe-area-inset-bottom)) max(var(--space-4), env(safe-area-inset-left));
+}

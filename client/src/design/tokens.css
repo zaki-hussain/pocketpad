@@ -1,44 +1,47 @@
 /*
  * Theme tokens. The names are fixed by shared/theme.ts (THEME_TOKENS); a test
- * fails if one is missing here. Add a theme by adding a [data-theme="<id>"]
- * block that sets every token. Nothing outside this file hard-codes a colour,
+ * fails if one is missing here. Nothing outside this file hard-codes a colour,
  * font, radius or duration.
+ *
+ * Adding a theme: copy the block below, change its selector to
+ * [data-theme='<id>'] alone, and give every token a value. The root element
+ * carries data-theme; Cute doubles as the fallback when it is absent.
  */
 
 :root,
 [data-theme='cute'] {
   /* Platform neutrals */
   --bg: #2a1f4e;
-  --bg-2: #3b2a6b;
+  --bg-2: #46327f;
   --on-bg: #fff7e8;
   --on-bg-soft: #b9b2d6;
   --surface: #fff7e8;
-  --surface-2: #f1e6d0;
-  --surface-edge: #d6c6a6;
+  --surface-2: #f3e7cf;
+  --surface-edge: #dccaa6;
   --ink: #2b2140;
-  --ink-soft: #7b7497;
+  --ink-soft: #6f688c;
   --outline: #2b2140;
-  --accent: #2b2140;
-  --accent-edge: #150f24;
+  --accent: #3b2f63;
+  --accent-edge: #1e1638;
   --on-accent: #fff7e8;
   --good: #4f9d78;
   --bad: #b8566a;
   --warn: #c99a3c;
-  --overlay: rgba(24, 16, 48, 0.72);
+  --overlay: rgba(24, 16, 48, 0.74);
 
-  /* Game worlds */
+  /* Game worlds: a pale board on the dark backdrop, so outlined players pop */
   --world-bg: #2a1f4e;
-  --world-ground: #4a3a85;
-  --world-ground-2: #54439a;
-  --world-wall: #fff7e8;
-  --world-wall-edge: #d6c6a6;
+  --world-ground: #f6ecd4;
+  --world-ground-2: #eadcbc;
+  --world-wall: #4c4468;
+  --world-wall-edge: #2b2140;
   --world-void: #171031;
-  --world-line: #7d6cc0;
-  --world-item: #fff7e8;
-  --world-shadow: rgba(16, 10, 36, 0.35);
+  --world-line: #cfbf9a;
+  --world-item: #ffffff;
+  --world-shadow: rgba(43, 33, 64, 0.2);
 
   /* Shape */
-  --radius-s: 8px;
+  --radius-s: 10px;
   --radius-m: 16px;
   --radius-l: 24px;
   --radius-pill: 999px;
@@ -46,13 +49,13 @@
   --lip: 6px;
   --wobble: 0;
   --glow: 0px;
-  --shadow-soft: 0 8px 24px rgba(16, 10, 36, 0.25);
+  --shadow-soft: 0 10px 28px rgba(16, 10, 36, 0.28);
 
   /* Type */
   --font-display: 'Fredoka', ui-rounded, system-ui, sans-serif;
   --font-body: 'Nunito', ui-rounded, system-ui, sans-serif;
   --weight-display: 600;
-  --weight-body: 500;
+  --weight-body: 600;
   --weight-bold: 800;
 
   /* Motion */
@@ -64,8 +67,8 @@
 }
 
 /*
- * Per-player colour. Set from shared/palette.ts on the phone's root element and
- * on any element that belongs to one player (chips, name tags). The default is
+ * Per-player colour. Set from shared/palette.ts (see setPlayerColor in
+ * design/index.ts) on any element that belongs to one player. The default is
  * neutral, so an element with no player never borrows someone's colour.
  */
 :root {
