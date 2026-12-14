@@ -124,7 +124,7 @@ export function drawCard(g: CanvasRenderingContext2D, width: number, height: num
 
 /**
  * A row of pips, one per step, each with its seconds: steps done are ticked,
- * the current one is large and filled, the rest are outlines. Centred in
+ * the current one is large and on paper, the rest are outlines. Centred in
  * `area`. Drawn on the backdrop, so in the backdrop's colours.
  */
 export function drawSteps(g: CanvasRenderingContext2D, t: ThemeTokens, seconds: readonly number[], current: number, area: Rect): void {
@@ -153,10 +153,10 @@ export function drawSteps(g: CanvasRenderingContext2D, t: ThemeTokens, seconds: 
     const radius = now ? r * 1.25 : r;
     g.beginPath();
     g.arc(x, y, radius, 0, TAU);
-    g.fillStyle = now ? t.accent : done ? t['on-bg-soft'] : t.bg;
+    g.fillStyle = now ? t.surface : done ? t['on-bg-soft'] : t.bg;
     g.fill();
     g.lineWidth = t['outline-width'];
-    g.strokeStyle = now ? t['accent-edge'] : t['on-bg-soft'];
+    g.strokeStyle = now ? t.outline : t['on-bg-soft'];
     g.stroke();
     if (done) {
       g.strokeStyle = t.bg;
@@ -167,7 +167,7 @@ export function drawSteps(g: CanvasRenderingContext2D, t: ThemeTokens, seconds: 
       g.lineTo(x + r * 0.42, y - r * 0.3);
       g.stroke();
     } else {
-      g.fillStyle = now ? t['on-accent'] : t['on-bg-soft'];
+      g.fillStyle = now ? t.ink : t['on-bg-soft'];
       g.font = `${t['weight-display']} ${Math.round(radius * 0.9)}px ${t['font-display']}`;
       g.fillText(String(seconds[i]), x, y + radius * 0.04);
     }
