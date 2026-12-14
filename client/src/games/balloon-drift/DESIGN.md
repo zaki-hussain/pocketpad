@@ -1,53 +1,52 @@
 # Balloon Drift
 
-Hot-air balloons rise up a tall rocky shaft that scrolls up by itself. Steer left and right, hold Lift to climb, and keep clear of spikes, birds and the thorns along the bottom of the screen. One touch pops you, and you are out until the next round.
+Hot-air balloons float up a tall rocky shaft that scrolls up by itself. Each balloon rises on its own with the view; the stick steers it left and right past spikes, spike balls and birds, and Puff gives a quick burst of lift. One touch pops you, and you are out until the next round.
 
 - **Players:** 1–12. Everyone shares one shaft on one screen; the view always shows its whole width and rises at a set pace.
   - 1: a solo climb for points. 2–6: room to pick your own line. 7–12: a crowd, where balloons jostle through the gaps and stars are fought over.
   - When two or more started and only one balloon is left, the shaft speeds up (×1.4), so nobody waits long.
 - **Rules:**
   - Three rounds. Each round is one shaft: a launch pad, then 7, 8 and 9 sections, then open sky. Each round climbs faster than the last.
-  - The view rises on its own. Without Lift a balloon cools and drifts down the screen; holding Lift heats it and it climbs, with a little lag either way. It can't rise past the top of the view.
-  - The stick steers left and right, with a floaty drift.
-  - Pops: spikes (on ledges, walls and sliders), birds, and the row of thorns along the bottom of the view. Plain ledges and walls are safe to bump, but a ledge overhead pushes you down towards the thorns: steer out from under it.
-  - Balloons bump each other softly, so a bump can push a neighbour into trouble.
+  - A balloon floats up with the view by itself, settling back to its cruising height with a gentle bob. Steering is the game: the stick moves it left and right, with a floaty drift.
+  - **Puff:** a short burst up, and a little the way you're steering, then it drifts back down to cruising height. About 2 s to refill. For slipping out from under a ledge, beating a bird or snatching a star.
+  - Pops: spikes (on ledges and walls), spike balls, birds, and the row of thorns along the bottom of the view. Plain ledges, walls and sliding blocks are safe to bump, but anything overhead stops your rise while the view climbs on, pushing you down towards the thorns: steer out from under it.
+  - Wind gusts push balloons sideways. Balloons bump each other softly, so a bump can push a neighbour into trouble.
   - Points: +1 to everyone still up for each section climbed, +1 for a star (first to touch it), +3 for reaching the sky.
-  - A round ends when every balloon has popped or the view reaches the sky. Placement is by total points after round 3; equal points share a place.
+  - A round ends when every balloon has popped or the last ones reach the sky. Placement is by total points after round 3; equal points share a place.
 - **Phone:**
-  - Playing: `gamepad`. Left: joystick (`horizontal`). Right: one button, **Lift** (`fire` icon, primary, held). Status: score.
+  - Playing: `gamepad`. Left: joystick (`horizontal`). Right: one button, **Puff** (`fire` icon, primary, 2 s cooldown ring). Status: score.
   - Popped: `message`, title **Popped**, the place in the round, one word for why (**Spikes**, **Bird**, **Thorns**), tone bad.
   - Reached the sky: `message`, `sun` icon, title **Made it**, score, tone good. It stays until the next round's gamepad.
 - **TV:**
-  - The shaft fills the screen between two rock walls (x 128 to 1792), under the score strip, with sky (`world-bg`) and faint distant cliffs (`world-ground-2`) behind.
-  - Each player: an envelope in their colour with light and dark stripes, ropes, and a basket with their avatar in it; a flame under the envelope while lifting; the name tag under the basket. Asleep face while disconnected.
-  - Ledges and walls from the kit's tiles; spikes and thorns in `world-void` with the theme outline; birds in `world-wall-edge` with `world-void` beaks; stars in `world-item`; gusts as moving streaks in `world-line`.
+  - The shaft fills the screen between two rock walls (x 192 to 1728), under the score strip, with the kit's sky backdrop behind.
+  - Each player: an envelope in their colour with light and dark stripes, ropes, and a basket with their avatar in it; a burst of flame under the envelope on a Puff; the name tag under the basket. Asleep face while disconnected.
+  - Ledges, walls and spikes from the kit's tiles; sliding blocks from its movers; gusts from its wind zones. Spike balls in `world-void` with the theme outline; birds in `world-wall-edge` with `world-void` beaks; stars in `world-item`.
   - At a glance: the score strip (popped players dimmed), a progress rail on the right wall that climbs to a flag at the top, and dashed lines across the shaft between sections.
   - Pop: the envelope bursts into scraps of the player's colour and the basket drops out of view with the hit face; banner "Sam popped". Sky: balloons float up out of view; banner "Made it" or "Sam made it". Between rounds: the card "Round 2".
-  - Sounds: `pickup` for a star (the player's note), `hit` then `eliminated` for a pop, `score` for a section, `goal` for the sky, `bounce` for hard bumps, `round-end`.
+  - Sounds: `boost` for a Puff (quiet, the player's note), `pickup` for a star (the player's note), `hit` then `eliminated` for a pop, `score` for a section, `goal` for the sky, `bounce` for hard bumps, `round-end`.
 - **Results:** placed by total points, ties shared. Awards: "Most stars" and "Most summits" (rounds that reached the sky), to the leader, only when above zero.
-- **Parts:** joystick, big button, status panel. The planned card lists the joystick only; a gamepad needs at least one button, and Lift is it.
+- **Parts:** joystick, big button, status panel. The manifest replaces the planned card, which listed the joystick only.
 - **Tuning** (stage pixels and seconds; set by eye, to try on real phones):
-  - Tiles 64 px; the shaft is 24 tiles wide inside its walls; a section is 24 × 14 tiles.
+  - Tiles 64 px; the level is 30 tiles wide, 24 inside the walls; a section is 14 tiles tall. The camera's zoom is 1.
   - Pace: 150, 175, 200 px/s in rounds 1 to 3, eased in over 1.5 s after GO; ×1.4 with one balloon left. A round lasts about 45 s.
-  - Start: everyone holds their height until their first Lift, or 2 s.
-  - Without Lift: drifts down the view at 120 px/s. With Lift: climbs the view at up to 220 px/s; heats at 700 px/s², cools at 450 px/s².
-  - Ceiling at stage y 200; thorns touch at stage y 990.
-  - Steering: 1500 px/s² at full stick, top speed 420 px/s, drift damping 2.2/s.
-  - Balloon: envelope drawn 92 × 104, avatar 64; body 70 × 150; the pop test uses circles well inside the drawing, so near misses feel like misses.
-  - Bumps: restitution 0.5. Birds: 200–320 px/s, swoopers ±90 px. Gusts: 600 px/s² sideways. Sliders: 90–160 px/s.
+  - Floating: cruising height at stage y 640. Below it a balloon rises back at up to 110 px/s faster than the view; above it, it sinks back at up to 70 px/s; vertical speed follows at a rate of 3/s. Bob ±10 px, every 2.2 s.
+  - Puff: 520 px/s upward on top of the float (about 3 tiles of climb) and 300 px/s along the stick; 2000 ms cooldown.
+  - Steering: top speed 440 px/s, reached at a rate of 3.2/s (about 1400 px/s² from rest).
+  - Ceiling 200 px below the top of the view; thorns touch 80 px above its bottom.
+  - Balloon: envelope drawn 84 × 96, avatar 56; body 68 × 140; spikes hurt only 10 px into their cell, so near misses feel like misses.
+  - Bumps: 0.6 of the closing speed, at least 140 px/s. Birds: 180, 230, 280 px/s by tier; swoopers ±1 tile. Gusts: 380 px/s at a pull of 1.8/s. Sliders: 110 px/s.
   - Points: section 1, star 1, sky 3. Break after a round: 2.6 s, then the round card.
 - **Joining:**
   - Late joiners watch and play from the next game (platform).
   - Kicked: the balloon vanishes at once (no pop), the strip updates, and the round ends if no balloon is left.
-  - Disconnected: the balloon holds its height in the view, can't steer, and is drawn asleep; hazards still pop it. On return, control comes back; a phone that missed its pop gets the Popped screen.
+  - Disconnected: with the stick at rest the balloon just floats at cruising height, drawn asleep; hazards still pop it. On return, control comes back; a phone that missed its pop gets the Popped screen.
   - Host refresh: the round starts over with earlier rounds kept. The checkpoint holds the round, the seed, points, stars and summits.
 - **Secrets:** none.
 - **Kit use:**
-  - Level data: each section is a hand-built tile map: solid tiles, spike tiles (four facings), and markers for stars, birds (patrol or swoop), gusts (left or right) and sliders (some spiked). 18 sections in three tiers of six (Breeze, Gusty, Storm) in `levels.ts`. Every section starts and ends with two clear rows, so any two stack.
-  - A round's shaft is the pad, then sections picked by seeded random (easier first, no repeats, some mirrored), then the sky.
-  - Tiles and collision: balloon bodies against solid tiles; touching a spike tile pops.
-  - Moving platforms: sliders, which carry and push balloons.
-  - Gravity: the kit's body stepping, with the game setting each balloon's vertical force (lift or cooling) every step.
-  - Camera: vertical auto-scroll at a set pace, the full shaft width in view, following nobody.
-  - Tile drawing from theme tokens: walls, ledges and spikes.
-  - Own, in `balloon-drift/`: lift and drift, the thorn row tied to the view, birds, gusts, stars, balloon bumps, stacking sections into a shaft, rounds and scoring, and the art (envelope, basket, flame, birds, burst, sky, rail, thumbnail).
+  - Level data: each section is a `LevelSource` with one shared legend: rock and spike tiles from the kit's legend, and the game's own markers: stars, birds (heading left or right, swooping or not), spike balls (bobbing up and down; hazard movers), sliding blocks (solid movers) and gusts (wind zones). 18 sections in three tiers of six (Breeze, Gusty, Storm) in `levels.ts`. Every section starts and ends with two clear rows, so any two stack.
+  - A round's shaft is `stitchLevels` along y: the sky on top, then the sections picked by seeded random (harder higher up, no repeats, some mirrored), then the pad.
+  - Bodies: one per balloon, `control: 'free'` with gravity 0, kind `other`; the game sets its velocity each step, and the kit moves it against tiles, movers, zones (gusts) and other balloons (`soft` contact).
+  - Hazards: spike tiles, and movers flagged `hazard` with look `none` for birds (aimed each step by the game) and spike balls (on their own paths); all come back as `hazard` events.
+  - Camera: `scroll` on y, upwards, following nobody, the game setting its `speed`; `holdInView` holds balloons under the ceiling.
+  - Drawing: `drawScene` with the `sky` backdrop, the kit's tiles, movers and wind; the game draws balloons, birds, spike balls, stars, bursts, the thorn row and the rail in `under` and `over`, and its own name tags under the baskets.
+  - Own, in `balloon-drift/`: floating, Puff and steering, the thorn row, birds' flight, stars, bumps, building a round's shaft, rounds and scoring, the art and the thumbnail.
