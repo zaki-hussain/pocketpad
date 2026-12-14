@@ -76,6 +76,8 @@ export interface Soaker {
   squirting: boolean;
   /** Squirting on empty: the sputter plays once per press. */
   sputtered: boolean;
+  /** Drops in the stream so far, for the patter of its sound. */
+  stream: number;
   refilling: boolean;
   lastHitAt: number;
   /** How far the player has walked, for the bob of their step. */
@@ -167,6 +169,7 @@ export class World {
       nextDropAt: 0,
       squirting: false,
       sputtered: false,
+      stream: 0,
       refilling: false,
       lastHitAt: -1e9,
       walked: 0,
@@ -292,13 +295,14 @@ export class World {
 
   private squirt(soaker: Soaker, now: number): void {
     const wants = !soaker.out && (soaker.held || now < soaker.burstUntil);
-    if (!wants) {
+    if (!wants || soaker.water < 1) {
       soaker.squirting = false;
+      soaker.stream = 0;
+      // No backlog: the next drop leaves the moment water and the button allow.
       soaker.nextDropAt = Math.max(soaker.nextDropAt, now);
-      return;
     }
+    if (!wants) return;
     if (soaker.water < 1) {
-      soaker.squirting = false;
       if (!soaker.sputtered) {
         soaker.sputtered = true;
         this.events.sound('error', soaker);
@@ -307,7 +311,6 @@ export class World {
     }
     soaker.squirting = true;
     const before = pipsOf(soaker);
-    let fired = 0;
     while (now >= soaker.nextDropAt && soaker.water >= 1) {
       const aim = this.aimOf(soaker) + this.random.float(-SPREAD, SPREAD);
       this.drops.push({
@@ -320,10 +323,10 @@ export class World {
       });
       soaker.water -= 1;
       soaker.nextDropAt += 1000 / DROP_RATE;
-      fired += 1;
+      // A pattering sound, not one per drop.
+      if (soaker.stream % 5 === 0) this.events.sound('throw', soaker);
+      soaker.stream += 1;
     }
-    // A pattering sound, not one per drop.
-    if (fired > 0 && Math.floor(soaker.water) % 5 === 0) this.events.sound('shoot', soaker);
     if (pipsOf(soaker) !== before || soaker.water < 1) this.events.tank(soaker);
   }
 
@@ -355,7 +358,7 @@ export class World {
       soaker.squirting = false;
       soaker.refilling = false;
       this.splashes.push({ kind: 'soaked', x: soaker.x, y: soaker.y, at: now });
-      this.events.sound('fall', soaker);
+      this.events.sound('eliminated', soaker);
       this.events.soaked(soaker, by, by ? 'drop' : 'rain');
     }
   }
