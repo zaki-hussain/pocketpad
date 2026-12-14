@@ -14,11 +14,11 @@ import type { GamepadScreen, MessageScreen } from '../../../../shared/controller
 import type { PlayerId } from '../../../../shared/protocol.ts';
 import type { Award } from '../../../../shared/scoring.ts';
 import { defineGame } from '../../sdk/game.ts';
-import { createRandom, ease } from '../../sdk/helpers.ts';
+import { clamp, createRandom, damp, ease } from '../../sdk/helpers.ts';
 import type { Player } from '../../sdk/types.ts';
 import { drawEffect, drawPillow, drawPost, drawRaft, drawRipple, drawRubberRing, drawSmear, drawStars, drawSwell, drawWater, drawWedge } from './art.ts';
 import { manifest } from './manifest.ts';
-import { CENTRE, RAFT_ORDER, makeRaft, spawnSpots } from './rafts.ts';
+import { CENTRE, RAFT_ORDER, makeRaft, spawnSpots, viewZoom, waterAt } from './rafts.ts';
 import { BODY_RADIUS, CLIMB_MS, EFFECT_MS, FULL_MS, SPLASH_MS, SWELL_ACCEL, SWING_SHOW_MS, WALLOP, World } from './world.ts';
 import type { Brawler, WorldEvents } from './world.ts';
 
@@ -29,7 +29,7 @@ export interface Saved {
   splashes: Record<PlayerId, number>;
   /** Times in the water, for the tie-break. */
   falls: Record<PlayerId, number>;
-  /** Pillow hits landed, and fully wound wallops landed, for the awards. */
+  /** Quick bops landed, and fully wound wallops landed, for the awards. */
   bops: Record<PlayerId, number>;
   wallops: Record<PlayerId, number>;
 }
@@ -52,6 +52,10 @@ export const DASH_REST_MS = 1400;
 const BREAK_MS = 2600;
 const AVATAR = 58;
 const SWIM_AVATAR = 56;
+/** Name tags at full zoom (nine or more players); a closer view makes them bigger. */
+const TAG_SCALE = 0.72;
+/** The HUD's banner hangs down to about here, so a round's end moves the raft down clear of it. */
+const BANNER_CLEAR = 330;
 
 /** Places, best first: most splashes, then fewest falls; players equal on both share a place. */
 export function placementsOf(players: readonly { id: PlayerId; splashes: number; falls: number }[]): PlayerId[][] {
@@ -97,6 +101,9 @@ export default defineGame<Saved>({
     let nextSwellAt = 0;
     let storm = false;
     let stormAt = 0;
+    let breakAt = 0;
+    /** How close the TV looks this round (viewZoom). */
+    let zoom = 1;
     let dead = false;
 
     const sorted = (): Seat[] => [...seats.values()].sort((a, b) => a.player.index - b.player.index);
@@ -120,17 +127,21 @@ export default defineGame<Saved>({
       template: 'message',
       status: { type: 'status', id: 'state', title: 'Time', score: seat.splashes, place: placeOf(seat) },
     });
-    /** In the water (or asleep in a ring): no swinging, and the strip says what happened. */
-    const showInWater = (seat: Seat, by: Seat | null): void => {
+    /** In the water: no swinging, and Dash becomes the big Paddle. After a fall the strip also says who did it. */
+    const showInWater = (seat: Seat, splash: { by: Seat | null } | null): void => {
       ctx.controller.patch(seat.player, 'swing', { disabled: true });
-      ctx.controller.patch(seat.player, 'state', { title: 'Splash', text: by ? `by ${by.player.name}` : null, tone: 'warn' });
+      ctx.controller.patch(seat.player, 'dash', { label: 'Paddle', variant: 'primary' });
+      if (splash) ctx.controller.patch(seat.player, 'state', { title: 'Splash', text: splash.by ? `by ${splash.by.player.name}` : null, tone: 'warn' });
     };
     const showAboard = (seat: Seat): void => {
       ctx.controller.patch(seat.player, 'swing', { disabled: null });
+      ctx.controller.patch(seat.player, 'dash', { label: 'Dash', variant: 'secondary' });
       ctx.controller.patch(seat.player, 'state', { title: null, text: null, tone: null });
     };
 
+    /** The strip, which also shows who is away; hidden until the first GO. */
     const showScores = (): void => {
+      if (stage !== 'playing' && stage !== 'break') return;
       ctx.hud.scores(sorted().map((s) => ({ playerId: s.player.id, value: s.splashes })));
     };
 
@@ -140,10 +151,8 @@ export default defineGame<Saved>({
       hit(by, target, kind, full) {
         const hitter = seats.get(by.id);
         const struck = seats.get(target.id);
-        if (hitter && kind !== 'bump') {
-          hitter.bops += 1;
-          if (full) hitter.wallops += 1;
-        }
+        if (hitter && kind === 'bop') hitter.bops += 1;
+        if (hitter && kind === 'wallop' && full) hitter.wallops += 1;
         if (struck) ctx.controller.buzz(struck.player, 'hit');
       },
       splash(brawler, by) {
@@ -157,13 +166,15 @@ export default defineGame<Saved>({
           ctx.controller.buzz(scorer.player, 'tap');
           ctx.audio.sfx('score', note(scorer));
         }
-        showInWater(seat, scorer ?? null);
+        showInWater(seat, { by: scorer ?? null });
         ctx.controller.buzz(seat.player, 'lose');
         showScores();
       },
       aboard(brawler) {
         const seat = seats.get(brawler.id);
-        if (seat && stage !== 'break' && stage !== 'over') showAboard(seat);
+        if (!seat || stage === 'break' || stage === 'over') return;
+        showAboard(seat);
+        showScores();
       },
       sound(name, brawler, gain) {
         const seat = brawler ? seats.get(brawler.id) : undefined;
@@ -177,7 +188,8 @@ export default defineGame<Saved>({
     const setupRound = (): void => {
       const order = sorted();
       const raft = makeRaft(RAFT_ORDER[(round - 1) % RAFT_ORDER.length]!, order.length);
-      world = new World(raft, events, createRandom(round * 7919 + order.length));
+      zoom = viewZoom(order.length);
+      world = new World(raft, events, createRandom(round * 7919 + order.length), waterAt(zoom));
       const spots = spawnSpots(raft, order.length);
       const now = ctx.time.now();
       order.forEach((seat, i) => {
@@ -186,7 +198,7 @@ export default defineGame<Saved>({
         ctx.controller.set(seat.player, brawlScreen(seat));
         if (!seat.player.connected) {
           world!.sleep(seat.body, now);
-          ctx.controller.patch(seat.player, 'swing', { disabled: true });
+          showInWater(seat, null);
         }
       });
       stage = 'ready';
@@ -212,13 +224,14 @@ export default defineGame<Saved>({
     const finishRound = (): void => {
       if (stage !== 'playing') return;
       stage = 'break';
+      breakAt = ctx.time.now();
       ctx.hud.timer(null);
       for (const seat of seats.values()) ctx.controller.set(seat.player, timeScreen(seat));
-      // The same order as the results: splashes, then fewest falls.
+      // The same order as the results, but level on splashes reads as a tie.
       const ranked = sorted().sort(better);
       const top = ranked[0];
       const last = round >= ROUNDS;
-      if (top && (!ranked[1] || better(top, ranked[1]) < 0)) {
+      if (top && (!ranked[1] || ranked[1].splashes < top.splashes)) {
         ctx.hud.banner(`${top.player.name} ${last ? 'wins' : 'leads'}`, { player: top.player, tone: 'good' });
         if (last) ctx.controller.buzz(top.player, 'win');
       } else {
@@ -285,12 +298,14 @@ export default defineGame<Saved>({
       const seat = seats.get(player.id);
       if (!seat?.body || !world || stage === 'over') return;
       world.sleep(seat.body, ctx.time.now());
-      if (stage !== 'break') ctx.controller.patch(player, 'swing', { disabled: true });
+      if (stage !== 'break') showInWater(seat, null);
+      showScores();
     });
     ctx.on('playerReconnected', (player) => {
       const seat = seats.get(player.id);
       if (!seat?.body || !world || stage === 'over') return;
       world.wake(seat.body, ctx.time.now());
+      showScores();
     });
 
     setupRound();
@@ -341,7 +356,7 @@ export default defineGame<Saved>({
         drawPillow(g, t, px, py, angle + Math.PI / 2, ink, size);
         g.globalAlpha = 1;
       };
-      if (sw && swinging) drawSmear(g, b.x, b.y - 10, sw.facing, sw.arc, sw.reach, (now - sw.at) / SWING_SHOW_MS, sw.kind === 'wallop', ink);
+      if (sw && swinging) drawSmear(g, t, b.x, b.y - 10, sw.facing, sw.arc, sw.reach, (now - sw.at) / SWING_SHOW_MS, sw.kind === 'wallop', ink);
       const behind = Math.sin(angle) < 0;
       if (behind) pillow();
       ctx.drawAvatar(g, seat.player, b.x, b.y - 10, AVATAR, {
@@ -353,7 +368,7 @@ export default defineGame<Saved>({
         alpha: blink,
       });
       if (!behind) pillow();
-      drawStars(g, t, b.x, b.y - 10 - AVATAR * 0.62, b.stars, now);
+      drawStars(g, t, b.x, b.y - 10 - AVATAR * 0.8, b.stars, now);
     };
 
     const drawInWater = (g: CanvasRenderingContext2D, seat: Seat, b: Brawler, now: number): void => {
@@ -374,6 +389,66 @@ export default defineGame<Saved>({
       ctx.drawAvatar(g, seat.player, b.x, b.y - 4 + bob + sink, SWIM_AVATAR, { expression });
       g.restore();
       if (b.state !== 'asleep') drawRipple(g, t, b.x, water + bob * 0.5, now);
+    };
+
+    /** The view: this round's zoom, and at a round's end a glide down that keeps the raft clear of the banner. */
+    const camera = (now: number): { z: number; dy: number } => {
+      if (!world || (stage !== 'break' && stage !== 'over')) return { z: zoom, dy: 0 };
+      const top = CENTRE.y - world.raft.hh * zoom;
+      const u = ease.outCubic(clamp((now - breakAt) / 600, 0, 1));
+      return { z: zoom, dy: Math.max(0, BANNER_CLEAR - top) * u };
+    };
+
+    /** How far each tag is nudged up or down to keep clear of the others, eased so tags don't jump. */
+    const tagShift = new Map<PlayerId, number>();
+    let tagsAt = 0;
+    /** Name tags in screen space under everyone, pushed apart where they would overlap and kept on screen. */
+    const drawTags = (g: CanvasRenderingContext2D, list: Seat[], cam: { z: number; dy: number }, now: number): void => {
+      const t = ctx.theme;
+      const scale = TAG_SCALE * cam.z;
+      const size = 28 * scale;
+      g.save();
+      g.font = `${t['weight-display']} ${size}px ${t['font-display']}`;
+      const tags = list.map((seat) => {
+        const b = seat.body!;
+        const dry = b.state === 'aboard' || b.state === 'climb';
+        return {
+          seat,
+          x: CENTRE.x + (b.x - CENTRE.x) * cam.z,
+          y: CENTRE.y + cam.dy + (b.y + (dry ? 36 : 40) - CENTRE.y) * cam.z,
+          w: g.measureText(seat.player.name).width + size * 1.1 + 8,
+          h: size * 1.5 + 6,
+          want: 0,
+        };
+      });
+      g.restore();
+      for (let pass = 0; pass < 6; pass++) {
+        for (let i = 0; i < tags.length; i++) {
+          for (let j = i + 1; j < tags.length; j++) {
+            const a = tags[i]!;
+            const b = tags[j]!;
+            if (Math.abs(a.x - b.x) >= (a.w + b.w) / 2) continue;
+            const ay = a.y + a.want;
+            const by = b.y + b.want;
+            const gap = (a.h + b.h) / 2 - Math.abs(ay - by);
+            if (gap <= 0) continue;
+            // The higher one goes up and the lower one down.
+            const dir = ay <= by ? 1 : -1;
+            a.want -= (dir * gap) / 2;
+            b.want += (dir * gap) / 2;
+          }
+        }
+      }
+      const dt = clamp((now - tagsAt) / 1000, 0, 0.1);
+      tagsAt = now;
+      for (const tag of tags) {
+        const id = tag.seat.player.id;
+        const shift = damp(tagShift.get(id) ?? tag.want, tag.want, 14, dt);
+        tagShift.set(id, shift);
+        const x = clamp(tag.x, tag.w / 2 + 8, ctx.stage.width - tag.w / 2 - 8);
+        const y = clamp(tag.y + shift, 150 + tag.h / 2, ctx.stage.height - tag.h / 2 - 6);
+        ctx.hud.nameTag(g, tag.seat.player, x, y, { scale });
+      }
     };
 
     return {
@@ -411,6 +486,11 @@ export default defineGame<Saved>({
         const now = ctx.time.now();
         drawWater(g, t, ctx.stage.width, ctx.stage.height, now, storm ? Math.min(1, (now - stormAt) / 1500) : 0);
         if (!world) return;
+        const cam = camera(now);
+        g.save();
+        g.translate(CENTRE.x, CENTRE.y + cam.dy);
+        g.scale(cam.z, cam.z);
+        g.translate(-CENTRE.x, -CENTRE.y);
         const crest = world.crest(now);
         if (world.swell && crest !== null) drawSwell(g, t, world.swell, crest, now);
         const push = world.swellPush(now);
@@ -435,7 +515,8 @@ export default defineGame<Saved>({
         for (const thing of things.sort((a, b) => a.y - b.y)) thing.draw();
 
         for (const e of world.effects) drawEffect(g, t, e, now, EFFECT_MS, inkOf);
-        for (const s of list) ctx.hud.nameTag(g, s.player, s.body!.x, s.body!.y + (s.body!.state === 'aboard' || s.body!.state === 'climb' ? 36 : 40), { scale: 0.72 });
+        g.restore();
+        drawTags(g, list, cam, now);
       },
 
       destroy() {

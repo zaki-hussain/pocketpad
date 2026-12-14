@@ -41,6 +41,24 @@ export function raftScale(players: number): number {
   return 0.7 + 0.3 * Math.min(1, Math.max(0, (players - 2) / 7));
 }
 
+/**
+ * How far the TV zooms in on a smaller raft, so a few players still read from
+ * across a room: the raft looks nearly full size, and everyone on it is bigger.
+ */
+export function viewZoom(players: number): number {
+  return Math.min(1.35, 1 / raftScale(players));
+}
+
+/** The water swimmers may use at a zoom: what the screen's water area shows of the stage. */
+export function waterAt(zoom: number): Rect {
+  return {
+    x: CENTRE.x + (WATER.x - CENTRE.x) / zoom,
+    y: CENTRE.y + (WATER.y - CENTRE.y) / zoom,
+    w: WATER.w / zoom,
+    h: WATER.h / zoom,
+  };
+}
+
 /** A rectangle with its corners cut off. */
 function chamfered(hw: number, hh: number, cut: number): Vec2[] {
   return [

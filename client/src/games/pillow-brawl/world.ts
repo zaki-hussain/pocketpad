@@ -10,7 +10,7 @@
 
 import type { SfxName } from '../../audio/index.ts';
 import { angleDelta, approachAngle, circleCircleHit, clamp, lerp, wrapAngle } from '../../sdk/helpers.ts';
-import type { Random } from '../../sdk/helpers.ts';
+import type { Random, Rect } from '../../sdk/helpers.ts';
 import { CENTRE, WATER, nearestEdge, outside, reach } from './rafts.ts';
 import type { Raft } from './rafts.ts';
 
@@ -182,10 +182,13 @@ export class World {
   readonly tilt = { x: 0, y: 0 };
   swell: Swell | null = null;
   private readonly events: WorldEvents;
+  /** Where swimmers may go. */
+  private readonly water: Rect;
   private readonly random: Random;
 
-  constructor(raft: Raft, events: WorldEvents, random: Random) {
+  constructor(raft: Raft, events: WorldEvents, random: Random, water: Rect = WATER) {
     this.raft = raft;
+    this.water = water;
     this.events = events;
     this.random = random;
   }
@@ -642,8 +645,8 @@ export class World {
   /** A point kept inside the water's bounds. */
   private inWater(x: number, y: number): { x: number; y: number } {
     return {
-      x: clamp(x, WATER.x + BODY_RADIUS, WATER.x + WATER.w - BODY_RADIUS),
-      y: clamp(y, WATER.y + BODY_RADIUS, WATER.y + WATER.h - BODY_RADIUS),
+      x: clamp(x, this.water.x + BODY_RADIUS, this.water.x + this.water.w - BODY_RADIUS),
+      y: clamp(y, this.water.y + BODY_RADIUS, this.water.y + this.water.h - BODY_RADIUS),
     };
   }
 }

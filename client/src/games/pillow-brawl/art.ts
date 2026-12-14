@@ -16,6 +16,21 @@ type G = CanvasRenderingContext2D;
 type Ink = Pick<PlayerColor, 'base' | 'dark' | 'light'>;
 
 const line = (t: ThemeTokens, k = 1): number => Math.max(2, t['outline-width'] * k);
+/** A thick stroke (foam, rings, beams), in step with the theme's outline. */
+const thick = (t: ThemeTokens, k: number): number => Math.max(1, t['outline-width'] * k);
+
+/**
+ * The open water. No theme has a water colour, so it is the muted team blue
+ * laid over the scene's back colour: blue in every theme, never a player's.
+ */
+function fillWater(g: G, t: ThemeTokens, x: number, y: number, w: number, h: number): void {
+  g.fillStyle = t['world-bg'];
+  g.fillRect(x, y, w, h);
+  g.globalAlpha = 0.6;
+  g.fillStyle = t['team-2'];
+  g.fillRect(x, y, w, h);
+  g.globalAlpha = 1;
+}
 
 function outlinePath(g: G, points: readonly Vec2[], dx = 0, dy = 0): void {
   g.beginPath();
@@ -29,20 +44,28 @@ function outlinePath(g: G, points: readonly Vec2[], dx = 0, dy = 0): void {
 
 /** Open water: deep at the edges, lighter round the raft, with ripples drifting by. `storm` (0 to 1) darkens it and makes it choppy. */
 export function drawWater(g: G, t: ThemeTokens, width: number, height: number, now: number, storm = 0): void {
-  g.fillStyle = t['world-void'];
-  g.fillRect(0, 0, width, height);
-  // Lighter water near the raft, in soft steps.
-  g.fillStyle = t['world-bg'];
-  for (let i = 0; i < 5; i++) {
-    g.globalAlpha = 0.22 * (1 - 0.6 * storm);
-    g.beginPath();
-    g.ellipse(CENTRE.x, CENTRE.y, 980 - i * 90, 560 - i * 60, 0, 0, TAU);
-    g.fill();
+  fillWater(g, t, 0, 0, width, height);
+  // Deeper towards the edges: one soft oval gradient, from the blue to the void.
+  g.save();
+  g.translate(CENTRE.x, CENTRE.y);
+  g.scale(1, 0.58);
+  const deep = g.createRadialGradient(0, 0, 0, 0, 0, 1100);
+  deep.addColorStop(0, t['team-2']);
+  deep.addColorStop(0.45, t['team-2']);
+  deep.addColorStop(1, t['world-void']);
+  g.fillStyle = deep;
+  g.globalAlpha = 0.35;
+  g.fillRect(-CENTRE.x, -CENTRE.y / 0.58, width, height / 0.58);
+  g.restore();
+  if (storm > 0) {
+    g.globalAlpha = 0.25 * storm;
+    g.fillStyle = t['world-void'];
+    g.fillRect(0, 0, width, height);
+    g.globalAlpha = 1;
   }
-  g.globalAlpha = 1;
 
   // Ripples: little wave marks on a loose grid, bobbing and drifting.
-  g.strokeStyle = t['world-line'];
+  g.strokeStyle = t['world-item'];
   g.lineWidth = line(t, 1);
   g.lineCap = 'round';
   const drift = (now / 1000) * (14 + 40 * storm);
@@ -52,7 +75,7 @@ export function drawWater(g: G, t: ThemeTokens, width: number, height: number, n
       const seed = (row * 31 + col * 17) % 23;
       const x = ((col * 150 + (row % 2) * 75 + seed * 5 + drift) % (width + 150)) - 75;
       const y = 40 + row * 92 + seed * 2 + Math.sin(now / (900 - 500 * storm) + seed) * 4 * chop;
-      g.globalAlpha = (0.16 + 0.1 * Math.sin(now / 700 + seed * 1.3)) * (1 + storm);
+      g.globalAlpha = (0.14 + 0.08 * Math.sin(now / 700 + seed * 1.3)) * (1 + storm);
       g.beginPath();
       g.moveTo(x - 18 * chop, y);
       g.quadraticCurveTo(x - 9 * chop, y - 7 * chop, x, y);
@@ -71,8 +94,8 @@ export function drawSwell(g: G, t: ThemeTokens, swell: Swell, crest: number, now
   g.rotate(swell.angle);
   g.lineCap = 'round';
   // The back of the wave: a wide soft band behind the crest.
-  g.globalAlpha = 0.16 * fade;
-  g.fillStyle = t['world-line'];
+  g.globalAlpha = 0.1 * fade;
+  g.fillStyle = t['world-item'];
   g.fillRect(crest - 120, -1400, 120, 2800);
   // The crest itself, wavy, with foam on its front.
   const wavy = (offset: number): void => {
@@ -84,20 +107,19 @@ export function drawSwell(g: G, t: ThemeTokens, swell: Swell, crest: number, now
     }
     g.stroke();
   };
-  g.strokeStyle = t['world-line'];
-  g.globalAlpha = 0.55 * fade;
-  g.lineWidth = 16;
-  wavy(0);
   g.strokeStyle = t['world-item'];
-  g.globalAlpha = 0.8 * fade;
-  g.lineWidth = 5;
+  g.globalAlpha = 0.3 * fade;
+  g.lineWidth = thick(t, 5.3);
+  wavy(0);
+  g.globalAlpha = 0.85 * fade;
+  g.lineWidth = thick(t, 1.7);
   wavy(6);
   g.fillStyle = t['world-item'];
   for (let s = -1380; s <= 1380; s += 55) {
     const x = crest + 16 + Math.sin(s / 33 + now / 120) * 7;
     g.globalAlpha = 0.6 * fade;
     g.beginPath();
-    g.arc(x, s + Math.sin(s) * 10, 4 + (Math.abs(s) % 3), 0, TAU);
+    g.arc(x, s + Math.sin(s) * 10, thick(t, 1.3) + (Math.abs(s) % 3), 0, TAU);
     g.fill();
   }
   g.restore();
@@ -123,14 +145,13 @@ export function drawRaft(g: G, t: ThemeTokens, raft: Raft, tilt: Vec2, lift: num
 
   // Foam lapping round the edge, heavier on the low side.
   g.lineJoin = 'round';
-  g.strokeStyle = t['world-line'];
-  g.globalAlpha = 0.45;
-  g.lineWidth = 22 + 4 * Math.sin(now / 400);
+  g.strokeStyle = t['world-item'];
+  g.globalAlpha = 0.3;
+  g.lineWidth = thick(t, 7.3 + 1.3 * Math.sin(now / 400));
   outlinePath(g, raft.points);
   g.stroke();
-  g.strokeStyle = t['world-item'];
-  g.globalAlpha = 0.5;
-  g.lineWidth = 8 + 3 * Math.sin(now / 300 + 1);
+  g.globalAlpha = 0.6;
+  g.lineWidth = thick(t, 2.7 + Math.sin(now / 300 + 1));
   g.setLineDash([18, 22]);
   g.lineDashOffset = -now / 40;
   outlinePath(g, raft.points);
@@ -220,12 +241,12 @@ export function drawRaft(g: G, t: ThemeTokens, raft: Raft, tilt: Vec2, lift: num
     const dx = tilt.x / steep;
     const dy = tilt.y / steep;
     const e = reach(raft, dx, dy);
-    g.fillStyle = t['world-void'];
+    g.fillStyle = t['team-2'];
     g.translate(CENTRE.x, CENTRE.y);
     g.rotate(Math.atan2(dy, dx));
     const depth = Math.min(1, steep * 3);
     for (let k = 0; k < 4; k++) {
-      g.globalAlpha = 0.1 * depth;
+      g.globalAlpha = 0.12 * depth;
       g.fillRect(e - (k + 1) * 26 * depth - 4, -2000, 400, 4000);
     }
     g.globalAlpha = 1;
@@ -271,13 +292,13 @@ export function drawPost(g: G, t: ThemeTokens, post: Post, now: number): void {
   // The mast: a cross-beam, the pole's top, and a little flag that flutters.
   g.lineCap = 'round';
   g.strokeStyle = t['world-wall-edge'];
-  g.lineWidth = 18;
+  g.lineWidth = thick(t, 6);
   g.beginPath();
   g.moveTo(post.x - post.r * 2.2, post.y - 4);
   g.lineTo(post.x + post.r * 2.2, post.y - 4);
   g.stroke();
   g.strokeStyle = t['world-wall'];
-  g.lineWidth = 11;
+  g.lineWidth = thick(t, 3.7);
   g.stroke();
   const wave = Math.sin(now / 180) * 6;
   g.beginPath();
@@ -383,20 +404,20 @@ export function drawWedge(g: G, t: ThemeTokens, x: number, y: number, facing: nu
 }
 
 /** A swing sweeping round: a smear in the swinger's colour that fades as it goes. */
-export function drawSmear(g: G, x: number, y: number, facing: number, arc: number, radius: number, u: number, big: boolean, ink: Ink): void {
+export function drawSmear(g: G, t: ThemeTokens, x: number, y: number, facing: number, arc: number, radius: number, u: number, big: boolean, ink: Ink): void {
   const from = facing + arc;
   const to = facing + arc - 2 * arc * Math.min(1, u * 1.6);
   g.save();
   g.lineCap = 'round';
   g.globalAlpha = 0.65 * (1 - u);
   g.strokeStyle = ink.light;
-  g.lineWidth = big ? 30 : 18;
+  g.lineWidth = thick(t, big ? 10 : 6);
   g.beginPath();
   g.arc(x, y, radius * 0.72, to, from);
   g.stroke();
   g.globalAlpha = 0.5 * (1 - u);
   g.strokeStyle = ink.base;
-  g.lineWidth = big ? 8 : 5;
+  g.lineWidth = thick(t, big ? 2.7 : 1.7);
   g.beginPath();
   g.arc(x, y, radius * 0.72 + (big ? 16 : 10), to, from);
   g.stroke();
@@ -408,14 +429,14 @@ export function drawStars(g: G, t: ThemeTokens, x: number, y: number, count: num
   if (count <= 0) return;
   g.save();
   g.lineJoin = 'round';
-  g.lineWidth = line(t, 0.7);
+  g.lineWidth = line(t, 1);
   g.strokeStyle = t.outline;
   g.fillStyle = t.warn;
   for (let i = 0; i < count; i++) {
     const a = now / 330 + (i / count) * TAU;
-    const sx = x + Math.cos(a) * 30;
-    const sy = y + Math.sin(a) * 10;
-    const r = 9 + (Math.sin(a) + 1) * 1.5;
+    const sx = x + Math.cos(a) * 50;
+    const sy = y + Math.sin(a) * 16;
+    const r = 18 + (Math.sin(a) + 1) * 2.5;
     g.beginPath();
     for (let k = 0; k < 10; k++) {
       const rr = k % 2 === 0 ? r : r * 0.45;
@@ -437,7 +458,7 @@ export function drawStars(g: G, t: ThemeTokens, x: number, y: number, count: num
 /** Rings round a swimmer's head where it meets the water. */
 export function drawRipple(g: G, t: ThemeTokens, x: number, y: number, now: number, size = 1): void {
   g.save();
-  g.strokeStyle = t['world-line'];
+  g.strokeStyle = t['world-item'];
   g.lineWidth = line(t, 1);
   for (let k = 0; k < 2; k++) {
     const u = ((now / 900 + k * 0.5) % 1 + 1) % 1;
@@ -452,7 +473,7 @@ export function drawRipple(g: G, t: ThemeTokens, x: number, y: number, now: numb
 /** A rubber ring for a player whose phone is away, striped in the theme's alarm colour. */
 export function drawRubberRing(g: G, t: ThemeTokens, x: number, y: number): void {
   g.save();
-  g.lineWidth = 16;
+  g.lineWidth = thick(t, 5.3);
   g.strokeStyle = t['world-item'];
   g.beginPath();
   g.ellipse(x, y, 38, 20, 0, 0, TAU);
@@ -521,7 +542,7 @@ export function drawEffect(g: G, t: ThemeTokens, e: Effect, now: number, lifeMs:
       const v = Math.min(1, u * 1.6 - k * 0.25);
       if (v <= 0) continue;
       g.globalAlpha = 0.8 * (1 - v);
-      g.lineWidth = 8 * (1 - v) + 2;
+      g.lineWidth = thick(t, 2.7) * (1 - v) + line(t, 0.7);
       g.beginPath();
       g.ellipse(e.x, e.y, 30 + v * 90, 12 + v * 36, 0, 0, TAU);
       g.stroke();
@@ -539,7 +560,7 @@ export function drawEffect(g: G, t: ThemeTokens, e: Effect, now: number, lifeMs:
       g.fill();
     }
   } else if (e.kind === 'ripple') {
-    g.strokeStyle = t['world-line'];
+    g.strokeStyle = t['world-item'];
     g.lineWidth = line(t, 1.2);
     g.globalAlpha = 1 - u;
     g.beginPath();
@@ -568,7 +589,7 @@ export function drawEffect(g: G, t: ThemeTokens, e: Effect, now: number, lifeMs:
       g.textAlign = 'center';
       g.textBaseline = 'middle';
       g.lineJoin = 'round';
-      g.lineWidth = 10;
+      g.lineWidth = thick(t, 3.3);
       g.strokeStyle = ink.dark;
       g.strokeText('+1', e.x, y);
       g.fillStyle = ink.light;
@@ -589,17 +610,12 @@ export function drawCard(g: G, width: number, height: number, t: ThemeTokens): v
   g.scale(k, k);
   const W = width / k;
   const H = 640;
-  g.fillStyle = t['world-void'];
-  g.fillRect(0, 0, W, H);
-  g.fillStyle = t['world-bg'];
-  g.globalAlpha = 0.6;
-  g.beginPath();
-  g.ellipse(W / 2, H / 2, W * 0.5, H * 0.62, 0, 0, TAU);
-  g.fill();
-  g.globalAlpha = 1;
+  // Card units are about 3.5 stage pixels, so strokes are thicker by as much.
+  const ow = (k2: number): number => thick(t, k2 * 3.5);
+  fillWater(g, t, 0, 0, W, H);
   // Ripples.
-  g.strokeStyle = t['world-line'];
-  g.lineWidth = 9;
+  g.strokeStyle = t['world-item'];
+  g.lineWidth = ow(1);
   g.lineCap = 'round';
   g.globalAlpha = 0.4;
   for (const [fx, fy] of [
@@ -626,7 +642,7 @@ export function drawCard(g: G, width: number, height: number, t: ThemeTokens): v
   const rh = H - 140;
   g.strokeStyle = t['world-item'];
   g.globalAlpha = 0.45;
-  g.lineWidth = 34;
+  g.lineWidth = ow(3.5);
   g.beginPath();
   g.roundRect(rx, ry, rw, rh, 50);
   g.stroke();
@@ -645,7 +661,7 @@ export function drawCard(g: G, width: number, height: number, t: ThemeTokens): v
   g.restore();
   g.beginPath();
   g.roundRect(rx, ry, rw, rh, 50);
-  g.lineWidth = Math.max(10, t['outline-width'] * 5);
+  g.lineWidth = ow(1.6);
   g.strokeStyle = t['world-wall-edge'];
   g.stroke();
 
@@ -654,7 +670,7 @@ export function drawCard(g: G, width: number, height: number, t: ThemeTokens): v
   const blue = playerColor('sky');
   const ax = rx + rw * 0.36;
   const bx = rx + rw * 0.7;
-  drawSmear(g, ax, 330, 0, 1.1, 380, 0.2, true, red);
+  drawSmear(g, t, ax, 330, 0, 1.1, 380, 0.2, true, red);
   drawPillow(g, t, ax + 200, 250, 1.5, red, 3.4);
   drawAvatar(g, { color: 'cherry', body: 'bean', face: 'cheeky', extra: 'cap' }, ax, 340, 300, { expression: 'happy' });
   drawAvatar(g, { color: 'sky', body: 'round', face: 'wide', extra: 'none' }, bx, 330, 290, { expression: 'hit', rotation: 0.35 });
@@ -678,7 +694,7 @@ export function drawCard(g: G, width: number, height: number, t: ThemeTokens): v
     g.ellipse(0, 0, 40, 15, 0, 0, TAU);
     g.fillStyle = red.light;
     g.fill();
-    g.lineWidth = 7;
+    g.lineWidth = ow(0.7);
     g.strokeStyle = red.dark;
     g.stroke();
     g.restore();
@@ -693,7 +709,7 @@ export function drawCard(g: G, width: number, height: number, t: ThemeTokens): v
   drawAvatar(g, { color: 'clover', body: 'round', face: 'wide', extra: 'none' }, sx, sy - 20, 230, { expression: 'hit' });
   g.restore();
   g.strokeStyle = t['world-item'];
-  g.lineWidth = 12;
+  g.lineWidth = ow(1.2);
   g.globalAlpha = 0.8;
   g.beginPath();
   g.ellipse(sx, sy + 22, 150, 40, 0, 0, TAU);

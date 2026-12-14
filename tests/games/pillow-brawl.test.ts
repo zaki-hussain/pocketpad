@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import game, { ROUND_MS, ROUNDS, STORM_MS, placementsOf } from '../../client/src/games/pillow-brawl/host.ts';
 import type { Saved } from '../../client/src/games/pillow-brawl/host.ts';
-import { CENTRE, RAFT_ORDER, WATER, makeRaft, nearestEdge, outside, spawnSpots } from '../../client/src/games/pillow-brawl/rafts.ts';
+import { CENTRE, RAFT_ORDER, WATER, makeRaft, nearestEdge, outside, spawnSpots, viewZoom, waterAt } from '../../client/src/games/pillow-brawl/rafts.ts';
 import type { RaftKind } from '../../client/src/games/pillow-brawl/rafts.ts';
 import {
   BODY_RADIUS,
@@ -22,6 +22,7 @@ import {
 } from '../../client/src/games/pillow-brawl/world.ts';
 import type { Brawler, HitKind, WorldEvents } from '../../client/src/games/pillow-brawl/world.ts';
 import { createRandom } from '../../client/src/sdk/helpers.ts';
+import type { Rect } from '../../client/src/sdk/helpers.ts';
 import type { ButtonPart, GamepadScreen, MessageScreen, StatusPanelPart } from '../../shared/controller.ts';
 import { playGame, settle } from './harness.ts';
 
@@ -136,7 +137,7 @@ describe('Pillow Brawl rafts', () => {
 const DT = 1 / 60;
 const STEP = 1000 / 60;
 
-function makeWorld(kind: RaftKind = 'square', players = 9) {
+function makeWorld(kind: RaftKind = 'square', players = 9, water?: Rect) {
   const raft = makeRaft(kind, players);
   const hits: { by: string; target: string; kind: HitKind; full: boolean }[] = [];
   const splashes: { id: string; by: string | null }[] = [];
@@ -148,7 +149,7 @@ function makeWorld(kind: RaftKind = 'square', players = 9) {
     aboard: (b) => aboard.push(b.id),
     sound: (name) => sounds.push(name),
   };
-  const world = new World(raft, events, createRandom(3));
+  const world = new World(raft, events, createRandom(3), water);
   let now = 0;
   const clock = {
     get now() {
@@ -433,6 +434,30 @@ describe('Pillow Brawl world', () => {
     clock.run(1500);
     expect(splashes).toEqual([{ id: 'b', by: null }]);
   });
+
+  it('zooms in on a small raft so it still nearly fills the view, and maps its water onto the screen\'s', () => {
+    expect(viewZoom(2)).toBeCloseTo(1.35);
+    expect(viewZoom(9)).toBe(1);
+    expect(viewZoom(12)).toBe(1);
+    for (let n = 2; n < 12; n++) expect(viewZoom(n + 1)).toBeLessThanOrEqual(viewZoom(n));
+    for (let n = 2; n <= 12; n++) expect(makeRaft('square', n).hw * viewZoom(n)).toBeGreaterThan(makeRaft('square', 12).hw * 0.94);
+    expect(waterAt(1)).toEqual(WATER);
+    const w = waterAt(1.35);
+    expect(CENTRE.x + (w.x - CENTRE.x) * 1.35).toBeCloseTo(WATER.x);
+    expect(CENTRE.y + (w.y + w.h - CENTRE.y) * 1.35).toBeCloseTo(WATER.y + WATER.h);
+  });
+
+  it('keeps a swimmer flung far off inside the water the screen shows', () => {
+    const water = waterAt(viewZoom(2));
+    const { world, raft, clock } = makeWorld('square', 2, water);
+    const b = world.add('b', CENTRE.x + raft.hw - 40, CENTRE.y, 0);
+    b.kx = 2500;
+    let far = 0;
+    clock.run(3000, () => (far = Math.max(far, b.x)));
+    expect(b.state).toBe('swim');
+    expect(far).toBeLessThanOrEqual(water.x + water.w - BODY_RADIUS + 1e-6);
+    expect(far).toBeGreaterThan(water.x + water.w - BODY_RADIUS - 1);
+  });
 });
 
 // ---------------------------------------------------------------------------
@@ -486,6 +511,30 @@ async function bopUntilSplash(t: Play): Promise<void> {
   }, 40_000);
 }
 
+/** p1 walks up to p2 and swings, held `ms`, until one lands (heard as `sound`). */
+async function landSwing(t: Play, ms: number, sound: 'push' | 'hit'): Promise<void> {
+  const count = (): number => t.sfx.filter((s) => s === sound).length;
+  const before = count();
+  let frame = 0;
+  await t.runUntil(() => {
+    frame += 1;
+    const a = feet(t, 'p1');
+    const b = feet(t, 'p2');
+    const dx = b.x - a.x;
+    const dy = b.y - a.y;
+    const d = Math.hypot(dx, dy) || 1;
+    if (d > 90) t.link.axis('p1', 'move', dx / d, dy / d);
+    else {
+      t.link.axis('p1', 'move', (dx / d) * 0.25, (dy / d) * 0.25);
+      if (frame % 25 === 0) {
+        t.link.event('p1', 'swing', { n: 'down' });
+        t.link.event('p1', 'swing', { n: 'up', ms });
+      }
+    }
+    return count() > before;
+  }, 30_000);
+}
+
 describe('Pillow Brawl', () => {
   it('gives every phone a stick, Swing (tap or hold) and Dash, and its splashes', () => {
     const t = start({ players: 2 });
@@ -526,6 +575,7 @@ describe('Pillow Brawl', () => {
     expect(status(t, 'p1').score).toBe(1);
     expect(status(t, 'p2')).toMatchObject({ title: 'Splash', text: 'by P1', tone: 'warn' });
     expect(button(t, 'p2', 'swing').disabled).toBe(true);
+    expect(button(t, 'p2', 'dash')).toMatchObject({ label: 'Paddle', variant: 'primary' });
     expect(t.hud.scores.at(-1)).toEqual([
       { playerId: 'p1', value: 1 },
       { playerId: 'p2', value: 0 },
@@ -534,6 +584,7 @@ describe('Pillow Brawl', () => {
     t.link.axis('p1', 'move', 0, 0);
     await t.runUntil(() => status(t, 'p2').title === undefined, 8000);
     expect(button(t, 'p2', 'swing').disabled).toBeUndefined();
+    expect(button(t, 'p2', 'dash')).toEqual({ type: 'button', id: 'dash', label: 'Dash', icon: 'dash', variant: 'secondary', cooldownMs: 1400 });
     expect(status(t, 'p2')).toEqual({ type: 'status', id: 'state', score: 0 });
   });
 
@@ -601,17 +652,29 @@ describe('Pillow Brawl', () => {
     ).toEqual([['p5'], ['p2'], ['p1', 'p3'], ['p4']]);
   });
 
-  it('names the winner at the end of the last round as the results do (a tie if level), and gives no awards nobody earned', async () => {
-    const saved: Saved = { round: 3, splashes: { p1: 2, p2: 2 }, falls: { p1: 0, p2: 0 }, bops: {}, wallops: {} };
+  it('calls a round level on splashes a tie, though falls still split the results, and gives no awards nobody earned', async () => {
+    const saved: Saved = { round: 3, splashes: { p1: 2, p2: 2 }, falls: { p1: 0, p2: 3 }, bops: {}, wallops: {} };
     const t = start({ players: 2, resume: saved });
-    // Nobody swings, so only a swell can wash someone in, and the tie-break on falls decides.
+    // Nobody swings, so a swell may wash someone in, but nobody scores.
     await t.runUntil(() => t.session.state === 'ended', ROUND_MS + 10_000);
     await settle();
     const outcome = t.ended[0]!;
     if (outcome.type !== 'finished') throw new Error('not finished');
-    const first = outcome.result.placements[0]!;
-    expect(t.hud.banners.at(-1)).toBe(first.length > 1 ? 'Tied' : `P${first[0]!.slice(1)} wins`);
+    expect(t.hud.banners.at(-1)).toBe('Tied');
+    expect(outcome.result.placements.flat().sort()).toEqual(['p1', 'p2']);
     expect(outcome.result.awards).toEqual([]);
+  });
+
+  it('counts quick bops and full wallops apart for the awards', async () => {
+    // Round 1's raft has nothing on deck between the two of them.
+    const t = start({ players: 2 });
+    await landSwing(t, 60, 'push');
+    await landSwing(t, 60, 'push');
+    await landSwing(t, 950, 'hit');
+    t.link.axis('p1', 'move', 0, 0);
+    await t.runUntil(() => t.saved()?.round === 2, ROUND_MS + 10_000);
+    expect(t.saved()!.bops).toEqual({ p1: 2, p2: 0 });
+    expect(t.saved()!.wallops).toEqual({ p1: 1, p2: 0 });
   });
 
   for (const n of [2, 12]) {
@@ -664,18 +727,26 @@ describe('Pillow Brawl', () => {
   it('floats a player whose phone has gone off the raft, asleep, and climbs them back on when it returns', () => {
     const t = start({ players: 2 });
     t.run(200);
+    // The strip is drawn again at each change, so it shows who is away.
+    let strips = t.hud.scores.length;
     t.link.disconnect('p2');
     t.run(200);
+    expect(t.hud.scores.length).toBeGreaterThan(strips);
     const raft = makeRaft('square', 2);
     expect(t.avatarOf('p2')!.options.expression).toBe('asleep');
     expect(outside(raft, feet(t, 'p2').x, feet(t, 'p2').y)).toBeGreaterThan(BODY_RADIUS);
     expect(button(t, 'p2', 'swing').disabled).toBe(true);
+    expect(button(t, 'p2', 'dash').label).toBe('Paddle');
+    expect(status(t, 'p2').title).toBeUndefined();
     t.run(8000);
     expect(t.avatarOf('p2')!.options.expression).toBe('asleep');
+    strips = t.hud.scores.length;
     t.link.reconnect('p2');
     t.run(CLIMB_MS + 300);
+    expect(t.hud.scores.length).toBeGreaterThan(strips + 1);
     expect(t.avatarOf('p2')!.options.expression).not.toBe('asleep');
     expect(outside(raft, feet(t, 'p2').x, feet(t, 'p2').y)).toBeLessThan(0);
     expect(button(t, 'p2', 'swing').disabled).toBeUndefined();
+    expect(button(t, 'p2', 'dash').label).toBe('Dash');
   });
 });
