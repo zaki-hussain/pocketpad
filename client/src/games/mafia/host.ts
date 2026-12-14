@@ -831,7 +831,7 @@ export default defineGame<Saved>({
     };
 
     /** The day's votes as little faces gathered in front of whoever they were for. */
-    const voteClusters = (seats: Map<PlayerId, Seat>): { choice: string; at: Seat; voters: PlayerId[] }[] => {
+    const voteClusters = (seats: Map<PlayerId, Seat>): { choice: string; at: Seat; away: Seat; voters: PlayerId[] }[] => {
       if (!reveal) return [];
       const groups = new Map<string, PlayerId[]>();
       for (const [voter, choice] of Object.entries(reveal)) {
@@ -841,11 +841,15 @@ export default defineGame<Saved>({
         list.push(voter);
         groups.set(choice, list);
       }
-      return [...groups].map(([choice, voters]) => ({
-        choice,
-        at: choice === NOBODY ? { x: RING.x, y: RING.y + 150 } : towardsMiddle(seats.get(choice)!, 0.36),
-        voters,
-      }));
+      return [...groups].map(([choice, voters]) => {
+        if (choice === NOBODY) return { choice, at: { x: RING.x, y: RING.y + 60 }, away: { x: 0, y: -1 }, voters };
+        // In front of whoever they were for, with the count on the far side from their seat.
+        const seat = seats.get(choice)!;
+        const dx = RING.x - seat.x;
+        const dy = RING.y - seat.y;
+        const length = Math.hypot(dx, dy) || 1;
+        return { choice, at: towardsMiddle(seat, 0.45), away: { x: dx / length, y: dy / length }, voters };
+      });
     };
     const MINI = 54;
     const clusterSpots = (at: Seat, count: number): Seat[] => {
@@ -964,7 +968,10 @@ export default defineGame<Saved>({
             if (p) ctx.drawAvatar(g, p, spots[i]!.x, spots[i]!.y, MINI, { expression: 'idle' });
           });
           const rows = Math.ceil(cluster.voters.length / 4);
-          marks.push({ x: cluster.at.x, y: cluster.at.y - MINI / 2 - 40, kind: 'count', text: String(cluster.voters.length) });
+          const cols = Math.min(4, cluster.voters.length);
+          // Clear of the faces whichever way it goes: half the cluster's size that way, and a gap.
+          const reach = Math.abs(cluster.away.x) * ((cols * (MINI + 4)) / 2) + Math.abs(cluster.away.y) * (cluster.away.y > 0 ? rows * (MINI + 2) - MINI / 2 : MINI / 2) + 44;
+          marks.push({ x: cluster.at.x + cluster.away.x * reach, y: cluster.at.y + cluster.away.y * reach, kind: 'count', text: String(cluster.voters.length) });
           if (cluster.choice === NOBODY) marks.push({ x: cluster.at.x, y: cluster.at.y + rows * (MINI + 2) + 30, kind: 'badge', icon: 'cross' });
         }
 
