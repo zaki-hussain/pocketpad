@@ -20,19 +20,19 @@ Category `battle`. Card: "Keep the crown the longest". How to play: "Hold the cr
   - Left: the joystick.
   - Right: one button, **Shove** (`push` icon, 1.2 s cooldown ring).
   - Status strip: your points and your place. While you hold the crown: the `crown` icon, in the `good` tone.
-  - Buzz: `turn` when you take the crown, `hit` when you are shoved or robbed.
+  - Buzz: `turn` when you take the crown, `hit` when you are shoved or robbed, `win` to whoever leads when a round ends.
   - Between rounds: a `message` screen with your place and points, and the `crown` icon if you lead.
 - **TV:** the whole courtyard on one screen, inside the safe area, below the score strip.
-  - The floor is checked tiles with a low wall around it.
-  - Each round has its own layout, mirrored both ways, with the middle and the start circle always clear: round 1 *Hall* (four round pillars), round 2 *Garden* (four hedge bars with lanes between them), round 3 *Court* (a ring of six posts around the cushion, with gaps two players wide).
+  - The floor (a different pattern each round) has a low wall around it, which glows gold in the final stretch.
+  - Each round has its own layout, mirrored both ways, with the middle and the start circle always clear: round 1 *Hall* (six round pillars), round 2 *Garden* (four bushy hedges with lanes between them), round 3 *Court* (four planters and two posts).
   - The crown floats above the holder's head, above any hat, and bobs. A soft spotlight sits under the holder. The bigger the crown, the slower its holder: it grows as it gets heavier.
-  - The leader's crown is big from the start, with a ring of gold rays behind it. In the final stretch it grows bigger still, and its rays pulse. There is no text for any of this.
+  - The leader's crown is big from the start, with a gold glow and a ring of gold rays behind it. In the final stretch it grows bigger still, and its rays pulse. There is no text for any of this.
   - While the grace lasts, a draining ring circles the holder.
   - A steal sends the crown flying from the old holder to the new one (a short arc), with a burst of stars. The robbed player shows the `hit` face, with stars circling while they are dazed.
   - A shove stretches the avatar forward, with a short streak behind it.
   - At a glance: the crown shows who holds it, the crown's size shows how long they have held it, the score strip shows everyone's points, and the HUD timer counts down the round.
-  - Sounds: `push` (shove), `hit` (shoved), `pickup` in the taker's note (crown taken), `bounce` (clash or wall), `tick` (last 5 s), `boost` (the final stretch starts), `round-end`.
-  - Between rounds: a `Round 2` card, with the leader's name under it.
+  - Sounds: `whoosh` (soft, a shove starts), `push` (a shove lands), `hit` (the holder is robbed), `pickup` in the taker's note (crown taken), `bounce` (a clash, or a shove off the grace), `fall` (the crown drops), `tick` (last 5 s), `boost` (the final stretch starts), `round-end`.
+  - Round end: a `Time` banner, then a `Round 2` card, with the leader's name under it.
 - **Results:** placed by points (ties as in Rules). Awards: **Most steals** (the count) and **Longest reign** (the longest single hold, in seconds). Each is given only when its value is above zero.
 - **Parts:** joystick, big button, status panel.
 
