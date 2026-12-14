@@ -77,6 +77,8 @@ export const CHOICE_FIT = {
    * is not used if another fits.
    */
   textFloor: 0.8,
+  /** Where no layout keeps every label whole at the floor, labels may go down to this before they are cut. */
+  textLast: 0.62,
   /** Labels this size or bigger read well; smaller ones count against a layout. */
   textGood: 1.0,
   /** A label's line height, as in choice.css. */
@@ -221,8 +223,12 @@ function sized(cell: Cell, scroll: boolean, em: number, layout: 'list' | 'grid',
       height = m.face ? cell.cellH - CHROME.gridY * em - face : cell.cellH - CHROME.gridYText * em;
       lines = m.face ? 2 : 3;
     }
-    const size = labelSize(m, width, height, text, floor, lines);
-    if (!size.fits) labelsFit = false;
+    let size = labelSize(m, width, height, text, floor, lines);
+    if (!size.fits) {
+      labelsFit = false;
+      // Smaller still rather than cut, though a layout that needs this is a last resort.
+      size = labelSize(m, width, height, floor, Math.min(floor, CHOICE_FIT.textLast * em), lines);
+    }
     return size.px;
   });
   return { layout, ...cell, scroll, face, text, labels: sizes, labelsFit };
@@ -307,7 +313,7 @@ function fitGrid(count: number, width: number, height: number, em: number, faces
   const min = F.gridMinCell * em;
   const max = F.gridMaxCell * em;
   // The biggest cells whose labels stay whole; failing that, the biggest cells.
-  let best: { fit: ChoiceFit; side: number } | null = null;
+  let best: { fit: ChoiceFit; side: number; smallest: number } | null = null;
   for (let cols = 1; cols <= count; cols++) {
     const colW = (width - (cols - 1) * gap) / cols;
     const rows = Math.ceil(count / cols);
@@ -316,8 +322,14 @@ function fitGrid(count: number, width: number, height: number, em: number, faces
     // No taller than a little over square, so a few options do not become towers.
     const cell = { cols, cellW: Math.min(colW, max * 1.6), cellH: Math.min(rowH, colW * 1.15, max) };
     const fit = sized({ ...cell, cellH: Math.max(cell.cellH, Math.min(min, colW * 1.15)) }, false, em, 'grid', faces, labels);
-    const better = !best || (fit.labelsFit && !best.fit.labelsFit) || (fit.labelsFit === best.fit.labelsFit && side > best.side);
-    if (better) best = { fit: { ...fit, cellH: cell.cellH }, side };
+    const smallest = fit.labels.length ? Math.min(...fit.labels) : fit.text;
+    // Labels whole first; where none are, the least shrunk; then the biggest cells.
+    const better =
+      !best ||
+      (fit.labelsFit && !best.fit.labelsFit) ||
+      (fit.labelsFit === best.fit.labelsFit && (fit.labelsFit || Math.abs(smallest - best.smallest) < 0.5) && side > best.side) ||
+      (!fit.labelsFit && !best.fit.labelsFit && smallest > best.smallest + 0.5);
+    if (better) best = { fit: { ...fit, cellH: cell.cellH }, side, smallest };
   }
   if (best && best.side >= min) return sized(best.fit, false, em, 'grid', faces, labels);
   // Scrolls: as many columns of the smallest cells as fit across, fewer if their labels would be cut.
