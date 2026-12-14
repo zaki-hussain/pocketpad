@@ -581,6 +581,7 @@ export default defineGame<Saved>({
       phase = 'between';
       const fullMs = room().minutes * 60_000;
       for (const crew of active()) {
+        const between = crew.opening;
         crew.opening = false;
         crew.jammed = false;
         if (crew.escapedMs !== null) {
@@ -590,6 +591,8 @@ export default defineGame<Saved>({
         }
         crew.timeMs += fullMs + crew.penaltyMs;
         crew.lockedIn = true;
+        // Caught between two locks: the code shown is the next one's.
+        if (between && crew.lock <= 2) crew.current = dressLock(room().locks[crew.lock], crew.map);
         for (const p of crew.members) {
           ctx.controller.set(p, lockedInScreen());
           ctx.controller.buzz(p, 'lose');

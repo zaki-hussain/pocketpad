@@ -10,6 +10,8 @@ import game, { BREAK_MS, HANDOVER_MS, HINT_HOLD_MS, HINT_MS, JAM_MS, LAST_CALL_M
 import type { Saved } from '../../client/src/games/escape-crew/host.ts';
 import { manifest } from '../../client/src/games/escape-crew/manifest.ts';
 import { clockText, crewCount, fewestCrews, formCrews, mostCrews, rankCrews } from '../../client/src/games/escape-crew/crews.ts';
+import { SCENE, panelRects, sceneBox } from '../../client/src/games/escape-crew/art.ts';
+import { safeArea } from '../../client/src/sdk/helpers.ts';
 import { dressLock, ruleText } from '../../client/src/games/escape-crew/puzzle.ts';
 import type { Lock, Sym } from '../../client/src/games/escape-crew/puzzle.ts';
 import { ROOMS } from '../../client/src/games/escape-crew/rooms.ts';
@@ -131,6 +133,29 @@ describe('Escape Crew crews', () => {
     expect(manifest.parts).toEqual(expect.arrayContaining(['card', 'choice']));
     expect(manifest.options?.map((o) => o.id)).toEqual(['rooms', 'crews']);
     for (const line of manifest.howTo) expect(line.split(' ').length).toBeLessThanOrEqual(4);
+  });
+});
+
+describe('Escape Crew TV layout', () => {
+  it.each([1, 2, 3, 4])('%i copies: panels inside the safe area, under the strip, never overlapping', (n) => {
+    const safe = safeArea();
+    const rects = panelRects(n, safe);
+    expect(rects).toHaveLength(n);
+    for (const r of rects) {
+      expect(r.x).toBeGreaterThanOrEqual(safe.x);
+      expect(r.x + r.w).toBeLessThanOrEqual(safe.x + safe.w + 0.01);
+      expect(r.y).toBeGreaterThanOrEqual(150);
+      expect(r.y + r.h).toBeLessThanOrEqual(safe.y + safe.h + 0.01);
+      const box = sceneBox(r, n > 1);
+      expect(box.x).toBeGreaterThanOrEqual(r.x - 0.01);
+      expect(box.x + SCENE.w * box.k).toBeLessThanOrEqual(r.x + r.w + 0.01);
+      expect(box.y + SCENE.h * box.k).toBeLessThanOrEqual(r.y + r.h + 0.01);
+    }
+    for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) {
+      const a = rects[i]!;
+      const b = rects[j]!;
+      expect(a.x + a.w <= b.x || b.x + b.w <= a.x || a.y + a.h <= b.y || b.y + b.h <= a.y).toBe(true);
+    }
   });
 });
 
