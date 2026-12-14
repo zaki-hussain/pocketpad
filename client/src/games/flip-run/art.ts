@@ -56,6 +56,9 @@ export function drawGate(g: CanvasRenderingContext2D, t: ThemeTokens, x: number,
  */
 export function drawEdge(g: CanvasRenderingContext2D, t: ThemeTokens, edgeX: number, top: number, height: number, timeMs: number): void {
   g.save();
+  g.beginPath();
+  g.rect(0, top, edgeX + 60, height);
+  g.clip();
   g.fillStyle = t['world-void'];
   g.fillRect(0, top, edgeX, height);
   // The fade: strips of falling strength (no gradients, so any colour format works).

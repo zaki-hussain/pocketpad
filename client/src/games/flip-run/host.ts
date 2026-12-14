@@ -14,7 +14,7 @@ import { colorIndex } from '../../../../shared/palette.ts';
 import type { PlayerId } from '../../../../shared/protocol.ts';
 import type { ControllerScreen } from '../../../../shared/controller.ts';
 import { defineGame } from '../../sdk/game.ts';
-import { STAGE_HEIGHT, STAGE_WIDTH, STEP_MS, damp, lerp, withCamera, worldToStage } from '../../sdk/helpers.ts';
+import { STAGE_HEIGHT, STAGE_WIDTH, STEP_MS, approach, damp, lerp, withCamera, worldToStage } from '../../sdk/helpers.ts';
 import type { Camera, Rect } from '../../sdk/helpers.ts';
 import type { Player } from '../../sdk/types.ts';
 import {
@@ -33,6 +33,8 @@ import {
 } from '../_platform-kit/index.ts';
 import type { Body, CameraState, Dir, World } from '../_platform-kit/index.ts';
 import { drawEdge, drawGate, drawStreak, drawWarn } from './art.ts';
+import { tagReaches } from './tags.ts';
+import type { TagLayout } from './tags.ts';
 import type { StreakPoint } from './art.ts';
 import { buildCourse } from './course.ts';
 import { manifest } from './manifest.ts';
@@ -93,10 +95,28 @@ const BUNCH_X = 26;
 const BUNCH_Y = 30;
 const FAN_TOTAL = 48;
 const FAN_STEP = 16;
-/** Name tags in a bunch stack this far apart. */
+/**
+ * After a flip the avatar's feet move to the other face of its box at this
+ * pace (px/s), no faster than the flip carries the box away, so its head never
+ * pokes into the rock it just left.
+ */
+const LIFT_SPEED = 240;
+/** Where an avatar's centre sits below its box's centre so its feet are on the face its gravity points to. */
+function liftFor(body: Body): number {
+  return gravityVector(body.gravity).y * (body.h / 2 - AVATAR_SIZE / 2);
+}
+/** A name tag moves to the other side of its runner after a flip, fading through, over this long (s). */
+const TAG_SWAP_S = 0.25;
+/** Name tags that would overlap stack this far apart, eased at this rate; this far off the head. */
 const TAG_STEP = 36;
+const TAG_EASE = 14;
 const TAG_GAP = 26;
 const TAG_SCALE = 0.8;
+/** Its width before it is first measured; the layout (the SDK's tag is 1.5 times its 28 px text). */
+const TAG_WIDTH_GUESS = 110;
+const TAGS: TagLayout = { reach: AVATAR_SIZE / 2 + TAG_GAP, step: TAG_STEP, height: 28 * TAG_SCALE * 1.5, gapX: 4, gapY: 2 };
+/** "X is out" banners only once this few runners are left (with more, the strip and phone say it). */
+const OUT_BANNERS_LEFT = 3;
 
 type Stage = 'ready' | 'running' | 'break' | 'over';
 
@@ -122,6 +142,12 @@ interface Runner {
   fan: number;
   rank: number;
   bunch: number;
+  /** The avatar's centre below its box's (eased; see LIFT_SPEED), and which side its tag is on (-1 above, 1 below, eased). */
+  lift: number;
+  tagSide: number;
+  /** How far its tag's centre is from its avatar's (eased), and its width once drawn. */
+  tagReach: number;
+  tagWidth: number;
   /** Where it has been while in the air, newest first, for the streak. */
   trail: { x: number; y: number; time: number }[];
   /** Totals from the rounds already played. */
@@ -155,6 +181,10 @@ export default defineGame<Saved>({
         fan: 0,
         rank: 0,
         bunch: 1,
+        lift: 0,
+        tagSide: -1,
+        tagReach: AVATAR_SIZE / 2 + TAG_GAP,
+        tagWidth: TAG_WIDTH_GUESS,
         trail: [],
         points: resume?.points[player.id] ?? 0,
         gates: resume?.gates[player.id] ?? 0,
@@ -255,6 +285,9 @@ export default defineGame<Saved>({
         r.fan = 0;
         r.rank = 0;
         r.bunch = 1;
+        r.lift = liftFor(r.body!);
+        r.tagSide = -gravityVector(r.body!.gravity).y;
+        r.tagReach = AVATAR_SIZE / 2 + TAG_GAP;
         r.trail = [];
       });
       builtRound = round;
@@ -352,17 +385,18 @@ export default defineGame<Saved>({
       b.active = false;
       ctx.audio.sfx(why === 'fell' ? 'fall' : 'eliminated', { color: note(r) });
       ctx.controller.buzz(r.player, 'lose');
-      if (runners.size > 1) ctx.hud.banner(`${r.player.name} is out`, { player: r.player, tone: 'bad', ms: 1600 });
       goneThisStep.push(r);
     };
 
     /** After a step: everyone who went out in it shares the place below the runners left. */
     const settleOuts = (): void => {
       if (goneThisStep.length === 0) return;
-      const place = runningNow().length + 1;
+      const left = runningNow().length;
       for (const r of goneThisStep) {
-        r.place = place;
+        r.place = left + 1;
         ctx.controller.set(r.player, outScreen(r));
+        // Early outs in a big race show on the score strip and the phone; the closing ones get a banner too.
+        if (runners.size > 1 && left <= OUT_BANNERS_LEFT) ctx.hud.banner(`${r.player.name} is out`, { player: r.player, tone: 'bad', ms: 1600 });
       }
       goneThisStep = [];
       showScores();
@@ -458,9 +492,25 @@ export default defineGame<Saved>({
         r.bunch = mates.length;
         const step = mates.length > 1 ? Math.min(FAN_STEP, FAN_TOTAL / (mates.length - 1)) : 0;
         r.fan = damp(r.fan, -r.rank * step, 10, dt);
+        r.lift = approach(r.lift, liftFor(b), LIFT_SPEED * dt);
+        r.tagSide = approach(r.tagSide, -gravityVector(b.gravity).y, (2 / TAG_SWAP_S) * dt);
         if (!b.ground) r.trail.unshift({ x: b.x, y: b.y, time: now });
         while (r.trail.length > 0 && now - r.trail[r.trail.length - 1]!.time > STREAK_MS) r.trail.pop();
       }
+      layTags(live, dt);
+    };
+
+    /**
+     * Name tags: front runners' first, each off its head and pushed a step
+     * further out while it would cover one already placed.
+     */
+    const layTags = (live: Runner[], dt: number): void => {
+      const order = live.slice().sort((a, b) => b.body!.x - a.body!.x || a.player.index - b.player.index);
+      const spots = order.map((r) => ({ x: r.body!.x + r.fan, centre: r.body!.y + r.lift, side: Math.sign(r.tagSide) || 1, width: r.tagWidth }));
+      const reaches = tagReaches(spots, TAGS);
+      order.forEach((r, i) => {
+        r.tagReach = damp(r.tagReach, reaches[i]!, TAG_EASE, dt);
+      });
     };
 
     /** Out runners: down (or up) and away through their gap, or swallowed by the edge. */
@@ -491,7 +541,7 @@ export default defineGame<Saved>({
       const scaleY = 1 - squash * 0.2;
       // Feet on the box's floor (the side its gravity points to), bobbing a little as it runs.
       const bob = grounded ? Math.abs(Math.sin(now / 90 + r.player.index)) * 4 : 0;
-      const y = lerp(b.py, b.y, alpha) + down.y * (b.h / 2 - (AVATAR_SIZE * scaleY) / 2 - bob);
+      const y = lerp(b.py, b.y, alpha) + r.lift + down.y * ((AVATAR_SIZE * (1 - scaleY)) / 2 + bob);
       const sx = stageX(x);
       if (sx < EDGE_X + WARN) drawWarn(g, ctx.theme, x, y, AVATAR_SIZE * 0.62, 1 - (sx - EDGE_X) / WARN, now);
       const safe = now < r.safeUntil;
@@ -521,17 +571,29 @@ export default defineGame<Saved>({
       });
     };
 
+    /** A name tag's width as the SDK draws it at TAG_SCALE. */
+    const measureTag = (g: CanvasRenderingContext2D, name: string): number => {
+      const size = 28 * TAG_SCALE;
+      g.save();
+      g.font = `${ctx.theme['weight-display']} ${size}px ${ctx.theme['font-display']}`;
+      const width = g.measureText(name).width + size * 1.1;
+      g.restore();
+      return width;
+    };
+
     const drawTags = (g: CanvasRenderingContext2D, alpha: number, camera: Camera, viewport: Rect): void => {
       for (const r of sorted()) {
         const b = r.body;
         if (r.out || !b) continue;
-        const down = gravityVector(b.gravity).y;
         const x = lerp(b.px, b.x, alpha) + r.fan;
-        // Off the top of its head (away from its gravity); a bunch's tags stack.
-        const head = lerp(b.py, b.y, alpha) + down * (b.h / 2 - AVATAR_SIZE);
-        const y = head - down * (TAG_GAP + r.rank * TAG_STEP);
+        // Off the top of its head (away from its gravity; see layTags).
+        // After a flip it fades out on one side and back in on the other.
+        const side = Math.sign(r.tagSide) || 1;
+        const y = lerp(b.py, b.y, alpha) + r.lift + side * r.tagReach;
         const at = worldToStage(camera, viewport, { x, y });
-        ctx.hud.nameTag(g, r.player, at.x, at.y, { scale: TAG_SCALE });
+        const fade = Math.min(1, Math.abs(r.tagSide));
+        if (fade > 0.05) ctx.hud.nameTag(g, r.player, at.x, at.y, { scale: TAG_SCALE, alpha: fade });
+        if (r.tagWidth === TAG_WIDTH_GUESS) r.tagWidth = measureTag(g, r.player.name);
       }
     };
 

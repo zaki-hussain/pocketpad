@@ -140,6 +140,18 @@ describe('Flip Run', () => {
     expect(status(t, 'p1').score).toBe(10);
   });
 
+  it('banners only the closing outs of a big race', async () => {
+    const t = start({ players: 6 });
+    // Half on the ceiling, half on the floor, none flipping again.
+    t.run(300);
+    for (const id of ['p4', 'p5', 'p6']) flip(t, id);
+    await t.runUntil(() => ids(6).some((id) => isOut(t, id)), 90_000);
+    const outs = ids(6).filter((id) => isOut(t, id)).length;
+    if (6 - outs > 3) expect(t.hud.banners.filter((b) => b.endsWith('is out'))).toEqual([]);
+    await t.runUntil(() => ids(6).filter((id) => isOut(t, id)).length >= 3, 90_000);
+    await t.runUntil(() => t.hud.banners.some((b) => b.endsWith('is out') || b.endsWith('wins')), 90_000);
+  });
+
   it('replays the same course from the same seed', () => {
     const a = start({ resume: saved(1, { p1: 0, p2: 0 }) });
     const b = start({ resume: saved(1, { p1: 0, p2: 0 }) });
