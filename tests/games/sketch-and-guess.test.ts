@@ -414,6 +414,7 @@ describe('Sketch & Guess: guessing', () => {
     const missed = ids(3).filter((id) => message(t, id).status.title === 'Missed');
     expect(missed).toHaveLength(2);
     for (const id of missed) expect(sentTo(t, id)).not.toContain(word);
+    expect(t.frame).toContain('Nobody got it');
   });
 
   it('lets the artist finish early and keep the word in view', () => {
