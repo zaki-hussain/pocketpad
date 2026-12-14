@@ -524,29 +524,28 @@ export function drawCard(g: G, width: number, height: number, t: ThemeTokens): v
   g.lineTo(W / 2 + 12, H);
   g.stroke();
   // A wall on each side, the right one already chipped.
-  drawBlock(g, t, { side: 1, x: W * 0.3, y: H - 84, layers: 3, hitAt: -Infinity }, 0);
-  drawBlock(g, t, { side: 2, x: W * 0.62, y: H - 84, layers: 2, hitAt: -Infinity }, 0);
+  drawBlock(g, t, { side: 1, x: W * 0.37 - 30, y: H - 76, layers: 3, hitAt: -Infinity }, 0);
+  drawBlock(g, t, { side: 2, x: W * 0.6 - 30, y: H - 76, layers: 2, hitAt: -Infinity }, 0);
   const red = playerColor('cherry');
   const blue = playerColor('sky');
   // A lob from the left over both walls, coming down on the right.
-  const from = { x: W * 0.24, y: H - 74 };
-  const to = { x: W * 0.78, y: H - 36 };
-  const arcAt = (s: number) => ({ x: from.x + (to.x - from.x) * s, y: from.y + (to.y - from.y) * s - 4 * 70 * s * (1 - s) });
+  const from = { x: W * 0.28, y: H - 118 };
+  const to = { x: W * 0.74, y: H - 30 };
+  const arcAt = (s: number) => ({ x: from.x + (to.x - from.x) * s, y: from.y + (to.y - from.y) * s - 4 * 80 * s * (1 - s) });
+  drawTeamRing(g, t, W * 0.24, H - 24, 1);
+  drawTeamRing(g, t, W * 0.76, H - 24, 2);
   drawLanding(g, t, { x: to.x, y: to.y, h: 0, block: null }, red, 0.9, 0, 0);
   g.fillStyle = red.base;
-  for (let i = 1; i < 14; i++) {
-    if (i === 9) continue;
-    const p = arcAt(i / 14);
+  for (let i = 1; i < 16; i++) {
+    if (i === 10) continue;
+    const p = arcAt(i / 16);
     g.beginPath();
-    g.arc(p.x, p.y, 4, 0, TAU);
+    g.arc(p.x, p.y, 5, 0, TAU);
     g.fill();
   }
-  drawTeamRing(g, t, W * 0.22, H - 26, 1);
-  drawTeamRing(g, t, W * 0.8, H - 26, 2);
-  drawAvatar(g, { color: 'cherry', body: 'bean', face: 'cheeky', extra: 'cap' }, W * 0.22, H - 64, 84, { expression: 'happy' });
-  drawAvatar(g, { color: 'sky', body: 'round', face: 'wide', extra: 'none' }, W * 0.8, H - 64, 84, { expression: 'hit', flip: true });
-  const ball = arcAt(9 / 14);
-  drawBall(g, t, ball.x, ball.y, 0, red, 15);
-  drawBall(g, t, W * 0.8 - 52, H - 70, 0, blue, 10);
+  drawAvatar(g, { color: 'cherry', body: 'bean', face: 'cheeky', extra: 'cap' }, W * 0.24, H - 74, 116, { expression: 'happy' });
+  drawAvatar(g, { color: 'sky', body: 'round', face: 'wide', extra: 'none' }, W * 0.76, H - 74, 116, { expression: 'hit', flip: true });
+  const ball = arcAt(10 / 16);
+  drawBall(g, t, ball.x, ball.y, 0, red, 17);
   g.restore();
 }

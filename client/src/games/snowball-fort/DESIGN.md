@@ -30,7 +30,7 @@ Two sides, two snow forts, a frozen creek between them. Lob snowballs over the w
 - Each player: their avatar in their own colour, a ring under the feet in their side's colour, hearts beneath, name tag on top.
 - **Where a held throw will land:** while Throw is held, a dotted arc in the thrower's colour runs to a ring on the ground. It shows the real landing: if a wall is in the way, the ring sits on that block. It grows with the wind-up and shimmers at full reach. After the throw the ring stays until the snowball lands, so the target can dodge.
 - Snowballs are drawn raised by their height, with a shadow on the ground; splats fade on the snow.
-- Score strip: Left players first, then Right, each with hearts, dimmed when out. Round clock top right. Banners: "Sam is out", "Thaw", "Left wins", "Draw".
+- Score strip: Left players first, then Right, each with hearts (faces only above 6 players, so the strip stays one row), dimmed when out. Round clock top right. Banners: "Sam is out", "Thaw", "Left wins", "Draw".
 
 ## Results
 
@@ -46,7 +46,7 @@ Four, each mirrored so both sides match, one per round in a shuffled order: **Lo
 
 ## Tuning (starting values)
 
-- Field 1680×820 px below the strip, creek 24 px; blocks 60 px, three layers of 26 px.
+- Field 1590×780 px below the strip, creek 30 px; blocks 60 px, three layers of 26 px.
 - Walk 270 px/s; player radius 28, standing height 60.
 - Wind-up 1.3 s to full; reach 120 → 1000 px (a tap reaches someone right across the creek); reload 0.6 s.
 - Flight 0.40 → 0.85 s; the arc rises 0.3 × reach above the line from an 80 px hand (walls are 78 px); snowball radius 12, splat radius 30.

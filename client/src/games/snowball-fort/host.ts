@@ -66,6 +66,8 @@ export const THAW_EVERY_S = 4;
 /** Both sides still standing now: the larger share of hearts left wins. */
 export const ROUND_LIMIT_S = 90;
 const BREAK_MS = 2600;
+/** The most players whose hearts fit on one row of the score strip. */
+const STRIP_HEARTS = 6;
 const AVATAR = 64;
 /** How far above the feet an avatar's middle is drawn. */
 const STAND = 26;
@@ -183,12 +185,18 @@ export default defineGame<Saved>({
             : { type: 'status', id: 'state', title: 'Draw', pips: winsMeter(seat) },
     });
 
-    /** The strip: Left's players, then Right's, each with their hearts. */
+    /**
+     * The strip: Left's players, then Right's, each with their hearts. With
+     * more than STRIP_HEARTS players the hearts would wrap the strip onto a
+     * second row, over the pennants and the field, so it shows faces only;
+     * the hearts are still under everyone on the field.
+     */
     const showScores = (): void => {
+      const withHearts = seats.size <= STRIP_HEARTS;
       ctx.hud.scores(
         [...onSide(1), ...onSide(2)].map((s) => ({
           playerId: s.player.id,
-          hearts: hearts(s),
+          hearts: withHearts ? hearts(s) : undefined,
           out: !!s.guy?.out,
         })),
       );

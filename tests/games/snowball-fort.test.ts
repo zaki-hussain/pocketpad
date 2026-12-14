@@ -533,6 +533,10 @@ describe('Snowball Fort', () => {
       if (side === 1) expect(p.x).toBeLessThan(FIELD.x + 2 * BLOCK);
       else expect(p.x).toBeGreaterThan(FIELD.x + FIELD.w - 2 * BLOCK);
     }
+    // Twelve players' hearts would wrap the strip onto a second row: faces only.
+    const strip = t.hud.scores.at(-1)!;
+    expect(strip).toHaveLength(12);
+    expect(strip.every((s) => s.hearts === undefined)).toBe(true);
   });
 
   it('throws on a hold and release, and a tap throws too', () => {
