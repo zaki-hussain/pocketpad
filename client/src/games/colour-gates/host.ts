@@ -143,6 +143,10 @@ export default defineGame<Saved>({
     let stage: Stage = 'playing';
     let tense = false;
 
+    function crewBodies(run: Run): Body[] {
+      return run.copy.members.map((m) => (m.gone ? undefined : getBody(run.copy.world, m.id))).filter((b): b is Body => !!b);
+    }
+
     const layout = layoutFor(crews.length);
     const runs: Run[] = crews.map((crew, index) => {
       const levelIndex = Math.min(resume?.levels[index] ?? 0, total - 1);
@@ -178,8 +182,6 @@ export default defineGame<Saved>({
     }
 
     const runOf = (id: PlayerId): Run | undefined => runs.find((r) => r.copy.members.some((m) => m.id === id));
-    const crewBodies = (run: Run): Body[] =>
-      run.copy.members.map((m) => (m.gone ? undefined : getBody(run.copy.world, m.id))).filter((b): b is Body => !!b);
     const playerIn = (m: Member): Player | undefined => (m.gone ? undefined : ctx.player(m.id));
     const paintSlot = (copy: Copy, slot: number): Paint => {
       const m = memberInSlot(copy, slot);
