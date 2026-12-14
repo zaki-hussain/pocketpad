@@ -147,7 +147,7 @@ export function drawWins(g: G, t: ThemeTokens, team: Team, wins: number, total: 
     const x = cx - width / 2 + i * gap;
     g.beginPath();
     g.arc(x, y, r, 0, TAU);
-    g.fillStyle = i < wins ? teamColor(t, team) : t['world-wall-edge'];
+    g.fillStyle = i < wins ? teamColor(t, team) : t['world-ground'];
     g.fill();
     g.lineWidth = t['outline-width'];
     g.strokeStyle = t.outline;
