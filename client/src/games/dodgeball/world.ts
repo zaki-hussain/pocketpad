@@ -61,6 +61,8 @@ export const STANCE_MS = EARLY_TAP_MS;
  * to one step early, so the early side gets one step back. Never less generous.
  */
 export const JUDGE_SLACK_MS = STEP_MS;
+/** Rounding room for the clock's sums, always in the player's favour. */
+const EPS = 1e-6;
 /** The phone locks Catch for CATCH_LOCK_MS after a press; the host only refuses presses closer than CATCH_GAP_MS, so lag jitter never eats a fair press. */
 export const CATCH_LOCK_MS = 1000;
 export const CATCH_GAP_MS = 850;
@@ -457,7 +459,7 @@ export class World {
       const d = ball.stuckOn;
       ball.x = d.x + ball.ox;
       ball.y = d.y + ball.oy;
-      if (now - ball.stuckAt > lateMs(ball.charge)) this.landHit(ball, d, now);
+      if (now - ball.stuckAt > lateMs(ball.charge) + EPS) this.landHit(ball, d, now);
     }
 
     // Walk over a loose ball on your side to pick it up.
@@ -476,7 +478,7 @@ export class World {
 
     // A press that waited its whole stance for a ball is a miss.
     for (const d of this.dodgers.values()) {
-      if (!d.pressOpen || now - d.pressAt <= STANCE_MS + JUDGE_SLACK_MS) continue;
+      if (!d.pressOpen || now - d.pressAt <= STANCE_MS + JUDGE_SLACK_MS + EPS) continue;
       d.pressOpen = false;
       if (d.status !== 'in') continue;
       this.bursts.push({ kind: 'miss', x: d.x, y: d.y, at: now, team: d.team });
@@ -577,7 +579,7 @@ export class World {
   }
 
   private touch(ball: Ball, d: Dodger, now: number): void {
-    if (d.pressOpen && now - d.pressAt <= earlyMs(ball.charge) + JUDGE_SLACK_MS) {
+    if (d.pressOpen && now - d.pressAt <= earlyMs(ball.charge) + JUDGE_SLACK_MS + EPS) {
       d.pressOpen = false;
       this.catchBall(ball, d, now);
       return;
@@ -612,10 +614,11 @@ export class World {
   }
 
   private landHit(ball: Ball, d: Dodger, now: number): void {
+    const thrower = ball.thrower && this.dodgers.has(ball.thrower.id) ? ball.thrower : null;
     const len = Math.hypot(ball.ox, ball.oy) || 1;
     this.goDead(ball, (ball.ox / len) * REBOUND_SPEED, (ball.oy / len) * REBOUND_SPEED);
     this.events.sound('hit', d);
-    this.knockOut(d, ball.thrower && this.dodgers.has(ball.thrower.id) ? ball.thrower : null, 'hit', now);
+    this.knockOut(d, thrower, 'hit', now);
   }
 
   private knockOut(d: Dodger, by: Dodger | null, how: OutHow, now: number): void {
