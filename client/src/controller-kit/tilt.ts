@@ -335,7 +335,12 @@ function wheel(): Indicator {
       'ppk-tilt__wheel',
     ),
   );
-  const el = h('div', { class: 'ppk-tilt__dial' }, svg('<path class="ppk-tilt__pointer" d="M-6.5 -50H6.5L0 -43Z"/>', 'ppk-tilt__frame'), turn);
+  const el = h(
+    'div',
+    { class: 'ppk-tilt__dial' },
+    svg('<path class="ppk-tilt__pointer" d="M-6.5 -50H6.5L0 -43Z"/>', 'ppk-tilt__frame'),
+    h('div', { class: 'ppk-tilt__lip' }, turn),
+  );
   return {
     el,
     show(x) {
@@ -367,6 +372,19 @@ function bubble(): Indicator {
       settle(el, () => (ball.style.transform = 'translate(0%, 0%)'));
     },
   };
+}
+
+/**
+ * A joystick, drawn like the shared icons (24 grid, round 2.4 strokes). The
+ * icon set has none yet; the host library draws the same one for its cards.
+ */
+function stickGlyph(): SVGSVGElement {
+  const holder = document.createElement('div');
+  holder.innerHTML =
+    '<svg class="pp-icon" data-glyph="stick" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" ' +
+    'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+    '<path d="M5 19.6h14M12 19.6v-9"/><circle cx="12" cy="7" r="3.8" fill="currentColor" stroke="none"/></svg>';
+  return holder.firstElementChild as SVGSVGElement;
 }
 
 /** A small round button in a corner of the zone. */
@@ -471,7 +489,7 @@ export const tiltPart: PartFactory<TiltPart> = (initial, ctx: PartContext): Part
       face = to;
       switchButton.dataset.to = to;
       switchButton.setAttribute('aria-label', to === 'tilt' ? 'Tilt' : 'Stick');
-      switchButton.replaceChildren(to === 'tilt' ? icon('phone') : h('span', { class: 'ppk-tilt__mini', 'aria-hidden': 'true' }, h('i')));
+      switchButton.replaceChildren(to === 'tilt' ? icon('phone') : stickGlyph());
     }
   };
 
