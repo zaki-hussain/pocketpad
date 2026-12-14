@@ -26,6 +26,7 @@ import {
   LINE_DIST,
   MUD_DROP,
   PANEL_Y,
+  PIT_DEPTH,
   PIT_HALF,
   drawBeatTrack,
   drawDrum,
@@ -61,6 +62,8 @@ export interface Saved {
 export const BREAK_MS = 3000;
 /** The phones' beat is sent again when it has drifted this far from the TV's. */
 export const DRIFT_MS = 40;
+/** At GO and after a pause, when it is this far out. */
+const SETTLE_MS = 4;
 /** How far past the line the winners heave the rope at the end of a round. */
 const HEAVE_TO = 1.18;
 
@@ -160,6 +163,8 @@ export default defineGame<Saved>({
     let beats = 0;
     /** Server time minus game time when the phones' beat was last sent. */
     let beatOffset = 0;
+    /** Check the phones' beat against the TV's at the next step: after GO and after a pause. */
+    let beatCheck = false;
     let driftCheckAt = 0;
     let winner: Team | 0 = 0;
     let endedAt = 0;
@@ -243,6 +248,7 @@ export default defineGame<Saved>({
       lastBeatAt = -1e9;
       beats = 0;
       driftCheckAt = roundStart + 1000;
+      beatCheck = true;
       blobs = [];
       for (const view of views.values()) {
         view.mood = 'idle';
@@ -407,8 +413,9 @@ export default defineGame<Saved>({
           rope.breakRuns();
           return;
         }
-        // Phones count beats on the server clock, which ran on: line them up again.
-        resendBeat();
+        // Phones count beats on the server clock, which ran on: line them up again at the
+        // first step, once the game clock is moving (the loop's first frame only finds its feet).
+        beatCheck = true;
       },
 
       update(dt) {
@@ -416,16 +423,18 @@ export default defineGame<Saved>({
         const now = ctx.time.now();
 
         if (stage === 'pulling') {
-          while (now >= nextBeatAt) {
+          // A hair of slack: sixty steps a second do not add up to whole milliseconds exactly.
+          while (now + 0.5 >= nextBeatAt) {
             lastBeatAt = nextBeatAt;
             nextBeatAt += rope.periodMs;
             ctx.audio.sfx('kick', { gain: beats % 4 === 0 ? 1 : 0.72 });
             beats += 1;
           }
-          if (now >= driftCheckAt) {
-            driftCheckAt = now + 1000;
+          if (beatCheck || now >= driftCheckAt) {
             const offset = ctx.time.beat(rope.periodMs, 0).at - now;
-            if (Math.abs(offset - beatOffset) > DRIFT_MS) resendBeat();
+            if (Math.abs(offset - beatOffset) > (beatCheck ? SETTLE_MS : DRIFT_MS)) resendBeat();
+            beatCheck = false;
+            driftCheckAt = now + 1000;
           }
           const crossed = rope.step(dt);
           // Tell each phone how it is pulling, when that changes.
@@ -527,7 +536,11 @@ export default defineGame<Saved>({
             shadow: depth > 2 ? undefined : t[TEAM_TOKEN[puller.team]],
           });
           poses.set(view.player.id, { x, y, side });
-          drawHands(g, t, x - side * S * 0.36, RY, view.player.color.base, view.player.color.dark, S);
+        }
+        // Hands on the rope over everyone, so a crowded team still shows every grip.
+        for (const view of drawn) {
+          const pose = poses.get(view.player.id);
+          if (pose) drawHands(g, t, pose.x - pose.side * S * 0.36, RY, view.player.color.base, view.player.color.dark, S);
         }
 
         // The mud closes over anyone dragged in; then the marker and the splashes.
@@ -561,7 +574,9 @@ export default defineGame<Saved>({
           teamOf(team).forEach((puller, rank) => {
             const view = views.get(puller.id);
             if (!view) return;
-            ctx.hud.nameTag(g, view.player, view.x, GROUND_Y + 52 + (rank % rows) * 46, { scale });
+            // Someone in the mud has their tag below the pit, clear of their face.
+            const depth = sunk(view.x) * (PIT_DEPTH + 10);
+            ctx.hud.nameTag(g, view.player, view.x, GROUND_Y + 52 + (rank % rows) * 46 + depth, { scale });
           });
         }
       },

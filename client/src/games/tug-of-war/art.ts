@@ -457,7 +457,7 @@ export function drawCard(g: CanvasRenderingContext2D, width: number, height: num
     drawHands(g, t, xOf(p) - p.side * size * 0.36, ropeY, ramp.base, ramp.dark, size);
   }
   drawMarker(g, t, cx + shift, ropeY, 0.4);
-  const beatY = GROUND_Y - 300;
+  const beatY = GROUND_Y - 214;
   drawBeatTrack(g, t, cx, beatY, 400, 600, true);
   drawDrum(g, t, cx, beatY, DRUM_R, 0.55);
   g.restore();
