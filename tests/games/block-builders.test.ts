@@ -482,6 +482,22 @@ describe('Block Builders', () => {
     expect(kindButtons(t, brick)[0]!.pips!.filled).toBe(4);
   });
 
+  it('a crew whose members all leave drops out of the race; the rest play on', async () => {
+    const t = start({ players: 6 });
+    const [one, two] = crewsOf(t) as [string[], string[]];
+    expect([one.length, two.length]).toEqual([3, 3]);
+    for (const id of two) t.link.remove(id);
+    t.run(200);
+    expect(t.session.state).not.toBe('ended');
+    await playLevel(t, [one], 0);
+    await t.runUntil(() => status(t, one[0]!).title === 'Cleared', 3000);
+    expect(t.saved()!.crews.map((c) => c.ids.length)).toEqual([3, 0]);
+    await t.runUntil(() => t.session.state === 'ended', GAME_MS);
+    const outcome = t.ended[0]!;
+    if (outcome.type !== 'finished') throw new Error(outcome.type);
+    expect(outcome.result.placements.map((g) => [...g].sort())).toEqual([[...one].sort()]);
+  }, 120_000);
+
   it('ends after eight minutes, ranking by levels cleared', async () => {
     const t = start({ players: 2 });
     await t.runUntil(() => t.session.state === 'ended', GAME_MS + 5000);

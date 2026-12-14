@@ -381,48 +381,61 @@ export function drawBoard(g: G, t: ThemeTokens, area: Rect, rows: readonly Board
 // ---------------------------------------------------------------------------
 
 export function drawCard(g: G, width: number, height: number, t: ThemeTokens): void {
-  const k = height / 360;
+  // Five rows of tiles fill the height; the strip is as many columns wide as fit.
+  const tile = Math.min(height / 5, width / 16);
+  const cols = Math.floor(width / tile);
+  const rows = height / tile;
+  const line = Math.max(2, t['outline-width'] * 2 * (tile / 64));
   g.save();
-  g.scale(k, k);
-  const W = width / k;
-  const tile = 48;
   g.fillStyle = t['world-ground'];
-  g.fillRect(0, 0, W, 360);
-  // The banks and the door's pillar.
-  g.fillStyle = t['world-wall'];
-  g.fillRect(0, 216, tile * 3, 144);
-  g.fillRect(W - tile * 2.5, 120, tile * 2.5, 240);
-  g.strokeStyle = t['world-wall-edge'];
-  g.lineWidth = t['outline-width'] * 2;
-  g.strokeRect(-10, 216, tile * 3 + 10, 160);
-  g.strokeRect(W - tile * 2.5, 120, tile * 2.5 + 10, 260);
-  drawMarker(g, t, 'exit', W - tile * 1.25, 120 - tile * 0.75, tile * 1.5, { on: true });
-  // A staircase of blocks across the gap.
-  const red = playerColor('cherry');
-  const blue = playerColor('sky');
-  const steps: [KindId, number, number, PlayerColor][] = [
-    ['plank', 3, 4, blue],
-    ['steps', 6, 4, red],
-    ['post', 7, 6, blue],
-    ['plank', 7, 2, red],
-  ];
-  g.save();
-  g.translate((W - 12 * tile) / 2, 24);
+  g.fillRect(0, 0, width, height);
+  // The start bank on the left, the door's pillar on the right.
+  const ground = (c0: number, c1: number, top: number): void => {
+    g.fillStyle = t['world-wall'];
+    g.fillRect(c0 * tile, top * tile, (c1 - c0) * tile, height - top * tile + 2);
+    g.strokeStyle = t['world-wall-edge'];
+    g.lineWidth = line;
+    g.strokeRect(c0 * tile, top * tile, (c1 - c0) * tile, height - top * tile + line);
+  };
+  ground(-1, 4, rows - 2);
+  ground(cols - 3, cols + 1, rows - 4);
+  const sill = (rows - 4) * tile;
+  drawMarker(g, t, 'exit', (cols - 1.5) * tile, sill - tile * 0.75, tile * 1.5, { on: true });
+  // A bridge of planks, then bricks and steps up to the door: everyone's colour in it.
   const cells = (kind: KindId, col: number, row: number): GridCell[] => KINDS[kind].cells.map(([dx, dy]) => ({ col: col + dx, row: row + dy }));
-  for (const [kind, col, row, c] of steps) drawBlock(g, t, { kind, cells: cells(kind, col, row) }, c, tile);
-  drawGhost(g, t, cells('brick', 10, 2), red, tile, 0);
+  const r = Math.round(rows) - 2;
+  const at: [KindId, number, number, PlayerColor][] = [
+    ['plank', 4, r - 1, playerColor('sky')],
+    ['plank', 7, r - 1, playerColor('cherry')],
+    ['steps', cols - 8, r - 1, playerColor('honey')],
+    ['brick', cols - 6, r - 1, playerColor('grape')],
+    ['brick', cols - 6, r - 2, playerColor('grape')],
+    ['post', cols - 5, r - 1, playerColor('sky')],
+    ['brick', cols - 4, r - 1, playerColor('cherry')],
+    ['brick', cols - 4, r - 2, playerColor('cherry')],
+    ['brick', cols - 4, r - 3, playerColor('honey')],
+  ];
+  const dy = (rows - Math.round(rows)) * tile;
+  g.save();
+  g.translate(0, dy);
+  for (const [kind, col, row, c] of at) drawBlock(g, t, { kind, cells: cells(kind, col, row) }, c, tile);
+  drawGhost(g, t, cells('plank', 10, r - 1), playerColor('cherry'), tile, 0);
   g.restore();
-  // The water, rising.
-  g.globalAlpha = 0.5;
+  // The water, rising under it all.
+  const water = height - tile * 0.8;
+  g.globalAlpha = 0.45;
   g.fillStyle = t['world-void'];
-  g.fillRect(0, 292, W, 70);
+  g.fillRect(0, water, width, height - water);
   g.globalAlpha = 1;
   g.strokeStyle = t['world-item'];
-  g.lineWidth = 4;
+  g.lineWidth = line;
   g.beginPath();
-  for (let x = 0; x <= W; x += 8) g.lineTo(x, 292 + 4 * Math.sin(x / 22));
+  for (let x = 0; x <= width; x += 6) g.lineTo(x, water + (tile / 14) * Math.sin(x / (tile * 0.4)));
   g.stroke();
-  drawAvatar(g, { color: 'cherry', body: 'bean', face: 'cheeky', extra: 'cap' }, W / 2 + tile * 2.2, 92, 74, { expression: 'happy' });
-  drawAvatar(g, { color: 'sky', body: 'round', face: 'wide', extra: 'none' }, W / 2 - tile * 1.8, 166, 74, { expression: 'idle' });
+  const size = tile * 1.35;
+  const standOn = (row: number): number => dy + row * tile - size / 2 + size * 0.04;
+  drawAvatar(g, { color: 'cherry', body: 'bean', face: 'cheeky', extra: 'cap' }, 9.5 * tile, standOn(r - 1), size, { expression: 'happy', flip: false });
+  drawAvatar(g, { color: 'sky', body: 'round', face: 'wide', extra: 'none' }, 2 * tile, standOn(r), size, { expression: 'idle' });
+  drawAvatar(g, { color: 'honey', body: 'drop', face: 'beam', extra: 'none' }, (cols - 7.5) * tile, standOn(r - 2), size, { expression: 'happy' });
   g.restore();
 }

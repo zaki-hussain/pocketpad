@@ -14,7 +14,7 @@ import { defineGame } from '../../sdk/game.ts';
 import { STEP_MS, worldToStage } from '../../sdk/helpers.ts';
 import type { Rect } from '../../sdk/helpers.ts';
 import type { Player } from '../../sdk/types.ts';
-import { PLAY_AREA, createCamera, drawScene, formTeams, getBody, splitViews, viewOf } from '../_platform-kit/index.ts';
+import { AVATAR_MIN_PX, AVATAR_SCALE, PLAY_AREA, TAG_MIN_SCALE, createCamera, drawScene, formTeams, getBody, splitViews, viewOf } from '../_platform-kit/index.ts';
 import type { Backdrop, CameraState, View } from '../_platform-kit/index.ts';
 import { chipHeight, drawBadge, drawBlock, drawBoard, drawBubble, drawDoor, drawGhost, drawHeld, drawNoRoom, drawSill, drawWord } from './art.ts';
 import type { BoardRow } from './art.ts';
@@ -378,26 +378,41 @@ export default defineGame<Saved>({
             return undefined;
           },
         },
+        // Drawn below, stacked with what each player carries.
+        tags: false,
       });
 
-      // What each player carries, beside them on the side away from where they face.
+      // Over each head: what the player carries (a chip per kind), and their name tag above that.
+      // Stage coordinates, so both stay readable in the smallest split.
       const zoom = view.camera.zoom;
       const chipH = chipHeight(zoom);
+      const chipW = chipH * 1.75;
+      const tagScale = Math.min(0.8, Math.max(TAG_MIN_SCALE, 0.8 * zoom));
+      g.save();
+      g.beginPath();
+      g.rect(view.viewport.x, view.viewport.y, view.viewport.w, view.viewport.h);
+      g.clip();
       for (const m of copy.members) {
         const body = getBody(world, m.id);
         const p = ctx.player(m.id);
-        if (!body || !p || !body.active || !m.awake) continue;
-        const shown = m.hands.length > 0 ? m.hands : [];
-        if (shown.length === 0) continue;
+        if (!body || !p || !body.active) continue;
         const x = body.px + (body.x - body.px) * alpha;
         const y = body.py + (body.y - body.py) * alpha;
         const feet = worldToStage(view.camera, view.viewport, { x, y: y + body.h / 2 });
-        const avatarPx = Math.max(56, body.h * 1.3 * zoom);
-        const cx = feet.x - body.facing * (avatarPx / 2 + chipH * 0.8);
-        shown.forEach((h, i) => {
-          drawHeld(g, t, h.kind, h.left, p.color, cx, feet.y - avatarPx * 0.45 - i * (chipH + 4), chipH);
-        });
+        const avatarPx = Math.max(Math.max(body.w, body.h) * AVATAR_SCALE * zoom, AVATAR_MIN_PX);
+        let top = feet.y - avatarPx;
+        const shown = m.awake ? m.hands : [];
+        if (shown.length > 0) {
+          const cy = top - 4 - chipH / 2;
+          shown.forEach((h, i) => {
+            const cx = feet.x + (i - (shown.length - 1) / 2) * (chipW + 4);
+            drawHeld(g, t, h.kind, h.left, p.color, cx, cy, chipH);
+          });
+          top -= chipH + 6;
+        }
+        ctx.hud.nameTag(g, p, feet.x, top - 22 * tagScale, { scale: tagScale });
       }
+      g.restore();
 
       const live = voters(copy, now).length;
       drawBadge(
@@ -478,8 +493,15 @@ export default defineGame<Saved>({
         g.fillStyle = t['world-bg'];
         g.fillRect(0, 0, ctx.stage.width, ctx.stage.height);
         copies.forEach((copy, i) => {
-          if (copy.phase === 'gone') return;
           drawCopy(g, copy, cams[i]!, alpha);
+          if (copy.phase !== 'gone') return;
+          // Everyone in this crew left: out of the race, dimmed.
+          const vp = cams[i]!.viewport;
+          g.save();
+          g.globalAlpha = 0.65;
+          g.fillStyle = t['world-bg'];
+          g.fillRect(vp.x, vp.y, vp.w, vp.h);
+          g.restore();
         });
         if (boardRect) drawBoard(g, t, boardRect, boardRows(), LEVELS.length);
       },
