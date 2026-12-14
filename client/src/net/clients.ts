@@ -95,9 +95,49 @@ export interface StorageLike {
   removeItem(key: string): void;
 }
 
+/** What `storageSlot` reads from the page. */
+interface SlotPage {
+  location?: { search?: string };
+  name?: string;
+}
+
+/** A frame can carry its slot in `window.name`, which survives the router rewriting the address. */
+export const SLOT_NAME_PREFIX = 'pocketpad-slot:';
+
+/**
+ * The page's storage slot, or null (every normal page). A page opened with
+ * `?slot=3`, or in a frame named `pocketpad-slot:3`, keeps its saved sessions
+ * apart from other pages on the same origin. The dev wall (client/wall.html)
+ * uses it so each simulated phone frame is its own player across reloads.
+ */
+export function storageSlot(page: SlotPage = globalThis as SlotPage): string | null {
+  let raw: string | null = null;
+  try {
+    raw = new URLSearchParams(page.location?.search ?? '').get('slot');
+    if (raw === null && typeof page.name === 'string' && page.name.startsWith(SLOT_NAME_PREFIX)) {
+      raw = page.name.slice(SLOT_NAME_PREFIX.length);
+    }
+  } catch {
+    return null;
+  }
+  return raw !== null && /^[A-Za-z0-9_-]{1,24}$/.test(raw) ? raw : null;
+}
+
+/** The same storage with every key kept under `slot`. */
+export function slotStorage(storage: StorageLike, slot: string): StorageLike {
+  const keyOf = (key: string): string => `${key}@${slot}`;
+  return {
+    getItem: (key) => storage.getItem(keyOf(key)),
+    setItem: (key, value) => storage.setItem(keyOf(key), value),
+    removeItem: (key) => storage.removeItem(keyOf(key)),
+  };
+}
+
 function defaultStorage(): StorageLike | null {
   try {
-    return (globalThis as { localStorage?: StorageLike }).localStorage ?? null;
+    const storage = (globalThis as { localStorage?: StorageLike }).localStorage ?? null;
+    const slot = storage ? storageSlot() : null;
+    return storage && slot !== null ? slotStorage(storage, slot) : storage;
   } catch {
     return null; // blocked by the browser's privacy settings
   }
