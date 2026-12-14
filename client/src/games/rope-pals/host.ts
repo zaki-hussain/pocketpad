@@ -306,7 +306,6 @@ export default defineGame<Saved>({
         else if (crew.upAt !== null) ctx.controller.set(seat.player, upScreen(phone(seat), solo ? null : crew.place || null, solo ? starsFor(crew.upAt, LEVELS[levelIndex]!.par) : null));
         else ctx.controller.set(seat.player, climbScreen(phone(seat)));
       }
-      showScores();
     };
 
     /** GO: the level clock starts (or carries on after a refresh). */

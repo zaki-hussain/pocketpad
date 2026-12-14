@@ -87,17 +87,28 @@ export function drawFist(g: G, x: number, y: number, color: PlayerColor, px: num
 /** Cracks over a brittle peg; `crack` 0..1 is how close it is to dropping (it shakes more). */
 export function drawCracks(g: G, t: ThemeTokens, x: number, y: number, size: number, crack: number, now: number): void {
   const shake = crack > 0 ? Math.sin(now / 35) * crack * size * 0.08 : 0;
+  // Short zig-zags across the peg's ring (radius about 0.28 of its size), never
+  // through its middle: more of them as it weakens.
+  const ring = size * 0.28;
+  const angles = [-2.2, 0.35, 2.6, -0.9];
+  const count = 2 + Math.min(2, Math.floor(crack * 3));
   g.save();
   g.translate(x + shake, y);
   g.strokeStyle = t.outline;
   g.lineWidth = Math.max(2.5, size * 0.07);
   g.lineCap = 'round';
+  g.lineJoin = 'round';
   g.beginPath();
-  g.moveTo(-size * 0.3, -size * 0.25);
-  g.lineTo(-size * 0.05, 0);
-  g.lineTo(-size * 0.2, size * 0.22);
-  g.moveTo(size * 0.28, -size * 0.18);
-  g.lineTo(size * 0.06, size * 0.05);
+  for (const a of angles.slice(0, count)) {
+    const ux = Math.cos(a);
+    const uy = Math.sin(a);
+    // A kink sideways halfway along, so it reads as a crack.
+    const kx = -uy * size * 0.06;
+    const ky = ux * size * 0.06;
+    g.moveTo(ux * (ring - size * 0.12), uy * (ring - size * 0.12));
+    g.lineTo(ux * ring + kx, uy * ring + ky);
+    g.lineTo(ux * (ring + size * 0.13), uy * (ring + size * 0.13));
+  }
   g.stroke();
   g.restore();
 }
@@ -390,42 +401,49 @@ export function drawCard(g: G, width: number, height: number, t: ThemeTokens): v
   g.save();
   g.scale(k, k);
   const W = width / k;
-  const tile = 80;
+  const tile = 120;
   // Far hills.
   g.fillStyle = t['world-ground-2'];
   g.beginPath();
-  g.moveTo(0, 520);
-  g.quadraticCurveTo(W * 0.25, 380, W * 0.5, 500);
-  g.quadraticCurveTo(W * 0.75, 400, W, 470);
+  g.moveTo(0, 470);
+  g.quadraticCurveTo(W * 0.25, 330, W * 0.5, 450);
+  g.quadraticCurveTo(W * 0.75, 350, W, 420);
   g.lineTo(W, 640);
   g.lineTo(0, 640);
   g.fill();
-  // A slick tower on the right, a rock floor, a plank.
-  for (let row = 2; row < 8; row++) drawSlick(g, t, { x: W - tile * 2.2, y: row * tile, w: tile, h: tile });
-  for (let row = 2; row < 8; row++) drawSlick(g, t, { x: W - tile * 1.2, y: row * tile, w: tile * 1.2, h: tile });
+  // A slick tower on the right, a rock floor, a plank beside the tower.
+  for (let row = 0; row < 6; row++) drawSlick(g, t, { x: W - tile * 1.6, y: row * tile, w: tile * 1.6, h: tile });
   g.fillStyle = t['world-wall'];
-  g.fillRect(0, 560, W, 80);
+  g.fillRect(0, 572, W, 68);
   g.fillStyle = t['world-ground'];
-  g.fillRect(0, 548, W, 16);
+  g.fillRect(0, 556, W, 20);
+  const plank = { x: W - tile * 4.4, y: 372, w: tile * 2.8 };
+  g.beginPath();
+  g.roundRect(plank.x, plank.y, plank.w, 26, 13);
   g.fillStyle = t['world-line'];
-  g.beginPath();
-  g.roundRect(W - tile * 4.2, 2 * tile - 14, tile * 2.2, 16, 8);
   g.fill();
-  // The peg and the pals.
-  const peg = { x: W * 0.3, y: 170 };
-  const anchor = { x: peg.x, y: peg.y + 62 };
-  const swing = { x: W * 0.62, y: 300 };
-  drawRope(g, t, anchor, swing, 330, false, 0, 1.4);
-  g.beginPath();
-  g.arc(peg.x, peg.y, 20, 0, TAU);
-  g.fillStyle = t['world-item'];
-  g.fill();
-  g.lineWidth = 5;
+  g.lineWidth = 6;
   g.strokeStyle = t.outline;
   g.stroke();
-  const red = playerColor('cherry');
-  drawAvatar(g, { color: 'cherry', body: 'bean', face: 'cheeky', extra: 'cap' }, anchor.x, anchor.y, 120, { expression: 'happy' });
-  drawFist(g, peg.x, peg.y, red, 1.6);
-  drawAvatar(g, { color: 'sky', body: 'round', face: 'wide', extra: 'none' }, swing.x, swing.y, 120, { expression: 'cheer', rotation: -0.35 });
+  // A chain of three: one hangs from the peg, one swings, one has landed.
+  const size = 250;
+  const peg = { x: W * 0.2, y: 70 };
+  const anchor = { x: peg.x, y: peg.y + size * 0.55 };
+  const swing = { x: W * 0.43, y: 380 };
+  const landed = { x: plank.x + plank.w * 0.45, y: plank.y - size * 0.42 };
+  drawRope(g, t, anchor, swing, 380, false, 0, 2.2);
+  drawRope(g, t, swing, landed, 520, false, 0, 2.2);
+  g.beginPath();
+  g.arc(peg.x, peg.y, 30, 0, TAU);
+  g.lineWidth = 16;
+  g.strokeStyle = t.outline;
+  g.stroke();
+  g.lineWidth = 8;
+  g.strokeStyle = t['world-line'];
+  g.stroke();
+  drawAvatar(g, { color: 'cherry', body: 'bean', face: 'cheeky', extra: 'cap' }, anchor.x, anchor.y, size, { expression: 'happy' });
+  drawFist(g, peg.x, peg.y, playerColor('cherry'), 2.4);
+  drawAvatar(g, { color: 'sky', body: 'round', face: 'wide', extra: 'none' }, swing.x, swing.y, size, { expression: 'cheer', rotation: -0.35 });
+  drawAvatar(g, { color: 'lime', body: 'drop', face: 'beam', extra: 'flower' }, landed.x, landed.y, size, { expression: 'happy' });
   g.restore();
 }
