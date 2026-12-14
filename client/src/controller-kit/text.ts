@@ -175,19 +175,28 @@ export const textInput: PartFactory<TextInputPart> = (initial, ctx) => {
     }
   };
 
-  field.addEventListener('input', () => {
-    // A pasted line break would end up as a space anyway; show it as one.
+  // Enter can come as a line break rather than a key: a phone keyboard partway
+  // through a word does that (Android). Either way it sends.
+  const isBreak = (inputType: string | undefined): boolean => inputType === 'insertLineBreak' || inputType === 'insertParagraph';
+  field.addEventListener('beforeinput', (event) => {
+    if (isBreak(event.inputType) && event.cancelable) {
+      event.preventDefault();
+      submit();
+      return;
+    }
+    // Typing past the limit: the field refuses it, and the count says why.
+    const full = field.value.length >= field.maxLength && field.selectionStart === field.selectionEnd;
+    if (full && event.inputType.startsWith('insert')) replay(left, 'is-bumped');
+  });
+  field.addEventListener('input', (event) => {
+    // A pasted line break becomes a space, as it would on the way out anyway.
     if (/[\r\n]/.test(field.value)) {
       const at = field.selectionStart;
       field.value = field.value.replace(/[\r\n]+/g, ' ');
       if (typeof at === 'number') field.setSelectionRange(at, at);
     }
     sync();
-  });
-  field.addEventListener('beforeinput', (event) => {
-    // Typing past the limit: the field refuses it, and the count says why.
-    const full = field.value.length >= field.maxLength && field.selectionStart === field.selectionEnd;
-    if (full && event.inputType.startsWith('insert')) replay(left, 'is-bumped');
+    if (isBreak((event as InputEvent).inputType)) submit();
   });
   field.addEventListener('keydown', (event) => {
     // Keys typed here belong to the field, not to shortcuts further up the page.

@@ -292,6 +292,22 @@ describe('text input', () => {
     expect(texts(h)).toEqual(['にほん']);
   });
 
+  it('sends when Enter comes as a line break rather than a key, as phone keyboards can', () => {
+    const h = start();
+    h.host(['s', form({ repeat: true }), 1]);
+    type(h, 'cat');
+    const early = new InputEvent('beforeinput', { inputType: 'insertLineBreak', bubbles: true, cancelable: true });
+    field(h).dispatchEvent(early);
+    expect(early.defaultPrevented).toBe(true);
+    expect(texts(h)).toEqual(['cat']);
+    // Too late to stop: the break went in, so it is taken out and the text sent.
+    const f = field(h);
+    f.value = 'dog\n';
+    f.dispatchEvent(new InputEvent('input', { inputType: 'insertLineBreak', bubbles: true }));
+    expect(texts(h)).toEqual(['cat', 'dog']);
+    expect(f.value).toBe('');
+  });
+
   it('keeps typed keys from shortcuts further up the page', () => {
     const h = start();
     h.host(['s', form(), 1]);
