@@ -256,6 +256,19 @@ describe('Boom Toss world: throwing', () => {
     expect(bomb.x).toBeGreaterThan(ARENA.x + 9 * TILE);
   });
 
+  it('never flies out over the edge: thrown at the edge, it drops at the thrower\'s feet', () => {
+    const { world, clock } = makeWorld();
+    const right = ARENA.x + ARENA.w;
+    const a = world.addBomber('a', right - 30, midY, 0);
+    const bomb = world.throw(a, CHARGE_MS, clock.now)!;
+    for (let ms = 0; ms < bomb.flightMs + 400; ms += STEP) {
+      expect(bomb.x).toBeLessThanOrEqual(right - 14 + 0.5);
+      clock.run(STEP);
+    }
+    expect(bomb.flying).toBe(false);
+    expect(Math.abs(bomb.x - a.x)).toBeLessThan(20);
+  });
+
   it('drops a bomb that comes down on a wall off the near side', () => {
     const layout = openArena();
     layout.cells[index(9, 6)] = WALL;

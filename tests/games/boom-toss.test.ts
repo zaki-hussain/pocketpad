@@ -319,6 +319,9 @@ describe('Boom Toss', () => {
       .filter((s): s is MessageScreen => s?.template === 'message' && s.status.title === 'Out');
     expect(outs.length).toBeGreaterThan(0);
     for (const s of outs) expect(s.status.text).toMatch(/^(by .+|Own bomb|Caught)$/);
+    // Only the last few knock-outs of a crowded round get a banner.
+    const called = t.hud.banners.filter((b) => b.endsWith(' is out'));
+    expect(called.length).toBeLessThanOrEqual(4);
   }, 120_000);
 
   it('shows powers held on the phone, with the same icons as the pickups', () => {

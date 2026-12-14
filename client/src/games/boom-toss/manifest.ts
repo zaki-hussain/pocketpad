@@ -13,7 +13,7 @@ export const manifest: GameManifest = {
   maxPlayers: 12,
   minutes: 5,
   parts: ['joystick', 'button', 'status'],
-  howTo: ['Hold Throw to lob further', 'Three hearts each', 'Best of three rounds'],
+  howTo: ['Hold Throw to lob further', 'Three hearts each', 'Win two rounds'],
   music: 'action',
   thumbnail: drawCard,
 };

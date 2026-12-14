@@ -323,19 +323,20 @@ export class World {
     bomber.aimFrom = -1;
     if (bomber.out || this.ready(bomber, now) < 1 || now - bomber.lastThrowAt < THROW_GAP_MS) return null;
     const distance = throwDistance(heldMs / CHARGE_MS);
-    const dx = Math.cos(bomber.facing);
-    const dy = Math.sin(bomber.facing);
+    // Aimed past the edge or onto a wall, it flies only as far as where it comes down.
+    const to = this.landingSpot(bomber.x + Math.cos(bomber.facing) * distance, bomber.y + Math.sin(bomber.facing) * distance, bomber.x, bomber.y);
+    const path = Math.hypot(to.x - bomber.x, to.y - bomber.y);
     const bomb: Bomb = {
       owner: bomber,
       x: bomber.x,
       y: bomber.y,
       fromX: bomber.x,
       fromY: bomber.y,
-      toX: bomber.x + dx * distance,
-      toY: bomber.y + dy * distance,
+      toX: to.x,
+      toY: to.y,
       thrownAt: now,
-      flightMs: Math.max(MIN_FLIGHT_MS, (distance / FLIGHT_SPEED) * 1000),
-      peak: 40 + distance * 0.22,
+      flightMs: Math.max(MIN_FLIGHT_MS, (path / FLIGHT_SPEED) * 1000),
+      peak: 40 + path * 0.22,
       flying: true,
       landedAt: 0,
       burstAt: 0,

@@ -39,7 +39,7 @@ export interface Saved {
 // Tuning. Seconds unless the name says ms.
 // ---------------------------------------------------------------------------
 
-/** Best of three. */
+/** First to two round wins: best of three at two players. */
 export const WIN_ROUNDS = 2;
 /** Draws could go on for ever: after this many rounds, most wins takes it. */
 export const MAX_ROUNDS = 5;
@@ -184,7 +184,8 @@ export default defineGame<Saved>({
       const text = how === 'own' ? 'Own bomb' : how === 'ring' ? 'Caught' : by ? `by ${by.player.name}` : undefined;
       ctx.controller.set(seat.player, outScreen(seat, text));
       ctx.controller.buzz(seat.player, 'lose');
-      if (left >= 2) ctx.hud.banner(`${seat.player.name} is out`, { player: seat.player, tone: 'bad', ms: 1500 });
+      // With a crowd, only the last few are called out: early ones would stack up over the arena.
+      if (left >= 2 && left <= 5) ctx.hud.banner(`${seat.player.name} is out`, { player: seat.player, tone: 'bad', ms: 1500 });
     };
 
     const events: WorldEvents = {
