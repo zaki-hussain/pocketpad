@@ -338,6 +338,7 @@ export class Music {
     const dest = lane.out;
     for (const e of lane.events) {
       if (e.step !== step) continue;
+      if (set.sparse && thinnedOut(e)) continue;
       switch (e.layer) {
         case 'lead':
           this.engine.tone({ at, hz: degreeToHz(e.degree), dur: spec.lead.dur, gain: e.vel * spec.lead.gain, timbre: set.pluck, dest });
@@ -360,6 +361,14 @@ export class Music {
       }
     }
   }
+}
+
+/** The notes a sparse sound set leaves out (see SoundSet.sparse). */
+function thinnedOut(e: StepEvent): boolean {
+  if (e.layer === 'lead') return e.step % 2 === 1;
+  if (e.layer === 'kick') return e.step % 8 !== 0;
+  if (e.layer === 'shaker') return e.step % 4 !== 2;
+  return false;
 }
 
 function holdParam(param: AudioParam, now: number): void {
