@@ -181,19 +181,26 @@ function teeth(g: CanvasRenderingContext2D, t: ThemeTokens, r: Rect, facing: 1 |
   g.stroke();
 }
 
-/** A slider: a dark block hugging the wall, teeth towards the shaft. World coordinates. */
+/** A slider: a red block hugging the wall, its teeth filling the rest of its cell towards the shaft. World coordinates. */
 export function drawSlider(g: CanvasRenderingContext2D, t: ThemeTokens, r: Rect, facing: 1 | -1): void {
-  const inset = 4;
-  const body = { x: r.x + inset, y: r.y + inset, w: r.w * 0.55, h: r.h - inset * 2 };
+  const inset = 2;
+  const body = { x: r.x + inset, y: r.y + inset, w: r.w * 0.5, h: r.h - inset * 2 };
   if (facing === -1) body.x = r.x + r.w - inset - body.w;
-  teeth(g, t, body, facing, 3, r.w * 0.4);
+  teeth(g, t, body, facing, 3, r.w * 0.46);
   g.beginPath();
   g.roundRect(body.x, body.y, body.w, body.h, t['radius-s']);
-  g.fillStyle = t['world-wall-edge'];
+  g.fillStyle = t.bad;
   g.fill();
   g.lineWidth = t['outline-width'];
   g.strokeStyle = t.outline;
   g.stroke();
+  // Two dark bolts, so it reads as a machine and not as a spike strip.
+  g.fillStyle = t.outline;
+  for (const k of [0.3, 0.7]) {
+    g.beginPath();
+    g.arc(body.x + body.w / 2, body.y + body.h * k, Math.max(2.5, body.w * 0.12), 0, TAU);
+    g.fill();
+  }
 }
 
 /** A slick cell: a wet sheen on its face toward the shaft (`face` 1: the right side), and a drop running down. World coordinates. */

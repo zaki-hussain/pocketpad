@@ -54,7 +54,7 @@ The shaft is stacked each round from hand-built pieces 20 tiles tall (one marker
 
 - Tile 48 px (or the kit's size); 2 tiles = 1 m. Shaft 7 tiles across inside, walls 1 tile; a copy is 432 px, four fill the safe width. Zoom 1.
 - Climber drawn 72 px, body 44 × 56. Gravity 2600 px/s², fastest fall 1100.
-- Hop: 960 across, 820 up, so a crossing takes about 0.30 s and gains about 130 px (2.7 tiles). Next hop 0.10 s after landing; tap buffer 0.15 s. Top climbing pace about 320 px/s.
+- Hop: 960 across, 900 up, so a crossing takes about 0.30 s and gains about 143 px (3 tiles). Next hop 0.10 s after landing; tap buffer 0.15 s (a tap up to 0.15 s before landing counts). Top climbing pace about 330 px/s.
 - Wall slide 70 px/s; slick 420 px/s. Spike knock: 700 back, 200 up, dazed 0.4 s, safe 1 s.
 - Lava: rises at min(380, 60 + 3.6 t) px/s from 2 s; never more than 520 px (four hops) below the highest climber, closing that gap at 3× per second. On screen its surface sits at y 990; the top 320 px above the leader are look-ahead.
 - Rounds 3, round limit 100 s, break 2.6 s. Markers every 20 tiles; gem 1, round win 3.
