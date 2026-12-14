@@ -173,10 +173,18 @@ Calls:
 - `buzz(who, pattern)`: `'tap' | 'hit' | 'win' | 'lose' | 'turn'`, a vibration plus a phone sound.
 - `get(who)` is the screen a player has now, patches included. Tests use it.
 
+Any screen may add `quiet: true`: the phone then makes no sound and no vibration while
+it is up (taps, parts and `buzz` alike). Use it where a sound would give a secret away,
+such as Mafia's night, and give every player the same so the silence says nothing.
+Added after the freeze.
+
 Status `tone` is `'neutral' | 'good' | 'bad' | 'warn'`. Icons are the list `ICON_IDS` in
 `shared/controller.ts`. Not every part is built yet. Tap, button, joystick, status and
 timer are done. Tilt shows a joystick for now. Choice, text, draw and card are
-placeholders until their wave (`PLAN.md` 9.3).
+placeholders until their wave (`PLAN.md` 9.3). A draw pad that leaves out `colors`,
+`sizes` or `bg` uses `DRAW_PAD_INKS`, `DRAW_PAD_SIZES` and `DRAW_PAD_PAPER` from
+`shared/controller.ts`, so host code can know a picture's paper before it is done
+(added after the freeze).
 
 ### Input (`ctx.input`)
 
