@@ -7,7 +7,7 @@
 import { createRandom } from '../../sdk/helpers.ts';
 import { TILE, makeTileset, parseLevel, stitchLevels } from '../_platform-kit/index.ts';
 import type { Edges, Level, LevelSource, Tileset } from '../_platform-kit/index.ts';
-import { BREATHER_EVERY, RUN_UP_COLS, courseLength, tiersAt } from './rules.ts';
+import { BREATHER_EVERY, RUN_UP_COLS, courseLength, spacerAt, tiersAt } from './rules.ts';
 import { BREATHER, COURSE_LEGEND, MIRROR_CHARS, SECTIONS, plainGrid } from './sections.ts';
 import type { Section } from './sections.ts';
 
@@ -17,6 +17,8 @@ export interface Pick {
   section: Section;
   /** Upside down: floor and ceiling swapped. */
   mirrored: boolean;
+  /** Plain columns before it (spacerAt). Default none. */
+  pad?: number;
 }
 
 /** Rock walls at the ends; open above and below, so a runner who drops through a gap leaves the level. */
@@ -32,9 +34,11 @@ export function mirrorGrid(grid: readonly string[]): string[] {
 
 /** The kit's level source for one pick. */
 export function pickSource(pick: Pick): LevelSource {
+  const grid = pick.mirrored ? mirrorGrid(pick.section.grid) : pick.section.grid.slice();
+  const pad = plainGrid(pick.pad ?? 0);
   return {
     name: pick.section.name,
-    grid: pick.mirrored ? mirrorGrid(pick.section.grid) : pick.section.grid.slice(),
+    grid: grid.map((row, r) => pad[r]! + row),
     legend: COURSE_LEGEND,
     edges: { ...COURSE_EDGES },
   };
@@ -42,6 +46,11 @@ export function pickSource(pick: Pick): LevelSource {
 
 export function columnsOf(section: Section): number {
   return section.grid[0]!.length;
+}
+
+/** A pick's width in columns, its spacer included. */
+export function pickColumns(pick: Pick): number {
+  return (pick.pad ?? 0) + columnsOf(pick.section);
 }
 
 /**
@@ -76,9 +85,10 @@ export function pickCourse(seed: number, length = courseLength()): Pick[] {
       section = random.pick(choices.length > 0 ? choices : SECTIONS.filter((s) => s.tier === tier));
       since += 1;
     }
-    picks.push({ section, mirrored: section.tier > 0 && random.chance(0.5) });
+    const pick: Pick = { section, mirrored: section.tier > 0 && random.chance(0.5), pad: spacerAt(x) };
+    picks.push(pick);
     last = section;
-    x += columnsOf(section) * TILE;
+    x += pickColumns(pick) * TILE;
   }
   return picks;
 }
@@ -88,7 +98,7 @@ export function gatesOf(picks: readonly Pick[]): number[] {
   const gates: number[] = [];
   let cols = 0;
   for (const p of picks) {
-    cols += columnsOf(p.section);
+    cols += pickColumns(p);
     gates.push(cols * TILE);
   }
   return gates;

@@ -4,7 +4,7 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { RUN_UP, columnsOf, gatesOf, mirrorGrid, pickCourse } from '../../client/src/games/flip-run/course.ts';
+import { RUN_UP, columnsOf, gatesOf, mirrorGrid, pickColumns, pickCourse, pickSource } from '../../client/src/games/flip-run/course.ts';
 import {
   BREATHER_EVERY,
   CATCH_UP,
@@ -17,6 +17,7 @@ import {
   ROWS,
   START_GAP,
   START_SPEED,
+  SPACER_S,
   START_SPREAD,
   TOP_SPEED,
   awardsFor,
@@ -28,7 +29,9 @@ import {
   runSpeed,
   screenDistance,
   screenSpeed,
+  spacerAt,
   startOffsets,
+  timeAtDistance,
   tiersAt,
 } from '../../client/src/games/flip-run/rules.ts';
 import { BREATHER, SECTIONS, plainGrid } from '../../client/src/games/flip-run/sections.ts';
@@ -197,7 +200,7 @@ describe('Flip Run: the course', () => {
   it('opens with the run-up and is long enough for the time limit', () => {
     const picks = pickCourse(3);
     expect(picks[0]!.section).toBe(RUN_UP);
-    const width = picks.reduce((sum, p) => sum + columnsOf(p.section) * TILE, 0);
+    const width = picks.reduce((sum, p) => sum + pickColumns(p) * TILE, 0);
     expect(width).toBeGreaterThanOrEqual(courseLength());
   });
 
@@ -224,9 +227,9 @@ describe('Flip Run: the course', () => {
     let x = 0;
     let mirrored = 0;
     for (const p of picks) {
-      if (x + columnsOf(p.section) * TILE < frontAt(FASTER_AT_S[0]) && p.section.tier > 0) expect(p.section.tier).toBe(1);
+      if (x + pickColumns(p) * TILE < frontAt(FASTER_AT_S[0]) && p.section.tier > 0) expect(p.section.tier).toBe(1);
       if (p.mirrored) mirrored += 1;
-      x += columnsOf(p.section) * TILE;
+      x += pickColumns(p) * TILE;
     }
     expect(mirrored).toBeGreaterThan(5);
   });
@@ -236,6 +239,21 @@ describe('Flip Run: the course', () => {
     const gates = gatesOf(picks);
     expect(gates).toHaveLength(picks.length);
     expect(gates[0]).toBe(columnsOf(RUN_UP) * TILE);
-    for (let i = 1; i < gates.length; i++) expect(gates[i]! - gates[i - 1]!).toBe(columnsOf(picks[i]!.section) * TILE);
+    for (let i = 1; i < gates.length; i++) expect(gates[i]! - gates[i - 1]!).toBe(pickColumns(picks[i]!) * TILE);
+  });
+
+  it('spreads sections apart as the pace rises', () => {
+    expect(spacerAt(frontAt(0))).toBe(Math.round((START_SPEED * SPACER_S) / TILE));
+    expect(spacerAt(frontAt(90))).toBe(Math.round((TOP_SPEED * SPACER_S) / TILE));
+    const picks = pickCourse(4);
+    const pads = picks.slice(1).map((p) => p.pad ?? 0);
+    expect(pads[0]).toBeLessThanOrEqual(pads.at(-1)!);
+    const padded = pickSource({ section: SECTIONS[0]!, mirrored: false, pad: 2 });
+    expect(padded.grid[5]!.slice(0, 2)).toBe('..');
+    expect(padded.grid[0]!.length).toBe(columnsOf(SECTIONS[0]!) + 2);
+  });
+
+  it('finds the time the screen takes to cover a distance', () => {
+    for (const t of [0, 5, 30, 66, 80, 120]) expect(timeAtDistance(screenDistance(t))).toBeCloseTo(t, 6);
   });
 });

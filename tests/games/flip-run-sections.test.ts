@@ -3,6 +3,8 @@
 // way through every section (no gap, no spike, never held up by a wall) at the
 // slowest and the fastest pace, coming in on the floor or on the ceiling.
 
+import { writeFileSync } from 'node:fs';
+
 import { describe, expect, it } from 'vitest';
 
 import { buildCourse, courseTiles, pickSource, stitchPicks } from '../../client/src/games/flip-run/course.ts';
@@ -12,11 +14,14 @@ import {
   FLOOR_Y,
   KNOCK_BACK,
   KNOCK_MS,
+  ROUND_LIMIT_S,
   ROWS,
   RUNNER_SIZE,
   START_SPEED,
   TOP_SPEED,
+  frontAt,
   knockSpeed,
+  spacerAt,
 } from '../../client/src/games/flip-run/rules.ts';
 import { WORLD_TUNING, addRunner, flipRunner, knockRunner, paceRunner } from '../../client/src/games/flip-run/runner.ts';
 import type { Surface } from '../../client/src/games/flip-run/runner.ts';
@@ -42,17 +47,17 @@ const MAX_CANDIDATES = 60;
 const plain = (name: string, cols: number): Section => ({ name, tier: 0, grid: plainGrid(cols) });
 
 /** A world of one section, with plain corridor before and after it. */
-function sectionWorld(section: Section, mirrored = false): { world: World; endX: number } {
+function sectionWorld(section: Section, mirrored = false, lead = LEAD_COLS): { world: World; endX: number } {
   const level = stitchPicks(
     [
-      { section: plain('lead', LEAD_COLS), mirrored: false },
+      { section: plain('lead', lead), mirrored: false },
       { section, mirrored },
       { section: plain('tail', TAIL_COLS), mirrored: false },
     ],
     section.name,
   );
   const world = createWorld(level, { seed: 1, tuning: WORLD_TUNING });
-  return { world, endX: (LEAD_COLS + section.grid[0]!.length) * TILE };
+  return { world, endX: (lead + section.grid[0]!.length) * TILE };
 }
 
 interface Plan {
@@ -68,8 +73,9 @@ interface Plan {
  * held up by a wall is dropped, and bodies in the same state are merged.
  * `phaseMs` runs the world (its shutters) on before the runner arrives.
  */
-function solve(section: Section, speed: number, entry: Surface, phaseMs = 0): Plan {
-  const { world, endX } = sectionWorld(section);
+function solve(section: Section, speed: number, entry: Surface, phaseMs = 0, forcedTaps: readonly number[] = [], lead = LEAD_COLS): Plan {
+  const lastForced = forcedTaps.length > 0 ? forcedTaps[forcedTaps.length - 1]! : -1;
+  const { world, endX } = sectionWorld(section, false, lead);
   for (let ms = 0; ms < phaseMs; ms += STEP_MS) stepWorld(world, STEP_MS);
   const taps = new Map<string, number[]>();
   /** Taps since each candidate last stood on something. */
@@ -83,11 +89,12 @@ function solve(section: Section, speed: number, entry: Surface, phaseMs = 0): Pl
   const limit = Math.ceil(((endX + 4 * TILE) / speed) * 60 * 1.5);
   for (let step = 0; step < limit; step++) {
     const live = world.state.bodies.filter((b) => b.active);
-    if (step % TAP_GRID === 0) {
+    const forced = forcedTaps.includes(step);
+    if (forced || (step % TAP_GRID === 0 && step > lastForced)) {
       for (const b of live) {
         const history = taps.get(b.id)!;
-        if (history.length > 0 && step - history[history.length - 1]! < TAP_GAP) continue;
-        if (airTaps.get(b.id)! >= AIR_TAPS) continue;
+        if (!forced && history.length > 0 && step - history[history.length - 1]! < TAP_GAP) continue;
+        if (!forced && airTaps.get(b.id)! >= AIR_TAPS) continue;
         const copy = addBody(world, { id: `c${next++}`, x: b.x, y: b.y, w: b.w, h: b.h, gravity: b.gravity, facing: 1 });
         copy.vx = b.vx;
         copy.vy = b.vy;
@@ -95,6 +102,8 @@ function solve(section: Section, speed: number, entry: Surface, phaseMs = 0): Pl
         flipRunner(copy);
         taps.set(copy.id, [...history, step]);
         airTaps.set(copy.id, airTaps.get(b.id)! + 1);
+        // A forced tap is the only way on.
+        if (forced) removeBody(world, b.id);
       }
     }
     const failed = new Set<string>();
@@ -102,13 +111,19 @@ function solve(section: Section, speed: number, entry: Surface, phaseMs = 0): Pl
       if (e.type === 'out' || e.type === 'hazard' || e.type === 'crush') failed.add(e.body);
     }
     const kept = new Map<string, Body>();
+    let done: number[] | null = null;
     for (const b of world.state.bodies.slice()) {
       if (!b.active) continue;
       if (failed.has(b.id) || b.hazard || b.outside || b.wall === 1) {
         removeBody(world, b.id);
         continue;
       }
-      if (b.x - b.w / 2 > endX) return { ok: true, taps: taps.get(b.id)! };
+      if (b.x - b.w / 2 > endX) {
+        // Everyone goes at one pace, so all who get through do so in this step: the fewest taps wins.
+        const these = taps.get(b.id)!;
+        if (!done || these.length < done.length) done = these;
+        continue;
+      }
       if (b.ground) airTaps.set(b.id, 0);
       const key = `${b.gravity}|${b.ground}|${Math.round(b.y / 4)}|${Math.round(b.vy / 80)}|${airTaps.get(b.id)}`;
       const same = kept.get(key);
@@ -118,6 +133,7 @@ function solve(section: Section, speed: number, entry: Surface, phaseMs = 0): Pl
         kept.set(key, b);
       }
     }
+    if (done) return { ok: true, taps: done };
     if (kept.size === 0) return { ok: false, taps: [] };
     if (kept.size > MAX_CANDIDATES) {
       const extra = [...kept.values()].sort((a, b) => taps.get(a.id)!.length - taps.get(b.id)!.length).slice(MAX_CANDIDATES);
@@ -125,6 +141,48 @@ function solve(section: Section, speed: number, entry: Surface, phaseMs = 0): Pl
     }
   }
   return { ok: false, taps: [] };
+}
+
+/** Windows are measured up to this long; longer is plenty. */
+const WINDOW_CAP = 60;
+
+/**
+ * How long each tap of a way through a section may come, in ms. The first
+ * tap's window is every step at which it still leads to a clean way through;
+ * it is then fixed in the middle of that window, and the next tap measured the
+ * same way, until no more taps are needed. The runner arrives with the least
+ * corridor any section before leaves, so a first tap cannot come earlier.
+ */
+function tapWindows(section: Section, speed: number, entry: Surface, lead: number): number[] {
+  const best = solve(section, speed, entry, 0, [], lead);
+  if (!best.ok || best.taps.length === 0) return [];
+  // With the fewest taps, or one more if that leaves more time for each.
+  const a = windowsWithin(section, speed, entry, lead, best.taps.length);
+  const b = windowsWithin(section, speed, entry, lead, best.taps.length + 1);
+  return Math.min(...b) > Math.min(...a) ? b : a;
+}
+
+/** tapWindows, for ways through with at most `budget` taps. */
+function windowsWithin(section: Section, speed: number, entry: Surface, lead: number, budget: number): number[] {
+  const prefix: number[] = [];
+  const windows: number[] = [];
+  for (;;) {
+    const plan = solve(section, speed, entry, 0, prefix, lead);
+    if (!plan.ok || plan.taps.length <= prefix.length) return windows;
+    // A tap counts as in the window if the way on keeps within the budget.
+    const works = (step: number): boolean => {
+      if (step <= (prefix.at(-1) ?? -1)) return false;
+      const other = solve(section, speed, entry, 0, [...prefix, step], lead);
+      return other.ok && other.taps.length <= budget;
+    };
+    const first = plan.taps[prefix.length]!;
+    let lo = first;
+    let hi = first;
+    while (first - lo < WINDOW_CAP && works(lo - 1)) lo -= 1;
+    while (hi - first < WINDOW_CAP && works(hi + 1)) hi += 1;
+    windows.push((hi - lo + 1) * STEP_MS);
+    prefix.push(Math.round((lo + hi) / 2));
+  }
 }
 
 describe('Flip Run sections in the kit', () => {
@@ -161,6 +219,29 @@ describe('Flip Run sections in the kit', () => {
       }
     });
   }
+});
+
+describe('Flip Run section solver', () => {
+  it('cannot get through a wall from floor to ceiling', () => {
+    const wall: Section = { name: 'Wall', tier: 1, grid: plainGrid(10).map((row, r) => (r >= 3 && r <= 10 ? '....HH....' : row)) };
+    expect(solve(wall, SLOW, 'floor').ok).toBe(false);
+  });
+
+  // A tuning tool, slow (about 20 s): FLIP_RUN_WINDOWS=<file> writes how long
+  // each tap of each section may come at the top pace, with the spacer the
+  // course puts before sections at that pace.
+  it.runIf(process.env.FLIP_RUN_WINDOWS)('measures how long each tap may come', { timeout: 120_000 }, () => {
+    const report: string[] = [];
+    const lead = LEAD_COLS + spacerAt(frontAt(ROUND_LIMIT_S));
+    for (const section of SECTIONS) {
+      if (section.grid.some((row) => /[Pp]/.test(row))) continue;
+      for (const entry of ['floor', 'ceiling'] as const) {
+        const ms = tapWindows(section, TOP_SPEED, entry, lead);
+        if (ms.length > 0) report.push(`${section.name} from the ${entry}: ${ms.map((m) => Math.round(m)).join(', ')} ms`);
+      }
+    }
+    if (process.env.FLIP_RUN_WINDOWS) writeFileSync(process.env.FLIP_RUN_WINDOWS, report.join('\n') + '\n');
+  });
 });
 
 describe('Flip Run runners in the kit', () => {

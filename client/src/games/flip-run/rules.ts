@@ -66,6 +66,12 @@ export const START_GAP = 56;
 export const RUN_UP_COLS = 40;
 /** A flat breather section after this many others. */
 export const BREATHER_EVERY = 6;
+/**
+ * Plain corridor added before each section, as this many seconds of the
+ * screen's pace where it comes: as the pace rises, sections spread apart, so
+ * the time to see and flip stays about the same.
+ */
+export const SPACER_S = 0.2;
 
 // ---------------------------------------------------------------------------
 // The screen's pace. The camera gains speed on its own (the kit's scroll
@@ -92,6 +98,20 @@ export function screenDistance(t: number): number {
  */
 export function frontAt(t: number): number {
   return FRONT_X + screenDistance(t);
+}
+
+/** Seconds after GO at which the screen has moved `distance`. */
+export function timeAtDistance(distance: number): number {
+  const d = Math.max(0, distance);
+  const rampEnd = (TOP_SPEED - START_SPEED) / SPEED_GAIN;
+  const rampDistance = screenDistance(rampEnd);
+  if (d <= rampDistance) return (-START_SPEED + Math.sqrt(START_SPEED * START_SPEED + 2 * SPEED_GAIN * d)) / SPEED_GAIN;
+  return rampEnd + (d - rampDistance) / TOP_SPEED;
+}
+
+/** Plain columns to put before a section starting at world x (see SPACER_S). */
+export function spacerAt(x: number): number {
+  return Math.round((screenSpeed(timeAtDistance(x - FRONT_X)) * SPACER_S) / TILE);
 }
 
 /** World units of course a round needs: the front line at the time limit, a screen ahead, and some spare. */
