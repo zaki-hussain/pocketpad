@@ -16,7 +16,7 @@
 //   - nothing is spoken.
 
 import { DRAW_PAD_PAPER } from '../../../../shared/controller.ts';
-import type { ControllerScreen, Drawing, StatusPanelPart, TimerBarPart } from '../../../../shared/controller.ts';
+import type { ControllerScreen, Drawing, PartPatch, StatusPanelPart, TimerBarPart } from '../../../../shared/controller.ts';
 import { colorIndex } from '../../../../shared/palette.ts';
 import type { PlayerId } from '../../../../shared/protocol.ts';
 import type { ThemeTokens } from '../../../../shared/theme.ts';
@@ -55,7 +55,6 @@ import {
 } from '../_doodle-kit/index.ts';
 import { bodyFont, clipText, displayFont, drawBubble, drawCardBack, drawHintTiles, drawPencil, drawTick, pop } from './art.ts';
 import { manifest } from './manifest.ts';
-import { screenChanges } from './patches.ts';
 import { CLOSE_NOTE_MS, DRAW_SECONDS, FEED_SIZE, Match, PICK_MS, passesFor } from './rules.ts';
 import type { MatchSave, Phase } from './rules.ts';
 
@@ -79,6 +78,17 @@ export const TICK_FROM_S = 5;
 export const TENSE_FROM_S = 10;
 /** Shown in the empty guess box after a close guess. */
 export const CLOSE_NOTE = 'Close!';
+
+/**
+ * The guess box's change for a new hint or a note ("Close!"), as a patch of
+ * the text part: a patch keeps the screen's revision, so a guess already on its
+ * way still counts. Stands in for the doodle kit's own helper until it is
+ * merged (the hint goes on the text part's placeholder; a note shows there
+ * instead while it lasts).
+ */
+export function guessPatch(options: { hint?: string; note?: string | null }): PartPatch {
+  return { placeholder: options.note ?? options.hint ?? null };
+}
 
 /** Where everything goes on the TV. The score strip wraps onto two rows past eight players. */
 export function layout(playerCount: number): { board: Rect; hint: Rect; artist: Rect; feed: Rect; row: Rect } {
@@ -143,11 +153,8 @@ export default defineGame<Saved>({
         case 'draw':
           if (artistDone) return doneScreen({ timer, title: view.word });
           return drawScreen({ prompt: view.word, timer, pad: { aspect: BOARD_ASPECT, value: restore ? padValue(player.id) : undefined } });
-        case 'guess': {
-          const screen = guessScreen({ timer, hint: hintText(match.word(), view.shown), maxLength: GUESS_LENGTH });
-          if (view.close && screen.template === 'form' && screen.content.type === 'text') screen.content.placeholder = CLOSE_NOTE;
-          return screen;
-        }
+        case 'guess':
+          return guessScreen({ timer, hint: hintText(match.word(), view.shown), maxLength: GUESS_LENGTH });
         case 'got':
           return { template: 'message', timer, status: status({ icon: 'check', title: 'Got it', text: `+${view.points}`, tone: 'good', score: pointsOf(player.id) }) };
         case 'result':
@@ -163,23 +170,24 @@ export default defineGame<Saved>({
       }
     };
 
+    /** A new screen for one phone: only when its part in the game changes (a phase, got it, back from a drop). */
+    const show = (player: Player, restore = false): void => {
+      ctx.controller.set(player, screenFor(player, restore));
+    };
+
     /**
-     * Brings one phone up to date. `hard` sends a new screen (a new phase); a
-     * soft update only patches props in place, so a guess on its way is never
-     * dropped, and is skipped if the screen would have to be replaced.
+     * A guesser's box with the latest hint and note, changed in place. Nothing
+     * else touches a guesser's screen while they are still guessing.
      */
-    const show = (player: Player, hard: boolean, restore = false): void => {
-      const next = screenFor(player, restore);
-      if (hard) {
-        ctx.controller.set(player, next);
-        return;
-      }
-      const changes = screenChanges(ctx.controller.get(player), next);
-      for (const { partId, patch } of changes ?? []) ctx.controller.patch(player, partId, patch);
+    const refreshGuess = (player: Player): void => {
+      const now = ctx.time.now();
+      if (match.phase !== 'draw' || match.view(player.id, now).kind !== 'guess') return;
+      const hint = hintText(match.word(), match.shownPositions());
+      ctx.controller.patch(player, TEXT_ID, guessPatch({ hint, note: match.closeNote(player.id, now) ? CLOSE_NOTE : null }));
     };
 
     const showAll = (): void => {
-      for (const player of ctx.players) show(player, true);
+      for (const player of ctx.players) show(player);
     };
 
     const showScores = (): void => {
@@ -231,7 +239,7 @@ export default defineGame<Saved>({
           panel ??= newPanel();
           for (const position of match.shownPositions()) poppedAt.set(position, -1e9);
           timer = ctx.time.timerBar(TIMER_ID, drawMs, match.leftMs(now));
-          for (const player of ctx.players) show(player, true, player.id === match.artist);
+          for (const player of ctx.players) show(player, player.id === match.artist);
           ctx.hud.timer({ endsAt: match.phaseEnds, totalMs: drawMs });
           ctx.audio.sfx('chime');
           save();
@@ -276,7 +284,7 @@ export default defineGame<Saved>({
           if (latest !== undefined) poppedAt.set(latest, now);
           for (const id of match.guessers()) {
             const player = ctx.player(id);
-            if (player && !match.hasGuessed(id)) show(player, false);
+            if (player) refreshGuess(player);
           }
           ctx.audio.sfx('pickup', { gain: 0.7 });
           save();
@@ -284,7 +292,8 @@ export default defineGame<Saved>({
         gotIt: (id, _points, gain) => {
           const player = ctx.player(id);
           if (!player) return;
-          show(player, true);
+          // Done for the turn: their box goes, so nothing more they send can count.
+          show(player);
           panel?.finish(id);
           ctx.hud.banner(`${player.name} got it!`, { player, tone: 'good' });
           ctx.audio.sfx('score', { color: colorIndex(player.color.id) });
@@ -297,11 +306,11 @@ export default defineGame<Saved>({
         close: (id) => {
           const player = ctx.player(id);
           if (!player) return;
-          show(player, false);
+          refreshGuess(player);
           ctx.controller.buzz(player, 'tap');
           ctx.time.after(CLOSE_NOTE_MS + 50, () => {
             const again = ctx.player(id);
-            if (!dead && again && match.phase === 'draw' && !match.hasGuessed(id)) show(again, false);
+            if (!dead && again) refreshGuess(again);
           });
         },
         skipped: (id) => {
@@ -327,7 +336,7 @@ export default defineGame<Saved>({
       if (event.n !== 'drawing' || player.id !== match.artist || match.phase !== 'draw' || artistDone) return;
       // Done: the picture is final; the artist keeps the word and the clock.
       artistDone = true;
-      show(player, true);
+      show(player);
       save();
     });
 
@@ -344,9 +353,9 @@ export default defineGame<Saved>({
 
     ctx.on('playerReconnected', (player) => {
       match.setConnected(player.id, true, ctx.time.now());
-      // The platform has already put their last screen back. A fresh one carries
-      // the latest hint, and the artist's pad gets the picture so far.
-      if (match.phase === 'draw') show(player, true, player.id === match.artist);
+      // The platform has already put their last screen back, patches (the
+      // latest hint) included. The artist's pad also needs the picture so far.
+      if (match.phase === 'draw' && player.id === match.artist && !artistDone) show(player, true);
     });
 
     for (const player of ctx.players) if (!player.connected) match.setConnected(player.id, false, 0);

@@ -202,11 +202,12 @@ vi.mock('../../client/src/games/_doodle-kit/index.ts', async (importOriginal) =>
       const { live = true, ...pad } = o.pad ?? {};
       return { template: 'form', prompt: { text: o.prompt, icon: 'pencil' }, timer: o.timer, content: { type: 'draw', id: PAD_ID, live, ...pad } };
     },
+    // As agreed for the kit: a fixed prompt, and the hint on the text part, where a patch can change it.
     guessScreen: (o: { timer?: unknown; hint?: string; maxLength?: number; locked?: boolean } = {}) => ({
       template: 'form',
-      prompt: { text: o.hint ?? 'Guess', icon: 'pencil' },
+      prompt: { text: 'Guess', icon: 'pencil' },
       timer: o.timer,
-      content: { type: 'text', id: TEXT_ID, maxLength: o.maxLength ?? 24, repeat: true, ...(o.locked ? { locked: true } : {}) },
+      content: { type: 'text', id: TEXT_ID, maxLength: o.maxLength ?? 24, repeat: true, ...(o.hint ? { placeholder: o.hint } : {}), ...(o.locked ? { locked: true } : {}) },
     }),
     pickWordScreen: (o: { words: readonly string[]; timer?: unknown }) => ({
       template: 'form',
@@ -562,6 +563,46 @@ describe('Sketch & Guess: guessing', () => {
     t.run(50);
     expect(t.hud.banners).toEqual([]);
     expect(form(t, artist).content.type).toBe('draw');
+  });
+
+  it('changes the hint on a guesser\'s phone in place', () => {
+    const t = start(3, { options: { seconds: 60 } });
+    const { artist, word } = pick(t, ids(3), 2);
+    const guesser = ids(3).find((x) => x !== artist)!;
+    const hint = (): string => String((form(t, guesser).content as { placeholder?: string }).placeholder);
+    const letters = [...word].filter((c) => /\p{L}/u.test(c)).length;
+    expect(hint().replace(/[^_]/g, '')).toHaveLength(letters);
+    t.run(hintTimes(letters, 60_000)[0]! + 200);
+    expect(hint().replace(/[^_]/g, '')).toHaveLength(letters - 1);
+    expect(t.link.patchesTo(guesser).some((p) => p.partId === TEXT_ID)).toBe(true);
+  });
+
+  it('counts a guess sent just before a hint letter came out', () => {
+    const t = start(3, { options: { seconds: 60 } });
+    const { artist, word } = pick(t, ids(3), 2);
+    const guesser = ids(3).find((x) => x !== artist)!;
+    const letters = [...word].filter((c) => /\p{L}/u.test(c)).length;
+    const first = hintTimes(letters, 60_000)[0]!;
+    t.run(first - 100);
+    // The phone sends from the screen it has; the hint lands before the guess arrives.
+    const rev = t.link.revOf(guesser);
+    t.run(300);
+    expect(t.link.patchesTo(guesser).length).toBeGreaterThan(0);
+    t.link.event(guesser, TEXT_ID, { n: 'text', text: word }, rev);
+    t.run(50);
+    expect(t.hud.banners).toContain(`P${guesser.slice(1)} got it!`);
+  });
+
+  it('counts a guess sent just before "Close!" showed', () => {
+    const t = start(3);
+    const { artist, word } = pick(t, ids(3), 1);
+    const guesser = ids(3).find((x) => x !== artist)!;
+    const rev = t.link.revOf(guesser);
+    guess(t, guesser, `${word}x`);
+    t.run(50);
+    t.link.event(guesser, TEXT_ID, { n: 'text', text: word }, rev);
+    t.run(50);
+    expect(t.hud.banners).toContain(`P${guesser.slice(1)} got it!`);
   });
 
   it('does not send guessers a new screen when a hint letter comes out', () => {
