@@ -108,6 +108,13 @@ export const DIVER_DRAWN = 88;
 export const PEARL_REACH = 44;
 /** The screen's edges push and hold divers this far in. */
 export const EDGE_MARGIN = 120;
+/**
+ * Each diver drifts back to its own column on screen (where it started), this
+ * many px/s per px away, at most HOME_MAX px/s: a stream or a knock moves it
+ * along the screen for a while, and the trailing edge is no lasting trap.
+ */
+export const HOME_PULL = 0.6;
+export const HOME_MAX = 70;
 /** At GO divers hover until their first hold, or this long. */
 export const HOVER_MS = 1500;
 /** Popped: pearls spilled, time without control, time safe. */

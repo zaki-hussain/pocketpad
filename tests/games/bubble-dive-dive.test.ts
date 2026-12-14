@@ -74,6 +74,19 @@ describe('Bubble Dive: a cave', () => {
     expect(Math.abs(screenX() - settled)).toBeLessThan(15);
   });
 
+  it('drifts a diver back to its own column after a knock, so the trailing edge is no trap', () => {
+    const dive = new Dive(1, SEED, starts(1));
+    const screenX = (): number => dive.body('p1')!.x - cameraBounds(dive.camera).x;
+    let n = 0;
+    const rhythm = (): boolean => n++ % 100 < 45;
+    run(dive, 1000, rhythm);
+    const home = screenX();
+    const body = dive.body('p1')!;
+    teleport(body, cameraBounds(dive.camera).x + EDGE_MARGIN + 40, body.y);
+    run(dive, 6000, rhythm);
+    expect(Math.abs(screenX() - home)).toBeLessThan(30);
+  });
+
   it('runs its streams at the pace plus or minus a set amount, and they carry divers', () => {
     const dive = new Dive(1, SEED, starts(1));
     run(dive, 100);

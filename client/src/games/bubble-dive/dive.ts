@@ -25,6 +25,8 @@ import {
   DIVER_BOX,
   EDGE_MARGIN,
   HOLD_LIFT,
+  HOME_MAX,
+  HOME_PULL,
   HOVER_MS,
   MAX_VERTICAL,
   PACE_ACCEL,
@@ -79,7 +81,9 @@ export interface Diver {
   holding: boolean;
   /** Waiting at GO for a first hold. */
   hovering: boolean;
+  /** Where it hovers at GO, and its column on screen (stage x) it drifts back to. */
   homeY: number;
+  homeX: number;
   asleep: boolean;
   /** Cave ms until which it has no control, and until which it cannot pop. */
   tumbleUntil: number;
@@ -160,6 +164,7 @@ export class Dive {
         holding: false,
         hovering: true,
         homeY: slot.y,
+        homeX: slot.x,
         asleep: false,
         tumbleUntil: 0,
         safeUntil: 0,
@@ -269,13 +274,16 @@ export class Dive {
       else if (zone.tag === 'back') zone.flowX = streamFlow(pace, -1, dtMs);
     }
 
+    const left = cameraBounds(this.camera).x;
     for (const d of this.divers.values()) {
       const body = getBody(this.world, d.id);
       if (!body || d.asleep) continue;
       d.holding = !this.resting && holding(d.id);
       if (d.hovering && !this.resting && (d.holding || now >= HOVER_MS)) d.hovering = false;
-      // Every diver swims along at the cave's pace by itself (making up for the water's drag).
-      addForce(body, swimForce(pace, body.vx, dtMs), 0);
+      // Every diver swims along at the cave's pace by itself (making up for the
+      // water's drag), easing back towards its own column on screen.
+      const homing = this.resting ? 0 : clamp(HOME_PULL * (d.homeX - (body.x - left)), -HOME_MAX, HOME_MAX);
+      addForce(body, swimForce(pace + homing, body.vx, dtMs), 0);
       if (d.hovering) addForce(body, 0, -SINK + HOVER_SPRING * (d.homeY - body.y) - HOVER_DAMP * body.vy);
       else if (d.holding && now >= d.tumbleUntil) addForce(body, 0, -HOLD_LIFT);
     }
