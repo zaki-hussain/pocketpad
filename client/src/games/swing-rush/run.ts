@@ -27,6 +27,7 @@ import {
   removeLink,
   stepWorld,
   thingsOf,
+  tileAt,
   updateCamera,
 } from '../_platform-kit/index.ts';
 import type { Body, CameraState, Level, LevelSource, World } from '../_platform-kit/index.ts';
@@ -51,7 +52,9 @@ import {
   NET_BOUNCE,
   NET_PUSH,
   NET_Y,
+  REEL_SPEED,
   REGRAB_MS,
+  ROPE_MAX,
   ROPE_MIN,
   RUN_EASE,
   RUN_SPEED,
@@ -264,8 +267,8 @@ export function stepRun(run: Run, holding: (id: PlayerId) => boolean, dtMs = STE
     if (hold) a.started = true;
     if (a.ring && !hold) letGo(run, a, body, events);
     else if (!a.ring && hold) grab(run, a, body, events);
-    else if (a.ring && body.ground) kick(run, a, body);
-    else if (a.ring && body.wall !== 0) climb(run, a, dt);
+    else if (a.ring && onFeet(world, body)) kick(run, a, body);
+    if (a.ring) reel(run, a, body, dt);
     if (!a.ring && body.ground) {
       a.letGo = null;
       body.vx = a.started || run.cameraGoing ? approach(body.vx, RUN_SPEED, RUN_EASE * dt) : 0;
@@ -332,7 +335,7 @@ function grab(run: Run, a: Acrobat, body: Body, events: RunEvent[]): void {
   const ring = chooseRing(body, run.rings, skip);
   if (!ring) return;
   // From a pedestal you kick off along the swing; in the air your speed turns along it.
-  const kick = body.ground ? kickOff(body, ring) : null;
+  const kick = onFeet(run.world, body) ? kickOff(body, ring) : null;
   const length = kick ? kick.length : Math.max(ROPE_MIN, Math.hypot(ring.x - body.x, ring.y - body.y));
   if (ring.mover) {
     const p = getPlatform(run.world, ring.mover)!;
@@ -351,6 +354,26 @@ function grab(run: Run, a: Acrobat, body: Body, events: RunEvent[]): void {
   events.push({ type: 'grab', id: a.id, ring: ring.id });
 }
 
+/** How far above a pedestal still counts as standing on it: a rope can hold you a hair above. */
+const FEET_GAP = 8;
+
+/** On a pedestal, a plank or a moving pedestal, or a hair above one. */
+function onFeet(world: World, body: Body): boolean {
+  if (body.ground) return true;
+  const feet = body.y + body.h / 2;
+  const tile = world.level.tile;
+  const row = Math.floor((feet + FEET_GAP) / tile);
+  if (feet + FEET_GAP >= row * tile && feet <= row * tile) {
+    for (const x of [body.x - body.w / 2 + 1, body.x + body.w / 2 - 1]) {
+      const kind = tileAt(world, Math.floor(x / tile), row).kind;
+      if (kind === 'solid' || kind === 'oneway') return true;
+    }
+  }
+  return world.state.platforms.some(
+    (p) => p.kind === 'solid' && feet <= p.y && feet + FEET_GAP >= p.y && body.x + body.w / 2 > p.x && body.x - body.w / 2 < p.x + p.w,
+  );
+}
+
 /** Feet on a pedestal while holding on: kick off again, along the swing. */
 function kick(run: Run, a: Acrobat, body: Body): void {
   const ring = ringById(run, a.ring!);
@@ -362,10 +385,12 @@ function kick(run: Run, a: Acrobat, body: Body): void {
   body.vy = k.vy;
 }
 
-/** Pressed against a wall on the rope: climb it, so the swing comes up over the edge. */
-function climb(run: Run, a: Acrobat, dt: number): void {
+/** On the rope: reel a long one in to swinging length, or climb it when pressed against a wall, up and over. */
+function reel(run: Run, a: Acrobat, body: Body, dt: number): void {
   const rope = getLink(run.world, ropeId(a.id));
-  if (rope) rope.length = Math.max(ROPE_MIN, rope.length - CLIMB_SPEED * dt);
+  if (!rope) return;
+  if (body.wall !== 0) rope.length = Math.max(ROPE_MIN, rope.length - CLIMB_SPEED * dt);
+  else if (rope.length > ROPE_MAX) rope.length = Math.max(ROPE_MAX, rope.length - REEL_SPEED * dt);
 }
 
 function letGo(run: Run, a: Acrobat, body: Body, events: RunEvent[]): void {

@@ -31,13 +31,17 @@ import {
   NET_Y,
   REACH,
   ROOF_BOTTOM,
+  ROPE_MAX,
   ROUND_LIMIT_MS,
   TILE_SIZE,
   TOP_SPEED,
   bestOf,
   chooseRing,
   isGreatRelease,
+  forwardAlong,
   kickOff,
+  swingFrom,
+  GRAB_KICK,
   KICK_OFF_SPEED,
   PEDESTAL_CLEAR,
   launchAngle,
@@ -90,6 +94,27 @@ describe('Swing Rush rules', () => {
         expect(Math.hypot(k.vx, k.vy)).toBeCloseTo(KICK_OFF_SPEED);
         expect(k.vx * (body.x - ring.x) + k.vy * (body.y - ring.y)).toBeCloseTo(0);
       }
+    });
+
+    it('turns all your speed along the swing on a grab in the air, the way you were going', () => {
+      const ring = { x: 500, y: 300 };
+      // Dropping straight onto a rope below the ring: forward, at full speed.
+      const drop = swingFrom({ x: 500, y: 550 }, ring, 0, 900, 1);
+      expect(drop.vx).toBeCloseTo(900);
+      expect(drop.vy).toBeCloseTo(0);
+      // Flying in from behind and below: on along the swing, a little faster for a new ring.
+      const body = { x: 300, y: 450 };
+      const fly = swingFrom(body, ring, 700, 300, GRAB_KICK);
+      expect(Math.hypot(fly.vx, fly.vy)).toBeCloseTo(Math.hypot(700, 300) * GRAB_KICK);
+      expect(fly.vx * (body.x - ring.x) + fly.vy * (body.y - ring.y)).toBeCloseTo(0);
+      expect(fly.vx).toBeGreaterThan(0);
+      // Already swinging back past the ring: it keeps going back.
+      const back = swingFrom({ x: 650, y: 500 }, ring, -600, 300, 1);
+      expect(back.vx).toBeLessThan(0);
+      expect(Math.hypot(back.vx, back.vy)).toBeCloseTo(Math.hypot(600, 300));
+      const along = forwardAlong({ x: 500, y: 550 }, ring);
+      expect(along.tx).toBeCloseTo(1);
+      expect(along.ty).toBeCloseTo(0);
     });
 
     it('reaches exactly REACH and no further', () => {
@@ -244,6 +269,47 @@ describe('Swing Rush course', () => {
       expect(xs[0]!, `${c.name} first ring`).toBeLessThanOrEqual(6);
       expect(c.grid[0]!.length - 1 - xs.at(-1)!, `${c.name} last ring`).toBeLessThanOrEqual(5);
       for (let i = 1; i < xs.length; i++) expect(xs[i]! - xs[i - 1]!, `${c.name} gap`).toBeLessThanOrEqual(10);
+    }
+  });
+
+  it('keeps every pedestal clear of the swings, and lets you kick off from each one', () => {
+    const tiles = makeTileset(SWING_TILES);
+    for (const c of CHUNKS) {
+      const level = parseLevel(c, tiles);
+      // Every place a ring hangs, movers included at each cell of their run.
+      const rings: { x: number; y: number }[] = [];
+      for (const t of level.things) {
+        if (t.type === 'ring') rings.push({ x: t.x, y: t.y });
+        if (t.type === 'platform' && t.props.tag === RING_TAG) {
+          for (let i = 0; i <= Number(t.props.dx ?? 0); i++) {
+            for (let j = 0; j <= Number(t.props.dy ?? 0); j++) rings.push({ x: t.x + i * TILE_SIZE, y: t.y + j * TILE_SIZE });
+          }
+        }
+      }
+      // Every solid cell below the roof, and every cell a moving pedestal passes.
+      const solid = (col: number, row: number) => {
+        const type = level.tiles.types[level.cells[row * level.cols + col]!]!;
+        return type.tag !== 'roof' && (type.kind === 'solid' || type.kind === 'oneway');
+      };
+      const cells: { col: number; row: number }[] = [];
+      for (let row = 0; row < level.rows; row++) for (let col = 0; col < level.cols; col++) if (solid(col, row)) cells.push({ col, row });
+      for (const t of thingsOf(level, 'platform').filter((p) => p.props.kind === 'solid')) {
+        for (let i = 0; i <= Number(t.props.dx ?? 0) + t.cols - 1; i++) cells.push({ col: t.col + i, row: t.row });
+      }
+      for (const r of rings) {
+        for (const cell of cells) {
+          const nx = Math.max(cell.col * TILE_SIZE, Math.min(r.x, (cell.col + 1) * TILE_SIZE));
+          const ny = Math.max(cell.row * TILE_SIZE, Math.min(r.y, (cell.row + 1) * TILE_SIZE));
+          expect(Math.hypot(nx - r.x, ny - r.y), `${c.name}: ring at ${r.x},${r.y} by cell ${cell.col},${cell.row}`).toBeGreaterThan(ROPE_MAX + BODY_SIZE / 2);
+        }
+      }
+      // Each pedestal top (a run of cells with open air above) has a ring in reach from somewhere along it.
+      const tops = cells.filter((cell) => !cells.some((o) => o.col === cell.col && o.row === cell.row - 1));
+      for (const top of tops) {
+        const run = tops.filter((o) => o.row === top.row && Math.abs(o.col - top.col) <= 6);
+        const reached = run.some((o) => chooseRing({ x: (o.col + 0.5) * TILE_SIZE, y: o.row * TILE_SIZE - BODY_SIZE / 2 }, rings.map((r, i) => ({ ...r, id: `${i}` }))));
+        expect(reached, `${c.name}: top at ${top.col},${top.row}`).toBe(true);
+      }
     }
   });
 

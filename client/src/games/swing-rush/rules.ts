@@ -32,7 +32,7 @@ export const SMALL_FROM = 9;
 
 export const GRAVITY = 2400;
 export const MAX_FALL = 1400;
-export const TOP_SPEED = 1500;
+export const TOP_SPEED = 1300;
 /** On a pedestal you run forward by yourself, easing to this speed. */
 export const RUN_SPEED = 320;
 export const RUN_EASE = 900;
@@ -45,6 +45,9 @@ export const ABOVE_MIN = 20;
 export const AHEAD_SLACK = 30;
 /** Shortest rope; grabbing a ring closer than this leaves the rope slack until it is taut. */
 export const ROPE_MIN = 110;
+/** Longest rope to swing on: a longer grab reels in to it at REEL_SPEED, so swings pass over the pedestals. */
+export const ROPE_MAX = 300;
+export const REEL_SPEED = 900;
 /** Pressed against a wall on the rope, you climb it this fast, up and over. */
 export const CLIMB_SPEED = 360;
 /**
@@ -56,7 +59,7 @@ export const KICK_OFF_SPEED = 850;
 /** Each grab of a new ring adds this share of speed. */
 /** A grab swings you back only when this much of your speed (0..1) already went back along the swing. */
 export const BACK_SWING = 0.3;
-export const GRAB_KICK = 1.06;
+export const GRAB_KICK = 1.03;
 /** A great release adds this share. */
 export const GREAT_BOOST = 1.1;
 /** The ring just let go of can't be grabbed again this soon. */

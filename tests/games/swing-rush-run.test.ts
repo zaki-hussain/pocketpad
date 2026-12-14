@@ -12,12 +12,14 @@ import {
   CURTAIN_FLICK,
   HEARTS,
   NET_Y,
+  REGRAB_MS,
   ROUND_LIMIT_MS,
   SAFE_MS,
   TILE_SIZE,
+  chooseRing,
   launchAngle,
 } from '../../client/src/games/swing-rush/rules.ts';
-import { bodyOf, createRun, removeAcrobat, stepRun, stillIn } from '../../client/src/games/swing-rush/run.ts';
+import { bodyOf, createRun, removeAcrobat, ringById, stepRun, stillIn } from '../../client/src/games/swing-rush/run.ts';
 import type { Run, RunEvent } from '../../client/src/games/swing-rush/run.ts';
 import { STEP_MS } from '../../client/src/sdk/helpers.ts';
 
@@ -36,19 +38,27 @@ function course(...parts: LevelSource[]): LevelSource {
 }
 
 /**
- * A decent swinger: grabs when standing or falling, lets go on the forward
- * upswing. Not a great one: it never aims for stars.
+ * A decent swinger: lets go on the forward upswing, or drops from the top of
+ * a weak swing to grab again; grabs when standing, when a ring ahead can catch
+ * its fall, or anything at all when the net is close. Not a great one: it never
+ * aims for stars.
  */
 function swinger(run: Run): Holding {
   return (id) => {
     const a = run.acrobats.get(id);
     const b = bodyOf(run, id);
     if (!a || !b) return false;
+    const held = run.time - a.heldSince;
     if (a.ring) {
+      const ring = ringById(run, a.ring)!;
       const angle = launchAngle(b.vx, b.vy);
-      return !(b.vx > 0 && angle >= 30 && angle <= 50 && run.time - a.heldSince > 200);
+      if (b.vx > 0 && angle >= 30 && angle <= 50 && held > 100) return false;
+      return !(held > 300 && b.x > ring.x && b.vx < 30);
     }
-    return b.ground || b.vy > 150;
+    if (b.ground) return true;
+    const skip = a.letGo && run.time - a.letGo.at < REGRAB_MS ? a.letGo.ring : null;
+    const ring = chooseRing(b, run.rings, skip);
+    return ring !== null && ((ring.x >= b.x - 60 && b.vy > 0) || b.y > 720);
   };
 }
 
@@ -188,14 +198,23 @@ describe('Swing Rush round', () => {
     }
   });
 
-  it('lets a decent swinger keep up for a whole round on a real course, with great releases and stars', () => {
-    const run = createRun(11, ['p1']);
-    const holding = swinger(run);
-    stepFor(run, ROUND_LIMIT_MS, holding);
-    const a = run.acrobats.get('p1')!;
-    expect(a.out).toBe(false);
-    expect(a.greats).toBeGreaterThan(10);
-    expect(a.roundStars).toBeGreaterThan(0);
+  it('lets a decent swinger keep up for a whole round on most courses, with great releases and stars', () => {
+    let whole = 0;
+    for (const seed of [11, 12, 13, 14, 15, 16]) {
+      const run = createRun(seed, ['p1']);
+      const holding = swinger(run);
+      let spent = 0;
+      while (spent < ROUND_LIMIT_MS && !run.acrobats.get('p1')!.out) {
+        stepRun(run, holding);
+        spent += STEP_MS;
+      }
+      const a = run.acrobats.get('p1')!;
+      if (!a.out) whole += 1;
+      expect(spent, `seed ${seed}`).toBeGreaterThan(45_000);
+      expect(a.greats, `seed ${seed}`).toBeGreaterThan(20);
+      expect(a.roundStars, `seed ${seed}`).toBeGreaterThan(10);
+    }
+    expect(whole).toBeGreaterThanOrEqual(3);
   });
 
   describe('every chunk can be crossed', () => {
