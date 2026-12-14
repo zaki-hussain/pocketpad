@@ -15,7 +15,7 @@ export const SIDES: readonly Side[] = ['left', 'right'];
 export const otherSide = (side: Side): Side => (side === 'left' ? 'right' : 'left');
 
 /** The field of play inside the boards. The goals sit outside it, left and right. */
-export const PITCH = { x: 170, y: 200, w: 1580, h: 796 } as const;
+export const PITCH = { x: 170, y: 212, w: 1580, h: 792 } as const;
 export const CENTRE = { x: PITCH.x + PITCH.w / 2, y: PITCH.y + PITCH.h / 2 } as const;
 /** The boards round off the corners, so the ball never sticks there. */
 export const CORNER_R = 110;

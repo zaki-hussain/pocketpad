@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import game, { END_MS, GOAL_BREAK_MS, GOLDEN_MS, KICKOFF_MS, TEAMS_EARLY_MS, TEAMS_MS } from '../../client/src/games/kickabout/host.ts';
+import game, { END_MS, GOAL_BREAK_MS, GOLDEN_MS, KICKOFF_MS, SAVE_EVERY_MS, TEAMS_EARLY_MS, TEAMS_MS } from '../../client/src/games/kickabout/host.ts';
 import type { Saved } from '../../client/src/games/kickabout/host.ts';
 import { CHARGE_MS, DASH_COOLDOWN_MS, PITCH } from '../../client/src/games/kickabout/world.ts';
 import type { ChoiceListPart, FormScreen, GamepadScreen, MessageScreen, StatusPanelPart } from '../../shared/controller.ts';
@@ -176,6 +176,18 @@ describe('Kickabout', () => {
     expect(t.hud.timers.at(-1)!.endsAt - t.ctx.time.now()).toBeGreaterThan(49_000);
     expect(t.hud.timers.at(-1)!.endsAt - t.ctx.time.now()).toBeLessThanOrEqual(50_000);
     expect(t.saved()).toMatchObject({ phase: 'play', score: { left: 2, right: 1 }, leftMs: 50_000 });
+  });
+
+  it('saves the clock now and then during play, so a refresh in a goalless spell loses little', () => {
+    const t = fromKickOff(['left', 'right'], { leftMs: 100_000 });
+    t.run(KICKOFF_MS + SAVE_EVERY_MS);
+    const saved = t.saved()!;
+    expect(saved.phase).toBe('play');
+    expect(saved.leftMs).toBeGreaterThan(100_000 - SAVE_EVERY_MS - 500);
+    expect(saved.leftMs).toBeLessThan(100_000 - SAVE_EVERY_MS + KICKOFF_MS + 500);
+    const back = start({ players: 2, resume: saved });
+    back.run(KICKOFF_MS + 100);
+    expect(back.hud.timers.at(-1)!.endsAt - back.ctx.time.now()).toBeLessThanOrEqual(saved.leftMs);
   });
 
   it('comes back to picking sides if the refresh came then', () => {

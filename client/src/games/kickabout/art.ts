@@ -65,7 +65,12 @@ export function drawPitch(g: G, t: ThemeTokens, flash: { side: Side; k: number }
   g.globalAlpha = 1;
   g.restore();
 
-  // Markings.
+  // Markings. Themes with a glow (Arcade) light the lines up.
+  g.save();
+  if (t.glow > 0) {
+    g.shadowColor = t['world-line'];
+    g.shadowBlur = t.glow;
+  }
   g.strokeStyle = t['world-line'];
   g.lineWidth = line * 2.4;
   g.lineCap = 'round';
@@ -95,8 +100,13 @@ export function drawPitch(g: G, t: ThemeTokens, flash: { side: Side; k: number }
     g.lineTo(x, CENTRE.y + boxH);
     g.stroke();
   }
+  g.restore();
   // The boards' inner edge, open at the goal mouths.
   g.save();
+  if (t.glow > 0) {
+    g.shadowColor = t['world-wall-edge'];
+    g.shadowBlur = t.glow;
+  }
   g.beginPath();
   g.rect(0, 0, PITCH.x * 2 + PITCH.w, PITCH.y * 2 + PITCH.h);
   for (const x of [PITCH.x, PITCH.x + PITCH.w]) g.rect(x - 24, CENTRE.y - GOAL_HALF, 48, GOAL_HALF * 2);
@@ -158,9 +168,15 @@ export function drawGoal(g: G, t: ThemeTokens, side: Side, bulge: number): void 
   g.lineWidth = 12;
   g.strokeStyle = t.outline;
   g.stroke();
+  g.save();
+  if (t.glow > 0) {
+    g.shadowColor = color;
+    g.shadowBlur = t.glow;
+  }
   g.lineWidth = 7;
   g.strokeStyle = color;
   g.stroke();
+  g.restore();
 
   for (const post of POSTS) {
     if ((post.x === PITCH.x) !== (side === 'left')) continue;
@@ -245,23 +261,23 @@ export function drawRing(g: G, t: ThemeTokens, x: number, y: number, side: Side,
   g.save();
   g.globalAlpha = alpha;
   g.beginPath();
-  g.ellipse(x + 3, y + 8, 40, 20, 0, 0, TAU);
+  g.ellipse(x + 3, y + 9, 44, 23, 0, 0, TAU);
   g.fillStyle = t['world-shadow'];
   g.fill();
-  const rx = 42;
-  const ry = 22;
+  const rx = 44;
+  const ry = 24;
   g.beginPath();
   g.ellipse(x, y + 4, rx, ry, 0, 0, TAU);
-  g.lineWidth = 14;
+  g.lineWidth = 17;
   g.strokeStyle = t.outline;
   g.stroke();
-  g.lineWidth = 8;
+  g.lineWidth = 11;
   g.strokeStyle = teamColor(t, side);
   g.stroke();
   if (charge > 0) {
     const full = charge >= 1;
     g.beginPath();
-    g.ellipse(x, y + 4, rx + 12, ry + 9, 0, -Math.PI / 2, -Math.PI / 2 + TAU * charge);
+    g.ellipse(x, y + 4, rx + 14, ry + 10, 0, -Math.PI / 2, -Math.PI / 2 + TAU * charge);
     g.lineCap = 'round';
     g.lineWidth = full ? 11 : 8;
     g.strokeStyle = color.dark;
@@ -427,7 +443,7 @@ export function drawScoreboard(
     g.lineJoin = 'round';
     g.strokeStyle = t.outline;
     g.strokeText(String(value), 0, 4);
-    g.fillStyle = t.surface;
+    g.fillStyle = t['world-item'];
     g.fillText(String(value), 0, 4);
     g.restore();
   }
@@ -443,7 +459,7 @@ export function drawScoreboard(
     g.strokeStyle = t.outline;
     g.stroke();
     g.font = font(30);
-    g.fillStyle = t.ink;
+    g.fillStyle = t.outline;
     g.fillText('Golden goal', cx, y + 1);
   }
   g.restore();
@@ -456,47 +472,32 @@ export function drawScoreboard(
 export function drawCard(g: G, width: number, height: number, t: ThemeTokens): void {
   g.fillStyle = t['world-bg'];
   g.fillRect(0, 0, width, height);
-  // Draw the right half of the pitch and fit it to the card.
-  const k = height / 520;
+  // The card is a wide strip: the middle band of the pitch, goal to goal.
+  const viewW = 1800;
+  const k = width / viewW;
+  const viewH = height / k;
   g.save();
   g.scale(k, k);
-  const W = width / k;
-  g.translate(W - (PITCH.x + PITCH.w + 120), -CENTRE.y + 260);
+  g.translate(-(CENTRE.x - viewW / 2), -(CENTRE.y - viewH / 2));
   drawPitch(g, t, null);
+  drawGoal(g, t, 'left', 0);
   drawGoal(g, t, 'right', 0);
-  g.restore();
-
-  g.save();
-  g.scale(k, k);
-  const avatar = (spec: Parameters<typeof drawAvatar>[1], side: Side, x: number, y: number, size: number, expression: 'happy' | 'idle'): void => {
+  const player = (spec: Parameters<typeof drawAvatar>[1], side: Side, x: number, y: number, size: number, expression: 'happy' | 'idle'): void => {
+    const s = size / 84;
     g.save();
     g.translate(x, y);
-    g.scale(size / 84, size / 84);
-    // Rings in the theme's side colours; the avatars' own colours stay theirs.
-    g.beginPath();
-    g.ellipse(3, 8, 40, 20, 0, 0, TAU);
-    g.fillStyle = t['world-shadow'];
-    g.fill();
-    g.beginPath();
-    g.ellipse(0, 4, 42, 22, 0, 0, TAU);
-    g.lineWidth = 14;
-    g.strokeStyle = t.outline;
-    g.stroke();
-    g.lineWidth = 8;
-    g.strokeStyle = teamColor(t, side);
-    g.stroke();
+    g.scale(s, s);
+    drawRing(g, t, 0, 0, side, 0, { base: t['world-item'], dark: t.outline });
     g.restore();
-    drawAvatar(g, spec, x, y - 24 * (size / 84), size, { expression });
+    drawAvatar(g, spec, x, y - 24 * s, size, { expression });
   };
-  avatar({ color: 'tangerine', body: 'round', face: 'beam', extra: 'cap' }, 'left', W * 0.3, 330, 170, 'happy');
-  avatar({ color: 'sky', body: 'bean', face: 'wide', extra: 'none' }, 'right', W * 0.8, 210, 150, 'idle');
-  const bx = W * 0.56;
-  const by = 290;
+  player({ color: 'tangerine', body: 'round', face: 'beam', extra: 'cap' }, 'left', CENTRE.x - 360, CENTRE.y + 60, 230, 'happy');
+  player({ color: 'sky', body: 'bean', face: 'wide', extra: 'none' }, 'right', CENTRE.x + 470, CENTRE.y + 10, 210, 'idle');
   g.save();
-  g.translate(bx, by);
-  g.scale(1.9, 1.9);
+  g.translate(CENTRE.x + 70, CENTRE.y + 30);
+  g.scale(2.6, 2.6);
   drawBallShadow(g, t, 0, 0);
-  drawBall(g, t, 0, 0, 1500, -400, 30);
+  drawBall(g, t, 0, 0, 1600, -300, 30);
   g.restore();
   g.restore();
 }

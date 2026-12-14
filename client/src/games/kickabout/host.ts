@@ -57,6 +57,8 @@ export const GOLDEN_MS = 60_000;
 export const END_MS = 2600;
 /** The music turns tense for the last stretch. */
 const TENSE_MS = 20_000;
+/** While play runs, the clock is saved this often, so a refresh in a long goalless spell loses little. */
+export const SAVE_EVERY_MS = 10_000;
 const AVATAR_SIZE = 84;
 /** The avatar stands this far above the middle of its ring. */
 const LIFT = 24;
@@ -97,6 +99,7 @@ export default defineGame<Saved>({
     let tense = false;
     let lastGoal: { into: Side; at: number; scorer: Seat | null } | null = null;
     let winner: Side | null = null;
+    let savedAt = 0;
     const cancels: (() => void)[] = [];
 
     const seats = new Map<PlayerId, Seat>();
@@ -261,6 +264,7 @@ export default defineGame<Saved>({
 
     const save = (phase: Saved['phase']): void => {
       const list = sorted();
+      savedAt = now();
       ctx.checkpoint({
         phase,
         sides: sidesNow(),
@@ -557,7 +561,13 @@ export default defineGame<Saved>({
           tense = true;
           ctx.audio.music('tense');
         }
-        if (t >= endsAt) fullTime();
+        if (t >= endsAt) {
+          fullTime();
+        } else if (t - savedAt >= SAVE_EVERY_MS) {
+          // Picked up again from a kick-off, with the clock as it is now.
+          leftMs = endsAt - t;
+          save('play');
+        }
       },
 
       render(g) {

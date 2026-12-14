@@ -12,7 +12,7 @@ export const manifest: GameManifest = {
   minPlayers: 2,
   maxPlayers: 12,
   minutes: 4,
-  parts: ['joystick', 'button', 'choice', 'status'],
+  parts: ['joystick', 'button'],
   howTo: ['Hold Kick for power', 'Dash to barge', 'Most goals wins'],
   music: 'action',
   thumbnail: drawCard,
