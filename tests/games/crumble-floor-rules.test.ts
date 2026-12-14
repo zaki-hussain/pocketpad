@@ -438,7 +438,7 @@ describe('Crumble Floor rules', () => {
     expect(tile(2, 2)).toBe(WHOLE);
   });
 
-  it('keeps dropping tiles between rounds, but nobody moves or falls', () => {
+  it('keeps dropping tiles between rounds, but not from under anyone, and nobody moves or falls', () => {
     const { world, tile, clock } = makeWorld();
     const a: Runner = world.addRunner('a', 2.5, 2.5);
     a.x = 3.5;
@@ -446,7 +446,8 @@ describe('Crumble Floor rules', () => {
     a.x = 2.5;
     world.step(DT, clock.now);
     world.step(DT, clock.now + CRUMBLE_MS + 100, false);
-    expect(tile(2, 2)).toBe(GONE);
+    expect(tile(3, 2)).toBe(GONE);
+    expect(tile(2, 2)).toBe(CRUMBLING);
     expect(a.out).toBe(false);
   });
 });

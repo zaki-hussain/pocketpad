@@ -302,10 +302,12 @@ export class World {
       this.contacts(list, now);
     }
 
-    // Tiles whose moment has come drop, with anyone on them.
+    // Tiles whose moment has come drop, with anyone on them. Between rounds
+    // nobody falls, so a tile with someone on it waits.
+    const held = live ? null : new Set(this.standing().map((r) => this.tileAt(r.x, r.y)));
     const dropped = new Set<number>();
     for (let k = 0; k < this.state.length; k++) {
-      if (this.state[k] !== CRUMBLING || this.at[k] > now) continue;
+      if (this.state[k] !== CRUMBLING || this.at[k] > now || held?.has(k)) continue;
       this.state[k] = GONE;
       dropped.add(k);
       const who = this.leaver[k];

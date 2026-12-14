@@ -245,35 +245,50 @@ export function drawPuff(g: G, t: ThemeTokens, p: Puff, v: View, now: number): v
 // ---------------------------------------------------------------------------
 
 export function drawCard(g: G, width: number, height: number, t: ThemeTokens): void {
-  g.fillStyle = t['world-bg'];
+  g.fillStyle = t['world-void'];
   g.fillRect(0, 0, width, height);
-  const cols = 9;
-  const rows = 5;
-  const px = Math.min(width / (cols + 0.6), height / (rows + 0.6));
+  // Tiles edge to edge, about three and a half rows showing.
+  const rows = 4;
+  const px = height / 3.4;
+  const cols = Math.ceil(width / px) + 1;
   const v: View = { x: (width - cols * px) / 2, y: (height - rows * px) / 2, px, cols, rows };
+  const mid = Math.floor(cols / 2);
   const red = playerColor('cherry');
   const blue = playerColor('sky');
-  // A trail of holes behind the red player, the last two still crumbling.
-  const holes = new Set(['1,1', '2,1', '3,1', '3,2', '0,4', '8,0', '7,4', '8,4']);
-  const crumbling = new Map([
-    ['4,2', 0.8],
-    ['5,2', 0.4],
+  // Red's trail of holes from the left, the last tiles still crumbling; a few holes ahead of blue.
+  const holes = new Set([
+    [mid - 7, 2],
+    [mid - 6, 2],
+    [mid - 5, 2],
+    [mid - 4, 2],
+    [mid - 3, 2],
+    [mid + 2, 1],
+    [mid + 2, 2],
+    [mid + 4, 0],
+    [mid + 5, 3],
+    [mid - 5, 0],
+  ].map(([c, r]) => `${c},${r}`));
+  const crumbling = new Map<string, [number, Ramp]>([
+    [`${mid - 2},2`, [0.85, red]],
+    [`${mid - 2},1`, [0.45, red]],
+    [`${mid},1`, [0.2, blue]],
   ]);
-  g.beginPath();
-  g.roundRect(v.x - px * 0.3, v.y - px * 0.3, cols * px + px * 0.6, rows * px + px * 0.6, t['radius-l']);
-  g.fillStyle = t['world-void'];
-  g.fill();
   for (let r = 0; r < rows; r++) {
     for (let c = 0; c < cols; c++) {
       const key = `${c},${r}`;
       if (holes.has(key)) continue;
-      const p = crumbling.get(key);
-      const look: SlabLook = p === undefined ? { top: topOf(t, c, r) } : { top: topOf(t, c, r), wash: red.light, washAlpha: 0.4 + 0.4 * p, cracks: p, crackColor: red.dark };
+      const hit = crumbling.get(key);
+      const look: SlabLook = hit
+        ? { top: topOf(t, c, r), wash: hit[1].light, washAlpha: 0.45 + 0.4 * hit[0], cracks: 0.35 + 0.65 * hit[0], crackColor: hit[1].dark }
+        : { top: topOf(t, c, r) };
       drawSlab(g, t, v.x + c * px, v.y + r * px, px, look, c * 7 + r);
     }
   }
-  drawOwnTile(g, t, v, 2 * cols + 6, red);
-  drawOwnTile(g, t, v, 2 * cols + 7, blue);
-  drawAvatar(g, { color: 'cherry', body: 'bean', face: 'cheeky', extra: 'cap' }, v.x + 6.35 * px, v.y + 2.4 * px, px * 0.95, { expression: 'happy', scaleX: 1.15, scaleY: 0.9 });
-  drawAvatar(g, { color: 'sky', body: 'round', face: 'wide', extra: 'none' }, v.x + 7.75 * px, v.y + 2.3 * px, px * 0.95, { expression: 'hit', rotation: 0.3 });
+  drawOwnTile(g, t, v, cols + mid - 1, red);
+  const at = (c: number, r: number) => ({ x: v.x + (c + 0.5) * px, y: v.y + (r + 0.5) * px });
+  const a = at(mid - 1, 1);
+  const b = at(mid, 1);
+  drawPuff(g, t, { x: mid + 0.05, y: 1.5, at: 0, kind: 'shove' }, v, 120);
+  drawAvatar(g, { color: 'cherry', body: 'bean', face: 'cheeky', extra: 'cap' }, a.x + px * 0.1, a.y - px * 0.08, px * 0.95, { expression: 'happy', scaleX: 1.15, scaleY: 0.88 });
+  drawAvatar(g, { color: 'sky', body: 'round', face: 'wide', extra: 'none' }, b.x + px * 0.35, b.y - px * 0.1, px * 0.95, { expression: 'hit', rotation: 0.35 });
 }

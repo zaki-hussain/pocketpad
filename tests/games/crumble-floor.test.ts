@@ -106,6 +106,13 @@ function path(t: Play, id: string, goal: { c: number; r: number }): { x: number;
 }
 
 describe('Crumble Floor', () => {
+  it('keeps the score strip off the how-to screen', () => {
+    const t = playGame(game, { players: 2 });
+    active.push(t);
+    expect(t.hud.scores).toEqual([]);
+    expect(t.screen('p1')!.template).toBe('gamepad');
+  });
+
   it('gives every phone a stick, Shove with its cooldown, and their points', () => {
     const t = start({ players: 2 });
     for (const id of ['p1', 'p2']) {

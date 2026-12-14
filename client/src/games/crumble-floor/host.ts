@@ -200,7 +200,7 @@ export default defineGame<Saved>({
     // --- Rounds ---
 
     /** Builds the round's floor and puts everyone on it; the clock starts at `go`. */
-    const prepare = (): void => {
+    const prepare = (scores = true): void => {
       for (const s of seats.values()) {
         s.eaten = eatenOf(s);
         s.runner = null;
@@ -221,7 +221,7 @@ export default defineGame<Saved>({
       pending.length = 0;
       stage = 'ready';
       for (const seat of seats.values()) ctx.controller.set(seat.player, playScreen(seat));
-      showScores();
+      if (scores) showScores();
     };
 
     const go = (): void => {
@@ -325,7 +325,8 @@ export default defineGame<Saved>({
       checkRoundEnd();
     });
 
-    prepare();
+    // The first floor is ready under the how-to card; the score strip waits for GO.
+    prepare(false);
 
     // --- The frame ---
 
