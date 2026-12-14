@@ -1,0 +1,440 @@
+// Pillow Brawl: everyone on a log raft with a pillow. Tap Swing to bop, hold it
+// to wind up a wallop; every hit adds a dizzy star, and stars make the next hit
+// throw further. Knock rivals overboard to score a splash; whoever goes in swims
+// back and climbs on. The raft tips with its load, swells roll across it, and
+// the last 15 s of each 60 s round are a storm. Three rounds, three rafts; most
+// splashes wins.
+//
+// The rules live in world.ts and the rafts in rafts.ts; this file deals with the
+// platform: phones, the score strip, rounds, checkpoints and drawing. Each round
+// is a checkpoint, so a host refresh replays the round on the same raft.
+
+import { colorIndex } from '../../../../shared/palette.ts';
+import type { GamepadScreen, MessageScreen } from '../../../../shared/controller.ts';
+import type { PlayerId } from '../../../../shared/protocol.ts';
+import type { Award } from '../../../../shared/scoring.ts';
+import { defineGame } from '../../sdk/game.ts';
+import { createRandom, ease } from '../../sdk/helpers.ts';
+import type { Player } from '../../sdk/types.ts';
+import { drawEffect, drawPillow, drawPost, drawRaft, drawRipple, drawRubberRing, drawSmear, drawStars, drawSwell, drawWater, drawWedge } from './art.ts';
+import { manifest } from './manifest.ts';
+import { CENTRE, RAFT_ORDER, makeRaft, spawnSpots } from './rafts.ts';
+import { BODY_RADIUS, CLIMB_MS, EFFECT_MS, FULL_MS, SPLASH_MS, SWELL_ACCEL, SWING_SHOW_MS, WALLOP, World } from './world.ts';
+import type { Brawler, WorldEvents } from './world.ts';
+
+export interface Saved {
+  /** The round to play, from 1. It also picks the raft. */
+  round: number;
+  /** Splashes scored, by player id. */
+  splashes: Record<PlayerId, number>;
+  /** Times in the water, for the tie-break. */
+  falls: Record<PlayerId, number>;
+  /** Pillow hits landed, and fully wound wallops landed, for the awards. */
+  bops: Record<PlayerId, number>;
+  wallops: Record<PlayerId, number>;
+}
+
+// ---------------------------------------------------------------------------
+// Tuning. Milliseconds.
+// ---------------------------------------------------------------------------
+
+export const ROUNDS = 3;
+export const ROUND_MS = 60_000;
+/** The last part of each round is a storm. */
+export const STORM_MS = 15_000;
+export const SWELL_FIRST_MS = 8000;
+export const SWELL_GAP_MS: readonly [number, number] = [10_000, 14_000];
+export const STORM_GAP_MS = 4500;
+export const STORM_POWER = 1.3;
+/** The phone's own rests, a little longer than the game's (world.ts), for lag. */
+export const SWING_REST_MS = 380;
+export const DASH_REST_MS = 1400;
+const BREAK_MS = 2600;
+const AVATAR = 58;
+const SWIM_AVATAR = 48;
+
+interface Seat {
+  player: Player;
+  splashes: number;
+  falls: number;
+  bops: number;
+  wallops: number;
+  body: Brawler | null;
+}
+
+type Stage = 'ready' | 'playing' | 'break' | 'over';
+
+export default defineGame<Saved>({
+  manifest,
+  create(ctx, resume) {
+    let round = resume?.round ?? 1;
+    const seats = new Map<PlayerId, Seat>();
+    for (const player of ctx.players) {
+      seats.set(player.id, {
+        player,
+        splashes: resume?.splashes[player.id] ?? 0,
+        falls: resume?.falls[player.id] ?? 0,
+        bops: resume?.bops[player.id] ?? 0,
+        wallops: resume?.wallops[player.id] ?? 0,
+        body: null,
+      });
+    }
+    let world: World | null = null;
+    let stage: Stage = 'ready';
+    let roundStart = 0;
+    let nextSwellAt = 0;
+    let storm = false;
+    let dead = false;
+
+    const sorted = (): Seat[] => [...seats.values()].sort((a, b) => a.player.index - b.player.index);
+    const note = (seat: Seat | undefined): { color: number } | undefined => (seat ? { color: colorIndex(seat.player.color.id) } : undefined);
+    const better = (a: Seat, b: Seat): number => b.splashes - a.splashes || a.falls - b.falls;
+    /** Place in the standings so far: equal splashes and falls share it. */
+    const placeOf = (seat: Seat): number => 1 + [...seats.values()].filter((s) => better(s, seat) < 0).length;
+
+    // --- Phones ---
+
+    const brawlScreen = (seat: Seat): GamepadScreen => ({
+      template: 'gamepad',
+      left: { type: 'joystick', id: 'move' },
+      right: [
+        { type: 'button', id: 'swing', label: 'Swing', icon: 'throw', chargeMs: FULL_MS, cooldownMs: SWING_REST_MS },
+        { type: 'button', id: 'dash', label: 'Dash', icon: 'dash', variant: 'secondary', cooldownMs: DASH_REST_MS },
+      ],
+      status: { type: 'status', id: 'state', score: seat.splashes },
+    });
+    const timeScreen = (seat: Seat): MessageScreen => ({
+      template: 'message',
+      status: { type: 'status', id: 'state', title: 'Time', score: seat.splashes, place: placeOf(seat) },
+    });
+    /** In the water (or asleep in a ring): no swinging, and the strip says what happened. */
+    const showInWater = (seat: Seat, by: Seat | null): void => {
+      ctx.controller.patch(seat.player, 'swing', { disabled: true });
+      ctx.controller.patch(seat.player, 'state', { title: 'Splash', text: by ? `by ${by.player.name}` : null, tone: 'warn' });
+    };
+    const showAboard = (seat: Seat): void => {
+      ctx.controller.patch(seat.player, 'swing', { disabled: null });
+      ctx.controller.patch(seat.player, 'state', { title: null, text: null, tone: null });
+    };
+
+    const showScores = (): void => {
+      ctx.hud.scores(sorted().map((s) => ({ playerId: s.player.id, value: s.splashes })));
+    };
+
+    // --- What the world reports ---
+
+    const events: WorldEvents = {
+      hit(by, target, kind, full) {
+        const hitter = seats.get(by.id);
+        const struck = seats.get(target.id);
+        if (hitter && kind !== 'bump') {
+          hitter.bops += 1;
+          if (full) hitter.wallops += 1;
+        }
+        if (struck) ctx.controller.buzz(struck.player, 'hit');
+      },
+      splash(brawler, by) {
+        const seat = seats.get(brawler.id);
+        if (!seat) return;
+        seat.falls += 1;
+        const scorer = by ? seats.get(by.id) : undefined;
+        if (scorer) {
+          scorer.splashes += 1;
+          ctx.controller.patch(scorer.player, 'state', { score: scorer.splashes });
+          ctx.controller.buzz(scorer.player, 'tap');
+          ctx.audio.sfx('score', note(scorer));
+        }
+        showInWater(seat, scorer ?? null);
+        ctx.controller.buzz(seat.player, 'lose');
+        showScores();
+      },
+      aboard(brawler) {
+        const seat = seats.get(brawler.id);
+        if (seat && stage !== 'break' && stage !== 'over') showAboard(seat);
+      },
+      sound(name, brawler, gain) {
+        const seat = brawler ? seats.get(brawler.id) : undefined;
+        ctx.audio.sfx(name, { ...note(seat), ...(gain !== undefined ? { gain } : {}) });
+      },
+    };
+
+    // --- Rounds ---
+
+    /** Builds the round's raft and puts everyone on it, a place further round each round. */
+    const setupRound = (): void => {
+      const order = sorted();
+      const raft = makeRaft(RAFT_ORDER[(round - 1) % RAFT_ORDER.length]!, order.length);
+      world = new World(raft, events, createRandom(round * 7919 + order.length));
+      const spots = spawnSpots(raft, order.length);
+      const now = ctx.time.now();
+      order.forEach((seat, i) => {
+        const spot = spots[(i + round - 1) % spots.length]!;
+        seat.body = world!.add(seat.player.id, spot.x, spot.y, Math.atan2(CENTRE.y - spot.y, CENTRE.x - spot.x));
+        ctx.controller.set(seat.player, brawlScreen(seat));
+        if (!seat.player.connected) {
+          world!.sleep(seat.body, now);
+          ctx.controller.patch(seat.player, 'swing', { disabled: true });
+        }
+      });
+      stage = 'ready';
+      showScores();
+    };
+
+    /** GO for the round: the clock, the first swell, the checkpoint. */
+    const goRound = (): void => {
+      if (seats.size < 2) {
+        finishGame();
+        return;
+      }
+      stage = 'playing';
+      roundStart = ctx.time.now();
+      nextSwellAt = roundStart + SWELL_FIRST_MS;
+      storm = false;
+      ctx.hud.timer({ endsAt: roundStart + ROUND_MS, totalMs: ROUND_MS });
+      const all = sorted();
+      const record = (key: 'splashes' | 'falls' | 'bops' | 'wallops'): Record<PlayerId, number> => Object.fromEntries(all.map((s) => [s.player.id, s[key]]));
+      ctx.checkpoint({ round, splashes: record('splashes'), falls: record('falls'), bops: record('bops'), wallops: record('wallops') });
+      showScores();
+    };
+
+    const finishRound = (): void => {
+      if (stage !== 'playing') return;
+      stage = 'break';
+      ctx.hud.timer(null);
+      for (const seat of seats.values()) ctx.controller.set(seat.player, timeScreen(seat));
+      const ranked = sorted().sort((a, b) => b.splashes - a.splashes);
+      const top = ranked[0];
+      const last = round >= ROUNDS;
+      if (top && top.splashes > (ranked[1]?.splashes ?? -1)) {
+        ctx.hud.banner(`${top.player.name} ${last ? 'wins' : 'leads'}`, { player: top.player, tone: 'good' });
+        if (last) ctx.controller.buzz(top.player, 'win');
+      } else {
+        ctx.hud.banner('Tied');
+      }
+      ctx.audio.sfx('round-end');
+      if (storm) ctx.audio.music('action');
+      ctx.time.after(BREAK_MS, () => {
+        if (dead) return;
+        if (last || seats.size < 2) {
+          finishGame();
+          return;
+        }
+        round += 1;
+        // The card runs on real time, so the game may have been quit meanwhile.
+        void ctx.hud.interstitial(`Round ${round}`).then(() => {
+          if (dead || stage !== 'break') return;
+          setupRound();
+          goRound();
+        });
+      });
+    };
+
+    const finishGame = (): void => {
+      if (stage === 'over') return;
+      stage = 'over';
+      const ranked = sorted().sort(better);
+      const placements: PlayerId[][] = [];
+      let prev: Seat | null = null;
+      for (const s of ranked) {
+        if (prev && better(prev, s) === 0) placements[placements.length - 1]!.push(s.player.id);
+        else placements.push([s.player.id]);
+        prev = s;
+      }
+      const awards: Award[] = [];
+      const most = (key: 'bops' | 'wallops'): Seat | undefined => ranked.slice().sort((a, b) => b[key] - a[key])[0];
+      const bops = most('bops');
+      const wallops = most('wallops');
+      if (bops && bops.bops > 0) awards.push({ playerId: bops.player.id, title: 'Most bops', value: String(bops.bops) });
+      if (wallops && wallops.wallops > 0) awards.push({ playerId: wallops.player.id, title: 'Wallops', value: String(wallops.wallops) });
+      ctx.end({ placements, awards });
+    };
+
+    // --- Input and players ---
+
+    const bodyOf = (player: Player): Brawler | null => (stage === 'playing' ? (seats.get(player.id)?.body ?? null) : null);
+
+    ctx.input.on('swing', 'down', (player) => {
+      const b = bodyOf(player);
+      if (b && world) world.windUp(b, ctx.time.now());
+    });
+    ctx.input.on('swing', 'up', (player, event) => {
+      const b = bodyOf(player);
+      if (b && world) world.release(b, event.ms, ctx.time.now());
+    });
+    ctx.input.on('dash', 'down', (player) => {
+      const b = bodyOf(player);
+      if (!b || !world) return;
+      const stick = ctx.input.axis(player, 'move');
+      world.steer(b, stick.x, stick.y);
+      world.dash(b, ctx.time.now());
+    });
+
+    ctx.on('playerLeft', (player) => {
+      if (!seats.delete(player.id)) return;
+      world?.remove(player.id, ctx.time.now());
+      showScores();
+    });
+    ctx.on('playerDisconnected', (player) => {
+      const seat = seats.get(player.id);
+      if (!seat?.body || !world || stage === 'over') return;
+      world.sleep(seat.body, ctx.time.now());
+      if (stage !== 'break') ctx.controller.patch(player, 'swing', { disabled: true });
+    });
+    ctx.on('playerReconnected', (player) => {
+      const seat = seats.get(player.id);
+      if (!seat?.body || !world || stage === 'over') return;
+      world.wake(seat.body, ctx.time.now());
+    });
+
+    setupRound();
+
+    // --- Drawing ---
+
+    const inkOf = (id: string): Player['color'] | null => seats.get(id)?.player.color ?? null;
+
+    const drawBrawler = (g: CanvasRenderingContext2D, seat: Seat, b: Brawler, now: number): void => {
+      const t = ctx.theme;
+      const ink = seat.player.color;
+      const awake = seat.player.connected;
+      if (b.state === 'climb') {
+        const u = Math.min(1, (now - b.stateAt) / CLIMB_MS);
+        const hop = Math.sin(Math.PI * u);
+        ctx.drawAvatar(g, seat.player, b.x, b.y - 10 - hop * 26, AVATAR * (0.85 + 0.15 * u), { expression: 'happy', shadow: t['world-shadow'] });
+        return;
+      }
+      const stunned = now < b.stunUntil;
+      const sinceHit = now - b.hitAt;
+      const squash = sinceHit < 260 ? 0.2 * (1 - sinceHit / 260) : 0;
+      const safe = now < b.safeUntil;
+      const blink = safe && Math.floor(now / 110) % 2 === 0 ? 0.45 : 1;
+      const expression = !awake ? 'asleep' : stunned ? 'hit' : now - b.landedAt < 500 ? 'happy' : 'idle';
+
+      // Where the pillow is: at its side, raised behind for a wallop, or sweeping round.
+      let angle = b.facing + 0.95;
+      let dist = 36;
+      let size = 1;
+      let swinging = false;
+      const sw = b.swing;
+      if (sw && now - sw.at < SWING_SHOW_MS) {
+        const u = (now - sw.at) / SWING_SHOW_MS;
+        angle = sw.facing + sw.arc - 2 * sw.arc * ease.outCubic(u);
+        dist = sw.reach * 0.62;
+        size = sw.kind === 'wallop' ? 1.3 : 1.05;
+        swinging = true;
+      } else if (b.windAt !== null) {
+        const charge = world!.charge(b, now);
+        angle = b.facing + 2.5 + (charge >= 1 ? Math.sin(now / 35) * 0.12 : 0);
+        dist = 30;
+        size = 1.1 + 0.25 * charge;
+      }
+      const px = b.x + Math.cos(angle) * dist;
+      const py = b.y - 10 + Math.sin(angle) * dist * 0.8;
+      const pillow = (): void => {
+        g.globalAlpha = blink;
+        drawPillow(g, t, px, py, angle + Math.PI / 2, ink, size);
+        g.globalAlpha = 1;
+      };
+      if (sw && swinging) drawSmear(g, b.x, b.y - 10, sw.facing, sw.arc, sw.reach, (now - sw.at) / SWING_SHOW_MS, sw.kind === 'wallop', ink);
+      const behind = Math.sin(angle) < 0;
+      if (behind) pillow();
+      ctx.drawAvatar(g, seat.player, b.x, b.y - 10, AVATAR, {
+        expression,
+        shadow: t['world-shadow'],
+        scaleX: 1 + squash,
+        scaleY: 1 - squash,
+        flip: Math.cos(b.facing) < -0.2,
+        alpha: blink,
+      });
+      if (!behind) pillow();
+      drawStars(g, t, b.x, b.y - 10 - AVATAR * 0.62, b.stars, now);
+    };
+
+    const drawInWater = (g: CanvasRenderingContext2D, seat: Seat, b: Brawler, now: number): void => {
+      const t = ctx.theme;
+      const bob = Math.sin(now / 380 + seat.player.index) * 3;
+      const water = b.y + 8;
+      let sink = 0;
+      let expression: 'hit' | 'idle' | 'asleep' = now - b.stateAt < 1000 ? 'hit' : 'idle';
+      if (b.state === 'splash') sink = ((now - b.stateAt) / SPLASH_MS) * 24;
+      if (b.state === 'asleep') {
+        expression = 'asleep';
+        drawRubberRing(g, t, b.x, water + bob * 0.5);
+      }
+      g.save();
+      g.beginPath();
+      g.rect(b.x - 80, b.y - 140, 160, 140 + 8 + bob * 0.5);
+      g.clip();
+      ctx.drawAvatar(g, seat.player, b.x, b.y - 8 + bob + sink, SWIM_AVATAR, { expression });
+      g.restore();
+      if (b.state !== 'asleep') drawRipple(g, t, b.x, water + bob * 0.5, now);
+    };
+
+    return {
+      start() {
+        goRound();
+      },
+
+      update(dt) {
+        if (stage !== 'playing' || !world) return;
+        const now = ctx.time.now();
+        for (const seat of seats.values()) {
+          if (!seat.body) continue;
+          const stick = ctx.input.axis(seat.player, 'move');
+          world.steer(seat.body, stick.x, stick.y);
+        }
+        world.step(dt, now);
+
+        const t = now - roundStart;
+        if (!storm && t >= ROUND_MS - STORM_MS) {
+          storm = true;
+          ctx.hud.banner('Storm', { tone: 'warn' });
+          ctx.audio.music('tense');
+          nextSwellAt = Math.min(nextSwellAt, now + 1200);
+        }
+        if (now >= nextSwellAt && t < ROUND_MS - 2000) {
+          world.startSwell(ctx.random.angle(), now, storm ? STORM_POWER : 1);
+          nextSwellAt = now + (storm ? STORM_GAP_MS : ctx.random.int(SWELL_GAP_MS[0], SWELL_GAP_MS[1]));
+        }
+        if (t >= ROUND_MS) finishRound();
+      },
+
+      render(g) {
+        const t = ctx.theme;
+        const now = ctx.time.now();
+        drawWater(g, t, ctx.stage.width, ctx.stage.height, now);
+        if (!world) return;
+        const crest = world.crest(now);
+        if (world.swell && crest !== null) drawSwell(g, t, world.swell, crest, now);
+        const push = world.swellPush(now);
+        const lift = world.swell ? Math.hypot(push.x, push.y) / (SWELL_ACCEL * world.swell.power) : 0;
+        drawRaft(g, t, world.raft, world.tilt, lift, now);
+
+        const list = sorted().filter((s) => s.body);
+        const wet = list.filter((s) => s.body!.state === 'swim' || s.body!.state === 'splash' || s.body!.state === 'asleep');
+        const dry = list.filter((s) => s.body!.state === 'aboard' || s.body!.state === 'climb');
+        for (const s of wet.sort((a, b) => a.body!.y - b.body!.y)) drawInWater(g, s, s.body!, now);
+
+        // On deck: wind-up wedges under everyone, then bodies and posts from the back.
+        for (const s of dry) {
+          const b = s.body!;
+          if (b.state !== 'aboard' || b.windAt === null || now - b.windAt < 120) continue;
+          drawWedge(g, t, b.x, b.y, b.facing, WALLOP.arc, WALLOP.reach + BODY_RADIUS * 0.5, world.charge(b, now), s.player.color, now);
+        }
+        const things: { y: number; draw: () => void }[] = [
+          ...world.raft.posts.map((post) => ({ y: post.y, draw: () => drawPost(g, t, post, now) })),
+          ...dry.map((s) => ({ y: s.body!.y, draw: () => drawBrawler(g, s, s.body!, now) })),
+        ];
+        for (const thing of things.sort((a, b) => a.y - b.y)) thing.draw();
+
+        for (const e of world.effects) drawEffect(g, t, e, now, EFFECT_MS, inkOf);
+        for (const s of list) ctx.hud.nameTag(g, s.player, s.body!.x, s.body!.y + (s.body!.state === 'aboard' || s.body!.state === 'climb' ? 36 : 40), { scale: 0.72 });
+      },
+
+      destroy() {
+        dead = true;
+        seats.clear();
+        world = null;
+      },
+    };
+  },
+});

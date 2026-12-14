@@ -89,7 +89,7 @@ export function makeRaft(kind: RaftKind, players: number): Raft {
     const len = Math.hypot(dx, dy) || 1;
     let n = { x: dy / len, y: -dx / len };
     // Point it away from the middle, whichever way round the outline runs.
-    if ((a.x + b.x) / 2 - CENTRE.x) * n.x + ((a.y + b.y) / 2 - CENTRE.y) * n.y < 0) n = { x: -n.x, y: -n.y };
+    if (((a.x + b.x) / 2 - CENTRE.x) * n.x + ((a.y + b.y) / 2 - CENTRE.y) * n.y < 0) n = { x: -n.x, y: -n.y };
     return n;
   });
   const hw = Math.max(...local.map((p) => Math.abs(p.x)));
