@@ -5,8 +5,9 @@
 //
 // Heights are in the same pixels as the ground. A snowball leaves the hand
 // above every wall and comes down in an arc, so it is only low as it lands:
-// then it hits the first thing it meets, a snow block taller than it is at
-// that point, or an enemy. Teammates are never hit. Drawing lifts things by
+// then it hits the first thing it meets, a block of the other fort taller
+// than it is at that point, or an enemy. Teammates and your own fort's walls
+// never stop it. Drawing lifts things by
 // height × LIFT.
 
 import { circleRectHit, clamp, lerp, pushOut, separateCircles } from '../../sdk/helpers.ts';
@@ -24,11 +25,11 @@ export const PLAYER_HEIGHT = 60;
 export const WALK_SPEED = 270;
 /** Holding Throw this long reaches the furthest. */
 export const CHARGE_MS = 1300;
-export const MIN_REACH = 240;
+export const MIN_REACH = 120;
 export const MAX_REACH = 1000;
 /** After a throw, the next snowball is ready this much later. */
 export const RELOAD_MS = 600;
-/** Where a snowball leaves the hand: above the tallest wall, so your own wall never stops it. */
+/** Where a snowball leaves the hand: above the tallest wall. */
 export const HAND_HEIGHT = 80;
 /** How high the arc rises above the straight line, as a share of the reach. */
 export const ARC = 0.3;
@@ -285,24 +286,26 @@ export class World {
   }
 
   /**
-   * The first block a snowball's path runs into while lower than the block,
-   * between `s0` and `s1` of the way along; null if it gets past every one.
+   * The first block of the other side's fort that a snowball thrown by `side`
+   * runs into while lower than the block, between `s0` and `s1` of the way
+   * along; null if it gets past every one. A side's own walls never stop its
+   * snowballs.
    */
-  wallOnPath(sx: number, sy: number, tx: number, ty: number, arc: number, s0: number, s1: number): { s: number; block: Block } | null {
+  wallOnPath(side: Side, sx: number, sy: number, tx: number, ty: number, arc: number, s0: number, s1: number): { s: number; block: Block } | null {
     const len = Math.hypot(tx - sx, ty - sy);
     const steps = Math.max(1, Math.ceil(((s1 - s0) * len) / SWEEP_STEP));
     for (let i = 1; i <= steps; i++) {
       const s = s0 + ((s1 - s0) * i) / steps;
-      const block = this.blockAt(sx + (tx - sx) * s, sy + (ty - sy) * s, heightAt(s, arc));
+      const block = this.blockAt(side, sx + (tx - sx) * s, sy + (ty - sy) * s, heightAt(s, arc));
       if (block) return { s, block };
     }
     return null;
   }
 
-  /** A standing block whose footprint (widened by a snowball) holds this point, and that is taller than `h`. */
-  private blockAt(x: number, y: number, h: number): Block | null {
+  /** A standing block not of `side`'s fort whose footprint (widened by a snowball) holds this point, and that is taller than `h`. */
+  private blockAt(side: Side, x: number, y: number, h: number): Block | null {
     for (const b of this.blocks) {
-      if (b.layers <= 0 || h >= blockHeight(b)) continue;
+      if (b.side === side || b.layers <= 0 || h >= blockHeight(b)) continue;
       if (x >= b.x - BALL_RADIUS && x <= b.x + BLOCK + BALL_RADIUS && y >= b.y - BALL_RADIUS && y <= b.y + BLOCK + BALL_RADIUS) return b;
     }
     return null;
@@ -313,11 +316,11 @@ export class World {
     if (p.aimFrom < 0 || p.out) return null;
     const to = this.target(p, this.charge(p, now));
     const { arc } = World.arcFor(to.reach);
-    return { sx: p.x, sy: p.y, tx: to.x, ty: to.y, arc, end: this.landing(p.x, p.y, to.x, to.y, arc) };
+    return { sx: p.x, sy: p.y, tx: to.x, ty: to.y, arc, end: this.landing(p.side, p.x, p.y, to.x, to.y, arc) };
   }
 
-  private landing(sx: number, sy: number, tx: number, ty: number, arc: number): Landing {
-    const wall = this.wallOnPath(sx, sy, tx, ty, arc, 0, 1);
+  private landing(side: Side, sx: number, sy: number, tx: number, ty: number, arc: number): Landing {
+    const wall = this.wallOnPath(side, sx, sy, tx, ty, arc, 0, 1);
     if (!wall) return { x: tx, y: ty, h: 0, block: null };
     return { x: sx + (tx - sx) * wall.s, y: sy + (ty - sy) * wall.s, h: heightAt(wall.s, arc), block: wall.block };
   }
@@ -343,7 +346,7 @@ export class World {
       x: p.x,
       y: p.y,
       h: HAND_HEIGHT,
-      ring: this.landing(p.x, p.y, to.x, to.y, arc),
+      ring: this.landing(p.side, p.x, p.y, to.x, to.y, arc),
     };
     this.balls.push(ball);
     this.events.thrown(p);
@@ -417,7 +420,7 @@ export class World {
         this.land(ball, now);
         return;
       }
-      const block = this.blockAt(ball.x, ball.y, ball.h);
+      const block = this.blockAt(ball.owner.side, ball.x, ball.y, ball.h);
       if (block) {
         this.end(ball);
         this.chip(block, ball.owner, now);

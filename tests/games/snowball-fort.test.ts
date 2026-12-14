@@ -309,10 +309,21 @@ describe('Snowball Fort world', () => {
     const a = world.addPlayer('a', 1, block.x - PLAYER_RADIUS, block.y + BLOCK / 2);
     a.facing = 0;
     world.press(a, clock.now);
-    world.release(a, clock.now); // the shortest throw there is
+    world.release(a, clock.now); // the shortest throw there is, coming down on the far side of the block
     clock.run(1000);
     expect(chips).toEqual([]);
     expect(HAND_HEIGHT).toBeGreaterThan(LAYERS * LAYER_HEIGHT);
+  });
+
+  it('reaches an enemy standing right across the creek with a tap', () => {
+    const { world, clock, hits } = makeWorld();
+    const a = world.addPlayer('a', 1, MID - CREEK / 2 - PLAYER_RADIUS, midY);
+    const b = world.addPlayer('b', 2, MID + CREEK / 2 + PLAYER_RADIUS, midY);
+    a.facing = 0;
+    world.press(a, clock.now);
+    world.release(a, clock.now);
+    clock.run(1000);
+    expect(hits).toEqual([{ target: 'b', by: 'a', out: false }]);
   });
 
   it('gives a shorter wall a shorter shadow', () => {
@@ -325,7 +336,7 @@ describe('Snowball Fort world', () => {
       for (let d = 2; d < 200; d += 2) {
         const tx = block.x + BLOCK + d;
         const reach = tx - from.x;
-        const wall = world.wallOnPath(from.x, from.y, tx, from.y, World.arcFor(reach).arc, 0, 1);
+        const wall = world.wallOnPath(1, from.x, from.y, tx, from.y, World.arcFor(reach).arc, 0, 1);
         if (wall) last = d;
       }
       return last;
