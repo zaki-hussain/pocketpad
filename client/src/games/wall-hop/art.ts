@@ -8,6 +8,7 @@
 import type { ThemeTokens } from '../../../../shared/theme.ts';
 import { drawAvatar } from '../../avatar/index.ts';
 import type { Rect } from '../../sdk/helpers.ts';
+import { drawMarker } from '../_platform-kit/index.ts';
 
 const TAU = Math.PI * 2;
 
@@ -143,30 +144,21 @@ export function drawLava(
   }
 }
 
-/** A gem: a faceted diamond in `world-item`, gently bobbing. `pop` (0..1) grows and fades it once taken. World or stage coordinates. */
+/**
+ * A gem: the kit's pickup gem on a soft dark halo, so a pale gem still shows
+ * on a pale shaft, gently bobbing. `pop` (0..1) grows and fades it once taken.
+ * World or stage coordinates.
+ */
 export function drawGem(g: CanvasRenderingContext2D, t: ThemeTokens, x: number, y: number, size: number, timeMs: number, pop = 0): void {
   const bob = Math.sin(timeMs / 260 + x * 0.05) * 4 * (1 - pop);
-  const s = (size / 2) * (1 + pop * 0.8);
-  withAlpha(g, 1 - pop, () => {
+  const s = size * (1 + pop * 0.8);
+  withAlpha(g, 0.28 * (1 - pop), () => {
     g.beginPath();
-    g.moveTo(x, y - s + bob);
-    g.lineTo(x + s * 0.8, y - s * 0.25 + bob);
-    g.lineTo(x, y + s + bob);
-    g.lineTo(x - s * 0.8, y - s * 0.25 + bob);
-    g.closePath();
-    g.fillStyle = t['world-item'];
+    g.arc(x, y + bob, s * 0.62, 0, TAU);
+    g.fillStyle = t['world-wall'];
     g.fill();
-    g.lineWidth = t['outline-width'];
-    g.lineJoin = 'round';
-    g.strokeStyle = t.outline;
-    g.stroke();
-    // The facet line.
-    g.beginPath();
-    g.moveTo(x - s * 0.8, y - s * 0.25 + bob);
-    g.lineTo(x + s * 0.8, y - s * 0.25 + bob);
-    g.lineWidth = t['outline-width'] * 0.6;
-    g.stroke();
   });
+  drawMarker(g, t, 'pickup', x, y + bob, s, { alpha: 1 - pop });
 }
 
 /** Spikes along one side of a rectangle, pointing `facing` (+1 right, -1 left). */
@@ -253,34 +245,45 @@ export function drawMarkerLabel(g: CanvasRenderingContext2D, t: ThemeTokens, x: 
   g.fillText(text, x, y + 1);
 }
 
-/** The library card: a shaft with a climber on the wall, one mid-hop, spikes, and lava below. */
+/** The library card: a slice of the shaft, a climber on the wall, one mid-hop, spikes, a gem, and the lava below. */
 export function drawCard(g: CanvasRenderingContext2D, width: number, height: number, t: ThemeTokens): void {
   drawCliff(g, t, width, height, 40);
-  g.save();
-  const k = height / 640;
-  g.scale(k, k);
-  const W = width / k;
-  const shaft = { x: W / 2 - 210, y: -20, w: 420, h: 700 };
-  g.fillStyle = t['world-bg'];
-  g.fillRect(shaft.x, shaft.y, shaft.w, shaft.h);
-  // Wall faces.
+  const k = height / 184;
+  const cx = width / 2;
+  const X = (x: number): number => cx + x * k;
+  const Y = (y: number): number => y * k;
+  // The shaft's inside, with the cave's hanging shapes.
+  const left = X(-190);
+  const right = X(190);
+  g.fillStyle = t['world-ground'];
+  g.fillRect(left, 0, right - left, height);
+  g.fillStyle = t['world-ground-2'];
+  for (const [x, w, h] of [
+    [-150, 70, 120],
+    [-30, 90, 90],
+    [100, 60, 140],
+  ] as const) {
+    g.beginPath();
+    g.moveTo(X(x - w / 2), 0);
+    g.lineTo(X(x + w / 2), 0);
+    g.lineTo(X(x), Y(h));
+    g.closePath();
+    g.fill();
+  }
   g.fillStyle = t['world-wall-edge'];
-  g.fillRect(shaft.x - 14, shaft.y, 14, shaft.h);
-  g.fillRect(shaft.x + shaft.w, shaft.y, 14, shaft.h);
-  teeth(g, t, { x: shaft.x + shaft.w, y: 120, w: 0, h: 150 }, -1, 4, 34);
-  drawGem(g, t, W / 2 + 10, 250, 54, 0);
-  // The hop's arc, in dots.
+  g.fillRect(left - 8 * k, 0, 8 * k, height);
+  g.fillRect(right, 0, 8 * k, height);
+  teeth(g, t, { x: right, y: Y(14), w: 0, h: Y(66) }, -1, 3, 26 * k);
+  drawGem(g, t, X(40), Y(40), 34 * k, 0);
+  // The hop's arc, in dots, from the climber on the left wall to the one in the air.
   g.fillStyle = t['world-line'];
   for (let i = 1; i <= 6; i++) {
     const s = i / 7;
-    const x = shaft.x + 60 + (shaft.w - 150) * s;
-    const y = 470 - 260 * s + 200 * s * s;
     g.beginPath();
-    g.arc(x, y, 9 - i * 0.6, 0, TAU);
+    g.arc(X(-150 + 250 * s), Y(118 - 120 * s + 60 * s * s), (7 - i * 0.5) * k, 0, TAU);
     g.fill();
   }
-  drawAvatar(g, { color: 'sky', body: 'bean', face: 'beam', extra: 'cap' }, shaft.x + shaft.w - 70, 360, 150, { expression: 'happy', rotation: 0.2 });
-  drawAvatar(g, { color: 'tangerine', body: 'round', face: 'wide', extra: 'none' }, shaft.x + 64, 470, 130, { expression: 'idle', rotation: -0.1 });
-  g.restore();
-  drawLava(g, t, height * 0.86, width, height, 400, 0.6, []);
+  drawAvatar(g, { color: 'tangerine', body: 'round', face: 'wide', extra: 'none' }, X(-160), Y(118), 74 * k, { expression: 'idle', rotation: -0.1 });
+  drawAvatar(g, { color: 'sky', body: 'bean', face: 'beam', extra: 'cap' }, X(118), Y(70), 74 * k, { expression: 'happy', rotation: 0.25 });
+  drawLava(g, t, Y(160), width, height, 400, 0.6, []);
 }
