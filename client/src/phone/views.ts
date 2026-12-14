@@ -304,7 +304,7 @@ function lobbyStick(stick: LobbyStick, me: () => PlayerPublic): { el: HTMLElemen
   const el = h('div', { class: 'ph-stickpad' });
   const context: PartContext = {
     slot: 'left',
-    emit: () => {},
+    emit: () => false,
     axis: (x, y) => stick.axis(x, y),
     releaseAxis: () => stick.release(),
     now: () => stick.now(),
