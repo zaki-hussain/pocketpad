@@ -48,7 +48,7 @@ Starting values; a tile is the kit's tile, assumed 64 px.
 - Crumble delay 1.4 s, down to 0.9 s at 60 s. Regrow 3 s.
 - Slabs 2–5 tiles wide, gaps 1–4 tiles, steps of up to 2 tiles.
 - Hearts 3, safe 1.5 s, bubble pad 2.5 s.
-- Boing: needs a fall faster than 400 px/s, bounces back at 75 %.
+- Boing: needs a fall faster than 400 px/s, bounces back at 75 % (at least 520 px/s); once per head until you land on something else.
 - The view keeps the front ball at most 62 % across.
 - Round cap 75 s, 3 rounds, round bonus 3.
 

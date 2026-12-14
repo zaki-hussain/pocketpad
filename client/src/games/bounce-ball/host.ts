@@ -408,7 +408,9 @@ export default defineGame<Saved>({
         // Name tags last, above each ball, clear of the slabs.
         for (const tag of tags) {
           const p = worldToStage(view.camera, view.viewport, { x: tag.x, y: tag.y });
-          ctx.hud.nameTag(g, tag.player, p.x, p.y - 22);
+          // Kept on screen: balls pushed along by the left edge sit half off it.
+          const edge = view.viewport.x + 80;
+          ctx.hud.nameTag(g, tag.player, clamp(p.x, edge, view.viewport.x + view.viewport.w - 80), p.y - 22);
         }
       },
 

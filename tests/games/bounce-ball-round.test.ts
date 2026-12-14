@@ -250,8 +250,7 @@ describe('Bounce Ball round', () => {
     expect(events.some((e) => e.type === 'regrow' && e.mover === mover.id)).toBe(true);
   });
 
-  // Waits on the kit's contact hook ('stand' contact), its next pass.
-  it.skip('boings off a head from a real fall, squashing the one below', () => {
+  it('boings off a head from a real fall, squashing the one below', () => {
     const round = new BounceRound({ seed: 3, players: ids(2) });
     run(round, 200);
     const low = round.body('p2')!;
@@ -264,6 +263,10 @@ describe('Bounce Ball round', () => {
     expect(top.vy).toBeLessThan(0);
     expect(round.balls.get('p1')!.boings).toBe(1);
     expect(round.balls.get('p2')!.squashedAt).toBeGreaterThan(0);
+    // Straight back down onto the same head: through it, not a boing forever.
+    settle(round, 'p1', events);
+    expect(events.filter((e) => e.type === 'boing')).toHaveLength(1);
+    expect(round.balls.get('p1')!.boingedOn).toBeNull();
   });
 
   it('lets balls pass through each other side by side', () => {

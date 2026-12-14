@@ -104,6 +104,8 @@ export interface Ball {
   leapCharge: number;
   /** Round ms someone boinged off its head. */
   squashedAt: number;
+  /** The head it last boinged off: once per head until it lands on something else. */
+  boingedOn: string | null;
   /** Round ms it hit the bumper. */
   bumpedAt: number;
 
@@ -242,6 +244,7 @@ export class BounceRound {
         leapAt: -1e9,
         leapCharge: 0,
         squashedAt: -1e9,
+        boingedOn: null,
         bumpedAt: -1e9,
         landed: new Set(),
         points: 0,
@@ -420,11 +423,13 @@ export class BounceRound {
           const other = e.id ? this.balls.get(e.id) : undefined;
           launch(body, Math.max(BOING_LEAST, e.speed * BOING_KEEP), before.get(e.body) ?? 0);
           ball.boings += 1;
+          ball.boingedOn = e.id ?? null;
           if (other) other.squashedAt = this.now;
           events.push({ type: 'boing', id: ball.id, on: e.id ?? '', speed: e.speed });
           continue;
         }
         body.vx = 0;
+        ball.boingedOn = null;
         if (e.on === 'platform' && e.id && this.pads.has(e.id)) {
           events.push({ type: 'land', id: ball.id, speed: e.speed, fresh: false, leap: 0 });
           continue;
@@ -515,6 +520,8 @@ export class BounceRound {
     const top = a.y < b.y ? a : b;
     const low = top === a ? b : a;
     if (top.vy - low.vy < BOING_MIN) return 'none';
+    // Once per head: dropping straight back onto it passes through.
+    if (this.balls.get(top.id)?.boingedOn === low.id) return 'none';
     // Feet near the head, not side by side.
     if (top.y + top.h / 2 > low.y - low.h / 2 + top.h * 0.5) return 'none';
     return 'stand';
@@ -573,6 +580,7 @@ export class BounceRound {
     if (body) body.active = false;
     ball.chargeFrom = null;
     ball.leapFromX = null;
+    ball.boingedOn = null;
     ball.hearts = Math.max(0, ball.hearts - 1);
     if (ball.hearts === 0) {
       ball.out = true;
