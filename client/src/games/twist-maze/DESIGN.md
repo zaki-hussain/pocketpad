@@ -21,7 +21,7 @@ Top-down and co-operative. The maze has round turntables ("plates"), each in one
 - **TV:**
   - The whole maze in theme colours (`world-ground`, `world-wall`, `world-wall-edge`), the gate in `world-item`.
   - Each plate has a rim in its owner's colour with a curved arrow on it showing which way it turns.
-  - Before a turn: while the owner stands on a switch, the rim glows, the dotted line brightens and a faint ghost of the plate's next position is drawn over it, so everyone sees what a press would do. On the press the arrow sweeps round the rim and the plate shakes; then it turns smoothly with its riders.
+  - Before a turn: while the owner stands on a switch, the rim glows, the dotted line brightens and a tinted ghost of where its path will lie after the turn is drawn over it, so everyone sees what a press would do. On the press the arrow sweeps round the rim and the plate shakes; then it turns smoothly with its riders.
   - The gate shows one empty dot per connected team member; each fills with a player's colour while they stand in it.
   - Shared level timer (music goes `tense` for the last 15 s), shared score strip (levels escaped), name tags last.
   - Splits: one copy fills the area under the score strip; two sit side by side in halves; three in three columns. Four never happen (12 players make three teams of 4); if ever needed, a 2×2 grid. Above each copy, its team's avatars in a row; an escaped copy gets a big place badge.
