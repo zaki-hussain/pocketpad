@@ -103,7 +103,7 @@ What it costs:
 **Chosen host: Render, free web service.** It runs the Node server exactly as planned and costs nothing. What the free tier means in practice:
 
 - The service goes to sleep after 15 minutes with no traffic at all. WebSocket messages count as traffic, so a room with anyone in it stays awake.
-- The first visit after a sleep takes about a minute to wake. The landing page shows a friendly "waking up" state for this.
+- The first visit after a sleep takes about a minute to wake, and the browser simply waits: the sleeping server is what serves the page, so it cannot show its own "waking up" screen. Serving the site from Cloudflare Pages with only the server on Render would fix that, at the cost of a second thing to deploy; the server address is a build setting so this stays possible.
 - A sleep or a new deployment wipes the server's memory and disk. A sleep only happens when nobody is connected, so no room is lost to it; a deployment during a party would drop the rooms, so do not deploy mid-game.
 - Free-tier terms change. If this one goes away, any host that keeps one Node process running and allows WebSockets will do.
 
@@ -579,7 +579,7 @@ Games draw everything with shared helpers and take every non-player colour and l
 | The narration voice differs between browsers, or is missing | Test on the browsers you would host from; pick the best available voice; fall back to distinct chimes with large on-screen text. Recorded lines are a later upgrade. |
 | Games drifting apart in look and behaviour when built in parallel | Frozen SDK before parallel work, kit-only phone UI, the checklist in 6.10, a review pass per game. |
 | Fourteen colours hard to tell apart on a TV | Tune on real hardware; outlines, shapes and name tags as backup. |
-| The free host sleeps when idle, or its free tier changes | A "waking up" state on the landing page; nothing in the code is tied to one host, so moving is a redeploy. |
+| The free host sleeps when idle, or its free tier changes | Nothing in the code is tied to one host, so moving is a redeploy. The site can be split onto Cloudflare Pages if the wake-up wait matters. |
 | A theme makes one game hard to read | Each game is checked under every theme; fixes go into tokens and shared helpers. |
 
 ---
