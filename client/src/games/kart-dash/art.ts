@@ -545,49 +545,53 @@ export function drawCard(g: G, width: number, height: number, t: ThemeTokens): v
     }
   }
   g.globalAlpha = 1;
-  // A sweeping bend of road.
+  // A wide, gentle bend of road across the card.
   const road = (): void => {
     g.beginPath();
-    g.moveTo(-60, 560);
-    g.bezierCurveTo(W * 0.35, 600, W * 0.42, 150, W * 0.75, 170);
-    g.quadraticCurveTo(W * 0.95, 180, W + 60, 90);
+    g.moveTo(-80, 470);
+    g.bezierCurveTo(W * 0.3, 500, W * 0.5, 250, W * 0.78, 270);
+    g.quadraticCurveTo(W * 0.92, 280, W + 80, 200);
   };
   g.lineCap = 'round';
   road();
   g.strokeStyle = t['world-wall-edge'];
-  g.lineWidth = 236;
+  g.lineWidth = 470;
   g.stroke();
   road();
   g.strokeStyle = t['world-ground'];
-  g.lineWidth = 220;
+  g.lineWidth = 440;
   g.stroke();
   road();
-  g.setLineDash([46, 54]);
+  g.setLineDash([60, 70]);
   g.strokeStyle = t['world-line'];
-  g.lineWidth = 8;
+  g.lineWidth = 12;
   g.stroke();
   g.setLineDash([]);
   // Chequers across the road on the left.
   g.save();
-  g.translate(W * 0.16, 560);
-  g.rotate(0.05);
+  g.translate(W * 0.1, 478);
+  g.rotate(0.03);
   for (let row = 0; row < 2; row++) {
     for (let i = 0; i < 10; i++) {
       g.fillStyle = (row + i) % 2 === 0 ? t['world-item'] : t.outline;
-      g.fillRect(row * 22 - 22, -110 + i * 22, 22, 22);
+      g.fillRect(row * 44 - 44, -220 + i * 44, 44, 44);
     }
   }
   g.restore();
   // A boost pad on the bend.
-  drawPad(g, t, { x: W * 0.62, y: 205, angle: -0.25, s: 0 }, 0);
+  g.save();
+  g.translate(W * 0.6, 300);
+  g.scale(1.8, 1.8);
+  drawPad(g, t, { x: 0, y: 0, angle: -0.35, s: 0 }, 0);
+  g.restore();
   const red = playerColor('cherry');
   const blue = playerColor('sky');
   const kart = (x: number, y: number, heading: number, color: PlayerColor, boosting: boolean): void => {
-    drawKart(g, t, { x, y, heading, color, scale: 2.1, steer: -0.6, boosting, rolled: 0 }, 0);
+    drawKart(g, t, { x, y, heading, color, scale: 4.2, steer: -0.4, boosting, rolled: 0 }, 0);
   };
-  kart(W * 0.36, 470, -0.55, red, true);
-  kart(W * 0.82, 150, -0.2, blue, false);
-  drawAvatar(g, { color: 'cherry', body: 'bean', face: 'cheeky', extra: 'cap' }, W * 0.36 - 10, 452, 116, { expression: 'happy' });
-  drawAvatar(g, { color: 'sky', body: 'round', face: 'wide', extra: 'none' }, W * 0.82 - 10, 132, 116, { expression: 'idle' });
+  kart(W * 0.36, 430, -0.18, red, true);
+  kart(W * 0.8, 260, -0.12, blue, false);
+  drawAvatar(g, { color: 'cherry', body: 'bean', face: 'cheeky', extra: 'cap' }, W * 0.36 - 22, 390, 236, { expression: 'happy' });
+  drawAvatar(g, { color: 'sky', body: 'round', face: 'wide', extra: 'none' }, W * 0.8 - 22, 222, 236, { expression: 'idle' });
   g.restore();
 }

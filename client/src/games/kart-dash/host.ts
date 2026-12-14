@@ -25,7 +25,7 @@ import { manifest } from './manifest.ts';
 import { MAX_BOOSTS, Race } from './race.ts';
 import type { Kart, RaceEvents } from './race.ts';
 import { trackById } from './tracks.ts';
-import { chaseCamera, followChase, layoutFor, wholeCamera } from './views.ts';
+import { CLOCK_BOTTOM, CLOCK_LEFT, chaseCamera, followChase, layoutFor, wholeCamera } from './views.ts';
 import type { ChaseCamera, Layout } from './views.ts';
 
 export interface Saved {
@@ -488,7 +488,8 @@ export default defineGame<Saved>({
       const held = k.finished ? 0 : k.boosts;
       const heldW = held > 0 ? 14 + held * 30 : 0;
       const onRight = view.x + view.w / 2 > STAGE_WIDTH / 2;
-      const left = onRight ? Math.min(view.x + view.w - 20, safe.x + safe.w) - (46 + placeW + lapW + heldW) : Math.max(view.x + 20, safe.x);
+      const right = Math.min(view.x + view.w - 20, safe.x + safe.w, top < CLOCK_BOTTOM ? CLOCK_LEFT - 12 : Infinity);
+      const left = onRight ? right - (46 + placeW + lapW + heldW) : Math.max(view.x + 20, safe.x);
       drawPill(g, t, placeText, left + 46, top, { size: 52, fill: seat.player.color.base, ink: seat.player.color.on, edge: seat.player.color.dark, padX: 22 });
       ctx.drawAvatar(g, seat.player, left + 34, top + 36, 64, { expression: expressionOf(seat) });
       if (!k.finished) drawPill(g, t, lapText, left + 46 + placeW + 14, top + 10, { size: 36, fill: t['world-item'], ink: t.outline, edge: t.outline });

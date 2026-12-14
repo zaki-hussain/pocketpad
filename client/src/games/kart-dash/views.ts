@@ -9,6 +9,9 @@ import type { Track } from './tracks.ts';
 
 /** The score strip and the clock sit above this line. */
 export const STRIP_BOTTOM = 150;
+/** The HUD clock's corner, top right (runner.css .run-hud__clock): labels keep left of it. */
+export const CLOCK_LEFT = STAGE_WIDTH - 96 - 176;
+export const CLOCK_BOTTOM = 214;
 /** Most karts that still get a view each. */
 export const MAX_SPLIT = 4;
 
