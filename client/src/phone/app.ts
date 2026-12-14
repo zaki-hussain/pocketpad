@@ -160,7 +160,11 @@ export class PhoneApp {
     this.cleanups.push(this.device.lock());
     this.audio.setMuted(this.muted);
     this.cleanups.push(this.audio.unlockOnGesture());
-    setUiSound((sound) => this.audio.sfx(sound === 'tap' ? 'tap' : sound === 'toggle' ? 'select' : 'toast'));
+    setUiSound((sound) => {
+      // A quiet controller screen (Mafia's night) silences the buttons on it too.
+      if (this.runtime?.screen.get()?.quiet) return;
+      this.audio.sfx(sound === 'tap' ? 'tap' : sound === 'toggle' ? 'select' : 'toast');
+    });
     this.cleanups.push(() => setUiSound(() => {}));
 
     this.cleanups.push(this.client.connection.subscribe((state) => this.onConnection(state)));
