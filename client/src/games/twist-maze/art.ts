@@ -205,21 +205,40 @@ export function drawPlate(g: G, t: ThemeTokens, f: Frame, maze: Maze, plate: Pla
   g.restore();
   g.restore();
 
-  // Where it would go: the walls one turn on, as dashed outlines.
+  // Where its path would go one turn on: a tint with a dashed edge.
   if (look.armed && plate.state === 'idle') {
+    const open: [number, number][] = [[0, 0]];
+    DIRS.forEach(([dc, dr], k) => {
+      if (def.arms[k]) open.push([dc, dr]);
+    });
+    const isOpen = (c: number, r: number): boolean => open.some(([a, b]) => a === c && b === r);
     g.save();
     g.rotate(angle + def.dir * (Math.PI / 2));
     g.beginPath();
     g.arc(0, 0, radius, 0, TAU);
     g.clip();
-    g.setLineDash([s * 0.12, s * 0.1]);
-    g.lineWidth = Math.max(2, s * 0.06);
-    g.strokeStyle = base;
-    g.globalAlpha = 0.55 + 0.35 * Math.sin(now / 160);
-    for (const [dc, dr] of plateWalls(def)) {
-      if (dc !== 0 && dr !== 0) continue;
-      g.strokeRect((dc - 0.5) * s + s * 0.1, (dr - 0.5) * s + s * 0.1, s * 0.8, s * 0.8);
+    const pulse = 0.5 + 0.5 * Math.sin(now / 160);
+    g.fillStyle = base;
+    g.globalAlpha = 0.16 + 0.14 * pulse;
+    for (const [dc, dr] of open) g.fillRect((dc - 0.5) * s, (dr - 0.5) * s, s, s);
+    g.globalAlpha = 0.6 + 0.35 * pulse;
+    g.beginPath();
+    const seg = (x1: number, y1: number, x2: number, y2: number): void => {
+      g.moveTo(x1, y1);
+      g.lineTo(x2, y2);
+    };
+    for (const [dc, dr] of open) {
+      const x0 = (dc - 0.5) * s;
+      const y0 = (dr - 0.5) * s;
+      if (!isOpen(dc, dr - 1)) seg(x0, y0, x0 + s, y0);
+      if (!isOpen(dc, dr + 1)) seg(x0, y0 + s, x0 + s, y0 + s);
+      if (!isOpen(dc - 1, dr)) seg(x0, y0, x0, y0 + s);
+      if (!isOpen(dc + 1, dr)) seg(x0 + s, y0, x0 + s, y0 + s);
     }
+    g.setLineDash([s * 0.14, s * 0.1]);
+    g.lineWidth = Math.max(2, s * 0.07);
+    g.strokeStyle = base;
+    g.stroke();
     g.restore();
   }
 
@@ -445,35 +464,41 @@ export function drawCard(g: G, width: number, height: number, t: ThemeTokens): v
   g.save();
   g.scale(k, k);
   const W = width / k;
-  const s = 96;
+  const s = 150;
+  // Checks, lined up on the plate.
+  const cx = Math.round(W * 0.56 / s) * s + s / 2;
+  const cy = 320;
+  const x0 = ((cx - s / 2) % s) - s;
+  const y0 = ((cy - s / 2) % s) - s;
   g.fillStyle = t['world-ground-2'];
-  for (let r = 0; r < 8; r++) for (let c = r % 2; c * s < W; c += 2) g.fillRect(c * s, r * s, s, s);
+  for (let r = 0; y0 + r * s < 640; r++) {
+    for (let c = 0; x0 + c * s < W; c++) if ((r + c) % 2 === 0) g.fillRect(x0 + c * s, y0 + r * s, s, s);
+  }
   const block = (x: number, y: number, w: number, h: number): void => {
     g.fillStyle = t['world-wall'];
     g.fillRect(x, y, w, h);
     g.fillStyle = t['world-wall-edge'];
-    g.fillRect(x, y + h - 16, w, 16);
+    g.fillRect(x, y + h - 18, w, 18);
     g.lineWidth = t['outline-width'] * 2.5;
     g.strokeStyle = t['world-wall-edge'];
     g.strokeRect(x, y, w, h);
   };
-  const cx = W * 0.5;
-  const cy = 330;
-  block(0, 0, W, s * 0.7);
-  block(0, 640 - s * 0.7, W, s * 0.7);
-  block(cx - s * 1.5, cy - s * 1.5, s * 3, s * 3);
-  // A plate mid-turn, in one player's colour.
+  // Walls either side of the plate's open arms.
+  block(cx - s * 1.5, -20, s * 3, cy - s * 1.5 + 20);
+  block(cx - s * 1.5, cy + s * 1.5, s * 3, 640);
+  block(cx + s * 1.5, cy - s * 1.5 - 20, s * 1.2, s + 20);
+  block(cx + s * 1.5, cy + s * 0.5, s * 1.2, s + 20);
+  // A plate mid-turn in one player's colour, and its switch with its owner on it.
   const red = playerColor('cherry');
-  const plateDef: PlateDef = { id: 'A', c: 0, r: 0, arms: [true, false, true, false], dir: 1, owner: 0 };
-  const fake = {
-    angle: () => 0.5,
-  } as unknown as Maze;
+  const plateDef: PlateDef = { id: 'A', c: 0, r: 0, arms: [false, true, false, true], dir: 1, owner: 0 };
+  const fake = { angle: () => 0.55 } as unknown as Maze;
   const plate: Plate = { def: plateDef, index: 0, rot: 0, state: 'turn', since: -TURN_MS / 2, until: TURN_MS / 2, readyAt: 0, by: null, riders: [], offsets: [] };
-  drawPlate(g, t, { ox: cx - s / 2, oy: cy - s / 2, tile: s }, fake, plate, { color: red, armed: false }, 0);
-  block(cx - s * 4.5, cy - s * 0.5 - s, s * 2, s);
-  block(cx + s * 2.5, cy + s * 0.5, s * 2, s);
-  drawSwitch(g, t, { ox: 0, oy: 0, tile: s * 1.3 }, (cx - s * 3.2) / (s * 1.3), (cy + s * 1.4) / (s * 1.3), red, 1, true, 0);
-  drawAvatar(g, { color: 'cherry', body: 'bean', face: 'cheeky', extra: 'cap' }, cx - s * 3.2, cy + s * 0.55, 120, { expression: 'happy' });
-  drawAvatar(g, { color: 'sky', body: 'round', face: 'wide', extra: 'none' }, cx, cy - s * 0.1, 118, { expression: 'happy', rotation: 0.25 });
+  const f: Frame = { ox: cx - s / 2, oy: cy - s / 2, tile: s };
+  const pad = { x: (cx - s * 3.4) / s, y: cy / s };
+  drawLink(g, t, { ox: 0, oy: 0, tile: s }, pad, { x: cx / s, y: cy / s }, red, true);
+  drawPlate(g, t, f, fake, plate, { color: red, armed: false }, 0);
+  drawSwitch(g, t, { ox: 0, oy: 0, tile: s }, pad.x, pad.y, red, 1, true, 0);
+  drawAvatar(g, { color: 'cherry', body: 'bean', face: 'cheeky', extra: 'cap' }, cx - s * 3.4, cy - s * 0.25, 230, { expression: 'happy' });
+  drawAvatar(g, { color: 'sky', body: 'round', face: 'wide', extra: 'none' }, cx + Math.cos(0.55) * s, cy - s * 0.25 + Math.sin(0.55) * s, 220, { expression: 'happy', rotation: 0.3 });
   g.restore();
 }
