@@ -507,7 +507,7 @@ describe('sheets and cards', () => {
   it('shrinks a long word rather than split it', () => {
     // Text half as wide as the font is tall, per letter.
     const texts: { text: string; font: string }[] = [];
-    const state: Record<string, unknown> = {};
+    const state: Record<string | symbol, unknown> = {};
     const g = new Proxy(state, {
       get(target, key) {
         if (key in target) return target[key];
