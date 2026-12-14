@@ -42,8 +42,8 @@ Tap zone, status panel. Card: "Rise, sink, grab pearls", 1–12, 3 min. How to p
 
 ## Tuning (stage px and seconds; tiles 60 px)
 - Cave: 14 rows of water (y 180–1020), 6 screens long. Pace 210 px/s at a cave's start, 270 at its end; caves 2 and 3 start 20 and 40 faster.
-- Hold: 1600 px/s² up. Let go: 1000 px/s² down. Water drag 2.5/s. Top speed 520 up, 440 down.
-- Streams ±220 px/s along the screen. Vents 1400 px/s² up (they lift a diver who lets go); down-drafts 1400 px/s² down (a hold still rises, slowly).
+- Hold: 1300 px/s² up. Let go: 1000 px/s² down. Water drag 2.5/s, so top speed is 520 up, 400 down.
+- Streams ±220 px/s along the screen. Vents 1400 px/s² up (they lift a diver who lets go); down-drafts 1100 px/s² down (a hold still rises, slowly).
 - Screen edges: the left edge pushes at x 100; the right holds divers back at x 1720.
 - Diver box 60 × 60 (drawn 88). Pearl reach 40. Clams open 1.5 s in every 4.
 - Popped: spill 3, tumble 0.5 s without control, safe 1.5 s.

@@ -31,11 +31,14 @@ export const WATER_BOTTOM = (ROCK_TOP_ROWS + WATER_ROWS) * TILE_SIZE;
 
 /** Sinking: the diver's own gravity, down, while let go. */
 export const SINK = 1000;
-/** Holding adds this much up: 1600 net. */
-export const HOLD_LIFT = 2600;
+/** Holding adds this much up: 1300 net, so the water's drag tops a rise out at 520. */
+export const HOLD_LIFT = 2300;
 /** Water drag on both axes, per second. */
 export const WATER_DRAG = 2.5;
-/** Fastest up or down. Sinking tops out lower by itself (SINK / WATER_DRAG = 400). */
+/**
+ * Fastest fall (the kit's maxFall caps only the way gravity pulls). Sinking
+ * tops out lower by itself (SINK / WATER_DRAG = 400); a down-draft reaches it.
+ */
 export const MAX_VERTICAL = 520;
 /** How hard a diver's own swimming pulls it to the cave's pace, per second. */
 export const SWIM_PULL = 3;
@@ -45,7 +48,7 @@ export const STREAM_SHIFT = 220;
 export const STREAM_PULL = 4;
 /** Gravity inside a vent (lifts a diver who lets go) and a down-draft (a hold still rises, slowly). */
 export const VENT_GRAVITY = -0.4;
-export const DRAFT_GRAVITY = 2.4;
+export const DRAFT_GRAVITY = 2.1;
 /** The speed a stream's water must flow so a swimming diver in it settles at pace ± STREAM_SHIFT. */
 export function streamFlow(pace: number, dir: 1 | -1): number {
   return pace + (dir * STREAM_SHIFT * (SWIM_PULL + WATER_DRAG + STREAM_PULL)) / STREAM_PULL;

@@ -55,7 +55,8 @@ describe('Bubble Dive: a cave', () => {
     run(dive, 600, (id) => id === 'p2');
     const up = dive.body('p2')!.y;
     expect(up).toBeLessThan(y0 - 60);
-    run(dive, 800);
+    // Rising at full speed, it turns round in a moment, then sinks.
+    run(dive, 1300);
     expect(dive.body('p2')!.y).toBeGreaterThan(up + 60);
   });
 
@@ -73,8 +74,12 @@ describe('Bubble Dive: a cave', () => {
     run(dive, 100);
     const forward = dive.world.state.zones.find((z) => z.tag === 'forward')!;
     expect(forward).toBeDefined();
-    expect(forward.flowX).toBeCloseTo(streamFlow(dive.pace, 1));
+    // Set from the pace before the step; the camera has sped up a hair since.
+    expect(forward.flowX).toBeCloseTo(streamFlow(dive.pace, 1), 0);
     const body = dive.body('p1')!;
+    // Bring the camera to the stream, so the screen's edges leave the diver in it.
+    dive.camera.x = forward.x + 2 * TILE_SIZE + 600;
+    dive.camera.px = dive.camera.x;
     teleport(body, forward.x + 2 * TILE_SIZE, forward.y + TILE_SIZE / 2);
     body.vx = dive.pace;
     // Hold lightly to stay in the stream: tap the button on and off.
