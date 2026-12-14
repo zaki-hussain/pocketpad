@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest';
 
 import { getLink, stitchLevels, teleport } from '../../client/src/games/_platform-kit/index.ts';
 import type { LevelSource } from '../../client/src/games/_platform-kit/index.ts';
-import { CHUNKS, EASY, LEGEND, MEDIUM, START, startOrder } from '../../client/src/games/swing-rush/course.ts';
+import { CHUNKS, EASY, HARD, LEGEND, MEDIUM, START, startOrder } from '../../client/src/games/swing-rush/course.ts';
 import {
   CAMERA_WAIT_MS,
   CURTAIN_FLICK,
@@ -150,6 +150,21 @@ describe('Swing Rush round', () => {
     for (const id of ['p1', 'p2']) teleport(bodyOf(run, id)!, star.x, star.y);
     expect(stepFor(run, STEP_MS, nobody).filter((e) => e.type === 'star')).toHaveLength(0);
     expect(run.acrobats.get('p1')!.roundStars).toBe(1);
+  });
+
+  it('slides and bobs the rings on movers, and moves the moving pedestal', () => {
+    const run = createRun(3, ['p1'], course(...HARD));
+    const movers = run.rings.filter((r) => r.mover);
+    expect(movers.length).toBeGreaterThan(5);
+    const before = movers.map((r) => ({ x: r.x, y: r.y }));
+    stepFor(run, 1500, nobody);
+    const moved = movers.filter((r, i) => r.x !== before[i]!.x || r.y !== before[i]!.y);
+    expect(moved.length).toBe(movers.length);
+    expect(movers.some((r, i) => r.x > before[i]!.x && r.y === before[i]!.y)).toBe(true);
+    expect(movers.some((r, i) => r.y > before[i]!.y && r.x === before[i]!.x)).toBe(true);
+    const pedestals = run.world.state.platforms.filter((p) => p.kind === 'solid');
+    expect(pedestals.length).toBeGreaterThan(0);
+    expect(pedestals.every((p) => p.x !== p.stops[0]!.x)).toBe(true);
   });
 
   it('takes a kicked player out at once, rope and all', () => {
