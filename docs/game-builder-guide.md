@@ -213,6 +213,12 @@ placeholders until their wave (`PLAN.md` 9.3). A draw pad that leaves out `color
 
 Part ids are yours to choose. The same id on every player's screen is normal.
 
+**Holds across a pause.** While the game is frozen (paused, or the host's link down),
+`down` and `up` events are not delivered, but `held` keeps the truth. A game that
+starts something on `down` and ends it on `up` (a charge, an aim, a hold to drive) must
+check `held` in `update` and in `paused(false)`, and drop a hold whose button is no
+longer down, or it stays charging after the resume (Boom Toss found this).
+
 ### Time (`ctx.time`)
 
 - `now()`: game-clock milliseconds since GO. It stops while paused. Use it for every
