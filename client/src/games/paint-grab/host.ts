@@ -56,8 +56,8 @@ const SWEEP_MS = 1500;
 const PODIUM_MS = 700;
 /** From the whistle to the next round's card (or the results). */
 const BREAK_MS = 6200;
-/** A painter is drawn this many cells across: the body plus a little. */
-const DRAWN = BODY * 2.35;
+/** A painter is drawn this many cells across: the avatar art has room round the body. */
+const DRAWN = BODY * 2.7;
 
 interface Seat {
   player: Player;
@@ -71,7 +71,7 @@ interface Seat {
   /** This round's result, once it is over. */
   result: RoundResult | null;
   /** The share bar's segment, eased towards the real share: where it starts, and how long. */
-  barFrom: number;
+  /** The share the bar shows, easing towards the real one. */
   barShare: number;
 }
 
@@ -98,7 +98,6 @@ export default defineGame<Saved>({
         stolen: resume?.stolen[player.id] ?? 0,
         splat: resume?.splat[player.id] ?? 0,
         result: null,
-        barFrom: 0,
         barShare: 0,
       });
     }
@@ -147,13 +146,14 @@ export default defineGame<Saved>({
     });
     const resultScreen = (s: Seat): MessageScreen => {
       const r = s.result;
-      const share = r ? percent(r.cells / (cols * rows)) : undefined;
+      if (!r) return { template: 'message', status: { type: 'status', id: 'state', score: s.points } };
+      const text = percent(r.cells / (cols * rows));
       return {
         template: 'message',
         status:
-          r && r.place === 1 && r.cells > 0
-            ? { type: 'status', id: 'state', icon: 'crown', title: 'Round win', text: share, score: s.points, tone: 'good' }
-            : { type: 'status', id: 'state', ...(r ? { place: r.place } : {}), text: share, score: s.points },
+          r.place === 1 && r.cells > 0
+            ? { type: 'status', id: 'state', icon: 'crown', title: 'Round win', text, score: s.points, tone: 'good' }
+            : { type: 'status', id: 'state', place: r.place, text, score: s.points },
       };
     };
 
@@ -212,7 +212,6 @@ export default defineGame<Saved>({
       list.forEach((s, i) => {
         s.painter = world!.add(s.player.id, s.seat, spots[i]!.x, spots[i]!.y);
         s.result = null;
-        s.barFrom = 0;
         s.barShare = 0;
       });
       bursts = [];
@@ -326,17 +325,22 @@ export default defineGame<Saved>({
     const toX = (x: number): number => view.x + x * view.zoom;
     const toY = (y: number): number => view.y + y * view.zoom;
 
-    /** Each colour's share, biggest first, as the bar shows it now. */
-    const barEntries = (g: CanvasRenderingContext2D): BarEntry[] =>
-      sorted()
+    /**
+     * Each colour's share, biggest first, as the bar shows it now. Only the
+     * widths ease; the order follows them, so segments never overlap and two
+     * colours swap places at the moment they are the same width.
+     */
+    const barEntries = (g: CanvasRenderingContext2D): BarEntry[] => {
+      let from = 0;
+      return sorted()
         .filter((s) => s.barShare > 0.0005)
-        .sort((a, b) => a.barFrom - b.barFrom)
-        .map((s) => ({
-          color: s.player.color,
-          from: s.barFrom,
-          share: s.barShare,
-          face: (x: number, y: number, size: number) => ctx.drawAvatar(g, s.player, x, y, size),
-        }));
+        .sort((a, b) => b.barShare - a.barShare || a.player.index - b.player.index)
+        .map((s) => {
+          const entry = { color: s.player.color, from, share: s.barShare, face: (x: number, y: number, size: number) => ctx.drawAvatar(g, s.player, x, y, size) };
+          from += s.barShare;
+          return entry;
+        });
+    };
 
     return {
       start() {
@@ -360,16 +364,9 @@ export default defineGame<Saved>({
         }
         world.step(dt, now);
 
-        // The share bar eases towards the real shares, biggest first.
-        const ranked = sorted().sort((a, b) => world!.floor.counts[b.seat]! - world!.floor.counts[a.seat]! || a.player.index - b.player.index);
+        // The share bar eases towards the real shares.
         const rate = Math.min(1, dt * 9);
-        let from = 0;
-        for (const s of ranked) {
-          const share = world.floor.share(s.seat);
-          s.barShare += (share - s.barShare) * rate;
-          s.barFrom += (from - s.barFrom) * rate;
-          from += share;
-        }
+        for (const s of seats.values()) s.barShare += (world.floor.share(s.seat) - s.barShare) * rate;
 
         if (stage !== 'playing') return;
         const left = roundEnd - now;
@@ -441,9 +438,13 @@ export default defineGame<Saved>({
           });
           if (stunned) drawDizzy(g, t, x, y - size * 0.55, size, now);
         }
+        // Names last, so a crowd never hides whose avatar is whose. At the top wall a name goes underneath, clear of the share bar.
+        const tag = Math.min(0.85, 0.36 + z * 0.014);
         for (const s of order) {
           const p = s.painter!;
-          ctx.hud.nameTag(g, s.player, toX(p.x), toY(p.y) - size * 0.72, { scale: Math.min(0.85, 0.36 + z * 0.014) });
+          const above = toY(p.y) - size * 0.62;
+          const y = above - 21 * tag < view.y ? toY(p.y) + size * 0.62 : above;
+          ctx.hud.nameTag(g, s.player, toX(p.x), y, { scale: tag });
         }
 
         // The share bar: live, covered for the final seconds, and back once the reveal has filled.

@@ -298,20 +298,27 @@ function label(g: G, t: ThemeTokens, text: string, x: number, y: number, size: n
 
 /** The last ten seconds, big over the middle of the floor. `k` runs 0 to 1 through each second. */
 export function drawCountdown(g: G, t: ThemeTokens, view: View, n: number, k: number): void {
-  const pop = k < 0.18 ? ease.outBack(k / 0.18) : 1;
-  const size = 300 * (0.6 + 0.4 * pop);
+  // Each number slams in, then fades a little so the play under it shows through.
+  const pop = k < 0.2 ? ease.outBack(k / 0.2) : 1;
+  const size = (n <= 3 ? 460 : 400) * (0.55 + 0.45 * pop);
   const x = view.x + view.w / 2;
-  const y = view.y + view.h / 2;
+  const y = view.y + view.h / 2 + size * 0.04;
+  const line = num(t['outline-width'], 3);
   g.save();
-  g.globalAlpha = 0.78 - 0.28 * k;
+  // Solid while it is read, then see-through for the rest of its second.
+  g.globalAlpha = k < 0.55 ? 1 : 1 - (k - 0.55) * 1.2;
   g.font = `${t['weight-display']} ${Math.round(size)}px ${t['font-display']}`;
   g.textAlign = 'center';
   g.textBaseline = 'middle';
   g.lineJoin = 'round';
-  g.lineWidth = num(t['outline-width'], 3) * 5;
+  // A sticker: a wide halo in the panel colour, the outline, then the digit.
+  g.lineWidth = line * 14;
+  g.strokeStyle = t.surface;
+  g.strokeText(String(n), x, y);
+  g.lineWidth = line * 3;
   g.strokeStyle = t.outline;
   g.strokeText(String(n), x, y);
-  g.fillStyle = n <= 3 ? t.warn : t.surface;
+  g.fillStyle = n <= 3 ? t.warn : t.ink;
   g.fillText(String(n), x, y);
   g.restore();
 }
@@ -412,7 +419,9 @@ export function drawReveal(g: G, t: ThemeTokens, view: View, fade: number, entri
     g.translate(cx, cy);
     g.scale(s, s);
     e.face(-58, 0, 112, e.place === 1);
-    label(g, t, `${Math.round(e.share * 100)}%`, 6, -22, 42, t.ink, 'left');
+    // Two places that round to the same number get a decimal, so the order makes sense.
+    const twin = podium.some((o) => o.place !== e.place && Math.round(o.share * 100) === Math.round(e.share * 100));
+    label(g, t, `${(e.share * 100).toFixed(twin ? 1 : 0)}%`, 6, -22, 42, t.ink, 'left');
     // The points, on a pill in the player's colour.
     const pill = { x: 4, y: 8, w: 92, h: 50 };
     roundRect(g, pill.x, pill.y, pill.w, pill.h, pill.h / 2);
@@ -530,51 +539,38 @@ export function drawDizzy(g: G, t: ThemeTokens, x: number, y: number, size: numb
 // ---------------------------------------------------------------------------
 
 export function drawCard(g: G, width: number, height: number, t: ThemeTokens): void {
+  // Drawn for a wide, short strip (the card shows it about 390 by 90): a few
+  // big things that read at that size. Two painters racing out of their own
+  // paint towards the splat in the middle.
+  const cell = height / 8;
   g.fillStyle = t['world-ground'];
   g.fillRect(0, 0, width, height);
-  const k = height / 640;
-  g.save();
-  g.scale(k, k);
-  const W = width / k;
-  const cell = 40;
   g.fillStyle = t['world-ground-2'];
-  for (let r = 0; r * cell * TILE < 640; r++) for (let c = r % 2; c * cell * TILE < W; c += 2) g.fillRect(c * cell * TILE, r * cell * TILE, cell * TILE, cell * TILE);
+  for (let r = 0; r * cell * TILE < height; r++) for (let c = r % 2; c * cell * TILE < width; c += 2) g.fillRect(c * cell * TILE, r * cell * TILE, cell * TILE, cell * TILE);
 
-  // Three colours of paint fighting over the floor.
-  const blobs: { color: PlayerColor; cells: [number, number][] }[] = [
-    { color: playerColor('cherry'), cells: [] },
-    { color: playerColor('sky'), cells: [] },
-    { color: playerColor('honey'), cells: [] },
+  const cols = Math.ceil(width / cell);
+  const blobs: { color: PlayerColor; inside: (x: number, y: number) => boolean }[] = [
+    { color: playerColor('cherry'), inside: (x, y) => x < 0.3 + 0.05 * Math.sin(y * 3.1) || (x < 0.42 && Math.abs(y - 4.6) < 1.6) },
+    { color: playerColor('sky'), inside: (x, y) => x > 0.7 - 0.05 * Math.cos(y * 2.3) || (x > 0.58 && Math.abs(y - 3.2) < 1.6) },
   ];
-  const cols = Math.ceil(W / cell);
-  for (let r = 0; r < 16; r++) {
-    for (let c = 0; c < cols; c++) {
-      const x = c / cols;
-      const y = r / 16;
-      const red = Math.hypot((x - 0.22) * 2.4, y - 0.55) < 0.42 + 0.06 * Math.sin(c * 1.7 + r);
-      const blue = Math.hypot((x - 0.75) * 2.4, y - 0.45) < 0.44 + 0.06 * Math.cos(c * 1.3 + r * 0.7);
-      const yellow = Math.hypot((x - 0.5) * 3, y - 0.95) < 0.3;
-      if (yellow) blobs[2]!.cells.push([c, r]);
-      else if (red) blobs[0]!.cells.push([c, r]);
-      else if (blue) blobs[1]!.cells.push([c, r]);
-    }
-  }
   for (const pass of ['dark', 'base'] as const) {
     for (const b of blobs) {
       g.fillStyle = b.color[pass];
       g.beginPath();
-      for (const [c, r] of b.cells) {
-        const x = (c + 0.5) * cell;
-        const y = (r + 0.5) * cell;
-        const radius = (pass === 'dark' ? BLOB + RIM : BLOB) * cell;
-        g.moveTo(x + radius, y);
-        g.arc(x, y, radius, 0, TAU);
+      for (let r = 0; r < 8; r++) {
+        for (let c = 0; c < cols; c++) {
+          if (!b.inside((c + 0.5) / cols, r + 0.5)) continue;
+          const x = (c + 0.5) * cell;
+          const y = (r + 0.5) * cell;
+          const radius = (pass === 'dark' ? BLOB + RIM : BLOB) * cell;
+          g.moveTo(x + radius, y);
+          g.arc(x, y, radius, 0, TAU);
+        }
       }
       g.fill();
     }
   }
-  drawPickup(g, t, W * 0.5, 230, 110, 1000, 9000);
-  drawAvatar(g, { color: 'cherry', body: 'round', face: 'beam', extra: 'cap' }, W * 0.28, 330, 190, { expression: 'happy' });
-  drawAvatar(g, { color: 'sky', body: 'bean', face: 'wide', extra: 'headphones' }, W * 0.72, 300, 190, { expression: 'idle', flip: true });
-  g.restore();
+  drawPickup(g, t, width * 0.5, height * 0.52, height * 0.38, 1000, 9000);
+  drawAvatar(g, { color: 'cherry', body: 'round', face: 'beam', extra: 'cap' }, width * 0.4, height * 0.56, height * 0.8, { expression: 'happy' });
+  drawAvatar(g, { color: 'sky', body: 'bean', face: 'wide', extra: 'headphones' }, width * 0.62, height * 0.44, height * 0.8, { expression: 'idle', flip: true });
 }
