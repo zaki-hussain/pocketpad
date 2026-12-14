@@ -213,10 +213,11 @@ export default defineGame<Saved>({
       stage = 'break';
       ctx.hud.timer(null);
       for (const seat of seats.values()) ctx.controller.set(seat.player, timeScreen(seat));
-      const ranked = sorted().sort((a, b) => b.splashes - a.splashes);
+      // The same order as the results: splashes, then fewest falls.
+      const ranked = sorted().sort(better);
       const top = ranked[0];
       const last = round >= ROUNDS;
-      if (top && top.splashes > (ranked[1]?.splashes ?? -1)) {
+      if (top && (!ranked[1] || better(top, ranked[1]) < 0)) {
         ctx.hud.banner(`${top.player.name} ${last ? 'wins' : 'leads'}`, { player: top.player, tone: 'good' });
         if (last) ctx.controller.buzz(top.player, 'win');
       } else {

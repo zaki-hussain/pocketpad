@@ -601,14 +601,16 @@ describe('Pillow Brawl', () => {
     ).toEqual([['p5'], ['p2'], ['p1', 'p3'], ['p4']]);
   });
 
-  it('calls a last round that ends level a tie, and gives no awards nobody earned', async () => {
+  it('names the winner at the end of the last round as the results do (a tie if level), and gives no awards nobody earned', async () => {
     const saved: Saved = { round: 3, splashes: { p1: 2, p2: 2 }, falls: { p1: 0, p2: 0 }, bops: {}, wallops: {} };
     const t = start({ players: 2, resume: saved });
+    // Nobody swings, so only a swell can wash someone in, and the tie-break on falls decides.
     await t.runUntil(() => t.session.state === 'ended', ROUND_MS + 10_000);
     await settle();
     const outcome = t.ended[0]!;
     if (outcome.type !== 'finished') throw new Error('not finished');
-    expect(t.hud.banners).toContain('Tied');
+    const first = outcome.result.placements[0]!;
+    expect(t.hud.banners.at(-1)).toBe(first.length > 1 ? 'Tied' : `P${first[0]!.slice(1)} wins`);
     expect(outcome.result.awards).toEqual([]);
   });
 
