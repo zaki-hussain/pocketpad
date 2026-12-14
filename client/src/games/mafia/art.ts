@@ -26,6 +26,19 @@ export function seatSize(count: number): number {
   return count <= 6 ? 150 : count <= 9 ? 132 : 116;
 }
 
+/** The cast in a row along the bottom, for the end replay. */
+const LINEUP_Y = 900;
+const lineupSpacing = (count: number): number => Math.min(200, 1680 / Math.max(1, count));
+
+export function lineupPositions(count: number): Seat[] {
+  const spacing = lineupSpacing(count);
+  return Array.from({ length: count }, (_, i) => ({ x: RING.x + (i - (count - 1) / 2) * spacing, y: LINEUP_Y }));
+}
+
+export function lineupSize(count: number): number {
+  return Math.min(seatSize(count), lineupSpacing(count) * 0.72);
+}
+
 /** A spot a fraction `k` of the way from a seat towards the middle. */
 export function towardsMiddle(seat: Seat, k: number): Seat {
   return { x: seat.x + (RING.x - seat.x) * k, y: seat.y + (RING.y - seat.y) * k };

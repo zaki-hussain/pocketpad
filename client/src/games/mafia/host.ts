@@ -30,7 +30,7 @@ import { defineGame } from '../../sdk/game.ts';
 import { clamp } from '../../sdk/helpers.ts';
 import type { Player } from '../../sdk/types.ts';
 import { h } from '../../ui/index.ts';
-import { RING, drawScene, seatPositions, seatSize, towardsMiddle } from './art.ts';
+import { RING, drawScene, lineupPositions, lineupSize, seatPositions, seatSize, towardsMiddle } from './art.ts';
 import type { Seat } from './art.ts';
 import { manifest } from './manifest.ts';
 import {
@@ -820,10 +820,13 @@ export default defineGame<Saved>({
       if (record.day) columns.push({ icon: 'sun', who: record.day.out });
       return columns;
     };
-    const columnX = (i: number, n: number): number => RING.x + (i - (n - 1) / 2) * 240;
-    const COLUMN = { icon: 548, avatar: 664, tag: 748, word: 806 } as const;
+    const columnX = (i: number, n: number): number => RING.x + (i - (n - 1) / 2) * 300;
+    const COLUMN = { icon: 340, avatar: 488, tag: 584, word: 652 } as const;
 
     let sceneK = night;
+    /** 0 while the players sit round the square, 1 once they stand in a row for the replay. */
+    let lineupK = 0;
+    const LINEUP_S = 0.9;
 
     // --- Start ---
 
@@ -846,6 +849,7 @@ export default defineGame<Saved>({
           throw error;
         }
         sceneK = clamp(sceneK + Math.sign(nightTarget - sceneK) * (dt / DUSK_S), Math.min(sceneK, nightTarget), Math.max(sceneK, nightTarget));
+        lineupK = clamp(lineupK + (unmasked ? 1 : -1) * (dt / LINEUP_S), 0, 1);
         for (const waiter of [...waiters]) waiter.check();
       },
 
@@ -855,13 +859,21 @@ export default defineGame<Saved>({
         drawScene(g, t, ctx.stage.width, ctx.stage.height, sceneK, now);
         const scene = sceneK > 0.5 ? 'night' : 'day';
         if (root.dataset.scene !== scene) root.dataset.scene = scene;
-        const at = replaying ? 'top' : 'mid';
+        const at = unmasked ? 'top' : 'mid';
         if (head.dataset.at !== at) head.dataset.at = at;
 
         const seated = layout();
         const seats = new Map(seated.map(({ player, seat }) => [player.id, seat]));
-        const size = seatSize(seated.length);
-        const tagScale = seated.length > 9 ? 0.9 : 1;
+        // For the replay the players leave the square and stand in a row along the bottom.
+        const k = lineupK * lineupK * (3 - 2 * lineupK);
+        const size = seatSize(seated.length) + (lineupSize(seated.length) - seatSize(seated.length)) * k;
+        if (k > 0) {
+          const row = lineupPositions(seated.length);
+          seated.forEach((entry, i) => {
+            entry.seat = { x: entry.seat.x + (row[i]!.x - entry.seat.x) * k, y: entry.seat.y + (row[i]!.y - entry.seat.y) * k };
+          });
+        }
+        const tagScale = seated.length > 9 ? 0.85 : 1;
         const marks: Mark[] = [];
         const corner = (seat: Seat): Seat => ({ x: seat.x + size * 0.38, y: seat.y - size * 0.36 });
 
@@ -914,7 +926,7 @@ export default defineGame<Saved>({
             marks.push({ x, y: COLUMN.icon, kind: 'icon', icon: column.icon });
             const who = column.who ? ctx.player(column.who) : undefined;
             if (who) {
-              ctx.drawAvatar(g, who, x, COLUMN.avatar, 120, { expression: 'idle' });
+              ctx.drawAvatar(g, who, x, COLUMN.avatar, 140, { expression: 'idle' });
               tags.push({ player: who, x, y: COLUMN.tag });
             } else {
               marks.push({ x, y: COLUMN.avatar, kind: 'badge', icon: 'cross' });
@@ -926,7 +938,7 @@ export default defineGame<Saved>({
         for (const { player, seat } of seated) {
           ctx.hud.nameTag(g, player, seat.x, seat.y + size * 0.66, { scale: tagScale, alpha: state.out.includes(player.id) ? 0.55 : 1 });
         }
-        for (const tag of tags) ctx.hud.nameTag(g, tag.player, tag.x, tag.y, { scale: 0.85 });
+        for (const tag of tags) ctx.hud.nameTag(g, tag.player, tag.x, tag.y);
         showMarks(marks);
       },
 
