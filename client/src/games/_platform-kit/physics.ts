@@ -9,7 +9,7 @@
 
 import { angleDelta, approach, clamp } from '../../sdk/helpers.ts';
 import type { Rect } from '../../sdk/helpers.ts';
-import type { Body, Dir, Side, Touch } from './bodies.ts';
+import type { Body, ContactMode, Dir, Side, Touch } from './bodies.ts';
 import { tuned } from './bodies.ts';
 import type { Platform } from './platforms.ts';
 import type { TileKind, TileType } from './tiles.ts';
@@ -198,7 +198,50 @@ function findBlock(world: World, body: Body, ax: Ax, s: number): Block | null {
     const allowed = dir > 0 ? Math.max(0, near - lead) : Math.min(0, near - lead);
     if (!best || Math.abs(allowed) < Math.abs(best.allowed)) best = { allowed, what: 'platform', id: pl.id, cells: [] };
   }
+
+  // Bodies: solid ones from every side, `stand` ones only to land on.
+  for (const o of world.state.bodies) {
+    if (o === body || o.id === body.id || !o.active) continue;
+    const oq = posOf(o, qa);
+    const ohq = halfOf(o, qa);
+    if (!(oq - ohq < q + hq - EPS && oq + ohq > q - hq + EPS)) continue;
+    const near = posOf(o, ax) - dir * halfOf(o, ax);
+    const ahead = dir > 0 ? near >= lead - EPS && near < target : near <= lead + EPS && near > target;
+    if (!ahead) continue;
+    const mode = contactMode(world, body, o);
+    if (mode === 'none' || mode === 'soft' || (mode === 'stand' && !oneway)) continue;
+    const allowed = dir > 0 ? Math.max(0, near - lead) : Math.min(0, near - lead);
+    if (!best || Math.abs(allowed) < Math.abs(best.allowed)) best = { allowed, what: 'body', id: o.id, cells: [] };
+  }
   return best;
+}
+
+/** May `pusher` shove `o` along this axis? Only across o's own gravity: boxes slide, they are not lifted. */
+function canShove(world: World, pusher: Body, o: Body, ax: Ax): boolean {
+  if (!o.pushable || o.pinned || !o.active || o.attachedTo !== null) return false;
+  if (ax === gAxis(o.gravity)) return false;
+  return world.hooks.canPush?.(pusher, o) ?? true;
+}
+
+/** Riders on a body that moved: carried along with it (and their riders), stopping at walls. */
+function carryRiders(world: World, body: Body, ax: Ax, delta: number, depth = 0): void {
+  if (delta === 0 || depth > 8) return;
+  for (const r of world.state.bodies) {
+    if (r === body || !r.active || r.attachedTo !== null || r.support !== 'body' || r.supportId !== body.id) continue;
+    const moved = sweep(world, r, ax, delta).moved;
+    carryRiders(world, r, ax, moved, depth + 1);
+  }
+}
+
+/**
+ * How two bodies meet: the `contact` hook, else solid where a box is
+ * involved, else the world's `bodyContact`.
+ */
+export function contactMode(world: World, a: Body, b: Body): ContactMode {
+  const hooked = world.hooks.contact?.(a, b);
+  if (hooked !== undefined) return hooked;
+  if (a.kind === 'box' || b.kind === 'box') return 'solid';
+  return world.state.tuning.bodyContact;
 }
 
 function platformAcross(pl: Platform, qa: Ax, q: number, hq: number): boolean {
@@ -212,10 +255,25 @@ interface SweepOptions {
   slip?: number;
   /** Try stepping up onto a ledge this high (moving along the run axis). */
   stepUp?: number;
+  /**
+   * Push pushable bodies in the way: at most this fast (units/s, scaled by
+   * the mass ratio) over `dt` seconds; Infinity pushes as far as asked (movers).
+   */
+  push?: number;
+  dt?: number;
+  /** How deep a chain of pushes this is. */
+  depth?: number;
+}
+
+interface SweepResult {
+  moved: number;
+  block: Block | null;
+  /** A body it pushed (and is now against): how far that body went, and the push's top speed. */
+  pushed: { id: string; got: number; speed: number } | null;
 }
 
 /** Moves a body along one axis, slice by slice; returns how far it went and what stopped it. */
-export function sweep(world: World, body: Body, ax: Ax, delta: number, options: SweepOptions = {}): { moved: number; block: Block | null } {
+export function sweep(world: World, body: Body, ax: Ax, delta: number, options: SweepOptions = {}): SweepResult {
   const t = world.level.tile;
   const maxSlice = Math.max(1, Math.min(body.w, body.h, t) / 2 - 0.5);
   let moved = 0;
@@ -238,13 +296,29 @@ export function sweep(world: World, body: Body, ax: Ax, delta: number, options: 
       }
       setPos(body, ax, posOf(body, ax) + block.allowed);
       moved += block.allowed;
-      return { moved, block };
+      rest -= block.allowed;
+      const o = block.what === 'body' && options.push !== undefined && options.push > 0 && (options.depth ?? 0) < 8 ? world.state.bodies.find((b) => b.id === block.id) : undefined;
+      if (o && canShove(world, body, o, ax)) {
+        const dir = rest > 0 ? 1 : -1;
+        const speed = options.push === Infinity ? Infinity : options.push! * Math.min(1, body.mass / Math.max(1e-6, o.mass));
+        const want = Math.min(Math.abs(rest), speed === Infinity ? Infinity : speed * (options.dt ?? 0));
+        let got = 0;
+        if (want > 0) {
+          const chain = speed === Infinity ? Infinity : want / Math.max(1e-9, options.dt ?? 0);
+          got = Math.abs(sweep(world, o, ax, dir * want, { push: chain, dt: options.dt ?? 0, depth: (options.depth ?? 0) + 1 }).moved);
+          carryRiders(world, o, ax, dir * got);
+          setPos(body, ax, posOf(body, ax) + dir * got);
+          moved += dir * got;
+        }
+        return { moved, block, pushed: { id: o.id, got, speed } };
+      }
+      return { moved, block, pushed: null };
     }
     setPos(body, ax, posOf(body, ax) + s);
     moved += s;
     rest -= s;
   }
-  return { moved, block: null };
+  return { moved, block: null, pushed: null };
 }
 
 /** A head that clips a ceiling's corner by a little slides past it. */
@@ -363,6 +437,7 @@ export function substep(world: World, dtMs: number, events: WorldEvent[]): void 
     if (!b.pinned && unstick(world, b)) events.push({ type: 'stuck', body: b.id });
   }
 
+  movePlatforms(world, dt, dtMs, events);
   riseZones(world, dt);
   tickCrumbles(world, events);
 
@@ -382,11 +457,16 @@ export function substep(world: World, dtMs: number, events: WorldEvent[]): void 
       b.ay = 0;
       continue;
     }
+    const x0 = b.x;
+    const y0 = b.y;
     accelerate(world, b, dt, dtMs, events);
     move(world, b, dt, dtMs, events);
+    carryRiders(world, b, 0, b.x - x0);
+    carryRiders(world, b, 1, b.y - y0);
   }
 
   world.hooks.constrain?.(world, dtMs);
+  separate(world, bodies, dt);
   for (const b of bodies) {
     if (!b.pinned) unstick(world, b);
     b.ax = 0;
@@ -558,10 +638,12 @@ function move(world: World, b: Body, dt: number, dtMs: number, events: WorldEven
   if (vr !== 0) {
     const vgNow = velOf(b, gax) * gs;
     const stepUp = run && vgNow >= 0 ? T('stepUp') : 0;
-    const res = sweep(world, b, rax, vr * dt, stepUp > 0 ? { stepUp } : {});
+    const res = sweep(world, b, rax, vr * dt, { ...(stepUp > 0 ? { stepUp } : {}), push: T('pushSpeed'), dt });
     if (res.block) {
       addTouches(world, b, sideOf(rax, vr), res.block);
-      setVel(b, rax, 0);
+      // Pushing: keep going at the push's speed while the pushed body moves.
+      if (res.pushed && res.pushed.got > 0) setVel(b, rax, Math.sign(vr) * Math.min(Math.abs(vr), res.pushed.speed));
+      else setVel(b, rax, 0);
     }
   }
 
@@ -635,6 +717,191 @@ function addTouches(world: World, b: Body, side: Side, block: Block): void {
   } else {
     b.touches.push({ side, what: block.what, tile: '', col: -1, row: -1, id: block.id });
   }
+}
+
+/**
+ * Bodies that overlap: `solid` pairs are put apart at once (by the shortest
+ * way, the lighter moving more), `soft` and `stand` pairs drift apart
+ * sideways at `softPush`. A body standing on the other is left alone.
+ */
+function separate(world: World, bodies: readonly Body[], dt: number): void {
+  for (let i = 0; i < bodies.length; i += 1) {
+    const a = bodies[i]!;
+    for (let j = i + 1; j < bodies.length; j += 1) {
+      const b = bodies[j]!;
+      const ox = Math.min(a.x + a.w / 2, b.x + b.w / 2) - Math.max(a.x - a.w / 2, b.x - b.w / 2);
+      const oy = Math.min(a.y + a.h / 2, b.y + b.h / 2) - Math.max(a.y - a.h / 2, b.y - b.h / 2);
+      if (ox <= EPS * 4 || oy <= EPS * 4) continue;
+      if ((a.support === 'body' && a.supportId === b.id) || (b.support === 'body' && b.supportId === a.id)) continue;
+      const mode = contactMode(world, a, b);
+      if (mode === 'none') continue;
+      const fixedA = a.pinned || a.attachedTo !== null;
+      const fixedB = b.pinned || b.attachedTo !== null;
+      if (fixedA && fixedB) continue;
+      const share = fixedA ? 0 : fixedB ? 1 : b.mass / Math.max(1e-6, a.mass + b.mass);
+      let ax: Ax;
+      let amount: number;
+      if (mode === 'solid') {
+        ax = ox <= oy ? 0 : 1;
+        amount = (ax === 0 ? ox : oy) + EPS * 2;
+      } else {
+        ax = gAxis(a.gravity) === 1 ? 0 : 1;
+        amount = Math.min(ax === 0 ? ox : oy, tuned(world, a, 'softPush') * dt * 2);
+      }
+      const dir = posOf(b, ax) > posOf(a, ax) ? 1 : posOf(b, ax) < posOf(a, ax) ? -1 : 1;
+      if (share > 0) sweep(world, a, ax, -dir * amount * share);
+      if (share < 1) sweep(world, b, ax, dir * amount * (1 - share));
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Movers
+// ---------------------------------------------------------------------------
+
+/** How near a body's face must be to a mover's to be in its way when it moves. */
+const NEAR = 0.01;
+
+/** Moves every platform one substep: along its route or to its target, carrying riders and pushing what is in its way. */
+function movePlatforms(world: World, dt: number, dtMs: number, events: WorldEvent[]): void {
+  for (const p of world.state.platforms) {
+    const x0 = p.x;
+    const y0 = p.y;
+    p.blocked = false;
+    const want = platformWant(p, dt, dtMs);
+    if (want.dx !== 0) shove(world, p, 0, want.dx, events);
+    if (want.dy !== 0) shove(world, p, 1, want.dy, events);
+    if (want.arrive && !p.blocked) {
+      p.x = want.arrive.x;
+      p.y = want.arrive.y;
+      if (!p.target) {
+        p.wait = p.waitMs;
+        const n = p.stops.length;
+        if (p.loop) p.next = (p.next + 1) % n;
+        else {
+          if (p.next + p.dir < 0 || p.next + p.dir >= n) p.dir = p.dir > 0 ? -1 : 1;
+          p.next += p.dir;
+        }
+      }
+    }
+    const mx = p.x - x0;
+    const my = p.y - y0;
+    if (mx !== 0 || my !== 0) {
+      for (const b of world.state.bodies) {
+        if (!b.active || b.attachedTo !== p.id) continue;
+        b.x += mx;
+        b.y += my;
+      }
+    }
+    p.vx = dt > 0 ? mx / dt : 0;
+    p.vy = dt > 0 ? my / dt : 0;
+  }
+}
+
+/** Where a platform wants to go this substep, and the point it reaches if it gets there. */
+function platformWant(p: Platform, dt: number, dtMs: number): { dx: number; dy: number; arrive: { x: number; y: number } | null } {
+  let goal: { x: number; y: number } | null = null;
+  if (p.target) goal = p.target;
+  else if (p.running && p.stops.length > 1) {
+    if (p.wait > 0) {
+      p.wait = Math.max(0, p.wait - dtMs);
+      return { dx: 0, dy: 0, arrive: null };
+    }
+    goal = p.stops[Math.max(0, Math.min(p.stops.length - 1, p.next))]!;
+  }
+  if (!goal) return { dx: 0, dy: 0, arrive: null };
+  const dx = goal.x - p.x;
+  const dy = goal.y - p.y;
+  const dist = Math.hypot(dx, dy);
+  const reach = Math.max(0, p.speed) * dt;
+  if (dist <= reach) return { dx, dy, arrive: dist > 0 || !p.target ? { x: goal.x, y: goal.y } : null };
+  return { dx: (dx / dist) * reach, dy: (dy / dist) * reach, arrive: null };
+}
+
+/** Bodies standing on the platform, and on those, and so on. */
+function ridersOf(world: World, p: Platform): Set<Body> {
+  const riders = new Set<Body>();
+  if (p.kind === 'none') return riders;
+  for (const b of world.state.bodies) {
+    if (!b.active || b.attachedTo !== null) continue;
+    if (b.support === 'platform' && b.supportId === p.id && !(p.kind === 'oneway' && b.drop)) riders.add(b);
+  }
+  let grew = riders.size > 0;
+  while (grew) {
+    grew = false;
+    for (const b of world.state.bodies) {
+      if (!b.active || b.attachedTo !== null || riders.has(b) || b.support !== 'body') continue;
+      for (const r of riders) {
+        if (r.id === b.supportId) {
+          riders.add(b);
+          grew = true;
+          break;
+        }
+      }
+    }
+  }
+  return riders;
+}
+
+/**
+ * Moves a platform by `s` along one axis. Riders go with it; bodies its
+ * leading face runs into are pushed. A body that cannot be pushed far enough
+ * stops the platform there (onBlock 'stop'), or is crushed (a `crush` event)
+ * while the platform goes on.
+ */
+function shove(world: World, p: Platform, ax: Ax, s: number, events: WorldEvent[]): void {
+  const d = s > 0 ? 1 : -1;
+  const qa: Ax = ax === 0 ? 1 : 0;
+  const size = ax === 0 ? p.w : p.h;
+  const start = posOf(p, ax);
+  const lead = start + (d > 0 ? size : 0);
+  const riders = ridersOf(world, p);
+  const pushed: { b: Body; gap: number }[] = [];
+  if (p.kind !== 'none') {
+    for (const b of world.state.bodies) {
+      if (!b.active || b.attachedTo !== null) continue;
+      if (p.kind === 'oneway' && !(ax === gAxis(b.gravity) && d === -gSign(b.gravity) && !b.drop)) continue;
+      if (!platformAcross(p, qa, posOf(b, qa), halfOf(b, qa))) continue;
+      const gap = d * (posOf(b, ax) - d * halfOf(b, ax) - lead);
+      if (gap < -NEAR || gap >= Math.abs(s)) continue;
+      pushed.push({ b, gap: Math.max(0, gap) });
+    }
+  }
+  const movers: { b: Body; need: (amount: number) => number; push: boolean }[] = [];
+  for (const { b, gap } of pushed) movers.push({ b, need: (amount) => Math.max(0, amount - gap), push: true });
+  for (const b of riders) if (!pushed.some((e) => e.b === b)) movers.push({ b, need: (amount) => amount, push: false });
+  // Front-most first, so a stack makes room for itself.
+  movers.sort((a, b) => d * posOf(b.b, ax) - d * posOf(a.b, ax));
+  const saved = movers.map((m) => ({ x: m.b.x, y: m.b.y }));
+
+  const attempt = (amount: number): { allowed: number; short: Body[] } => {
+    setPos(p, ax, start + d * amount);
+    let allowed = amount;
+    const short: Body[] = [];
+    for (const m of movers) {
+      const need = m.need(amount);
+      if (need <= 0) continue;
+      const moved = Math.abs(sweep(world, m.b, ax, d * need, { push: Infinity }).moved);
+      if (m.push && moved < need - 1e-6) {
+        short.push(m.b);
+        allowed = Math.min(allowed, amount - (need - moved));
+      }
+    }
+    return { allowed: Math.max(0, allowed), short };
+  };
+
+  const first = attempt(Math.abs(s));
+  if (first.short.length === 0) return;
+  if (p.onBlock === 'crush') {
+    for (const b of first.short) events.push({ type: 'crush', body: b.id, by: p.id });
+    return;
+  }
+  p.blocked = true;
+  movers.forEach((m, i) => {
+    m.b.x = saved[i]!.x;
+    m.b.y = saved[i]!.y;
+  });
+  attempt(first.allowed);
 }
 
 // ---------------------------------------------------------------------------
