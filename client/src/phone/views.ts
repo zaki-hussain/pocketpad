@@ -369,7 +369,7 @@ const TABS: { id: Tab; label: string }[] = [
   { id: 'color', label: 'Colour' },
   { id: 'body', label: 'Body' },
   { id: 'face', label: 'Face' },
-  { id: 'accessory', label: 'Hat' },
+  { id: 'accessory', label: 'Extras' },
 ];
 
 export function customiserView(options: {

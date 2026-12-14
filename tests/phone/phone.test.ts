@@ -440,7 +440,7 @@ describe('customiser', () => {
     click($(rig, '.ph-tile[aria-label="wink"]'));
     expect(rig.client.update).toHaveBeenLastCalledWith({ avatar: { face: 'wink' } });
 
-    click(byText(rig, '.ph-tab', 'Hat'));
+    click(byText(rig, '.ph-tab', 'Extras'));
     expect($$(rig, '.ph-tile')).toHaveLength(10);
     click($(rig, '.ph-tile[aria-label="tophat"]'));
     expect(rig.client.update).toHaveBeenLastCalledWith({ avatar: { accessory: 'tophat' } });
