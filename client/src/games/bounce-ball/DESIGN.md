@@ -26,7 +26,7 @@ Side-view arcade game. Everyone is a bouncy ball, drawn as their own avatar. Hol
 
 ## TV
 - One side-view scene sliding right: sky, soft far hills, floating clay slabs over a misty drop.
-- Each ball is the player's avatar, about 84 px, with squash and stretch: it flattens while charging (down to 60 % height), shivers at full charge, stretches in flight, splats on landing. While charging, three dots in the player's colour show the way the leap will head out. Name tags under the balls, drawn last.
+- Each ball is the player's avatar, about 84 px, with squash and stretch: it flattens while charging (down to 60 % height), shivers at full charge, stretches in flight, splats on landing. While charging, three dots in the player's colour show the way the leap will head out. Name tags above the balls, drawn last.
 - A shaking slab jitters while cracks spread across it, then breaks into crumbs that fall away; a regrowing slab pops up with a wobble.
 - Left edge: a soft shadow band.
 - Score strip on top: points and hearts per player, dimmed when out. The shared timer shows for a round's last 15 s.

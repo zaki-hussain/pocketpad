@@ -47,45 +47,53 @@ function hash(n: number): number {
 }
 
 /**
- * One cell of a slab, shelf or ledge, at `cell` (world units). Shaking slabs
- * jitter and crack more as they near their drop; regrowing ones swell back in.
+ * A whole slab, shelf or ledge over `r` (world units): a clay body with a soft
+ * top. Shaking ones jitter and crack more as they near their drop; regrowing
+ * ones swell back in with a small overshoot.
  */
-export function drawSlabCell(g: CanvasRenderingContext2D, t: ThemeTokens, look: SlabLook, cell: Rect, ends: Ends, state: SlabState = STEADY): void {
+export function drawSlab(g: CanvasRenderingContext2D, t: ThemeTokens, look: SlabLook, area: Rect, ends: Ends, state: SlabState = STEADY): void {
   const line = t['outline-width'];
   const thin = look === 'shelf';
   const jitter = state.shake > 0 ? Math.sin(state.time * 0.11 + state.seed * 0.7) * (1.5 + state.shake * 4.5) : 0;
   const lift = state.shake > 0 ? Math.cos(state.time * 0.13 + state.seed) * state.shake * 2 : 0;
   const grow = clamp(state.grow, 0, 1);
-  // Growing back: swells from the middle of its top edge, with a small overshoot.
   const k = grow >= 1 ? 1 : Math.sin(grow * Math.PI * 0.62) / Math.sin(Math.PI * 0.62);
-  const h = (thin ? cell.h * 0.32 : cell.h * 0.86) * k;
-  const w = cell.w * (0.6 + 0.4 * k);
-  const r: Rect = { x: cell.x + (cell.w - w) / 2 + jitter, y: cell.y + lift + (thin ? 0 : cell.h * 0.06), w, h };
+  const h = (thin ? area.h * 0.34 : area.h * 0.9) * k;
+  const w = area.w * (0.7 + 0.3 * k);
+  const r: Rect = { x: area.x + (area.w - w) / 2 + jitter, y: area.y + lift, w, h };
   if (r.h < 1) return;
+  const top = thin ? r.h * 0.5 : Math.min(r.h * 0.34, 22);
 
   g.save();
   roundedRect(g, r, t['radius-s'], ends);
-  g.fillStyle = look === 'ledge' ? t['world-ground-2'] : t['world-wall'];
+  g.fillStyle = t['world-wall'];
   g.fill();
-  // The soft top: a band of walkable ground along the upper edge.
+  // The soft top.
   g.save();
   g.clip();
-  g.fillStyle = t['world-ground'];
-  g.fillRect(r.x, r.y, r.w, Math.min(r.h, thin ? r.h * 0.55 : 16));
+  g.fillStyle = look === 'ledge' ? t['world-ground-2'] : t['world-line'];
+  g.fillRect(r.x, r.y, r.w, top);
   g.restore();
   roundedRect(g, r, t['radius-s'], ends);
   g.lineWidth = line;
   g.strokeStyle = t['world-wall-edge'];
   g.stroke();
-
-  // Cracks spread as the shaking goes on.
-  if (state.shake > 0.05 && !thin) {
+  if (!thin) {
+    // Where the top meets the body.
     g.beginPath();
-    const n = 2;
+    g.moveTo(r.x + line, r.y + top);
+    g.lineTo(r.x + r.w - line, r.y + top);
+    g.lineWidth = Math.max(1.5, line * 0.6);
+    g.stroke();
+  }
+
+  // Cracks spread down from the top as the shaking goes on, one per tile or so.
+  if (state.shake > 0.05) {
+    g.beginPath();
+    const n = Math.max(2, Math.round(r.w / 64));
     for (let i = 0; i < n; i++) {
-      const sx = r.x + r.w * (0.25 + 0.5 * hash(state.seed * 3 + i));
-      let x = sx;
-      let y = r.y + 4;
+      let x = r.x + (r.w * (i + 0.3 + 0.4 * hash(state.seed * 3 + i))) / n;
+      let y = r.y + 3;
       g.moveTo(x, y);
       const steps = Math.ceil(state.shake * 4);
       for (let s = 0; s < steps; s++) {
@@ -94,8 +102,8 @@ export function drawSlabCell(g: CanvasRenderingContext2D, t: ThemeTokens, look: 
         g.lineTo(clamp(x, r.x + 4, r.x + r.w - 4), Math.min(y, r.y + r.h - 3));
       }
     }
-    g.lineWidth = Math.max(2, line * 0.9);
-    g.strokeStyle = t['world-line'];
+    g.lineWidth = Math.max(2.5, line);
+    g.strokeStyle = t['world-ground'];
     g.stroke();
   }
   g.restore();
@@ -105,7 +113,7 @@ export function drawSlabCell(g: CanvasRenderingContext2D, t: ThemeTokens, look: 
 export function drawMover(g: CanvasRenderingContext2D, t: ThemeTokens, rect: Rect, state: SlabState, gone: boolean): void {
   g.save();
   if (gone) g.globalAlpha *= 0.22;
-  drawSlabCell(g, t, 'slab', { x: rect.x, y: rect.y - rect.h * 0.06, w: rect.w, h: rect.h }, { left: true, right: true }, state);
+  drawSlab(g, t, 'slab', rect, { left: true, right: true }, state);
   // Little runners under it, so it reads as something that moves.
   if (!gone) {
     g.fillStyle = t['world-wall-edge'];
@@ -218,11 +226,11 @@ export function drawChargeDots(g: CanvasRenderingContext2D, t: ThemeTokens, x: n
 /** A soft shadow along the view's left edge, where it pushes. Stage coordinates. */
 export function drawEdgeShadow(g: CanvasRenderingContext2D, t: ThemeTokens, x: number, top: number, bottom: number): void {
   g.save();
-  const band = 70;
-  for (let i = 0; i < 5; i++) {
-    g.globalAlpha = 0.16 * (1 - i / 5);
+  const band = 90;
+  for (let i = 0; i < 6; i++) {
+    g.globalAlpha = 0.55;
     g.fillStyle = t['world-shadow'];
-    g.fillRect(x, top, band * (1 - i / 5), bottom - top);
+    g.fillRect(x, top, band * (1 - i / 6), bottom - top);
   }
   g.restore();
 }
@@ -309,9 +317,7 @@ export function drawCard(g: CanvasRenderingContext2D, width: number, height: num
   const tile = height / 7;
   const row = height * 0.72;
   const slab = (col: number, cols: number, y: number, shake: number): void => {
-    for (let c = 0; c < cols; c++) {
-      drawSlabCell(g, t, 'slab', { x: col * tile + c * tile, y, w: tile, h: tile }, { left: c === 0, right: c === cols - 1 }, { shake, grow: 1, time: 40, seed: c + col });
-    }
+    drawSlab(g, t, 'slab', { x: col * tile, y, w: cols * tile, h: tile }, { left: true, right: true }, { shake, grow: 1, time: 40, seed: col });
   };
   slab(0.6, 3, row, 0.7);
   slab(5.2, 3, height * 0.56, 0);

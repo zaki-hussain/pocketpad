@@ -17,8 +17,8 @@ import { clamp, createRandom, lerp, withCamera, worldToStage } from '../../sdk/h
 import type { Player } from '../../sdk/types.ts';
 import type { TileType } from '../_platform-kit/index.ts';
 import { drawBackdrop, drawTiles, tileAt, viewOf } from '../_platform-kit/index.ts';
-import type { Crumb, Ends, SlabLook } from './art.ts';
-import { ballCentre, ballPose, drawChargeDots, drawCrumbs, drawEdgeShadow, drawMist, drawMover, drawPad, drawSlabCell, drawSleepBubble } from './art.ts';
+import type { Crumb, SlabLook } from './art.ts';
+import { ballCentre, ballPose, drawChargeDots, drawCrumbs, drawEdgeShadow, drawMist, drawMover, drawPad, drawSlab, drawSleepBubble } from './art.ts';
 import { manifest } from './manifest.ts';
 import type { Ball, RoundEvent } from './round.ts';
 import { BounceRound } from './round.ts';
@@ -293,12 +293,8 @@ export default defineGame<Saved>({
 
     // --- The picture ---
 
-    const ends = (tile: TileType, col: number, row: number): Ends => ({
-      left: tileAt(game.world, col - 1, row).tag !== tile.tag,
-      right: tileAt(game.world, col + 1, row).tag !== tile.tag,
-    });
-
-    const drawBall = (g: CanvasRenderingContext2D, ball: Ball, alpha: number): { x: number; feet: number } | null => {
+    /** Draws a ball; returns where its name tag goes (world units, above its head). */
+    const drawBall = (g: CanvasRenderingContext2D, ball: Ball, alpha: number): { x: number; y: number } | null => {
       const body = game.body(ball.id);
       const seat = seats.get(ball.id);
       if (!body?.active || !seat) return null;
@@ -313,7 +309,7 @@ export default defineGame<Saved>({
       const expression = now - ball.squashedAt < 400 ? 'hit' : charge >= 1 || !body.ground ? 'happy' : 'idle';
       ctx.drawAvatar(g, seat.player, x + pose.shiver, cy, AVATAR_SIZE, { expression, scaleX: pose.scaleX, scaleY: pose.scaleY, alpha: blink });
       if (ball.chargeFrom !== null) drawChargeDots(g, ctx.theme, x, cy, charge, seat.player.color.base);
-      return { x, feet };
+      return { x, y: cy - (AVATAR_SIZE / 2) * pose.scaleY };
     };
 
     return {
@@ -350,19 +346,32 @@ export default defineGame<Saved>({
         for (const c of game.world.state.crumbling) if (!c.gone) shaking.set(c.row * cols + c.col, c.at);
 
         drawBackdrop(g, t, view, 'hills');
-        const tags: { x: number; feet: number; player: Player }[] = [];
+        const tags: { x: number; y: number; player: Player }[] = [];
         withCamera(g, view.camera, view.viewport, () => {
+          // A slab is drawn once, whole, from whichever of its cells the kit reaches first.
+          const drawn = new Set<number>();
+          const sameRun = (tile: TileType, col: number, row: number): boolean => {
+            const next = tileAt(game.world, col, row);
+            return next.name !== 'empty' && next.tag === tile.tag;
+          };
           drawTiles(g, t, game.world, view, {
-            drawTile: (gg, tile, col, row, rect) => {
-              const key = row * cols + col;
-              const at = shaking.get(key);
-              const grownAt = game.regrownAt.get(key);
+            drawTile: (gg, tile, col, row) => {
+              let from = col;
+              while (sameRun(tile, from - 1, row)) from -= 1;
+              const key = row * cols + from;
+              if (drawn.has(key)) return;
+              drawn.add(key);
+              let to = col;
+              while (sameRun(tile, to + 1, row)) to += 1;
+              const at = shaking.get(row * cols + col);
+              const grownAt = game.regrownAt.get(row * cols + col);
               const ms = tile.crumble?.ms ?? 1;
-              drawSlabCell(gg, t, (tile.tag ?? 'slab') as SlabLook, rect, ends(tile, col, row), {
+              const size = game.level.tile;
+              drawSlab(gg, t, (tile.tag ?? 'slab') as SlabLook, { x: from * size, y: row * size, w: (to - from + 1) * size, h: size }, { left: true, right: true }, {
                 shake: at === undefined ? 0 : clamp((now - at) / ms, 0, 1),
                 grow: grownAt === undefined ? 1 : clamp((now - grownAt) / 260, 0, 1),
                 time: now,
-                seed: col * 31 + row,
+                seed: from * 31 + row,
               });
             },
           });
@@ -396,10 +405,10 @@ export default defineGame<Saved>({
           ctx.drawAvatar(g, s.player, x, y + 4, AVATAR_SIZE * 0.82, { expression: 'asleep' });
           ctx.hud.nameTag(g, s.player, x, y + SLEEP_RADIUS + 18);
         }
-        // Name tags last, under each ball.
+        // Name tags last, above each ball, clear of the slabs.
         for (const tag of tags) {
-          const p = worldToStage(view.camera, view.viewport, { x: tag.x, y: tag.feet });
-          ctx.hud.nameTag(g, tag.player, p.x, p.y + 22);
+          const p = worldToStage(view.camera, view.viewport, { x: tag.x, y: tag.y });
+          ctx.hud.nameTag(g, tag.player, p.x, p.y - 22);
         }
       },
 
