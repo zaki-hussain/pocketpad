@@ -4,6 +4,7 @@
 // lazy import of its host code, which is only fetched when the game is picked.
 
 import { createRegistry } from '../sdk/game.ts';
+import { manifest as doodleDemo } from './doodle-demo/manifest.ts';
 import { manifest as flutterRush } from './flutter-rush/manifest.ts';
 import { manifest as playground } from './playground/manifest.ts';
 import { manifest as tankTussle } from './tank-tussle/manifest.ts';
@@ -18,4 +19,6 @@ export const games = createRegistry([
   // left out of the library in a real build.
   ...(import.meta.env?.DEV ? [{ manifest: playground, load: () => import('./playground/host.ts') }] : []),
   { manifest: copycat, load: () => import('./copycat/host.ts') },
+  // The doodle kit's demo (client/src/games/_doodle-kit/): development only.
+  ...(import.meta.env?.DEV ? [{ manifest: doodleDemo, load: () => import('./doodle-demo/host.ts') }] : []),
 ]);
