@@ -95,6 +95,10 @@ export interface Saved {
 export const STEP_SAVE_MS = 5000;
 /** Likes are saved this long after they change, so a burst of taps is one save. */
 const LIKE_SAVE_MS = 1000;
+/** From this many players the score strip can wrap to a second row, ending about y 210. */
+const STRIP_WRAPS_FROM = 6;
+/** Where the album starts below a two-row score strip. */
+const BELOW_TWO_ROWS = 222;
 
 /** Over the avatars while a step runs. */
 export const STEP_TITLES: Record<Task, string> = { write: 'Write!', draw: 'Draw!', describe: 'Describe!' };
@@ -517,6 +521,12 @@ export default defineGame<Saved>({
       const safe = ctx.stage.safe;
       return { x: safe.x, y: BELOW_HUD, w: safe.w, h: safe.y + safe.h - BELOW_HUD - 110 };
     };
+    /** Where the album goes: below the score strip, which takes two rows in a big room. */
+    const albumArea = (): Rect => {
+      const safe = ctx.stage.safe;
+      const top = Math.max(safe.y, everyone.size >= STRIP_WRAPS_FROM ? BELOW_TWO_ROWS : BELOW_HUD);
+      return { x: safe.x, y: top, w: safe.w, h: safe.y + safe.h - top };
+    };
 
     return {
       start() {
@@ -535,7 +545,7 @@ export default defineGame<Saved>({
         const t = ctx.theme;
         drawTable(g, t, ctx.stage.width, ctx.stage.height);
         if (mode === 'album' || mode === 'over') {
-          album?.render(g);
+          album?.render(g, albumArea());
           return;
         }
         run?.panel.render(g, panelArea());
