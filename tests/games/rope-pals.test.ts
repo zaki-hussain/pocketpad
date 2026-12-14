@@ -90,8 +90,7 @@ describe('Rope Pals', () => {
     await t.runUntil(() => t.ended.length > 0, 3 * (LEVEL_MS + 10_000));
     expect(t.hud.interstitials).toEqual(['Level 2', 'Level 3']);
     expect(t.sfx).toContain('round-end');
-    const outcome = t.ended[0]!;
-    expect(outcome.placements).toEqual([['p1', 'p2']]);
+    expect(t.ended[0]).toMatchObject({ type: 'finished', result: { placements: [['p1', 'p2']] } });
     // Phones at the end of a level that wasn't climbed say Time.
     expect(status(t, 'p1')).toMatchObject({ title: 'Time' });
   });
@@ -110,7 +109,9 @@ describe('Rope Pals', () => {
     expect(status(t, 'p1')).toMatchObject({ title: 'Top', place: 2 });
     expect((t.screen('p5') as GamepadScreen).template).toBe('gamepad');
     await t.runUntil(() => t.ended.length > 0, 20_000);
-    const groups = t.ended[0]!.placements;
+    const outcome = t.ended[0]!;
+    expect(outcome.type).toBe('finished');
+    const groups = outcome.type === 'finished' ? outcome.result.placements : [];
     expect(groups).toEqual([crews[2]!, crews[0]!, crews[1]!].map((c) => [...c].sort((a, b) => ids(12).indexOf(a) - ids(12).indexOf(b))));
   });
 

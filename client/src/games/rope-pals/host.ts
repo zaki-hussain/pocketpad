@@ -285,7 +285,9 @@ export default defineGame<Saved>({
       const camps = campsOf(level);
       const summit = thingsOf(level, 'summit')[0];
       const seed = ctx.random.int(1, 2 ** 31 - 1);
+      const places = levelPlaces(crews.map((c) => c.upAt));
       crews.forEach((crew, i) => {
+        crew.place = places[i] ?? 0;
         const area = crew.upAt !== null && summit ? thingRect(summit) : crew.camp >= 0 && camps[crew.camp] ? thingRect(camps[crew.camp]!) : null;
         crew.climb = createClimb(level, crew.ids, { seed: seed + i, area });
         crew.cam = createCamera(crew.climb.world, { mode: 'follow', viewport: views[i] ?? FULL_VIEW, zoom, margin: 2 * level.tile, rate: 4 });
@@ -506,7 +508,10 @@ export default defineGame<Saved>({
         }
       }
       showScores();
-      if (stage === 'climbing') checkLevelEnd(ctx.time.now());
+      if (stage === 'climbing') {
+        save();
+        checkLevelEnd(ctx.time.now());
+      }
     });
 
     ctx.on('playerDisconnected', (player) => {
