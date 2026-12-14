@@ -54,7 +54,7 @@ function walkTo(x: number, tol = 0.2): Act {
   };
 }
 
-/** Stand still (rooted, once on something) for `ms`. */
+/** Stand still (once on something) for `ms`. */
 function stand(ms = 120): Act {
   return { name: `stand(${ms})`, step: ({ body, ms: t }) => ({ stick: REST, done: t >= ms && !!body?.ground }) };
 }
@@ -89,6 +89,39 @@ function hop(dir = 0, sideways = dir): Act {
   };
 }
 
+/** Push the stick up once with `dir` sideways; over as soon as the body is off the ground. */
+function leap(dir = 0): Act {
+  return {
+    name: `leap(${dir})`,
+    step: ({ body, memo, ms }) => {
+      if (!body) return { stick: REST, done: false };
+      if (!memo.up) {
+        memo.up = true;
+        return { stick: { x: dir, y: -1 }, done: false };
+      }
+      return { stick: { x: dir, y: 0 }, done: !body.ground || ms > 400 };
+    },
+  };
+}
+
+/** Steer toward column `x` (in the air or not) until the body's centre is past it. */
+function steerTo(x: number): Act {
+  return {
+    name: `steerTo(${x})`,
+    step: ({ body, memo }) => {
+      if (!body) return { stick: REST, done: false };
+      if (memo.dir === undefined) memo.dir = Math.sign(x * TILE - body.x) || 1;
+      const dir = memo.dir as number;
+      return { stick: { x: dir, y: 0 }, done: (body.x - x * TILE) * dir >= 0 };
+    },
+  };
+}
+
+/** Do nothing with the stick until standing on something. */
+function land(): Act {
+  return { name: 'land', step: ({ body, ms }) => ({ stick: REST, done: !!body?.ground && ms > 50 }) };
+}
+
 /** Hold the stick for `ms`. */
 function hold(stick: Stick, ms: number): Act {
   return { name: `hold(${stick.x},${stick.y})`, step: ({ ms: t }) => ({ stick, done: t >= ms }) };
@@ -114,22 +147,41 @@ function until(name: string, test: (room: Room) => boolean): Act {
 class PilotError extends Error {}
 
 /** Drives a room's members with scripted acts. */
-function pilot(room: Room, options: { beatLimitMs?: number; log?: boolean } = {}) {
+function pilot(room: Room, options: { beatLimitMs?: number; log?: boolean; falls?: boolean } = {}) {
   const sticks = new Map<string, Stick>();
   const events: RoomEvent[] = [];
   const reader = { stick: (id: string) => sticks.get(id) ?? REST, awake: () => true };
   let time = 0;
+  const trace: string[] = [];
+  const where = (): string =>
+    room.members
+      .map((id) => {
+        const b = room.body(id);
+        const at = b ? `${(b.x / TILE).toFixed(1)},${(b.y / TILE).toFixed(1)}${b.ground ? 'g' : 'a'}${b.active ? '' : '-out'}` : 'gone';
+        return `${id}@${at}(${room.poles[id]})`;
+      })
+      .join(' ');
+  let label = '';
   const step = (): void => {
-    events.push(...room.update(reader, STEP_MS));
+    const got = room.update(reader, STEP_MS);
+    events.push(...got);
     time += STEP_MS;
+    for (const e of got) if (e.type !== 'sound') trace.push(`${Math.round(time)} ${JSON.stringify(e)}`);
+    // A scripted solve never drops anyone: a fall means the script or the tuning is off.
+    const fell = got.find((e) => e.type === 'fell');
+    if (fell && options.falls !== true) throw new PilotError(`${label}: ${JSON.stringify(fell)} | ${where()}\n${trace.join('\n')}`);
+    if (Math.round(time) % 250 < STEP_MS) trace.push(`${Math.round(time)} ${where()}`);
+    if (trace.length > 40) trace.splice(0, trace.length - 40);
   };
   return {
+    room,
     events,
     get time() {
       return time;
     },
     /** Runs one beat: each listed member works through their acts; the others stand. */
-    beat(acts: Record<number, Act[]>, label = ''): void {
+    beat(acts: Record<number, Act[]>, name = ''): void {
+      label = name;
       const queues = new Map<string, { list: Act[]; ms: number; memo: Record<string, unknown> }>();
       for (const [i, list] of Object.entries(acts)) {
         const id = room.members[Number(i)];
@@ -140,12 +192,9 @@ function pilot(room: Room, options: { beatLimitMs?: number; log?: boolean } = {}
       while ([...queues.values()].some((q) => q.list.length > 0)) {
         if (room.cleared) return;
         if (spent > limit) {
-          const where = room.members.map((id) => {
-            const b = room.body(id);
-            return `${id}@${b ? `${(b.x / TILE).toFixed(1)},${(b.y / TILE).toFixed(1)}${b.ground ? 'g' : 'a'}` : 'gone'}(${room.poles[id]})`;
-          });
           const stuck = [...queues.entries()].filter(([, q]) => q.list.length > 0).map(([id, q]) => `${id}:${q.list[0]!.name}`);
-          throw new PilotError(`beat ${label} stuck after ${limit} ms: ${stuck.join(' ')} | ${where.join(' ')}`);
+          const tail = options.log ? `\n${trace.join('\n')}` : '';
+          throw new PilotError(`beat ${label} stuck after ${limit} ms: ${stuck.join(' ')} | ${where()}${tail}`);
         }
         for (const id of room.members) {
           const q = queues.get(id);
@@ -185,18 +234,119 @@ const kitReady = (() => {
   }
 })();
 
-describe.skipIf(!kitReady)('Magnet Mates: every level can be solved', () => {
-  it('has a script for every level', () => {
-    expect(LEVELS.length).toBe(6);
-  });
-});
+type Run = ReturnType<typeof pilot>;
+type Solve = (run: Run, room: Room, n: number) => void;
 
-void walkTo;
-void stand;
-void pole;
-void hop;
-void hold;
-void ride;
-void until;
-void pilot;
-void Room;
+const ids = (n: number): string[] => Array.from({ length: n }, (_, i) => `p${i + 1}`);
+const range = (from: number, to: number): number[] => Array.from({ length: Math.max(0, to - from) }, (_, i) => from + i);
+const other = (p: Pole): Pole => (p === 1 ? -1 : 1);
+
+/** Everyone walks into the exit (centred on column `exitX`), side by side in the order they stand. */
+function allHome(run: Run, n: number, exitX: number): void {
+  const byX = range(0, n).sort((a, b) => run.room.body(run.room.members[a]!)!.x - run.room.body(run.room.members[b]!)!.x);
+  const acts: Record<number, Act[]> = {};
+  byX.forEach((i, k) => {
+    acts[i] = [walkTo(exitX + (k - (n - 1) / 2) * 0.85, 0.3), stand(200)];
+  });
+  run.beat(acts, 'home');
+  run.wait(1500);
+}
+
+/** Sets members' poles: `who` gets `p`; everyone else listed in `rest` gets the other one. */
+function poles(run: Run, who: number[], p: Pole, rest: number[] = []): void {
+  const acts: Record<number, Act[]> = {};
+  for (const i of who) acts[i] = [pole(p), stand(60)];
+  for (const i of rest) acts[i] = [pole(other(p)), stand(60)];
+  run.beat(acts, 'poles');
+}
+
+/**
+ * Wall boost: everyone on `team` shares a pole; `who` stands against a wall
+ * on its right at `wallX`, the `booster` just behind; `who` hops and rides the
+ * push up the wall onto the top, then walks to `landX`.
+ */
+function wallBoost(run: Run, team: number[], booster: number, who: number, wallX: number, landX: number): void {
+  poles(run, team, 1);
+  run.beat({ [who]: [walkTo(wallX - 0.4, 0.05), stand()], [booster]: [walkTo(wallX - 1.2, 0.1), stand()] }, `boost ${who} lines up`);
+  run.beat({ [who]: [hop(1), walkTo(landX), stand()] }, `boost ${who}`);
+}
+
+/**
+ * Tow: the mates already across (`across`, the first of them at the lip as
+ * the anchor) take one pole, the rest of the team the other; `who` walks to
+ * `fromX` and hops toward the anchor, the mates behind pushing and the mates
+ * across pulling. Then `who` stays at the lip as the next anchor and the old
+ * anchor steps back to `parkX`.
+ */
+function tow(run: Run, across: number[], rest: number[], who: number, fromX: number, dir: number, parkX: number): void {
+  poles(run, across, -1, rest);
+  run.beat({ [who]: [walkTo(fromX, 0.1), stand()] }, `tow ${who} lines up`);
+  const anchor = across[0]!;
+  const lip = run.room.body(run.room.members[anchor]!)!.x / TILE;
+  run.beat({ [who]: [hop(dir), stand()] }, `tow ${who}`);
+  run.beat({ [anchor]: [walkTo(parkX, 0.1), stand()] }, `tow ${who}: anchor steps back`);
+  run.beat({ [who]: [walkTo(lip, 0.15), stand()] }, `tow ${who}: new anchor`);
+  across.unshift(who);
+}
+
+/** Fling: the team shares a pole; `flinger` stands behind `who` at the ledge; `who` hops off. */
+function fling(run: Run, team: number[], flinger: number, who: number, edgeX: number, dir: number, landX: number): void {
+  poles(run, team, 1);
+  run.beat({ [who]: [walkTo(edgeX, 0.05), stand()], [flinger]: [walkTo(edgeX - dir * 0.8, 0.05), stand()] }, `fling ${who} lines up`);
+  run.beat({ [who]: [hop(dir * 0.5), walkTo(landX), stand()] }, `fling ${who}`);
+}
+
+/** Member indexes from the right-most spawn to the left-most. */
+const fromRight = (n: number): number[] => range(0, n).reverse();
+
+/**
+ * Hang: `who` takes the pole opposite the ceiling plates, hops under their
+ * start at `fromX`, shuffles along to `toX`, then flips to drop, walks to
+ * `parkX` and flips back there (so the next one across is pulled down to
+ * them, not pushed back).
+ */
+function hang(run: Run, who: number, platePole: Pole, fromX: number, toX: number, parkX: number): void {
+  run.beat({ [who]: [pole(other(platePole)), walkTo(fromX, 0.1), stand()] }, `hang ${who} lines up`);
+  run.beat({ [who]: [leap(0), steerTo(toX), pole(platePole), land(), walkTo(parkX, 0.15), pole(other(platePole)), stand()] }, `hang ${who}`);
+}
+
+const SOLVES: Solve[] = [
+  // 1 Step Up: wall boost the first up, who tows the rest.
+  (run, _room, n) => {
+    const order = fromRight(n);
+    wallBoost(run, order, order[1]!, order[0]!, 13, 13.9);
+    const up = [order[0]!];
+    order.slice(1).forEach((i, k) => tow(run, up, order.filter((j) => !up.includes(j)), i, 12.6, 1, 16 + (n - k) * 0.9));
+    allHome(run, n, 20.5);
+  },
+  // 2 Wide Gap: fling the first over; they tow the rest across.
+  (run, _room, n) => {
+    const order = fromRight(n);
+    fling(run, order, order[1]!, order[0]!, 8.6, 1, 13.8);
+    const over = [order[0]!];
+    order.slice(1).forEach((i, k) => tow(run, over, order.filter((j) => !over.includes(j)), i, 8.6, 1, 15 + (n - k) * 0.9));
+    allHome(run, n, 20.5);
+  },
+  // 3 Monkey Bars: hang along the - plates one at a time; at the shelf, wall boost and tow.
+  (run, _room, n) => {
+    const order = fromRight(n);
+    order.forEach((i, k) => hang(run, i, -1, 4.4, 13.8, 17.6 - k * 0.8));
+    wallBoost(run, order, order[1]!, order[0]!, 19, 19.9);
+    const up = [order[0]!];
+    order.slice(1).forEach((i, k) => tow(run, up, order.filter((j) => !up.includes(j)), i, 18.6, 1, 22.4 - k * 0.8));
+    allHome(run, n, 21.5);
+  },
+];
+
+describe.skipIf(!kitReady)('Magnet Mates: every level can be solved', () => {
+  for (const [li, solve] of SOLVES.entries()) {
+    for (const n of [2, 3, 4]) {
+      it(`level ${li + 1} with ${n}`, () => {
+        const room = new Room(li, ids(n), 7);
+        const run = pilot(room, { log: !!process.env.MM_TRACE });
+        solve(run, room, n);
+        expect(room.cleared, `not cleared: ${room.members.map((id) => `${id}@${((room.body(id)?.x ?? NaN) / TILE).toFixed(2)}${room.inside.has(id) ? ' in' : ''}`).join(' ')}`).toBe(true);
+      });
+    }
+  }
+});

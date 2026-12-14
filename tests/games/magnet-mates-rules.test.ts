@@ -251,13 +251,13 @@ describe('Magnet Mates: levels as data', () => {
     }
   });
 
-  it('uses only characters it knows, four spawns and one 2 x 2 exit', () => {
+  it('uses only characters it knows, four spawns and one 3 x 2 exit (room for four)', () => {
     for (const lv of LEVELS) {
       const counts = new Map<string, number>();
       for (const row of lv.grid) for (const ch of row) counts.set(ch, (counts.get(ch) ?? 0) + 1);
       for (const ch of counts.keys()) expect(known.has(ch), `${lv.name}: '${ch}'`).toBe(true);
       expect(counts.get('S'), lv.name).toBe(4);
-      expect(counts.get('E'), lv.name).toBe(4);
+      expect(counts.get('E'), lv.name).toBe(6);
     }
   });
 

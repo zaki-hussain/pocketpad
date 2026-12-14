@@ -3,13 +3,13 @@
 // with distance inside the range, so a pull is the same pull anywhere in the
 // ring. Both sides feel it, by their mass; forces from several magnets add up.
 //
-//   players  a pole the player flips; mass 1; held still while rooted
+//   players  a pole the player flips; mass 1; not moved while on their feet
 //   crates   a printed pole; mass 2
 //   plates   fixed tiles with a printed pole; never move. A run of touching
 //            plates of one pole counts as one magnet, measured to its nearest
 //            point, so a long ceiling of plates pulls like one plate.
 //
-// Held: a free magnet pulled by an anchor (a rooted player or a plate) is held.
+// Held: a free magnet pulled by an anchor (a standing player or a plate) is held.
 // The room turns a held player's gravity off and slows them, so a tow glides
 // straight in to the anchor instead of dropping short of a ledge.
 //
@@ -27,7 +27,7 @@ export interface Magnet {
   y: number;
   pole: Pole;
   mass: number;
-  /** False: it pushes and pulls but is not moved (a rooted player). */
+  /** False: it pushes and pulls but is not moved (a player on their feet). */
   free: boolean;
 }
 
@@ -66,7 +66,7 @@ export interface FieldResult {
   /** Per body, every source acting on it (players only need this, for the awards). */
   sources: Map<string, Contribution[]>;
   links: FieldLink[];
-  /** Free magnets pulled by an anchor: a rooted player or a plate. */
+  /** Free magnets pulled by an anchor: a standing player or a plate. */
   held: Set<string>;
 }
 

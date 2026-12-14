@@ -32,6 +32,8 @@ import type { FieldLink, FieldOptions, Magnet, Strip } from './magnets.ts';
 import { votesNeeded } from './race.ts';
 import {
   CRATE_RESPAWN_MS,
+  CRATE_AIR_DRAG,
+  CRATE_GROUND_DRAG,
   CREDIT_DISTANCE,
   EXIT_HOLD_MS,
   FLIP_COOLDOWN_MS,
@@ -40,7 +42,7 @@ import {
   MAGNET_FORCE,
   MAGNET_RANGE,
   RESPAWN_MS,
-  ROOT_DEAD_ZONE,
+  STICK_DEAD_ZONE,
   VOTE_MS,
   WORLD_TUNING,
 } from './tuning.ts';
@@ -105,8 +107,10 @@ export class Room {
   links: FieldLink[] = [];
   /** World ms of each player's last flip, for the ring it sends out. */
   flippedAt: Record<PlayerId, number> = {};
-  /** Players who are rooted this step: standing, stick at rest. */
-  rooted = new Set<PlayerId>();
+  /** Players on their feet this step: magnets do not move them (DESIGN.md "Rules"). */
+  standing = new Set<PlayerId>();
+  /** Bodies just put down with their feet on the floor: standing until the kit has seen them land. */
+  private landing = new Set<string>();
   /** Players held by an anchor's pull this step (DESIGN.md "Rules"). */
   held = new Set<string>();
   /** Standing in the exit now. */
@@ -155,10 +159,16 @@ export class Room {
       hooks: { forces: (w) => this.forces(w) },
     });
     this.crateStart.clear();
-    for (const b of world.state.bodies) if (b.kind === 'box') this.crateStart.set(b.id, { x: b.x, y: b.y });
+    for (const b of world.state.bodies) {
+      if (b.kind !== 'box') continue;
+      this.crateStart.set(b.id, { x: b.x, y: b.y });
+      // Magnets move crates: no running brake, just drag (set each step in forces).
+      b.control = 'free';
+    }
     this.members.forEach((id, i) => {
       const at = this.startSpot(i);
       addBody(world, { id, x: at.x, y: at.y });
+      this.landing.add(id);
     });
     this.gateOpen.clear();
     this.padDown.clear();
@@ -219,7 +229,7 @@ export class Room {
     this.flag = -1;
     this.poles = startPoles(this.members);
     this.flippedAt = {};
-    this.rooted.clear();
+    this.standing.clear();
     this.inside.clear();
     this.respawnAt.clear();
     this.flights.clear();
@@ -235,7 +245,7 @@ export class Room {
     delete this.poles[id];
     this.votes.delete(id);
     this.inside.delete(id);
-    this.rooted.delete(id);
+    this.standing.delete(id);
     this.flights.delete(id);
     removeBody(this.world, id);
   }
@@ -247,6 +257,7 @@ export class Room {
     this.poles[id] = this.members.length % 2 === 1 ? 1 : -1;
     const at = this.respawnSpot(id);
     addBody(this.world, { id, x: at.x, y: at.y });
+    this.landing.add(id);
   }
 
   /** One fixed step. */
@@ -254,21 +265,20 @@ export class Room {
     const out: RoomEvent[] = [];
     if (this.cleared) return out;
 
-    // Sticks onto bodies: walk, hop on the stick's up edge, and who is rooted.
-    this.rooted.clear();
+    // Sticks onto bodies: walk, and hop on the stick's up edge.
     for (const id of this.members) {
       const body = getBody(this.world, id);
       if (!body || !body.active) continue;
       const stick = reader.awake(id) ? reader.stick(id) : { x: 0, y: 0 };
       const up = stick.y < -HOP_STICK;
-      body.move = Math.abs(stick.x) > ROOT_DEAD_ZONE ? stick.x : 0;
+      body.move = Math.abs(stick.x) > STICK_DEAD_ZONE ? stick.x : 0;
       body.jumpHeld = up;
       if (up && !this.hopHeld.get(id)) requestJump(body);
       this.hopHeld.set(id, up);
-      if (body.ground && body.move === 0 && !up) this.rooted.add(id);
     }
 
     const events = stepWorld(this.world, dtMs);
+    this.landing.clear();
     this.onWorldEvents(events, out);
     this.respawns(out);
     this.trackFlights(out);
@@ -291,12 +301,15 @@ export class Room {
   /** The kit's forces hook: every magnet pushes and pulls, by the one rule. */
   private forces(world: World): void {
     const magnets: Magnet[] = [];
+    this.standing.clear();
     for (const b of world.state.bodies) {
       if (!b.active) continue;
       if (b.kind === 'player') {
         const pole = this.poles[b.id];
         if (!pole) continue;
-        magnets.push({ id: b.id, x: b.x, y: b.y, pole, mass: b.mass, free: !this.rooted.has(b.id) });
+        const standing = b.ground || this.landing.has(b.id);
+        if (standing) this.standing.add(b.id);
+        magnets.push({ id: b.id, x: b.x, y: b.y, pole, mass: b.mass, free: !standing });
       } else if (b.kind === 'box') {
         const pole = poleOfTag(b.tag);
         if (pole === 0) continue;
@@ -311,7 +324,13 @@ export class Room {
       if (body) addForce(body, a.x, a.y);
     }
     // Held players glide: no gravity, some drag, until they land or let go.
+    // Crates drag hard on the ground and hardly at all in the air.
     for (const b of world.state.bodies) {
+      if (b.kind === 'box') {
+        const drag = b.ground ? CRATE_GROUND_DRAG : CRATE_AIR_DRAG;
+        if (b.tune?.drag !== drag) b.tune = { drag };
+        continue;
+      }
       if (b.kind !== 'player') continue;
       const held = b.active && !b.ground && field.held.has(b.id);
       if (!held) b.tune = null;
@@ -358,6 +377,7 @@ export class Room {
       const spot = body.kind === 'box' ? this.crateStart.get(id) : this.respawnSpot(id);
       if (!spot) continue;
       teleport(body, spot.x, spot.y);
+      this.landing.add(id);
       body.active = true;
       out.push({ type: 'sound', name: 'whoosh', ...(body.kind === 'player' ? { who: id } : {}) });
     }
