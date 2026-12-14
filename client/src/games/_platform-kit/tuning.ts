@@ -111,7 +111,7 @@ export interface Tuning {
   airDecel: number;
   /** (body) Wall slides and wall jumps. Off by default: a puzzle must not be climbable by accident. */
   wallJump: boolean;
-  /** (body) */
+  /** (body) Fastest slide down a wall while the stick presses into it; needs `wallJump`. 0 clings. */
   wallSlide: number;
   /** (body) */
   wallJumpSpeed: number;
