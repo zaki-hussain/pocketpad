@@ -1,6 +1,7 @@
 // Crack Up: a floor of slabs over a drop. A tile cracks the moment anyone
-// steps on it and breaks the next time anyone does, so the floor wears away as
-// people move. Shove rivals onto the cracks. From 40 s, quakes: the floor
+// steps on it; the next time anyone does, it gives way a beat later, so the
+// floor wears away as people move, and a crack can be dashed across but not
+// stood on. Shove rivals onto the cracks. From 40 s, quakes: the floor
 // shudders, then the cracked tiles break and more of the floor cracks, until
 // nothing is left. Last one standing wins the round; points over the rounds.
 //
@@ -92,6 +93,8 @@ export default defineGame<Saved>({
     let roundSize = 0;
     let falls: Fall[] = [];
     let dead = false;
+    /** Whether the Quake banner has been shown this game. */
+    let quakeNamed = false;
 
     const sorted = (): Seat[] => [...seats.values()].sort((a, b) => a.player.index - b.player.index);
     const standing = (): Seat[] => [...seats.values()].filter((s) => s.walker && !s.walker.out);
@@ -129,6 +132,9 @@ export default defineGame<Saved>({
         const seat = seats.get(w.id);
         if (seat) ctx.audio.sfx('tap', { ...note(seat), gain: 0.3 });
       },
+      give() {
+        ctx.audio.sfx('crumble', { gain: 0.35 });
+      },
       broke() {},
       fall(w, by, cause) {
         const seat = seats.get(w.id);
@@ -145,7 +151,7 @@ export default defineGame<Saved>({
         }
       },
       shudder(n) {
-        ctx.hud.banner('Quake', { tone: 'warn', ms: 1300 });
+        // No banner here: it would hide the top rows just while players read which tiles will go.
         const tick = (): void => {
           if (!dead && stage === 'playing' && world?.shuddering === n) ctx.audio.sfx('tick');
         };
@@ -156,6 +162,11 @@ export default defineGame<Saved>({
         if (n >= QUAKE_UNDER_FROM) for (const seat of standing()) ctx.controller.buzz(seat.player, 'turn');
       },
       quake(n) {
+        // The word, once a game, as the first quake strikes; after that the shudder says it.
+        if (!quakeNamed) {
+          quakeNamed = true;
+          ctx.hud.banner('Quake', { tone: 'warn', ms: 1300 });
+        }
         ctx.audio.sfx('explode', { gain: 0.7 });
         ctx.audio.sfx('crumble');
         if (world && stage === 'playing') ctx.hud.timer({ endsAt: world.quakeTime(n + 1), totalMs: QUAKE_EVERY_MS });
@@ -189,7 +200,6 @@ export default defineGame<Saved>({
         ctx.controller.set(f.seat.player, outScreen(f.seat, text));
         ctx.controller.buzz(f.seat.player, 'lose');
       }
-      if (batch.length === 1 && left.length >= 2) ctx.hud.banner(`${batch[0]!.seat.player.name} is out`, { player: batch[0]!.seat.player, tone: 'bad', ms: 1400 });
       showScores();
     };
 
@@ -351,6 +361,7 @@ export default defineGame<Saved>({
           cells: w0.cells,
           crackedAt: w0.crackedAt,
           brokeAt: w0.brokeAt,
+          giveAt: w0.giveAt,
           shudder: stage === 'playing' ? shudder : 0,
           doomed: (i: number) => stage === 'playing' && w0.willBreak(i),
           planned: w0.planned,

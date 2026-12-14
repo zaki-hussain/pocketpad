@@ -34,8 +34,8 @@ export function sizeFor(players: number): FloorSize {
 
 /** Where the floor may go: inside the TV's safe area, under the score strip. */
 export const AREA = { x: 96, y: 176, w: 1728, h: 842 };
-/** Tiles never grow past this, so a small floor still looks like a floor. */
-export const MAX_TILE = 96;
+/** Tiles grow to fill the stage at small counts (120 px on the smallest floor), up to this. */
+export const MAX_TILE = 128;
 
 export interface Geometry extends FloorSize {
   /** Stage position of the floor's top-left corner. */

@@ -4,8 +4,9 @@
 //
 // The tile states are told apart by shape and height, not by colour alone, so
 // they read under every theme: a whole tile is one raised slab with a lip; a
-// cracked one sits lower, with no lip, split by bold jagged gaps; a broken one
-// is gone.
+// cracked one sits lower, with no lip, outlined and split by bold jagged lines
+// in the theme's ink (which stands out from the ground in every theme); one
+// giving way sags, darkens and shakes; a broken one is gone.
 
 import { playerColor } from '../../../../shared/palette.ts';
 import type { PlayerColor } from '../../../../shared/palette.ts';
@@ -14,6 +15,7 @@ import { drawAvatar } from '../../avatar/index.ts';
 import { TAU } from '../../sdk/helpers.ts';
 import { CRACKED, HOLE, WHOLE } from './floor.ts';
 import type { Geometry } from './floor.ts';
+import { GIVE_MS } from './world.ts';
 
 type G = CanvasRenderingContext2D;
 type Pt = [number, number];
@@ -108,6 +110,8 @@ export interface FloorView {
   cells: Uint8Array;
   crackedAt: Float64Array;
   brokeAt: Float64Array;
+  /** When each cracked tile gives way, once stepped on; Infinity otherwise. */
+  giveAt: Float64Array;
   /** 0 to 1 while the floor shudders before a quake; 0 otherwise. */
   shudder: number;
   /** Tiles the coming quake will break; drawn pulsing. */
@@ -176,41 +180,59 @@ export function drawFloor(g: G, t: ThemeTokens, v: FloorView): void {
           // The quake will crack it: hairlines first.
           g.beginPath();
           for (const line of crackShape(i).lines) tracePath(g, line, x, y, w, h);
-          g.lineWidth = Math.max(2, s * 0.03);
+          g.lineWidth = Math.max(1.5, s * 0.025);
           g.lineJoin = 'round';
           g.lineCap = 'round';
-          g.strokeStyle = t['world-wall-edge'];
-          g.globalAlpha = 0.45 + 0.5 * v.shudder;
+          g.strokeStyle = t.ink;
+          g.globalAlpha = 0.3 + 0.35 * v.shudder;
           g.stroke();
           g.globalAlpha = 1;
         }
         continue;
       }
 
-      // Cracked: sunk to where the lip was, no lip, split by the crack.
+      // Cracked: sunk to where the lip was, no lip, outlined and split in ink.
+      // Giving way: sagging further, shrinking, darkening and shaking.
+      const give = Math.min(1, Math.max(0, 1 - (v.giveAt[i]! - now) / GIVE_MS));
+      let cw = w;
+      let ch = h;
       y += lip;
+      if (give > 0) {
+        const inset = give * s * 0.07;
+        const jitter = (1 + give * 3) * Math.max(1, s / 80);
+        x += inset + Math.sin(now * 0.13 + i * 1.3) * jitter;
+        y += inset + give * lip + Math.cos(now * 0.17 + i * 2.1) * jitter;
+        cw -= inset * 2;
+        ch -= inset * 2;
+      }
       g.beginPath();
-      g.roundRect(x, y, w, h, radius);
+      g.roundRect(x, y, cw, ch, radius);
       g.fillStyle = t['world-ground-2'];
       g.fill();
-      g.lineWidth = edge;
-      g.strokeStyle = t['world-wall-edge'];
+      if (give > 0) {
+        g.fillStyle = t['world-void'];
+        g.globalAlpha = give * 0.55;
+        g.fill();
+        g.globalAlpha = 1;
+      }
+      g.lineWidth = edge * 1.4;
+      g.strokeStyle = t.ink;
       g.stroke();
       const snap = Math.min(1, (now - v.crackedAt[i]!) / SNAP_MS);
       g.beginPath();
       for (const line of crackShape(i).lines) {
-        if (snap >= 1) tracePath(g, line, x, y, w, h);
-        else tracePath(g, [line[0]!, [line[0]![0] + (line[2]![0] - line[0]![0]) * snap, line[0]![1] + (line[2]![1] - line[0]![1]) * snap]], x, y, w, h);
+        if (snap >= 1) tracePath(g, line, x, y, cw, ch);
+        else tracePath(g, [line[0]!, [line[0]![0] + (line[2]![0] - line[0]![0]) * snap, line[0]![1] + (line[2]![1] - line[0]![1]) * snap]], x, y, cw, ch);
       }
       g.lineJoin = 'round';
       g.lineCap = 'round';
-      g.lineWidth = Math.max(4, s * 0.075);
-      g.strokeStyle = t['world-void'];
+      g.lineWidth = Math.max(4, s * 0.075) * (1 + give * 0.8);
+      g.strokeStyle = t.ink;
       g.stroke();
       if (doomed) {
         // About to break: washed and ringed in the danger colour, pulsing.
         g.beginPath();
-        g.roundRect(x, y, w, h, radius);
+        g.roundRect(x, y, cw, ch, radius);
         g.fillStyle = t.bad;
         g.globalAlpha = 0.2 + 0.25 * pulse;
         g.fill();
@@ -255,7 +277,7 @@ export function drawBreaking(g: G, t: ThemeTokens, v: FloorView): void {
       g.fillStyle = t['world-ground-2'];
       g.fill();
       g.lineWidth = 2;
-      g.strokeStyle = t['world-wall-edge'];
+      g.strokeStyle = t.ink;
       g.stroke();
       g.restore();
     });
@@ -362,7 +384,8 @@ export function drawCard(g: G, width: number, height: number, t: ThemeTokens): v
     set(c, r, CRACKED);
   }
   const old = new Float64Array(cells.length).fill(-1e9);
-  drawFloor(g, t, { geo, cells, crackedAt: old, brokeAt: old, shudder: 0, doomed: () => false, planned: new Set(), now: 0 });
+  const never = new Float64Array(cells.length).fill(Infinity);
+  drawFloor(g, t, { geo, cells, crackedAt: old, brokeAt: old, giveAt: never, shudder: 0, doomed: () => false, planned: new Set(), now: 0 });
   const at = (c: number, r: number): [number, number] => [geo.x + (c + 0.5) * tile, geo.y + (r + 0.5) * tile];
   const size = tile * 0.95;
   const [ax, ay] = at(mid - 1, 1);

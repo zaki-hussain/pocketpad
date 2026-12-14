@@ -1,8 +1,9 @@
 // Crack Up's rules: walkers on a floor of tiles. Stepping onto a whole tile
-// cracks it; stepping onto a cracked one breaks it, and everyone on it falls.
-// Shove pushes whoever is in front. From 40 s, quakes break the cracked tiles
-// nobody stands on, later the ones under players too, and crack a growing
-// share of what is left, until nothing is.
+// cracks it. Stepping onto a cracked one makes it give way a beat later: it
+// breaks, and drops whoever is still on it, so a runner who keeps moving gets
+// across and leaves a hole behind. Shove pushes whoever is in front. From
+// 40 s, quakes break the cracked tiles nobody stands on, later the ones under
+// players too, and crack a growing share of what is left, until nothing is.
 //
 // No platform calls here: the host sets each walker's stick, steps the world
 // with the game clock, and hears back through `WorldEvents`. Tile units and
@@ -29,9 +30,16 @@ export const SHOVE_REACH = 1.35;
 export const SHOVE_ARC = (55 * Math.PI) / 180;
 /** A shoved walker starts sliding this fast, away from the shover... */
 export const SHOVE_SPEED = 7;
-/** ...slowing this much a second, and cannot steer until STUN_MS has passed: about a tile and a half. */
+/** ...slowing this much a second, and cannot steer until STUN_MS has passed (the whole slide): about a tile and a half. */
 export const SLIDE_DECEL = 15;
-export const STUN_MS = 350;
+export const STUN_MS = 450;
+/**
+ * A cracked tile gives way this long after someone steps onto it, dropping
+ * whoever is on it then. Crossing a tile at a walk takes about 0.35 s, so a
+ * straight dash gets over with a little to spare; a turn, a stop or a bump
+ * on it does not.
+ */
+export const GIVE_MS = 450;
 /** The phone's Shove button rests this long after each press. */
 export const SHOVE_COOLDOWN_MS = 900;
 /** The game takes a shove this soon after the last: a little less than the button's rest, for lag. */
@@ -64,8 +72,9 @@ export interface Walker {
   sy: number;
   /** Where it faces, and shoves. Radians, 0 is right, clockwise. */
   face: number;
-  /** The tile it stands on. */
+  /** The tile it stands on, and since when. */
   on: number;
+  onAt: number;
   out: boolean;
   outAt: number;
   cause: FallCause | null;
@@ -84,7 +93,9 @@ export interface Walker {
 export interface WorldEvents {
   /** A step cracked a whole tile. */
   crack(walker: Walker, tile: number): void;
-  /** A tile broke: stepped on while cracked, or a quake. */
+  /** Someone stepped onto a cracked tile: it gives way in GIVE_MS. */
+  give(tile: number, walker: Walker): void;
+  /** A tile broke: it gave way, or a quake. */
   broke(tile: number): void;
   fall(walker: Walker, by: Walker | null, cause: FallCause): void;
   /** A shove, and the walkers it pushed (maybe none). */
@@ -102,6 +113,10 @@ export class World {
   readonly crackedAt: Float64Array;
   /** When each tile broke, for drawing it falling away. */
   readonly brokeAt: Float64Array;
+  /** When each cracked tile gives way, once someone has stepped onto it; Infinity until then. */
+  readonly giveAt: Float64Array;
+  /** The tiles giving way: who stepped on, and who shoved them there if anyone. */
+  private readonly giving = new Map<number, { by: string; culprit: string | null; start: number }>();
   readonly walkers = new Map<string, Walker>();
   readonly groups: readonly number[][];
   /** The round's start, on the game clock: quakes count from here. */
@@ -123,6 +138,7 @@ export class World {
     this.cells = floor.cells.slice();
     this.crackedAt = new Float64Array(this.cells.length).fill(Number.NEGATIVE_INFINITY);
     this.brokeAt = new Float64Array(this.cells.length).fill(Number.NEGATIVE_INFINITY);
+    this.giveAt = new Float64Array(this.cells.length).fill(Number.POSITIVE_INFINITY);
     this.groups = floor.groups;
     this.events = events;
     this.start = now;
@@ -158,6 +174,7 @@ export class World {
       sy: 0,
       face: c + 0.5 < this.cols / 2 ? 0 : Math.PI,
       on,
+      onAt: now,
       out: false,
       outAt: 0,
       cause: null,
@@ -226,6 +243,7 @@ export class World {
       }
     }
     for (const w of standing) if (!w.out) this.settle(w, now);
+    for (const tile of [...this.giving.keys()]) if (now >= this.giveAt[tile]!) this.giveWay(tile, now);
 
     if (this.shuddering && now >= this.quakeTime(this.shuddering)) this.quake(now);
   }
@@ -274,6 +292,7 @@ export class World {
       return;
     }
     w.on = tile;
+    w.onAt = now;
     if (this.cells[tile] === WHOLE) {
       this.cells[tile] = CRACKED;
       this.crackedAt[tile] = now;
@@ -281,18 +300,41 @@ export class World {
       this.events.crack?.(w, tile);
       return;
     }
-    // A cracked tile: it breaks, and everyone on it goes down. Whoever was on it
-    // already was knocked in by the one who stepped on (or by whoever shoved them).
+    // A cracked tile: it gives way a beat from the first step onto it.
+    if (this.giving.has(tile)) return;
+    this.giveAt[tile] = now + GIVE_MS;
+    this.giving.set(tile, { by: w.id, culprit: culprit?.id ?? null, start: now });
+    this.events.give?.(tile, w);
+  }
+
+  /**
+   * A cracked tile's beat is up: it breaks, and drops whoever stands on it.
+   * Someone already on it when the beat started was knocked in by the one who
+   * stepped on (or by whoever shoved that one there). Feet just over a border
+   * are on the next tile.
+   */
+  private giveWay(tile: number, now: number): void {
+    const beat = this.giving.get(tile)!;
+    const riders = this.standing().filter((v) => v.on === tile);
     this.breakTile(tile, now);
-    for (const v of this.standing()) {
-      if (v.on !== tile) continue;
-      this.fall(v, v === w ? culprit : (culprit ?? w), 'crack', now);
+    const c = tile % this.cols;
+    const r = Math.floor(tile / this.cols);
+    for (const v of riders) {
+      if (v.x < c || v.x >= c + 1 || v.y < r || v.y >= r + 1) {
+        this.stepOnto(v, this.tileAt(v.x, v.y), now);
+        continue;
+      }
+      let by = this.shover(v, now);
+      if (!by && v.onAt < beat.start) by = this.walkers.get(beat.culprit ?? beat.by) ?? null;
+      this.fall(v, by, 'crack', now);
     }
   }
 
   private breakTile(tile: number, now: number): void {
     this.cells[tile] = HOLE;
     this.brokeAt[tile] = now;
+    this.giveAt[tile] = Number.POSITIVE_INFINITY;
+    this.giving.delete(tile);
     this.events.broke?.(tile);
   }
 
