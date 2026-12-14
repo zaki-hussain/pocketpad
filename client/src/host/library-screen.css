@@ -65,11 +65,12 @@
   margin-bottom: var(--lp);
 }
 
+/* Lit like the main action on this background, whatever the theme makes that. */
 .host-browse__count[data-on='true'],
 .host-browse__all[aria-pressed='true'] {
-  --_fill: var(--surface);
-  --_edge: var(--surface-edge);
-  --_ink: var(--ink);
+  --_fill: var(--cta-fill);
+  --_edge: var(--cta-edge);
+  --_ink: var(--cta-ink);
 }
 
 .host-browse__players .pp-btn[aria-disabled='true'] {
@@ -102,7 +103,10 @@
   color: var(--on-bg-soft);
   background: none;
   border: var(--ow) solid transparent;
-  border-radius: var(--r-m);
+  /* Plain rounded corners; uneven, hand-drawn ones as far as the theme's wobble goes. */
+  border-radius:
+    calc(var(--r-m) + var(--wobble) * 460px) var(--r-m) calc(var(--r-m) + var(--wobble) * 400px) var(--r-m) /
+    var(--r-m) calc(var(--r-m) + var(--wobble) * 400px) var(--r-m) calc(var(--r-m) + var(--wobble) * 460px);
   cursor: pointer;
   transition:
     background var(--dur-fast) var(--ease-out),
@@ -141,15 +145,14 @@
 }
 
 .host-browse__tab[aria-selected='true'] {
-  color: var(--ink);
-  background: var(--surface);
-  border-color: var(--surface-edge);
-  box-shadow: 0 var(--lp) 0 var(--surface-edge);
+  color: var(--cta-ink);
+  background: var(--cta-fill);
+  border-color: var(--cta-edge);
+  box-shadow: 0 var(--lp) 0 var(--cta-edge);
 }
 
 .host-browse__tab[aria-selected='true'] .host-browse__tab-count {
-  color: var(--ink-soft);
-  background: var(--surface-2);
+  background: color-mix(in srgb, var(--cta-ink) 12%, transparent);
 }
 
 /* Nothing in it for this many players. */
