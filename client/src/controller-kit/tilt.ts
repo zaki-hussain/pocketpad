@@ -54,6 +54,15 @@ export const CENTRE_MS = 150;
  */
 export const MIN_CUTOFF_HZ = 2;
 export const SPEED_COEFFICIENT = 0.04;
+/**
+ * Chrome sends a reading only when the angle moves (about 0.1 degrees), so a
+ * phone held dead still goes quiet. The output then keeps easing towards the
+ * last reading: a step every EASE_STEP_MS, from EASE_AFTER_MS after it, until
+ * smoothed and raw angles are within SETTLED_DEG.
+ */
+export const EASE_AFTER_MS = 40;
+export const EASE_STEP_MS = 16;
+export const SETTLED_DEG = 0.02;
 /** How far the wheel on screen turns at full deflection, in degrees. */
 export const WHEEL_TURN_DEG = 90;
 /**
@@ -459,6 +468,14 @@ export const tiltPart: PartFactory<TiltPart> = (initial, ctx: PartContext): Part
   // Live tilt.
   let centre = { roll: 0, pitch: 0 };
   let centring: { roll: number; pitch: number; count: number; since: number } | null = null;
+  let centreTimer: ReturnType<typeof setTimeout> | 0 = 0;
+  /** The last reading this part heard. A still phone sends nothing new, so it stays true. */
+  let latest: { beta: number; gamma: number } | null = null;
+  /** The hold the output is easing towards, relative to the picture. */
+  let hold: { roll: number; pitch: number } | null = null;
+  let easeTimer: ReturnType<typeof setTimeout> | 0 = 0;
+  /** The window has lost focus (a notification shade, a system dialog): steering waits for it to come back. */
+  let blurred = false;
   let lastBase: number | null = null;
   let flipped = false;
   const filterX = new OneEuroFilter();
@@ -524,7 +541,8 @@ export const tiltPart: PartFactory<TiltPart> = (initial, ctx: PartContext): Part
 
   const showStick = (failed: boolean): void => {
     stopWaiting();
-    centring = null;
+    stopCentring();
+    stopEasing();
     fellBack = failed;
     if (!failed) wanted = 'stick';
     if (mode !== 'stick') ctx.releaseAxis();
@@ -538,21 +556,80 @@ export const tiltPart: PartFactory<TiltPart> = (initial, ctx: PartContext): Part
     render();
   };
 
-  const beginCentring = (): void => {
-    centring = { roll: 0, pitch: 0, count: 0, since: now() };
+  const stopEasing = (): void => {
+    if (easeTimer) clearTimeout(easeTimer);
+    easeTimer = 0;
+  };
+
+  const stopCentring = (): void => {
+    if (centreTimer) clearTimeout(centreTimer);
+    centreTimer = 0;
+    centring = null;
+  };
+
+  /** Readings are not used: the page is hidden, or the window has lost focus. */
+  const away = (): boolean => blurred || (typeof document !== 'undefined' && document.visibilityState === 'hidden');
+
+  /** A reading as roll and pitch relative to the picture, however the phone is held. */
+  const holdOf = (reading: { beta: number; gamma: number }): { roll: number; pitch: number } => {
+    const up = worldUp(reading.beta, reading.gamma);
+    const base = pictureAngle(screenAngle(), ctx.frame().rotated);
+    if (base !== lastBase) {
+      lastBase = base;
+      flipped = false;
+    }
+    const held = heldAngle(base, up, flipped);
+    flipped = held.flipped;
+    return holdAngles(up, held.phi);
+  };
+
+  /** The centre is the average of what arrived; with nothing yet, the next reading finishes it. */
+  const finishCentring = (): void => {
+    if (!centring || centring.count === 0) return;
+    centre = { roll: centring.roll / centring.count, pitch: centring.pitch / centring.count };
+    stopCentring();
+    filterX.reset();
+    filterY.reset();
+    // A phone held still may send nothing more: show how it is held against the new centre.
+    easeSoon(0);
+  };
+
+  /** The hold from the last reading heard, which a still phone keeps true. */
+  const seedHold = (): { roll: number; pitch: number } | null => {
+    hold = latest ? holdOf(latest) : null;
+    return hold;
+  };
+
+  /**
+   * However the phone is held now is straight ahead. `seed` is that hold when
+   * a reading has been heard (a still phone may send nothing more); without
+   * one, the next readings, over CENTRE_MS at most, set the centre.
+   */
+  const beginCentring = (seed: { roll: number; pitch: number } | null): void => {
+    stopEasing();
+    stopCentring();
     filterX.reset();
     filterY.reset();
     ctx.releaseAxis();
+    if (seed) {
+      centre = { ...seed };
+      return;
+    }
+    centring = { roll: 0, pitch: 0, count: 0, since: now() };
+    centreTimer = setTimeout(() => {
+      centreTimer = 0;
+      finishCentring();
+    }, CENTRE_MS);
   };
 
-  /** Readings are flowing: show the wheel, and let the next few set the centre. */
-  const goLive = (): void => {
+  /** Readings are flowing: show the wheel, and let the next few set the centre (from the last one heard when `seeded`). */
+  const goLive = (seeded: boolean): void => {
     stopWaiting();
     dropStick();
     fellBack = false;
     wanted = 'tilt';
     mode = 'tilt';
-    beginCentring();
+    beginCentring(seeded ? seedHold() : null);
     render();
     indicator?.settle();
     ctx.sfx('confirm');
@@ -562,6 +639,11 @@ export const tiltPart: PartFactory<TiltPart> = (initial, ctx: PartContext): Part
   const beginWait = (): void => {
     if (page.sensor === 'none') {
       showStick(true);
+      return;
+    }
+    // Readings already came while the stick showed: a phone held still may send no more.
+    if (latest && !away()) {
+      goLive(true);
       return;
     }
     dropStick();
@@ -596,6 +678,8 @@ export const tiltPart: PartFactory<TiltPart> = (initial, ctx: PartContext): Part
       (answer) => {
         asking = false;
         if (disposed) return;
+        // The browser's question has closed, and with it any loss of focus it caused.
+        if (fromTap) blurred = false;
         if (answer === 'granted') {
           page.permission = 'granted';
           if (wanted === 'tilt' && mode !== 'tilt') beginWait();
@@ -654,7 +738,7 @@ export const tiltPart: PartFactory<TiltPart> = (initial, ctx: PartContext): Part
 
   const recentre = (): void => {
     if (mode !== 'tilt') return;
-    beginCentring();
+    beginCentring(seedHold());
     indicator?.settle();
     ctx.sfx('tap');
     ctx.vibrate(10);
@@ -662,31 +746,45 @@ export const tiltPart: PartFactory<TiltPart> = (initial, ctx: PartContext): Part
 
   // ---- Readings ----
 
-  const onReading = (beta: number, gamma: number): void => {
-    const up = worldUp(beta, gamma);
-    const base = pictureAngle(screenAngle(), ctx.frame().rotated);
-    if (base !== lastBase) {
-      lastBase = base;
-      flipped = false;
-    }
-    const held = heldAngle(base, up, flipped);
-    flipped = held.flipped;
-    const { roll, pitch } = holdAngles(up, held.phi);
-    const t = now();
-
-    if (centring) {
-      centring.roll += roll;
-      centring.pitch += pitch;
-      centring.count += 1;
-      if (centring.count < CENTRE_SAMPLES && t - centring.since < CENTRE_MS) return;
-      centre = { roll: centring.roll / centring.count, pitch: centring.pitch / centring.count };
-      centring = null;
-      return;
-    }
-
-    const value = tiltValue(filterX.next(roll - centre.roll, t), filterY.next(wrapDeg(pitch - centre.pitch), t), part.axes, maxAngle());
+  /** Sends the smoothed value for the current hold; true once it has caught up with it. */
+  const steer = (t: number): boolean => {
+    if (!hold) return true;
+    const roll = hold.roll - centre.roll;
+    const pitch = wrapDeg(hold.pitch - centre.pitch);
+    const x = filterX.next(roll, t);
+    const y = filterY.next(pitch, t);
+    // Close enough to see no difference: land exactly on the hold.
+    const settled = Math.abs(x - roll) < SETTLED_DEG && Math.abs(y - pitch) < SETTLED_DEG;
+    const value = settled ? tiltValue(roll, pitch, part.axes, maxAngle()) : tiltValue(x, y, part.axes, maxAngle());
     indicator?.show(value.x, value.y);
     ctx.axis(value.x, value.y);
+    return settled;
+  };
+
+  /** Keeps easing towards the last reading after readings stop, until settled. */
+  const ease = (): void => {
+    easeTimer = 0;
+    if (disposed || mode !== 'tilt' || centring || away() || !hold) return;
+    if (!steer(now())) easeTimer = setTimeout(ease, EASE_STEP_MS);
+  };
+
+  const easeSoon = (delay: number): void => {
+    stopEasing();
+    if (mode === 'tilt' && !centring && !away() && hold) easeTimer = setTimeout(ease, delay);
+  };
+
+  const onReading = (reading: { beta: number; gamma: number }): void => {
+    hold = holdOf(reading);
+    const t = now();
+    if (centring) {
+      centring.roll += hold.roll;
+      centring.pitch += hold.pitch;
+      centring.count += 1;
+      if (centring.count >= CENTRE_SAMPLES || t - centring.since >= CENTRE_MS) finishCentring();
+      return;
+    }
+    stopEasing();
+    if (!steer(t)) easeSoon(EASE_AFTER_MS);
   };
 
   const onOrientation = (event: Event): void => {
@@ -706,22 +804,57 @@ export const tiltPart: PartFactory<TiltPart> = (initial, ctx: PartContext): Part
     // Readings only flow once motion is allowed.
     if (permissionAsk() !== null) page.permission = 'granted';
     if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+    latest = { beta, gamma };
+    // Out of focus, the hold is noted (and sets the centre if tilt is just starting) but nothing is steered until focus is back.
+    if (blurred) {
+      if (mode === 'wait' || mode === 'ask') goLive(true);
+      return;
+    }
     if (mode === 'stick') {
       // A sensor that wakes up late takes over from a fallback nobody has touched yet.
-      if (fellBack && !stickUsed) goLive();
+      if (fellBack && !stickUsed) goLive(false);
       else {
         if (couldSwitch !== (switchAllowed() && tiltPossible())) render();
         return;
       }
-    } else if (mode !== 'tilt') goLive();
-    onReading(beta, gamma);
+    } else if (mode !== 'tilt') goLive(false);
+    onReading(latest);
   };
 
   const onVisibility = (): void => {
-    if (disposed || mode !== 'tilt') return;
-    if (document.visibilityState === 'hidden') ctx.releaseAxis();
-    // Back on the phone: however it is held now is the new centre.
-    else beginCentring();
+    if (disposed) return;
+    if (document.visibilityState === 'hidden') {
+      stopEasing();
+      if (mode === 'tilt') ctx.releaseAxis();
+      return;
+    }
+    // Back on the phone: what was heard before is stale, and however it is held now is the new centre.
+    blurred = false;
+    latest = null;
+    hold = null;
+    if (mode === 'tilt') beginCentring(null);
+  };
+
+  const onBlur = (): void => {
+    if (disposed) return;
+    blurred = true;
+    stopEasing();
+    if (mode === 'tilt') ctx.releaseAxis();
+  };
+
+  /** Focus is back (or the page was touched, which brings it): carry on from the same centre. */
+  const onFocus = (): void => {
+    if (disposed || !blurred) return;
+    blurred = false;
+    if (mode !== 'tilt' || !latest) return;
+    if (centring) {
+      onReading(latest);
+      return;
+    }
+    hold = holdOf(latest);
+    filterX.reset();
+    filterY.reset();
+    easeSoon(0);
   };
 
   el.addEventListener(
@@ -741,6 +874,9 @@ export const tiltPart: PartFactory<TiltPart> = (initial, ctx: PartContext): Part
   const win = typeof window !== 'undefined' ? window : null;
   const listening = tiltSupported();
   if (listening) win?.addEventListener('deviceorientation', onOrientation);
+  win?.addEventListener('blur', onBlur);
+  win?.addEventListener('focus', onFocus);
+  win?.addEventListener('pointerdown', onFocus, true);
   if (typeof document !== 'undefined') document.addEventListener('visibilitychange', onVisibility);
 
   // ---- The first mode ----
@@ -769,14 +905,20 @@ export const tiltPart: PartFactory<TiltPart> = (initial, ctx: PartContext): Part
       // A game that stops letting players choose gets tilt where it can.
       if (stoppedSwitching && wanted === 'stick') startTilt(false);
       else render();
+      // New props (maxAngle, axes) show at once, even on a phone held still.
+      easeSoon(0);
     },
     release() {
-      if (stick) stick.release?.();
-      else {
-        filterX.reset();
-        filterY.reset();
-        ctx.releaseAxis();
+      if (stick) {
+        stick.release?.();
+        return;
       }
+      stopEasing();
+      filterX.reset();
+      filterY.reset();
+      ctx.releaseAxis();
+      // Only a new layout lets go while the page is in use: pick the hold up again.
+      easeSoon(EASE_AFTER_MS);
     },
     resize() {
       measure();
@@ -785,7 +927,12 @@ export const tiltPart: PartFactory<TiltPart> = (initial, ctx: PartContext): Part
     destroy() {
       disposed = true;
       stopWaiting();
+      stopCentring();
+      stopEasing();
       if (listening) win?.removeEventListener('deviceorientation', onOrientation);
+      win?.removeEventListener('blur', onBlur);
+      win?.removeEventListener('focus', onFocus);
+      win?.removeEventListener('pointerdown', onFocus, true);
       if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', onVisibility);
       dropStick();
       ctx.releaseAxis();
@@ -793,7 +940,7 @@ export const tiltPart: PartFactory<TiltPart> = (initial, ctx: PartContext): Part
   };
 };
 
-/** Registers this part. Called once by the kit's index, after the built-in parts, so it replaces the stand-in. */
+/** Registers this part. Called once by the kit's index. */
 export function registerTilt(): void {
   registerPart('tilt', tiltPart);
 }
