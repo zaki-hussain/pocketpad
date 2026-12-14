@@ -137,7 +137,7 @@ describe('Dodgeball', () => {
     expect(status(t, 'p1')).toMatchObject({ title: 'Round win', icon: 'crown', tone: 'good', pips: { filled: 1, total: WIN_ROUNDS } });
     expect(status(t, 'p2')).toMatchObject({ title: 'Round lost', tone: 'bad' });
     const strip = t.hud.scores.at(-1)!;
-    expect(strip.find((s) => s.playerId === 'p1')!.value! + strip.find((s) => s.playerId === 'p3')!.value!).toBe(2);
+    expect(Number(strip.find((s) => s.playerId === 'p1')!.value) + Number(strip.find((s) => s.playerId === 'p3')!.value)).toBe(2);
   });
 
   it('catches with a late press: the thrower is out, and the catcher is named', async () => {
