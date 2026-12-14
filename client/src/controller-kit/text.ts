@@ -252,25 +252,37 @@ export const textInput: PartFactory<TextInputPart> = (initial, ctx) => {
       nudge();
       return;
     }
+    // Taken as sent before it goes: the game's answer can come back at once (a
+    // right guess closing the box) and must find it.
+    const raw = field.value;
+    const before = { lastSent, recent: [...recent] };
+    lastSent = text;
+    if (part.repeat) {
+      setField('');
+      recent.unshift(text);
+      recent.length = Math.min(recent.length, TRAIL);
+    } else {
+      sent = text;
+    }
     if (ctx.emit({ n: 'text', text }) === false) {
       // It could not go (the phone's link is down): nothing shows as sent, and
       // the text stays for another try.
+      lastSent = before.lastSent;
+      recent.splice(0, recent.length, ...before.recent);
+      sent = null;
+      setField(raw);
+      render();
       nudge();
       ctx.vibrate([40, 50, 40]);
       return;
     }
-    lastSent = text;
     ctx.vibrate(12);
     if (part.repeat) {
       ctx.sfx('whoosh');
-      setField('');
-      recent.unshift(text);
-      recent.length = Math.min(recent.length, TRAIL);
-      renderTrail(true);
+      renderTrail(!locked());
       sync();
     } else {
       ctx.sfx('confirm');
-      sent = text;
       render();
       replay(el, 'is-sent');
     }

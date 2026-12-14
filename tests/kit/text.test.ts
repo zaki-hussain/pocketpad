@@ -73,6 +73,8 @@ interface Harness {
   buzzes: Array<number | number[]>;
   /** Whether the phone's link takes events: false, as with the link down. */
   online: boolean;
+  /** The game answering an event at once, before the send returns (as the kit demo does). */
+  answer: ((partId: PartId, event: PartEvent) => void) | null;
 }
 
 let open: Harness[] = [];
@@ -108,6 +110,7 @@ function start(): Harness {
     sounds: [],
     buzzes: [],
     online: true,
+    answer: null,
   };
   const client: ControllerClient = {
     onHostMessage(listener) {
@@ -117,6 +120,7 @@ function start(): Harness {
     sendEvent(partId, event, rev) {
       if (!out.online) return false;
       out.events.push([partId, event, rev]);
+      out.answer?.(partId, event);
       return true;
     },
     inputs: { set() {}, release() {}, releaseAll() {}, resync() {} },
@@ -657,6 +661,36 @@ describe('text input', () => {
     h.host(['p', 'guess', { locked: false }, 1]);
     expect([...h.mount.querySelectorAll('.ppk-text__sent')].map((el) => el.textContent)).toEqual(['house', 'mouse', 'cat']);
     expect(field(h).value).toBe('ho');
+  });
+
+  it('takes an answer that comes back before the send returns: the right guess closes the box', () => {
+    const h = start();
+    h.host(['s', form({ repeat: true }), 1]);
+    h.answer = (partId, event) => {
+      if (event.n === 'text' && event.text === 'house') h.host(['p', partId, { locked: true }, 1]);
+    };
+    type(h, 'cat');
+    enter(h);
+    type(h, 'house');
+    enter(h);
+    expect(part(h).classList.contains('is-locked')).toBe(true);
+    expect(q(h, '.ppk-text__shown-text').textContent).toBe('house');
+    expect(q(h, '.ppk-text__mark').dataset.mark).toBe('done');
+    expect([...h.mount.querySelectorAll('.ppk-text__sent')].map((el) => el.textContent)).toEqual(['cat']);
+  });
+
+  it('takes a lock that comes back before the send returns, with its value', () => {
+    const h = start();
+    h.host(['s', form(), 1]);
+    h.answer = (partId, event) => {
+      if (event.n === 'text') h.host(['p', partId, { locked: true, value: event.text }, 1]);
+    };
+    type(h, 'A red door');
+    enter(h);
+    expect(part(h).classList.contains('is-locked')).toBe(true);
+    expect(q(h, '.ppk-text__shown-text').textContent).toBe('A red door');
+    expect(q(h, '.ppk-text__mark').dataset.mark).toBe('done');
+    expect(field(h).disabled).toBe(true);
   });
 
   it('a guessing box locked before any guess shows a lock and nothing as sent', () => {
