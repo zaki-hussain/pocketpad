@@ -6,7 +6,7 @@ islands crack and crumble until nobody is left standing.
 
 ## Players
 
-- 2 to 12. One island each, evenly across the stage: spacing 1728/n px, at most 480 so
+- 2 to 12. One island each, evenly across the stage: spacing 1728/n px, at most 560 so
   small games stay central. Avatar 56 px at 12 players, up to 84 px at 4 or fewer.
 - Each round the seats shift a third of the way along the row, so nobody keeps an end.
 

@@ -18,7 +18,7 @@ export const COL_W = 4;
 export const COLS = STAGE_W / COL_W;
 /** The row of islands stays inside the TV's safe area. */
 export const FIELD_W = 1728;
-export const MAX_SPACING = 480;
+export const MAX_SPACING = 560;
 /** An island's width at the waterline, as a share of the spacing. */
 export const ISLAND_SHARE = 0.8;
 export const MAX_HALF = 150;
