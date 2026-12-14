@@ -11,7 +11,7 @@ import { TAU } from '../../sdk/helpers.ts';
 import type { Rect } from '../../sdk/helpers.ts';
 import type { Box } from './race.ts';
 import { PAD_SIZE, curvature, pointAt } from './tracks.ts';
-import type { Pad, Track, Tyre } from './tracks.ts';
+import type { Gate, Pad, Track, Tyre } from './tracks.ts';
 
 type G = CanvasRenderingContext2D;
 
@@ -400,6 +400,54 @@ export function drawPlaceBadge(g: G, t: ThemeTokens, x: number, y: number, place
   g.textAlign = 'center';
   g.textBaseline = 'middle';
   g.fillText(String(place), x, y + r * 0.06);
+}
+
+/** A chunky arrow on the stage, centred on (x, y), pointing along `angle`; it nudges the way it points. */
+export function drawArrow(g: G, t: ThemeTokens, x: number, y: number, angle: number, size: number, fill: string, now: number): void {
+  const nudge = Math.sin(now / 130) * size * 0.12;
+  g.save();
+  g.translate(x + Math.cos(angle) * nudge, y + Math.sin(angle) * nudge);
+  g.rotate(angle);
+  const s = size / 2;
+  g.beginPath();
+  g.moveTo(s, 0);
+  g.lineTo(-s * 0.05, -s * 0.85);
+  g.lineTo(-s * 0.05, -s * 0.36);
+  g.lineTo(-s, -s * 0.36);
+  g.lineTo(-s, s * 0.36);
+  g.lineTo(-s * 0.05, s * 0.36);
+  g.lineTo(-s * 0.05, s * 0.85);
+  g.closePath();
+  g.fillStyle = fill;
+  g.fill();
+  g.lineJoin = 'round';
+  g.lineWidth = Math.max(3, t['outline-width']);
+  g.strokeStyle = t.outline;
+  g.stroke();
+  g.restore();
+}
+
+/** A gate a kart missed, marked across the road in that player's colour, pulsing. In the world. */
+export function drawMissedGate(g: G, t: ThemeTokens, track: Track, gate: Gate, color: PlayerColor, now: number): void {
+  const hw = track.halfWidth;
+  const ax = gate.x + gate.ty * hw;
+  const ay = gate.y - gate.tx * hw;
+  const bx = gate.x - gate.ty * hw;
+  const by = gate.y + gate.tx * hw;
+  g.save();
+  g.lineCap = 'round';
+  g.beginPath();
+  g.moveTo(ax, ay);
+  g.lineTo(bx, by);
+  g.strokeStyle = t.outline;
+  g.lineWidth = 26;
+  g.stroke();
+  g.globalAlpha = 0.65 + 0.35 * Math.sin(now / 160);
+  g.setLineDash([34, 22]);
+  g.strokeStyle = color.base;
+  g.lineWidth = 16;
+  g.stroke();
+  g.restore();
 }
 
 /** Small bolts beside a kart, one for each boost it carries, on the stage. */

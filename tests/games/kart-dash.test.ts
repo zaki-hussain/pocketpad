@@ -25,16 +25,16 @@ const STEP_MS = 1000 / 60;
 
 /** The game, keeping hold of the race each instance runs (the instance shows it for tests). */
 function catching() {
-  const races: Race[] = [];
+  const instances: (GameInstance & { readonly race: Race; readonly notices: readonly string[] })[] = [];
   const def: GameDefinition<Saved> = {
     manifest: game.manifest,
     create(ctx, resume) {
-      const instance = game.create(ctx, resume) as GameInstance & { readonly race: Race };
-      races.push(instance.race);
+      const instance = game.create(ctx, resume) as (typeof instances)[number];
+      instances.push(instance);
       return instance;
     },
   };
-  return { def, race: (): Race => races.at(-1)! };
+  return { def, race: (): Race => instances.at(-1)!.race, notices: (): readonly string[] => instances.at(-1)!.notices };
 }
 
 type Harness = ReturnType<typeof playGame<Saved>>;
@@ -157,11 +157,46 @@ describe('Kart Dash: the phones', () => {
     expect((t.screen('p1') as GamepadScreen).status).toMatchObject({ text: 'Wrong way', tone: 'warn' });
     t.session.destroy();
   });
+
+  it('tells a phone that missed a gate, with a buzz, until it goes back for it', () => {
+    const { def, race } = catching();
+    const t = playGame(def, { players: 1 });
+    t.go();
+    const r = race();
+    const k = r.karts.get('p1')!;
+    const gate = r.track.gates[3]!;
+    // Past gate 3 without going through it, as if across the grass.
+    k.gates = 3;
+    const place = (s: number): void => {
+      const at = pointAt(r.track, s);
+      k.x = at.x;
+      k.y = at.y;
+      k.s = s;
+      k.vx = 0;
+      k.vy = 0;
+    };
+    place(gate.s + 300);
+    t.run(600);
+    expect(k.missed).toBe(true);
+    expect((t.screen('p1') as GamepadScreen).status).toMatchObject({ text: 'Missed', tone: 'warn' });
+    expect(t.link.to('p1').filter((d) => d[0] === 'b' && d[1] === 'hit')).toHaveLength(1);
+    // Much later, further on: still missed, and no more buzzing.
+    place(gate.s + 900);
+    t.run(5000);
+    expect((t.screen('p1') as GamepadScreen).status).toMatchObject({ text: 'Missed', tone: 'warn' });
+    expect(t.link.to('p1').filter((d) => d[0] === 'b' && d[1] === 'hit')).toHaveLength(1);
+    // Back behind it: the lap again.
+    place(gate.s - 150);
+    t.run(600);
+    expect(k.missed).toBe(false);
+    expect((t.screen('p1') as GamepadScreen).status).toMatchObject({ text: 'Lap 1/3' });
+    t.session.destroy();
+  });
 });
 
 describe('Kart Dash: whole races', () => {
   it('runs a one-kart race to the finish, with lap sounds and a fastest lap', { timeout: 60_000 }, async () => {
-    const { def, race } = catching();
+    const { def, race, notices } = catching();
     const t = playGame(def, { players: 1, options: { track: 'snake', laps: 3 } });
     t.go();
     expect(race().track.spec.id).toBe('snake');
@@ -173,16 +208,18 @@ describe('Kart Dash: whole races', () => {
     expect(outcome.result.placements).toEqual([['p1']]);
     expect(outcome.result.awards?.map((a) => a.title)).toContain('Fastest lap');
     expect(t.sfx.filter((s) => s === 'lap')).toHaveLength(2);
+    // One kart: the whole-track view, so "Final lap" is the game's own notice, not the banner over the start line.
+    expect(t.hud.banners).not.toContain('Final lap');
+    expect(notices()).toEqual(['Final lap']);
     expect(t.sfx).toContain('win');
-    expect(t.hud.banners).toContain('Final lap');
     expect(t.music).toContain('tense');
-    // One kart: no "wins" banner, and the phone shows it finished first.
+    // One kart: no "wins" news, and the phone shows it finished first.
     expect(t.hud.banners.some((b) => b.endsWith('wins'))).toBe(false);
     expect(t.screen('p1')).toMatchObject({ template: 'message', status: { title: 'Finished', place: 1, tone: 'good' } });
   });
 
   it.each(TRACK_IDS)('runs an eight-kart race on %s with everyone home, in finishing order', { timeout: 60_000 }, async (trackId) => {
-    const { def, race } = catching();
+    const { def, race, notices } = catching();
     const ids = Array.from({ length: 8 }, (_, i) => `p${i + 1}`);
     const t = playGame(def, { players: 8, options: { track: trackId, laps: 2 } });
     t.go();
@@ -199,7 +236,10 @@ describe('Kart Dash: whole races', () => {
       for (const id of group) expect(placeOf(id)).toBe(placements.slice(0, i).flat().length + 1);
     }
     const winner = placements[0]![0]!;
-    expect(t.hud.banners).toContain(`P${winner.slice(1)} wins`);
+    // One view for eight: news goes in a quiet part of the picture, not the banner over the start line.
+    expect(notices()).toContain(`P${winner.slice(1)} wins`);
+    expect(notices()).toContain('Final lap');
+    expect(t.hud.banners).toEqual([]);
     for (const [i, group] of placements.entries()) {
       for (const id of group) expect(t.screen(id)).toMatchObject({ status: { title: 'Finished', place: placements.slice(0, i).flat().length + 1 } });
     }
@@ -263,12 +303,14 @@ describe('Kart Dash: refresh, leaving and joining', () => {
     const act = drivers(t, race, ['p1']);
     const G = race().track.gates.length;
     await driveUntil(t, act, () => race().karts.get('p1')!.gates >= G + 4, 60_000);
-    t.run(4100); // past the next regular save (karts coast on, unsteered)
+    t.run(2100); // past the next regular save (karts coast on, unsteered)
     const saved = t.saved()!;
     const before = race();
     expect(saved.gates.p1).toBeGreaterThanOrEqual(G + 4);
     expect(saved.elapsedMs).toBeGreaterThan(15_000);
     expect(saved.bestLap.p1).toBeGreaterThan(0);
+    // Split screen: "Final lap" is the HUD's banner, between the views.
+    expect(t.hud.banners).toContain('Final lap');
     const order = before.standings().map((k) => k.id);
     t.session.destroy();
 
@@ -293,6 +335,34 @@ describe('Kart Dash: refresh, leaving and joining', () => {
     const outcome = t2.ended[0]!;
     if (outcome.type !== 'finished') throw new Error(outcome.type);
     expect(outcome.result.placements[0]).toEqual(['p1']);
+  });
+
+  it('lines karts that had passed the same gate up again in running order, not grid order', () => {
+    const { def, race } = catching();
+    const t = playGame(def, { players: 4, options: { track: 'snake', laps: 3 } });
+    t.go();
+    const r = race();
+    const grid = t.saved()!.grid;
+    const gate = r.track.gates[2]!;
+    const gap = r.track.length / r.track.gates.length;
+    // All past gate 2; the back of the grid furthest on.
+    grid.forEach((id, i) => {
+      const k = r.karts.get(id)!;
+      const at = pointAt(r.track, gate.s + gap * (0.2 + i * 0.18));
+      k.x = at.x;
+      k.y = at.y;
+      k.s = gate.s + gap * (0.2 + i * 0.18);
+      k.gates = 3;
+    });
+    t.run(2100);
+    const saved = t.saved()!;
+    const ahead = [...grid].reverse();
+    expect(saved.order).toEqual(ahead);
+    t.session.destroy();
+
+    const back = catching();
+    playGame(back.def, { players: 4, resume: saved });
+    expect(back.race().standings().map((k) => k.id)).toEqual(ahead);
   });
 
   it('keeps a finished kart finished, in its place, after a refresh', () => {

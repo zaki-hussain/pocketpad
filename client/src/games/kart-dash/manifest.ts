@@ -8,7 +8,7 @@ import { TRACKS, TRACK_IDS } from './tracks.ts';
 export const manifest: GameManifest = {
   id: 'kart-dash',
   name: 'Kart Dash',
-  pitch: 'Tilt to steer, three laps',
+  pitch: 'Tilt to steer',
   category: 'arcade',
   minPlayers: 1,
   maxPlayers: 8,

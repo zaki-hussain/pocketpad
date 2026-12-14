@@ -55,6 +55,16 @@ export interface Pad {
   s: number;
 }
 
+export interface ParkingSpot {
+  x: number;
+  y: number;
+  /** Facing along the road. */
+  heading: number;
+  /** How far round the lap it is, and which side of the road: 1 the driver's right, -1 the left. */
+  s: number;
+  side: 1 | -1;
+}
+
 export interface Tyre {
   x: number;
   y: number;
@@ -81,6 +91,8 @@ export interface Track {
   tyres: Tyre[];
   /** The fenced area karts drive in. */
   bounds: Rect;
+  /** Where finished karts park, in finishing order: on the grass just past the line, staggered so names do not overlap. */
+  parking: ParkingSpot[];
   /** The road and its edges, for framing a whole-track view. */
   box: Rect;
 }
@@ -324,6 +336,7 @@ export function buildTrack(spec: TrackSpec): Track {
     boxes: [],
     tyres: spec.tyres.map(([x, y, r]) => ({ x, y, r })),
     bounds: { x: 0, y: 0, w: 0, h: 0 },
+    parking: [],
     box: { x: 0, y: 0, w: 0, h: 0 },
   };
 
@@ -362,8 +375,9 @@ export function buildTrack(spec: TrackSpec): Track {
     }
   }
 
-  track.box = { x: minX - edge, y: minY - edge, w: maxX - minX + edge * 2, h: maxY - minY + edge * 2 };
   track.bounds = fence;
+  track.parking = parkingFor(track);
+  track.box = { x: minX - edge, y: minY - edge, w: maxX - minX + edge * 2, h: maxY - minY + edge * 2 };
   return track;
 }
 
@@ -392,6 +406,60 @@ function gateReach(track: Track, s: number, at: { x: number; y: number; tx: numb
     reach = out;
   }
   return reach;
+}
+
+/** Parking bays for finished karts: how many, where the first is past the line, and the gap between them along the road. */
+export const PARK_SPOTS = 8;
+const PARK_FIRST = 240;
+const PARK_GAP = 150;
+/** How far beyond the road's edge the bays stand: near and far in turn, so neighbours' name tags do not meet. */
+const PARK_OUT = [70, 160] as const;
+/** Room a parked kart needs round it (a kart's radius and a little). */
+const PARK_ROOM = 46;
+
+/**
+ * Bays on the grass just past the start line, on whichever side has more room,
+ * clear of other road, the tyre stacks and the fence.
+ */
+function parkingFor(track: Track): ParkingSpot[] {
+  const spotAt = (s: number, dir: 1 | -1, out: number): ParkingSpot => {
+    const at = pointAt(track, s);
+    const across = dir * (track.halfWidth + out);
+    return { x: at.x - at.ty * across, y: at.y + at.tx * across, heading: Math.atan2(at.ty, at.tx), s: wrapS(track, s), side: dir };
+  };
+  const clear = (spot: ParkingSpot, s: number, taken: ParkingSpot[]): boolean => {
+    const near = nearest(track, spot.x, spot.y);
+    const b = track.bounds;
+    return (
+      near.d >= track.halfWidth + PARK_ROOM - 10 &&
+      Math.abs(deltaS(track, s, near.s)) < 400 &&
+      spot.x > b.x + PARK_ROOM &&
+      spot.x < b.x + b.w - PARK_ROOM &&
+      spot.y > b.y + PARK_ROOM &&
+      spot.y < b.y + b.h - PARK_ROOM &&
+      track.tyres.every((t) => Math.hypot(t.x - spot.x, t.y - spot.y) > t.r + PARK_ROOM) &&
+      taken.every((o) => Math.hypot(o.x - spot.x, o.y - spot.y) > PARK_GAP * 0.7)
+    );
+  };
+  const lay = (dir: 1 | -1): { spots: ParkingSpot[]; reach: number } => {
+    const spots: ParkingSpot[] = [];
+    let s = PARK_FIRST;
+    for (let n = 0; n < PARK_SPOTS; n++) {
+      let spot = spotAt(s, dir, PARK_OUT[n % 2]!);
+      // Further along until the bay is clear.
+      for (let tries = 0; tries < 40 && !clear(spot, s, spots); tries++) {
+        s += 30;
+        spot = spotAt(s, dir, PARK_OUT[n % 2]!);
+      }
+      spots.push(spot);
+      s += PARK_GAP;
+    }
+    return { spots, reach: s };
+  };
+  const right = lay(1);
+  const left = lay(-1);
+  // The side that fits all eight in the shorter stretch.
+  return right.reach <= left.reach ? right.spots : left.spots;
 }
 
 /** Size of a boost pad: `l` along the road, `w` across it. */

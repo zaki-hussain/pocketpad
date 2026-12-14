@@ -1,4 +1,4 @@
-// Kart Dash (PLAN 6.5): top-down kart racing, three laps on one of three tracks.
+// Kart Dash (PLAN 6.5): top-down kart racing, a few laps on one of three tracks.
 // Tilt steers; hold Go, tap Brake, fire Boost. Leaving the road slows you down,
 // karts bump, boost pads and boxes speed you up, and gates round the track stop
 // shortcuts. Placement is the finishing order; when the first kart finishes the
@@ -20,12 +20,27 @@ import { defineGame } from '../../sdk/game.ts';
 import { STAGE_HEIGHT, STAGE_WIDTH, clamp, visibleWorld, withCamera, worldToStage } from '../../sdk/helpers.ts';
 import type { Camera, Rect } from '../../sdk/helpers.ts';
 import type { GameInstance, Player } from '../../sdk/types.ts';
-import { SEAT, drawBoostsHeld, drawBox, drawKart, drawMinimap, drawPad, drawPill, drawPlaceBadge, drawTrack, font, ordinal, pillWidth } from './art.ts';
+import {
+  SEAT,
+  drawArrow,
+  drawBoostsHeld,
+  drawBox,
+  drawKart,
+  drawMinimap,
+  drawMissedGate,
+  drawPad,
+  drawPill,
+  drawPlaceBadge,
+  drawTrack,
+  font,
+  ordinal,
+  pillWidth,
+} from './art.ts';
 import { manifest } from './manifest.ts';
 import { MAX_BOOSTS, Race } from './race.ts';
 import type { Kart, RaceEvents } from './race.ts';
 import { trackById } from './tracks.ts';
-import { CLOCK_BOTTOM, CLOCK_LEFT, chaseCamera, followChase, layoutFor, wholeCamera } from './views.ts';
+import { CLOCK_BOTTOM, CLOCK_LEFT, chaseCamera, followChase, layoutFor, quietSpot, wholeCamera } from './views.ts';
 import type { ChaseCamera, Layout } from './views.ts';
 
 export interface Saved {
@@ -45,6 +60,8 @@ export interface Saved {
   boosts: Record<PlayerId, number>;
   /** The race clock when the first kart finished; -1 before. */
   firstFinishMs: number;
+  /** Running order when saved, so karts that had passed the same gate line up again in that order. */
+  order?: PlayerId[];
 }
 
 // ---------------------------------------------------------------------------
@@ -66,7 +83,9 @@ const PHONE_EVERY_MS = 400;
 /** The score strip is reordered at most this often. */
 const STRIP_EVERY_MS = 250;
 /** Besides at every lap, the race is saved this often, so a refresh loses little. */
-const SAVE_EVERY_MS = 4000;
+const SAVE_EVERY_MS = 2000;
+/** How long a notice ("Final lap", a win) stays up in the whole-track view. */
+const NOTICE_MS = 2600;
 /** How big a kart looks in the whole-track view, on the stage. */
 const WHOLE_KART_PX = 64;
 
@@ -76,7 +95,7 @@ interface Seat {
   /** The view following this kart in split screen. */
   camera: ChaseCamera | null;
   /** What the phone was last told, to send only changes. */
-  told: { place: number; lap: number; wrong: boolean; boosts: number };
+  told: { place: number; lap: number; wrong: boolean; missed: boolean; boosts: number };
   /** For the screen when the time runs out. */
   place: number;
 }
@@ -115,6 +134,22 @@ export default defineGame<Saved>({
 
     // --- The race and what it reports ---
 
+    /**
+     * Big news. In split screen it is the HUD's banner, between the views. In the
+     * whole-track view that banner would sit over the start line, so it is a pill
+     * in the quietest part of the picture instead.
+     */
+    let notice: { text: string; player: Player | null; tone: 'warn' | 'good'; at: number } | null = null;
+    const notices: string[] = [];
+    const announce = (text: string, o: { player?: Player; tone: 'warn' | 'good' }): void => {
+      if (layoutFor(seats.size, track).mode === 'split') {
+        ctx.hud.banner(text, o.player ? { player: o.player, tone: o.tone } : { tone: o.tone });
+        return;
+      }
+      notice = { text, player: o.player ?? null, tone: o.tone, at: ctx.time.now() };
+      notices.push(text);
+    };
+
     const events: RaceEvents = {
       lap(kart, lap) {
         const seat = seats.get(kart.id);
@@ -123,7 +158,7 @@ export default defineGame<Saved>({
         ctx.controller.buzz(seat.player, 'tap');
         if (!finalLapCalled && lap === laps - 1 && laps > 1) {
           finalLapCalled = true;
-          ctx.hud.banner('Final lap', { tone: 'warn' });
+          announce('Final lap', { tone: 'warn' });
           ctx.audio.music('tense');
         }
         tellPhone(seat, true);
@@ -138,7 +173,7 @@ export default defineGame<Saved>({
         ctx.controller.set(seat.player, finishScreen(place));
         if (firstFinishMs < 0) {
           firstFinishMs = kart.finishAt;
-          if (seats.size > 1) ctx.hud.banner(`${seat.player.name} wins`, { player: seat.player, tone: 'good' });
+          if (seats.size > 1) announce(`${seat.player.name} wins`, { player: seat.player, tone: 'good' });
         }
         save();
         showStrip(true);
@@ -171,7 +206,13 @@ export default defineGame<Saved>({
     // grouped by that gate: whoever had gone further starts in front.
     const groups = new Map<string, PlayerId[]>();
     const savedGates = (id: PlayerId): number => resume?.gates[id] ?? 0;
-    for (const id of [...grid].sort((a, b) => savedGates(b) - savedGates(a) || grid.indexOf(a) - grid.indexOf(b))) {
+    // Level on gates, whoever was ahead when saved goes in front (older saves: grid order).
+    const ahead = (id: PlayerId): number => {
+      const i = resume?.order?.indexOf(id) ?? -1;
+      return i >= 0 ? i : grid.length + grid.indexOf(id);
+    };
+    const placeOf = (id: PlayerId): number => resume?.places[id] ?? 0;
+    for (const id of [...grid].sort((a, b) => savedGates(b) - savedGates(a) || placeOf(a) - placeOf(b) || ahead(a) - ahead(b))) {
       const gates = savedGates(id);
       const key = gates <= 0 ? 'grid' : gates >= race.finishGates ? 'home' : String((gates - 1) % G);
       groups.set(key, [...(groups.get(key) ?? []), id]);
@@ -185,7 +226,7 @@ export default defineGame<Saved>({
         kart.bestLapMs = resume?.bestLap[id] ?? 0;
         kart.bumps = resume?.bumps[id] ?? 0;
         kart.boostsUsed = resume?.boosts[id] ?? 0;
-        seats.set(id, { player, kart, camera: null, told: { place: 0, lap: 0, wrong: false, boosts: 0 }, place: kart.place });
+        seats.set(id, { player, kart, camera: null, told: { place: 0, lap: 0, wrong: false, missed: false, boosts: 0 }, place: kart.place });
       });
     }
     if (laps > 1 && [...seats.values()].some((s) => race.lapOf(s.kart) >= laps)) finalLapCalled = true;
@@ -205,19 +246,21 @@ export default defineGame<Saved>({
         bumps: of((s) => s.kart.bumps),
         boosts: of((s) => s.kart.boostsUsed),
         firstFinishMs: Math.round(firstFinishMs),
+        order: race.standings().map((k) => k.id),
       });
     };
 
     // --- Phones ---
 
     const statusFor = (seat: Seat, place: number): StatusPanelPart => {
-      const wrong = race.wrongWay(seat.kart);
-      return {
-        type: 'status',
-        id: 'state',
-        place,
-        ...(wrong ? { text: 'Wrong way', tone: 'warn' as const } : { text: `Lap ${race.lapOf(seat.kart)}/${laps}` }),
-      };
+      const k = seat.kart;
+      // A missed gate first: the player has to go back for it.
+      const note = k.missed
+        ? { text: 'Missed', tone: 'warn' as const }
+        : race.wrongWay(k)
+          ? { text: 'Wrong way', tone: 'warn' as const }
+          : { text: `Lap ${race.lapOf(k)}/${laps}` };
+      return { type: 'status', id: 'state', place, ...note };
     };
     const boostButton = (kart: Kart) =>
       ({
@@ -253,9 +296,11 @@ export default defineGame<Saved>({
       const place = places.get(seat.player.id) ?? 1;
       const lap = race.lapOf(seat.kart);
       const wrong = race.wrongWay(seat.kart);
+      const missed = seat.kart.missed;
       const told = seat.told;
-      if (!force && told.place === place && told.lap === lap && told.wrong === wrong) return;
-      seat.told = { ...told, place, lap, wrong };
+      if (!force && told.place === place && told.lap === lap && told.wrong === wrong && told.missed === missed) return;
+      if (missed && !told.missed) ctx.controller.buzz(seat.player, 'hit');
+      seat.told = { ...told, place, lap, wrong, missed };
       const status = statusFor(seat, place);
       ctx.controller.patch(seat.player, 'state', { place, text: status.text ?? null, tone: status.tone ?? null });
     };
@@ -306,7 +351,7 @@ export default defineGame<Saved>({
           ctx.controller.buzz(seat.player, 'lose');
         }
       });
-      if (timeUp) ctx.hud.banner('Time', { tone: 'warn' });
+      if (timeUp) announce('Time', { tone: 'warn' });
       ctx.audio.sfx('round-end');
       showStrip(true);
       const awards = awardsFor(order);
@@ -371,7 +416,7 @@ export default defineGame<Saved>({
     for (const seat of seats.values()) {
       const places = race.places();
       const place = places.get(seat.player.id) ?? 1;
-      seat.told = { place, lap: race.lapOf(seat.kart), wrong: false, boosts: seat.kart.boosts };
+      seat.told = { place, lap: race.lapOf(seat.kart), wrong: false, missed: false, boosts: seat.kart.boosts };
       ctx.controller.set(seat.player, seat.kart.finished ? finishScreen(seat.kart.place) : driveScreen(seat, place));
     }
 
@@ -391,7 +436,12 @@ export default defineGame<Saved>({
      * Draws the race through one camera into `viewport`: the track and karts in
      * the world, then drivers, name tags and badges upright on the stage.
      */
-    const drawWorld = (g: CanvasRenderingContext2D, cam: Camera, viewport: Rect, o: { scale: number; focus: Seat | null; badges: boolean }): void => {
+    const drawWorld = (
+      g: CanvasRenderingContext2D,
+      cam: Camera,
+      viewport: Rect,
+      o: { scale: number; focus: Seat | null; badges: boolean; tagScale: number },
+    ): void => {
       const t = ctx.theme;
       const now = raceNow();
       const list = sorted();
@@ -399,6 +449,10 @@ export default defineGame<Saved>({
         drawTrack(g, t, track, visibleWorld(cam, viewport), cam.zoom);
         for (const pad of track.pads) drawPad(g, t, pad, now);
         for (const box of race.boxes) drawBox(g, t, box, now);
+        // A gate someone missed, across the road in their colour, until they go back for it.
+        for (const seat of list) {
+          if (seat.kart.missed && !seat.kart.finished && (!o.focus || o.focus === seat)) drawMissedGate(g, t, track, race.nextGate(seat.kart), seat.player.color, now);
+        }
         for (const seat of list) {
           const k = seat.kart;
           drawKart(
@@ -426,17 +480,29 @@ export default defineGame<Saved>({
         ctx.drawAvatar(g, seat.player, x, y, size, { expression: expressionOf(seat), ring: true, alpha: seat.kart.finished && stage === 'racing' ? 0.8 : 1 });
       for (const p of placed) if (p.seat !== o.focus) avatar(p);
       const places = race.places();
-      const tagScale = o.focus ? 0.66 : 0.62;
       for (const { seat, x, y } of placed) {
         if (seat === o.focus) continue;
         const tagY = y - size * 0.78;
-        ctx.hud.nameTag(g, seat.player, x, tagY, { scale: tagScale });
+        ctx.hud.nameTag(g, seat.player, x, tagY, { scale: o.tagScale });
         if (o.badges) {
           // The place, just left of the name tag (which is as wide as the shared tag draws it).
-          g.font = font(t, 28 * tagScale);
-          const half = (g.measureText(seat.player.name).width + 28 * tagScale * 1.1) / 2;
-          drawPlaceBadge(g, t, x - half - 14, tagY, seat.kart.finished ? seat.kart.place : (places.get(seat.player.id) ?? 1), 16);
+          g.font = font(t, 28 * o.tagScale);
+          const r = 24 * o.tagScale;
+          const half = (g.measureText(seat.player.name).width + 28 * o.tagScale * 1.1) / 2;
+          drawPlaceBadge(g, t, x - half - r + 2, tagY, seat.kart.finished ? seat.kart.place : (places.get(seat.player.id) ?? 1), r);
         }
+      }
+      // An arrow from a kart that missed a gate, pointing back to it.
+      for (const { seat, x, y } of placed) {
+        const k = seat.kart;
+        if (!k.missed || k.finished || stage !== 'racing' || (o.focus && o.focus !== seat)) continue;
+        const gate = race.nextGate(k);
+        const at = worldToStage(cam, viewport, { x: gate.x, y: gate.y });
+        const angle = Math.atan2(at.y - y, at.x - x);
+        const reach = o.focus ? 104 : size * 1.25;
+        const ax = clamp(x + Math.cos(angle) * reach, viewport.x + 50, viewport.x + viewport.w - 50);
+        const ay = clamp(y + Math.sin(angle) * reach, viewport.y + 50, viewport.y + viewport.h - 50);
+        drawArrow(g, t, ax, ay, angle, o.focus ? 46 : Math.max(30, size * 0.6), seat.player.color.base, now);
       }
       // A view's own driver is never hidden behind someone else's name.
       const own = placed.find((p) => p.seat === o.focus);
@@ -452,18 +518,42 @@ export default defineGame<Saved>({
       const stageView = { x: 0, y: 0, w: STAGE_WIDTH, h: STAGE_HEIGHT };
       const full = { ...cam, x: cam.x - (view.x + view.w / 2 - STAGE_WIDTH / 2) / cam.zoom, y: cam.y - (view.y + view.h / 2 - STAGE_HEIGHT / 2) / cam.zoom };
       const scale = Math.max(1, WHOLE_KART_PX / (62 * cam.zoom));
-      drawWorld(g, full, stageView, { scale, focus: null, badges: seats.size > 1 });
+      // Name tags as large as there is room for: bigger with fewer karts.
+      drawWorld(g, full, stageView, { scale, focus: null, badges: seats.size > 1, tagScale: seats.size <= 5 ? 0.86 : 0.74 });
       // One kart alone: its lap, in the corner away from the sound button.
       if (seats.size === 1) {
         const seat = [...seats.values()][0]!;
         if (!seat.kart.finished) {
-          const label = race.wrongWay(seat.kart) ? 'Wrong way' : `Lap ${race.lapOf(seat.kart)}/${laps}`;
+          const warn = seat.kart.missed || race.wrongWay(seat.kart);
+          const label = seat.kart.missed ? 'Missed' : race.wrongWay(seat.kart) ? 'Wrong way' : `Lap ${race.lapOf(seat.kart)}/${laps}`;
           drawPill(g, t, label, ctx.stage.safe.x, ctx.stage.safe.y + ctx.stage.safe.h - 64, {
             size: 40,
-            fill: race.wrongWay(seat.kart) ? t.warn : t['world-item'],
+            fill: warn ? t.warn : t['world-item'],
             ink: t.outline,
             edge: t.outline,
           });
+        }
+      }
+      // News, in the quietest part of the picture (the banner's place is over the start line).
+      if (notice) {
+        const age = ctx.time.now() - notice.at;
+        if (age > NOTICE_MS) notice = null;
+        else {
+          const spot = worldToStage(full, stageView, quietSpot(track));
+          const pop = age < 220 ? 0.7 + 0.3 * (age / 220) : 1;
+          g.save();
+          g.globalAlpha = age > NOTICE_MS - 300 ? Math.max(0, (NOTICE_MS - age) / 300) : 1;
+          g.translate(spot.x, spot.y);
+          g.scale(pop, pop);
+          const p = notice.player;
+          drawPill(g, t, notice.text, 0, -42, {
+            size: 60,
+            fill: p ? p.color.base : notice.tone === 'good' ? t.good : t.warn,
+            ink: p ? p.color.on : t.outline,
+            edge: p ? p.color.dark : t.outline,
+            align: 'center',
+          });
+          g.restore();
         }
       }
     };
@@ -474,7 +564,7 @@ export default defineGame<Saved>({
       seat.camera ??= chaseCamera(seat.kart, view);
       g.fillStyle = t['world-bg'];
       g.fillRect(view.x, view.y, view.w, view.h);
-      drawWorld(g, seat.camera, view, { scale: 1, focus: seat, badges: false });
+      drawWorld(g, seat.camera, view, { scale: 1, focus: seat, badges: false, tagScale: 0.84 });
       const k = seat.kart;
       // Its place and lap in the top corner on the TV's outer side, clear of the minimap and inside the safe area.
       const safe = ctx.stage.safe;
@@ -499,6 +589,8 @@ export default defineGame<Saved>({
       const cy = view.y + view.h * 0.36;
       if (k.finished) {
         drawPill(g, t, 'Finished', cx, cy - 40, { size: 64, fill: t['world-item'], ink: t.outline, edge: t.outline, align: 'center' });
+      } else if (k.missed && stage === 'racing') {
+        drawPill(g, t, 'Missed', cx, cy - 40, { size: 56, fill: t.warn, ink: t.outline, edge: t.outline, align: 'center' });
       } else if (race.wrongWay(k) && stage === 'racing') {
         drawPill(g, t, 'Wrong way', cx, cy - 40, { size: 56, fill: t.warn, ink: t.outline, edge: t.outline, align: 'center' });
       }
@@ -510,9 +602,11 @@ export default defineGame<Saved>({
 
     let layout: Layout = layoutFor(seats.size, track);
 
-    const instance: GameInstance & { readonly race: Race } = {
+    const instance: GameInstance & { readonly race: Race; readonly notices: readonly string[] } = {
       /** The race itself, for tests and development tools. Not part of the SDK. */
       race,
+      /** News shown in the whole-track view (in split screen it is the HUD's banner), oldest first. For tests. */
+      notices,
 
       start() {
         started = true;

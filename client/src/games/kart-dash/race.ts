@@ -9,7 +9,7 @@
 
 import { approach, circleCircleHit, clamp, wrapAngle } from '../../sdk/helpers.ts';
 import { GRID_DEPTH, deltaS, gridSpot, nearest, nearestNear, pointAt } from './tracks.ts';
-import type { Gate, Track } from './tracks.ts';
+import type { Gate, ParkingSpot, Track } from './tracks.ts';
 
 // ---------------------------------------------------------------------------
 // Tuning. World units, seconds and milliseconds.
@@ -57,6 +57,14 @@ export const BUMP_SHOVE = 110;
 export const WALL_BOUNCE = 0.45;
 /** Driving the wrong way, or past a gate it missed, this long shows a warning. */
 export const WRONG_WAY_MS = 1200;
+/** How far past its next gate, round the lap, a kart has to be before the gate counts as missed. */
+export const MISS_MARGIN = 90;
+/** Parking after the finish: easing per unit of distance left, braking, cruising speed, turning, and how far ahead it looks. */
+const PARK_EASE = 1.8;
+const PARK_BRAKE = 300;
+const PARK_CRUISE = 260;
+const PARK_TURN = 4;
+const PARK_LOOK = 140;
 
 /** What a driver is doing: steer -1 (left) to 1 (right), and the Go and Brake buttons. */
 export interface Controls {
@@ -83,6 +91,10 @@ export interface Kart {
   onPad: boolean;
   /** Gates passed since the grid, the start line included. */
   gates: number;
+  /** The most gates it has ever had passed: a lap counts only the first time it is reached. */
+  topGates: number;
+  /** It went on past its next gate without passing through it (a shortcut): it has to go back. Stays set until it does. */
+  missed: boolean;
   /** How far round the lap the kart is (the nearest point of the centre line, followed from step to step). */
   s: number;
   /** Signed distance across the road: positive to the right. */
@@ -180,6 +192,8 @@ export class Race {
       boosts: 0,
       onPad: false,
       gates: Math.max(0, Math.min(gates, this.finishGates)),
+      topGates: Math.max(0, Math.min(gates, this.finishGates)),
+      missed: false,
       s: 0,
       side: 0,
       lapStartAt: gates > 0 ? -1 : 0,
@@ -205,8 +219,23 @@ export class Race {
     kart.finished = true;
     kart.place = place;
     kart.gates = this.finishGates;
+    kart.topGates = this.finishGates;
     if (!this.finishers.includes(kart.id)) this.finishers.push(kart.id);
     this.lastFinishPlace = Math.max(this.lastFinishPlace, place);
+    // Straight into its bay.
+    const bay = this.parkingFor(kart);
+    kart.x = bay.x;
+    kart.y = bay.y;
+    kart.heading = bay.heading;
+    kart.vx = 0;
+    kart.vy = 0;
+  }
+
+  /** The bay a finished kart parks in: by finishing order. */
+  parkingFor(kart: Kart): ParkingSpot {
+    const spots = this.track.parking;
+    const index = Math.max(0, this.finishers.indexOf(kart.id));
+    return spots[index % spots.length]!;
   }
 
   removeKart(id: string): void {
@@ -319,6 +348,10 @@ export class Race {
 
   /** Engine, brakes, steering and grip for one kart, then it moves. */
   private drive(kart: Kart, dt: number, now: number): void {
+    if (kart.finished) {
+      this.park(kart, dt);
+      return;
+    }
     const near = nearest(this.track, kart.x, kart.y);
     kart.onRoad = near.d <= this.track.halfWidth;
     const boosting = now < kart.boostUntil;
@@ -326,12 +359,10 @@ export class Race {
 
     // Steering: gentler round the middle; less at a standstill; the other way when backing up.
     const pace = kart.vx * Math.cos(kart.heading) + kart.vy * Math.sin(kart.heading);
-    if (!kart.finished) {
-      const steer = Math.sign(c.steer) * Math.pow(Math.min(1, Math.abs(c.steer)), STEER_CURVE);
-      const turnShare = Math.abs(pace) < 20 ? PIVOT : Math.min(1, PIVOT + Math.abs(pace) / 260);
-      const direction = pace < -20 ? -1 : 1;
-      kart.heading = wrapAngle(kart.heading + steer * TURN_RATE * turnShare * direction * dt);
-    }
+    const steer = Math.sign(c.steer) * Math.pow(Math.min(1, Math.abs(c.steer)), STEER_CURVE);
+    const turnShare = Math.abs(pace) < 20 ? PIVOT : Math.min(1, PIVOT + Math.abs(pace) / 260);
+    const direction = pace < -20 ? -1 : 1;
+    kart.heading = wrapAngle(kart.heading + steer * TURN_RATE * turnShare * direction * dt);
 
     // The velocity split along the nose (after turning) and across it: a quick turn slides a little.
     const nx = Math.cos(kart.heading);
@@ -339,11 +370,9 @@ export class Race {
     let forward = kart.vx * nx + kart.vy * ny;
     let sideways = -kart.vx * ny + kart.vy * nx;
 
-    // Engine and brakes, along the nose. A finished kart rolls to a stop.
+    // Engine and brakes, along the nose.
     const top = MAX_SPEED * (boosting ? BOOST_SPEED : 1) * (kart.onRoad ? 1 : OFF_ROAD_SPEED);
-    if (kart.finished) {
-      forward = approach(forward, 0, BRAKE * 0.4 * dt);
-    } else if (c.brake) {
+    if (c.brake) {
       forward = forward > 5 ? approach(forward, 0, BRAKE * dt) : approach(forward, -REVERSE_SPEED, ACCEL * 0.6 * dt);
     } else if (c.go || boosting) {
       if (forward < top) forward = approach(forward, top, (boosting ? BOOST_ACCEL : ACCEL) * dt);
@@ -361,6 +390,60 @@ export class Race {
     kart.x += kart.vx * dt;
     kart.y += kart.vy * dt;
     this.keepIn(kart);
+  }
+
+  /**
+   * A finished kart drives itself on round the road and into its bay past the
+   * line, slowing as it gets there. It is out of the race: nothing hits it and
+   * it hits nothing.
+   */
+  private park(kart: Kart, dt: number): void {
+    const bay = this.parkingFor(kart);
+    const track = this.track;
+    kart.onRoad = nearest(track, kart.x, kart.y).d <= track.halfWidth;
+    const turnTo = (target: number): void => {
+      const by = wrapAngle(target - kart.heading);
+      kart.heading = wrapAngle(kart.heading + Math.max(-PARK_TURN * dt, Math.min(PARK_TURN * dt, by)));
+    };
+    const dx = bay.x - kart.x;
+    const dy = bay.y - kart.y;
+    const d = Math.hypot(dx, dy);
+    if (d < 1) {
+      kart.x = bay.x;
+      kart.y = bay.y;
+      kart.vx = 0;
+      kart.vy = 0;
+      turnTo(bay.heading);
+      return;
+    }
+    // Along the road, on the bay's side, until the bay is close; then into it.
+    const ahead = deltaS(track, kart.s, bay.s);
+    let aim = { x: bay.x, y: bay.y };
+    if (ahead > PARK_LOOK) {
+      const at = pointAt(track, kart.s + PARK_LOOK);
+      const across = bay.side * track.halfWidth * 0.5;
+      aim = { x: at.x - at.ty * across, y: at.y + at.tx * across };
+    }
+    // Never faster than it came in, easing off near the bay.
+    const left = Math.max(d, ahead);
+    const cap = 30 + left * PARK_EASE;
+    const speed = Math.min(cap, Math.max(Math.hypot(kart.vx, kart.vy) - PARK_BRAKE * dt, PARK_CRUISE));
+    if (d > 30) {
+      turnTo(Math.atan2(aim.y - kart.y, aim.x - kart.x));
+      kart.vx = Math.cos(kart.heading) * speed;
+      kart.vy = Math.sin(kart.heading) * speed;
+    } else {
+      turnTo(bay.heading);
+      kart.vx = (dx / d) * speed;
+      kart.vy = (dy / d) * speed;
+    }
+    if (Math.hypot(kart.vx, kart.vy) * dt >= d) {
+      kart.x = bay.x;
+      kart.y = bay.y;
+    } else {
+      kart.x += kart.vx * dt;
+      kart.y += kart.vy * dt;
+    }
   }
 
   /** Tyre stacks and the fence: push out and bounce off. */
@@ -491,7 +574,11 @@ export class Race {
       const forwards = (kart.x - fromX) * next.tx + (kart.y - fromY) * next.ty > 0;
       if (forwards) {
         kart.gates += 1;
-        if (kart.gates % G === 1) this.passLine(kart, now);
+        // A lap (or the start) counts only the first time: not after backing over the line and driving over it again.
+        if (kart.gates > kart.topGates) {
+          kart.topGates = kart.gates;
+          if (kart.gates % G === 1) this.passLine(kart, now);
+        }
         return;
       }
     }
@@ -526,22 +613,32 @@ export class Race {
     this.events.lap?.(kart, done, ms);
   }
 
-  /** Going the wrong way, or well past a gate it missed. */
+  /**
+   * A missed gate: once a kart is clearly past its next gate without having
+   * gone through it, it is marked until it goes back behind that gate (or
+   * through it). Otherwise, going the wrong way for a moment.
+   */
   private watchDirection(kart: Kart, dt: number): void {
     if (kart.finished) {
       kart.wrongMs = 0;
+      kart.missed = false;
       return;
     }
+    const spacing = this.track.length / this.track.gates.length;
+    // How far past its next gate the kart is, round the lap: negative while it is still short of it.
+    const past = deltaS(this.track, this.nextGate(kart).s, kart.s);
+    // Set once it is clearly past (up to half a lap: the furthest round the loop can tell);
+    // cleared only when it is back behind the gate, close to it. In between, it stays as it was.
+    if (kart.gates > 0 && past > MISS_MARGIN) kart.missed = true;
+    else if (past < 0 && past > -spacing * 1.5) kart.missed = false;
     const at = pointAt(this.track, kart.s);
     const along = kart.vx * at.tx + kart.vy * at.ty;
-    const next = this.nextGate(kart);
-    const spacing = this.track.length / this.track.gates.length;
-    const past = deltaS(this.track, next.s, kart.s) > spacing * 0.6 && kart.gates > 0;
-    const backwards = along < -60;
-    kart.wrongMs = past || backwards ? kart.wrongMs + dt * 1000 : Math.max(0, kart.wrongMs - dt * 3000);
+    // Heading back to a missed gate is the right way.
+    const backwards = along < -60 && !kart.missed;
+    kart.wrongMs = backwards ? kart.wrongMs + dt * 1000 : Math.max(0, kart.wrongMs - dt * 3000);
   }
 
-  /** True once it has been going the wrong way (or past a missed gate) for a moment. */
+  /** True once it has been going the wrong way for a moment. */
   wrongWay(kart: Kart): boolean {
     return kart.wrongMs >= WRONG_WAY_MS;
   }

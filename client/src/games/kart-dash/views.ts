@@ -5,6 +5,7 @@
 import { STAGE_HEIGHT, STAGE_WIDTH, clamp, damp, frameCamera, lerpAngle, safeArea, splitViewports } from '../../sdk/helpers.ts';
 import type { Camera, Rect } from '../../sdk/helpers.ts';
 import type { Kart } from './race.ts';
+import { nearest, pointAt } from './tracks.ts';
 import type { Track } from './tracks.ts';
 
 /** The score strip and the clock sit above this line. */
@@ -111,4 +112,34 @@ export function followChase(cam: ChaseCamera, kart: Kart, view: Rect, dt: number
 /** The camera for the whole track inside `view`. */
 export function wholeCamera(track: Track, view: Rect): Camera {
   return frameCamera(track.box, view, 8);
+}
+
+const quiet = new Map<Track, { x: number; y: number }>();
+
+/**
+ * A spot in the world for news in the whole-track view: as far from the road
+ * as the track allows, and away from the start line where the leader is.
+ */
+export function quietSpot(track: Track): { x: number; y: number } {
+  const known = quiet.get(track);
+  if (known) return known;
+  const start = pointAt(track, 0);
+  const b = track.box;
+  let best = { x: b.x + b.w / 2, y: b.y + b.h / 2 };
+  let bestScore = -Infinity;
+  for (let i = 1; i < 16; i++) {
+    for (let j = 1; j < 10; j++) {
+      const x = b.x + (b.w * i) / 16;
+      const y = b.y + (b.h * j) / 10;
+      const clear = nearest(track, x, y).d - track.halfWidth;
+      const fromStart = Math.hypot(x - start.x, y - start.y);
+      const score = Math.min(clear, 320) + 0.35 * Math.min(fromStart, 1400);
+      if (score > bestScore) {
+        bestScore = score;
+        best = { x, y };
+      }
+    }
+  }
+  quiet.set(track, best);
+  return best;
 }

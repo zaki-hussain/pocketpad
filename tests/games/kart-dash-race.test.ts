@@ -9,6 +9,7 @@ import {
   ITEM_BOOST_MS,
   KART_RADIUS,
   MAX_BOOSTS,
+  MISS_MARGIN,
   MAX_SPEED,
   OFF_ROAD_SPEED,
   PAD_BOOST_MS,
@@ -352,11 +353,11 @@ describe.each(TRACK_IDS)('Kart Dash race on %s', (id) => {
     clock.run(1000, () => drive(k));
     expect(nearest(track, k.x, k.y).s).toBeGreaterThan(gates[5]!.s);
     expect(k.gates).toBe(2);
-    clock.run(WRONG_WAY_MS, () => drive(k));
-    expect(race.wrongWay(k)).toBe(true);
+    expect(k.missed).toBe(true);
     // Back to where it left the road: gate 2 counts, then 3.
     put(k, track, gates[2]!.s - 100, 0, 300);
     clock.run(400, () => drive(k));
+    expect(k.missed).toBe(false);
     expect(k.gates).toBe(3);
     clock.until(() => k.gates === 4, 5000, () => drive(k, pilot(race, k).steer));
     expect(k.gates).toBe(4);
@@ -382,15 +383,156 @@ describe.each(TRACK_IDS)('Kart Dash race on %s', (id) => {
     expect(log.laps).toEqual([]);
   });
 
+  it('counts a lap once only: not again after backing over the line and driving over it', () => {
+    const { race, clock, log, track } = makeRace(id, 3);
+    const k = race.addKart('a', 0);
+    const G = track.gates.length;
+    clock.until(() => k.gates === 1, 3000, () => drive(k));
+    // Round to the last gate before the line, then over it: lap 1 done.
+    clock.run(12_000);
+    k.gates = G;
+    lineUp(k, track.gates[0]!, 160, 0, 300);
+    clock.until(() => k.gates === G + 1, 2000, () => drive(k));
+    expect(log.laps).toHaveLength(1);
+    const best = k.bestLapMs;
+    expect(best).toBeGreaterThan(10_000);
+    // Back over the line, then forwards again, three times over.
+    for (let i = 0; i < 3; i++) {
+      clock.until(() => k.gates === G, 3000, () => (k.controls = { steer: 0, go: false, brake: true }));
+      expect(k.gates).toBe(G);
+      clock.until(() => k.gates === G + 1, 3000, () => drive(k));
+      expect(k.gates).toBe(G + 1);
+    }
+    expect(log.laps).toHaveLength(1);
+    expect(k.bestLapMs).toBe(best);
+    expect(race.lapOf(k)).toBe(2);
+  });
+
+  it('counts a lap once only when a kart is bumped back over the line', () => {
+    const { race, clock, log, track } = makeRace(id, 3);
+    const a = race.addKart('a', 0);
+    const b = race.addKart('b', 1);
+    const G = track.gates.length;
+    const line = track.gates[0]!;
+    a.gates = G;
+    b.gates = 1;
+    clock.run(12_000);
+    // a crosses the line to finish lap 1 and stops just past it.
+    lineUp(a, line, 120, 0, 250);
+    clock.until(() => a.gates === G + 1, 2000, () => drive(a));
+    expect(log.laps.map((l) => l.id)).toEqual(['a']);
+    clock.until(() => speedOf(a) < 5, 1500, () => (a.controls = { steer: 0, go: false, brake: true }));
+    a.controls = { steer: 0, go: false, brake: false };
+    a.vx = 0;
+    a.vy = 0;
+    // b comes the wrong way, hard, and shoves a back over the line.
+    const ax = a.x;
+    const ay = a.y;
+    lineUp(b, { x: ax, y: ay, tx: -line.tx, ty: -line.ty }, 130, 0, 460);
+    clock.until(() => a.gates === G, 2000, () => (b.controls = { steer: 0, go: true, brake: false }));
+    expect(a.gates).toBe(G);
+    // b out of the way; a drives over the line again.
+    b.x = track.bounds.x + 60;
+    b.y = track.bounds.y + 60;
+    b.vx = 0;
+    b.vy = 0;
+    b.controls = { steer: 0, go: false, brake: false };
+    lineUp(a, line, 120, 0, 0);
+    clock.until(() => a.gates === G + 1, 3000, () => drive(a));
+    expect(a.gates).toBe(G + 1);
+    expect(log.laps.map((l) => l.id)).toEqual(['a']);
+  });
+
+  it('marks a missed gate until the kart goes back behind it, however far it goes on', () => {
+    const { race, clock, track } = makeRace(id);
+    const k = race.addKart('a', 0);
+    const G = track.gates.length;
+    k.gates = 3;
+    const gate = track.gates[3]!;
+    // Just short of gate 3: nothing missed.
+    put(k, track, gate.s - 200, 0, 0);
+    clock.run(200);
+    expect(k.missed).toBe(false);
+    // Turned up past it without going through it (as if across the grass).
+    put(k, track, gate.s + MISS_MARGIN + 60, 0, 200);
+    clock.run(100, () => drive(k));
+    expect(k.missed).toBe(true);
+    expect(k.gates).toBe(3);
+    // Driving on round the lap, past later gates: still missed, nothing counts.
+    const spacing = track.length / G;
+    for (let d = 300; d < track.length - spacing * 2; d += 200) {
+      put(k, track, gate.s + d, 0, 200);
+      clock.run(50, () => drive(k));
+      expect(k.missed).toBe(true);
+    }
+    expect(k.gates).toBe(3);
+    // Heading back towards the gate is not the wrong way.
+    put(k, track, gate.s + 600, 0, 0);
+    clock.run(WRONG_WAY_MS + 600, () => {
+      const at = pointAt(track, k.s);
+      k.heading = Math.atan2(-at.ty, -at.tx);
+      k.vx = -at.tx * 150;
+      k.vy = -at.ty * 150;
+      k.controls = { steer: 0, go: false, brake: false };
+    });
+    expect(k.missed).toBe(true);
+    expect(race.wrongWay(k)).toBe(false);
+    // Back behind it: cleared, and through it counts.
+    put(k, track, gate.s - 150, 0, 300);
+    clock.run(100, () => drive(k));
+    expect(k.missed).toBe(false);
+    clock.until(() => k.gates === 4, 2000, () => drive(k, pilot(race, k).steer));
+    expect(k.gates).toBe(4);
+    expect(k.missed).toBe(false);
+    expect(G).toBeGreaterThan(4);
+  });
+
+  it('parks finished karts in bays past the line, in finishing order, clear of the road and of each other', () => {
+    const { race, clock, track } = makeRace(id, 1);
+    const last = race.finishGates - 1;
+    const line = track.gates[0]!;
+    const karts = Array.from({ length: 8 }, (_, i) => race.addKart(`k${i}`, i));
+    // Two abreast before the line, a little apart, all on their last lap.
+    karts.forEach((k, i) => {
+      k.gates = last;
+      lineUp(k, line, 80 + Math.floor(i / 2) * 110, (i % 2 === 0 ? -1 : 1) * track.halfWidth * 0.45, 320);
+    });
+    clock.run(2500, () => {
+      for (const k of karts) if (!k.finished) k.controls = { steer: 0, go: true, brake: false };
+    });
+    expect(karts.every((k) => k.finished)).toBe(true);
+    clock.run(9000);
+    race.finishers.forEach((id, i) => {
+      const k = race.karts.get(id)!;
+      const bay = track.parking[i]!;
+      expect(Math.hypot(k.x - bay.x, k.y - bay.y)).toBeLessThan(2);
+      expect(speedOf(k)).toBeLessThan(1);
+    });
+    expect(track.parking).toHaveLength(8);
+    for (const [i, bay] of track.parking.entries()) {
+      expect(nearest(track, bay.x, bay.y).d).toBeGreaterThan(track.halfWidth + 30);
+      // Just past the line, round the lap.
+      const along = deltaS(track, 0, nearest(track, bay.x, bay.y).s);
+      expect(along).toBeGreaterThan(0);
+      expect(along).toBeLessThan(1800);
+      for (const other of track.parking.slice(i + 1)) expect(Math.hypot(other.x - bay.x, other.y - bay.y)).toBeGreaterThan(100);
+      for (const tyre of track.tyres) expect(Math.hypot(tyre.x - bay.x, tyre.y - bay.y)).toBeGreaterThan(tyre.r + KART_RADIUS);
+    }
+  });
+
   it('counts laps and times them, and finishes a kart after the last one', () => {
     const { race, clock, log } = makeRace(id, 3);
     const k = race.addKart('a', 0);
+    let missed = false;
     const took = clock.until(() => k.finished, 120_000, () => {
       const c = pilot(race, k);
       k.controls = c;
       if (c.boost) race.useBoost(k, clock.now);
+      missed ||= k.missed;
     });
     expect(k.finished).toBe(true);
+    // A good driver never misses a gate.
+    expect(missed).toBe(false);
     expect(log.laps.map((l) => l.lap)).toEqual([1, 2]);
     expect(log.finishes).toEqual([{ id: 'a', place: 1 }]);
     expect(race.lapsDone(k)).toBe(3);
@@ -403,9 +545,10 @@ describe.each(TRACK_IDS)('Kart Dash race on %s', (id) => {
     }
     expect(k.bestLapMs).toBe(Math.min(...log.laps.map((l) => l.ms), k.bestLapMs));
     expect(took).toBeLessThan(65_000);
-    // A finished kart rolls to a stop and is out of everyone's way.
-    clock.run(4000);
-    expect(speedOf(k)).toBeLessThan(5);
+    // A finished kart parks in the first bay and is out of everyone's way.
+    clock.run(6000);
+    expect(speedOf(k)).toBeLessThan(1);
+    expect(Math.hypot(k.x - race.track.parking[0]!.x, k.y - race.track.parking[0]!.y)).toBeLessThan(2);
   });
 
   it('places karts in finishing order, sharing a place when they cross in the same step', () => {
