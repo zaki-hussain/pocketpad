@@ -53,6 +53,9 @@ interface SlabLook {
   crackColor?: string;
   alpha?: number;
   scale?: number;
+  /** An outline round the top face, and how strong. */
+  edge?: string;
+  edgeAlpha?: number;
 }
 
 /** One raised tile: a body in the edge colour with the top face on it. (x, y) is its top-left in pixels. */
@@ -75,6 +78,13 @@ function drawSlab(g: G, t: ThemeTokens, x: number, y: number, px: number, look: 
     g.globalAlpha = (look.alpha ?? 1) * look.washAlpha;
     g.fillStyle = look.wash;
     g.fill();
+    g.globalAlpha = look.alpha ?? 1;
+  }
+  if (look.edge && look.edgeAlpha) {
+    g.globalAlpha = (look.alpha ?? 1) * look.edgeAlpha;
+    g.lineWidth = Math.max(3, px * 0.07);
+    g.strokeStyle = look.edge;
+    g.stroke();
     g.globalAlpha = look.alpha ?? 1;
   }
   if (look.cracks && look.cracks > 0) {
@@ -161,7 +171,9 @@ export function drawTiles(g: G, t: ThemeTokens, w: World, v: View, now: number, 
         look.crackColor = ramp?.dark;
       } else if (state === WHOLE && w.warning >= 0 && ringOf(c, r, v.cols, v.rows) === w.warning) {
         look.wash = t.warn;
-        look.washAlpha = 0.25 + 0.5 * blink;
+        look.washAlpha = 0.3 + 0.5 * blink;
+        look.edge = t.warn;
+        look.edgeAlpha = 0.5 + 0.5 * blink;
       }
       drawSlab(g, t, x, y, v.px, look, k);
     }
