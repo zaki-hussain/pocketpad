@@ -27,6 +27,8 @@ export interface SolveStep {
   cell: number;
   /** The lever's index, for a flip. */
   lever?: number;
+  /** For a jump: cells risen, then carried across (negative: leftwards). */
+  jump?: readonly [rise: number, across: number];
   /** Where both stand once everything has settled. */
   light: number;
   shadow: number;
@@ -186,11 +188,12 @@ export function solveLevel(level: Level, rig: Rig, options: SolveOptions = {}): 
       const cell = k === 0 ? light : shadow;
       const c = cell % cols;
       const r = Math.floor(cell / cols);
-      const moveTo = (to: number): void => {
+      const moveTo = (to: number, jump?: readonly [number, number]): void => {
         if (to === cell) return;
         const dest = to < 0 ? startCell(role) : to;
-        if (k === 0) push({ who: role, kind: 'move', cell: dest }, dest, shadow, bits);
-        else push({ who: role, kind: 'move', cell: dest }, light, dest, bits);
+        const step = { who: role, kind: 'move' as const, cell: dest, ...(jump ? { jump } : {}) };
+        if (k === 0) push(step, dest, shadow, bits);
+        else push(step, light, dest, bits);
       };
       for (const dir of [-1, 1]) {
         // Walk one cell, then fall.
@@ -200,7 +203,7 @@ export function solveLevel(level: Level, rig: Rig, options: SolveOptions = {}): 
           let ok = true;
           for (let up = 1; up <= rise && ok; up += 1) if (at(solid, c, r - up)) ok = false;
           for (let side = 1; side <= across && ok; side += 1) if (at(solid, c + dir * side, r - rise)) ok = false;
-          if (ok) moveTo(fall(solid, c + dir * across, r - rise));
+          if (ok) moveTo(fall(solid, c + dir * across, r - rise), [rise, dir * across]);
         }
       }
       if (role === options.forbid) return;
