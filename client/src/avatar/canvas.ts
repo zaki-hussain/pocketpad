@@ -7,7 +7,10 @@ import type { AvatarInk, AvatarLayer } from './model.ts';
 
 export interface DrawAvatarOptions {
   expression?: AvatarExpression;
-  /** Paper-coloured sticker ring around the silhouette, for dark or busy backgrounds. */
+  /**
+   * Paper-coloured sticker ring around the silhouette, for dark or busy
+   * backgrounds. Left out, the theme decides (`--avatar-ring`, usually none).
+   */
   ring?: boolean;
   /** Radians, clockwise, about the body centre. */
   rotation?: number;
@@ -38,6 +41,8 @@ function path(d: string): Path2D {
 
 let themeInk: AvatarInk | null = null;
 let themeInkFor: string | undefined;
+/** A dark theme can ring every avatar in a game so dark colours stand off a dark floor. */
+let themeRing: string | null = null;
 /** The theme's `glow` token in pixels, read with the ink. 0 draws no glow. */
 let themeGlow = 0;
 
@@ -50,11 +55,15 @@ export function avatarInk(): AvatarInk {
   if (themeInk && themeInkFor === theme) return themeInk;
   let outline = '#2b2140';
   let paper = '#fff7e8';
+  themeRing = null;
   themeGlow = 0;
   if (typeof document !== 'undefined') {
     const style = getComputedStyle(document.documentElement);
     outline = style.getPropertyValue('--outline').trim() || outline;
+    // A dark theme sets --avatar-paper so eye whites stay pale (see svg.ts).
     paper = style.getPropertyValue('--avatar-paper').trim() || style.getPropertyValue('--surface').trim() || paper;
+    const ring = style.getPropertyValue('--avatar-ring').trim();
+    themeRing = ring && ring !== 'none' ? ring : null;
     themeGlow = Math.max(0, Number.parseFloat(style.getPropertyValue('--glow')) || 0);
   }
   themeInk = { outline, paper };
@@ -62,27 +71,37 @@ export function avatarInk(): AvatarInk {
   return themeInk;
 }
 
-/** How far the glow's pale rim reaches past the outline, in avatar units. */
-const RIM = 2.4;
+/** How much wider than the silhouette's own line the sticker ring is, in avatar units. */
+const RING = 7;
+/** How far off to the side the glow's shape is drawn, in canvas pixels, so only its shadow shows. */
+const AWAY = 100000;
 
 /**
- * The theme's glow: a pale rim round the silhouette in the player's light tint,
- * casting a soft halo in their colour, so every colour stands out on a dark floor.
+ * The theme's glow: a soft halo in the player's colour behind the avatar and
+ * its ring, so every colour stands out on a dark floor. Only the shadow is
+ * drawn: the silhouette that casts it sits far off to the side, so a faded
+ * avatar is not filled in from behind.
  */
-function drawGlow(ctx: Ctx, layers: AvatarLayer[], spec: AvatarSpec, glow: number, alpha: number): void {
-  const color = playerColor(spec.color);
+function drawGlow(ctx: Ctx, layers: AvatarLayer[], spec: AvatarSpec, glow: number, alpha: number, ringed: boolean): void {
   const m = ctx.getTransform();
-  // Shadows ignore the transform: size the blur in device pixels, `glow` per 100 avatar units.
-  const blur = glow * Math.hypot(m.a, m.b) * (AVATAR_BOX / 100);
   ctx.save();
+  // Shadows ignore the transform: offsets and blur are in canvas pixels, `glow` per 100 avatar units.
+  ctx.setTransform(m.a, m.b, m.c, m.d, m.e + AWAY, m.f);
   ctx.globalAlpha = alpha;
-  ctx.strokeStyle = color.light;
-  ctx.shadowColor = color.base;
-  ctx.shadowBlur = blur;
+  ctx.fillStyle = '#000';
+  ctx.strokeStyle = '#000';
+  ctx.shadowColor = playerColor(spec.color).base;
+  ctx.shadowBlur = glow * Math.hypot(m.a, m.b) * (AVATAR_BOX / 100);
+  ctx.shadowOffsetX = -AWAY;
   for (const layer of layers) {
     if (!layer.sil) continue;
-    ctx.lineWidth = (layer.stroke ? (layer.width ?? 0) : 0) + RIM * 2;
-    ctx.stroke(path(layer.d));
+    const p = path(layer.d);
+    ctx.fill(p);
+    const width = (layer.stroke ? (layer.width ?? 0) : 0) + (ringed ? RING : 0);
+    if (width > 0) {
+      ctx.lineWidth = width;
+      ctx.stroke(p);
+    }
   }
   ctx.restore();
 }
@@ -118,6 +137,7 @@ function drawLayer(ctx: Ctx, layer: AvatarLayer, spec: AvatarSpec, ink: AvatarIn
 export function drawAvatar(ctx: Ctx, spec: AvatarSpec, x: number, y: number, size: number, options: DrawAvatarOptions = {}): void {
   const themed = avatarInk();
   const ink = options.ink ?? themed;
+  const ring = options.ring === undefined ? themeRing : options.ring ? ink.paper : null;
   const alpha = options.alpha ?? 1;
   const k = size / AVATAR_BOX;
   const layers = avatarLayers(spec, options.expression ?? 'idle');
@@ -137,13 +157,13 @@ export function drawAvatar(ctx: Ctx, spec: AvatarSpec, x: number, y: number, siz
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
 
-  if (themeGlow > 0) drawGlow(ctx, layers, spec, themeGlow, alpha);
-  if (options.ring) {
+  if (themeGlow > 0) drawGlow(ctx, layers, spec, themeGlow, alpha, ring !== null);
+  if (ring) {
     ctx.globalAlpha = alpha;
-    ctx.strokeStyle = ink.paper;
+    ctx.strokeStyle = ring;
     for (const layer of layers) {
       if (!layer.sil) continue;
-      ctx.lineWidth = (layer.stroke ? (layer.width ?? 0) : 0) + 7;
+      ctx.lineWidth = (layer.stroke ? (layer.width ?? 0) : 0) + RING;
       ctx.stroke(path(layer.d));
     }
   }

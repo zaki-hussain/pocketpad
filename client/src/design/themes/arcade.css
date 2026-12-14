@@ -118,6 +118,15 @@
   --lip: 4px;
   --wobble: 0;
   --glow: 10px;
+
+  /*
+   * Avatars (avatar/canvas.ts, svg.ts): dark lines as in Cute, but eye whites
+   * and shine stay light, and in a game every avatar wears a pale sticker ring
+   * with the glow behind it in the player's colour, so Cocoa and Cobalt stand
+   * off the dark floor too.
+   */
+  --avatar-paper: var(--on-bg);
+  --avatar-ring: var(--on-bg);
   --shadow-soft: 0 0 22px rgba(34, 224, 255, 0.28);
 
   /* Type */
@@ -147,7 +156,6 @@
 :root[data-theme='arcade'],
 [data-theme='arcade'] .pp-tv {
   --gw: calc(var(--glow) * var(--scale));
-  --avatar-paper: var(--on-bg);
 }
 
 /* No ligatures anywhere in the page, TV and phone (see 'Arcade F' above for canvas). */
@@ -392,13 +400,7 @@
     inset 0 0 var(--gw) color-mix(in srgb, var(--player) 60%, transparent);
 }
 
-/* ---- Avatars: dark lines as in Cute, but eye whites and shine stay light ---- */
-
-[data-theme='arcade'] .pp-avatar {
-  --surface: var(--avatar-paper);
-}
-
-/* Big avatars straight on black get the canvas's pale rim and a glow in their colour. */
+/* Big avatars straight on black get a pale ring, as on the canvas, and a glow in their colour. */
 [data-theme='arcade'] .ph-room__face .pp-avatar,
 [data-theme='arcade'] .ph-custom__preview .pp-avatar,
 [data-theme='arcade'] .pp-chip--stack .pp-chip__face .pp-avatar {

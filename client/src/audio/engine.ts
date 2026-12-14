@@ -54,6 +54,12 @@ export interface SoundSet {
   /** Starting pitch and level of the soft kick. */
   kickHz: number;
   kickGain: number;
+  /**
+   * A sparser arrangement of the same music: the lead leaves out its quick
+   * 16ths, the kick plays only on beats one and three, and the shaker only on
+   * the off-beat 8ths. Leave out to play every note.
+   */
+  sparse?: boolean;
 }
 
 export const SOUND_SETS: Record<SoundSetId, SoundSet> = { pluck, soft, chip, wood };

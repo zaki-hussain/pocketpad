@@ -15,8 +15,11 @@ export interface AvatarSvgOptions {
   label?: string;
 }
 
-/** In the DOM the theme colours come straight from the CSS variables. */
-const CSS_INK: AvatarInk = { outline: 'var(--outline, #2b2140)', paper: 'var(--surface, #fff7e8)' };
+/**
+ * In the DOM the theme colours come straight from the CSS variables. A dark
+ * theme sets `--avatar-paper` so eye whites stay pale; otherwise it is the surface.
+ */
+const CSS_INK: AvatarInk = { outline: 'var(--outline, #2b2140)', paper: 'var(--avatar-paper, var(--surface, #fff7e8))' };
 
 let clipSeq = 0;
 
