@@ -19,6 +19,9 @@ with more knock-outs to score.
 - A round starts with everyone standing on whole tiles, spread evenly around the board (mirrored).
 - Move freely with the stick. The tile under your centre is yours, and shuffling inside it is free. When
   you leave it, it shakes for a moment in your colour and drops. Stepping back on does not save it.
+- **Two on one tile**: when either leaves, the tile drops anyway and takes the other with it, unless they
+  get off in time. A tile that drops with a rival on it is a knock-out for whoever left it, so sharing
+  is a trap you can spring (and walking onto someone's fresh trail is a gift to them).
 - **Shove**: a short lunge where the stick points. Anyone you touch is flung back about two and a half
   tiles and can't steer for a moment. Two lunges meeting bounce both back. The lunge leaves your tile
   too, and lunging over a hole drops you.
@@ -26,7 +29,7 @@ with more knock-outs to score.
 - The edge closes: the outer ring falls at 41 s, then the next every 6 s, each blinking 2 s first, until
   nothing is left. A round always ends, by 59 s on the smallest board and 77 s on the largest.
 - Points each round: +1 for every rival who fell before you, +1 for every rival you knocked in (a fall
-  within 2 s of your shove). The last one standing takes a round win.
+  within 2 s of your shove, which comes before a trap). The last one standing takes a round win.
 - Falling in the same step shares the place. The final ring taking everyone left is a shared first, no round win.
 - Each round is on one of three floors, in a seeded order: **Slab** (whole), **Isles** (blocks joined by
   two-wide bridges, which burn as you cross) and **Pocked** (single holes on a lattice). All mirrored.
@@ -62,7 +65,8 @@ Joystick, big button, status panel.
 ## Tuning
 
 - Walk 3.4 tiles/s, full speed in 0.08 s (crisp, no slide). Body radius 0.32 tile, drawn 0.8.
-- A tile drops 650 ms after you leave it, then takes 250 ms to fall.
+- A tile drops 650 ms after you leave it, then takes 250 ms to fall. You have left it once your centre
+  is 0.1 tile past its border, so wobbling on a border costs nothing.
 - Shove: lunge 9 tiles/s for 0.12 s (about 1.1 tiles); fling 9.5 tiles/s, slowing at 18 tiles/s² (about
   2.5 tiles), no steering for 0.3 s; a clash flings both at 60%; cooldown 1.2 s.
 - Edge: first ring at 41 s, then one every 6 s, blinking 2 s first.
