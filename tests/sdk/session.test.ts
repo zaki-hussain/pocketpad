@@ -143,7 +143,26 @@ describe('players', () => {
     probe.ctx.on('playerReconnected', (p) => events.push(`on:${p.id}:${p.connected}:${link.screensTo(p.id).length}`));
     link.disconnect('p2');
     link.reconnect('p2');
-    expect(events).toEqual(['off:p2:false', 'on:p2:true:2']);
+    // One screen at create, one again at GO, one for the phone that came back.
+    expect(events).toEqual(['off:p2:false', 'on:p2:true:3']);
+  });
+
+  it('redraws the score strip when a phone drops or comes back, without the game resending', () => {
+    const { probe, link, services, go } = setup();
+    go();
+    const hud = services.hud({} as never);
+    const drawn: string[] = [];
+    hud.scores = (entries) => {
+      drawn.push((entries ?? []).map((e) => `${e.playerId}:${probe.ctx.players.find((p) => p.id === e.playerId)?.connected}`).join(','));
+    };
+    // Nothing is redrawn before the game has sent a strip.
+    link.disconnect('p3');
+    link.reconnect('p3');
+    expect(drawn).toEqual([]);
+    probe.ctx.hud.scores([{ playerId: 'p1', value: 1 }, { playerId: 'p2', value: 0 }]);
+    link.disconnect('p2');
+    link.reconnect('p2');
+    expect(drawn).toEqual(['p1:true,p2:true', 'p1:true,p2:false', 'p1:true,p2:true']);
   });
 });
 
@@ -179,16 +198,51 @@ describe('controller', () => {
     const first = link.revOf('p2')!;
 
     link.refresh('p2'); // too quick for `connected` to flip
+    // One at create, one again at GO, one for the refreshed phone.
     const screens = link.screensTo('p2');
-    expect(screens).toHaveLength(2);
-    expect(screens[1]!.rev).toBeGreaterThan(first);
-    expect((findPart(screens[1]!.screen!, 'status') as StatusPanelPart).hearts).toEqual({ filled: 2, total: 3 });
-    expect(link.screensTo('p1')).toHaveLength(1);
+    expect(screens).toHaveLength(3);
+    expect(screens[2]!.rev).toBeGreaterThan(first);
+    expect((findPart(screens[2]!.screen!, 'status') as StatusPanelPart).hearts).toEqual({ filled: 2, total: 3 });
+    expect(link.screensTo('p1')).toHaveLength(2);
 
     // Coming back after a real disconnect sends it once, not twice.
     link.disconnect('p2');
     link.reconnect('p2');
-    expect(link.screensTo('p2')).toHaveLength(3);
+    expect(link.screensTo('p2')).toHaveLength(4);
+  });
+
+  it('sends every screen again at GO and when the host link returns, so a dropped answer reopens', () => {
+    const { probe, link, go } = setup();
+    const seen: string[] = [];
+    probe.ctx.input.on('fire', 'down', (p) => seen.push(p.id));
+    const practising = link.revOf('p1')!;
+    // Before GO a press is practice: the phone reacts, the game does not.
+    link.event('p1', 'fire', { n: 'down' });
+    expect(seen).toEqual([]);
+    go();
+    for (const id of ['p1', 'p2', 'p3']) expect(link.screensTo(id)).toHaveLength(2);
+    expect(link.revOf('p1')).toBeGreaterThan(practising);
+    // A press made as the copy arrives, stamped with the screen it replaced, still counts.
+    link.event('p1', 'fire', { n: 'down' }, practising);
+    link.event('p2', 'fire', { n: 'down' });
+    expect(seen).toEqual(['p1', 'p2']);
+    // The host's link drops and comes back: every phone gets its screen again.
+    link.hostDown();
+    link.hostUp();
+    for (const id of ['p1', 'p2', 'p3']) expect(link.screensTo(id)).toHaveLength(3);
+  });
+
+  it('does not take events from a screen the game replaced, only from one sent again unchanged', () => {
+    const { probe, link, go } = setup();
+    go();
+    const seen: string[] = [];
+    probe.ctx.input.on('fire', 'down', (p) => seen.push(p.id));
+    const old = link.revOf('p1')!;
+    probe.ctx.controller.set('p1', { ...GAMEPAD });
+    link.event('p1', 'fire', { n: 'down' }, old);
+    expect(seen).toEqual([]);
+    link.event('p1', 'fire', { n: 'down' });
+    expect(seen).toEqual(['p1']);
   });
 
   it('rejects a malformed screen and a patch for a missing part', () => {
@@ -534,6 +588,15 @@ describe('loop and clock', () => {
     expect(session.state).toBe('ended');
     expect(frames.waiting).toBe(false);
     quiet.mockRestore();
+  });
+});
+
+describe('beats', () => {
+  it('anchors a tap zone beat on the server clock, the next beat the given game time away', () => {
+    const { probe, link, go } = setup();
+    go();
+    expect(probe.ctx.time.beat(500)).toEqual({ at: link.now, everyMs: 500 });
+    expect(probe.ctx.time.beat(400, 120)).toEqual({ at: link.now + 120, everyMs: 400 });
   });
 });
 

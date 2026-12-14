@@ -58,8 +58,11 @@ export type PartSlot =
 /** Everything a part may use. It never touches the network or the page directly. */
 export interface PartContext {
   readonly slot: PartSlot;
-  /** Sends a discrete event from this part, tagged with the screen's revision. */
-  emit(event: PartEvent): void;
+  /**
+   * Sends a discrete event from this part, tagged with the screen's revision.
+   * False when it could not go (the phone's link is down): don't show it as sent.
+   */
+  emit(event: PartEvent): boolean;
   /** Reports this part's stick value, each axis from -1 to 1. Rate limiting is handled for you. */
   axis(x: number, y: number): void;
   /** The thumb lifted: back to (0, 0). */
@@ -99,7 +102,7 @@ const registry = new Map<PartType, PartFactory>();
 
 /**
  * Makes a part type available to every screen. Registering a type again
- * replaces the earlier factory (the real tilt part replaces the stand-in).
+ * replaces the earlier factory.
  */
 export function registerPart<T extends PartType>(type: T, factory: PartFactory<PartOf<T>>): void {
   registry.set(type, factory as unknown as PartFactory);
@@ -233,7 +236,11 @@ export function createControllerRuntime(options: ControllerRuntimeOptions): Cont
     return { x: r.left, y: r.top, width: r.width, height: r.height };
   };
 
+  // A `quiet` screen silences the phone: every kit sound and vibration passes here.
+  let quiet = false;
+
   const vibrate = (pattern: number | number[]): void => {
+    if (quiet) return;
     if (options.vibrate) return options.vibrate(pattern);
     try {
       if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') navigator.vibrate(pattern);
@@ -243,6 +250,7 @@ export function createControllerRuntime(options: ControllerRuntimeOptions): Cont
   };
 
   const sfx = (name: SfxName): void => {
+    if (quiet) return;
     try {
       audio?.sfx(name);
     } catch {
@@ -252,9 +260,7 @@ export function createControllerRuntime(options: ControllerRuntimeOptions): Cont
 
   const contextFor = (partId: PartId, slot: PartSlot): PartContext => ({
     slot,
-    emit: (event) => {
-      client.sendEvent(partId, event, rev);
-    },
+    emit: (event) => client.sendEvent(partId, event, rev),
     axis: (x, y) => client.inputs.set(partId, x, y),
     releaseAxis: () => client.inputs.release(partId),
     now: () => client.serverNow(),
@@ -512,6 +518,7 @@ export function createControllerRuntime(options: ControllerRuntimeOptions): Cont
   };
 
   const show = (screen: ControllerScreen | null, nextRev: number): void => {
+    quiet = screen?.quiet === true;
     if (!screen) {
       clear();
       rev = nextRev;
