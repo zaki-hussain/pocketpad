@@ -3,71 +3,231 @@
 @import '@fontsource/patrick-hand/latin-400.css';
 
 /*
- * Sketchbook theme (PLAN 7.6). Hand-drawn, like doodles on paper: off-white paper with a faint grid, wobbly pencil outlines, flat marker fills, a handwriting font.
+ * Sketchbook theme (PLAN 7.6). Hand-drawn, like doodles on paper: off-white
+ * paper with a faint grid, wobbly pencil outlines, flat marker fills, a
+ * handwriting font.
  *
  * Every token in shared/theme.ts gets a value in the block below
- * (tests/contracts.test.ts checks). Rules for shared classes that this theme
- * needs, such as a backdrop treatment or a glow, go here too, each scoped to
- * [data-theme='sketchbook'] and using tokens only. No art made for one game.
- *
- * Seeded with Cute's values; the fonts are installed and imported above.
+ * (tests/contracts.test.ts checks). The rules after it restyle shared classes
+ * for this theme only: the paper and its grid, hand-drawn corners, pencil
+ * outlines on everything raised, and flat fills with no shine. Each is scoped
+ * to [data-theme='sketchbook'] on the root and uses tokens only (the root in
+ * the selector lifts them over the component rules, which load later). No art
+ * made for one game.
  */
 
 [data-theme='sketchbook'] {
-  /* Platform neutrals */
-  --bg: #2a1f4e;
-  --bg-2: #46327f;
-  --on-bg: #fff7e8;
-  --on-bg-soft: #b9b2d6;
-  --surface: #fff7e8;
-  --surface-2: #f3e7cf;
-  --surface-edge: #dccaa6;
-  --ink: #2b2140;
-  --ink-soft: #6f688c;
-  --outline: #2b2140;
-  --accent: #3b2f63;
-  --accent-edge: #1e1638;
-  --on-accent: #fff7e8;
-  --good: #4f9d78;
-  --bad: #b8566a;
-  --warn: #c99a3c;
-  --team-1: #d9785c;
-  --team-2: #4f86b5;
-  --overlay: rgba(24, 16, 48, 0.74);
+  /* Platform neutrals: paper, graphite and a black marker */
+  --bg: #f4efe3;
+  --bg-2: #e6ddc9;
+  --on-bg: #2d2a26;
+  --on-bg-soft: #655e54;
+  --surface: #fffcf4;
+  --surface-2: #f0eadc;
+  --surface-edge: #46413a;
+  --ink: #2d2a26;
+  --ink-soft: #655e54;
+  --outline: #2d2a26;
+  --accent: #34302b;
+  --accent-edge: #161412;
+  --on-accent: #fffcf4;
+  --good: #2e7a4c;
+  --bad: #b13d37;
+  --warn: #8e590a;
+  --team-1: #b8513a;
+  --team-2: #3b689c;
+  --overlay: rgba(244, 239, 227, 0.8);
 
-  /* Game worlds: a pale board on the dark backdrop, so outlined players pop */
-  --world-bg: #2a1f4e;
-  --world-ground: #f6ecd4;
-  --world-ground-2: #eadcbc;
-  --world-wall: #4c4468;
-  --world-wall-edge: #2b2140;
-  --world-void: #171031;
-  --world-line: #cfbf9a;
+  /* Game worlds: a fresh sheet on the desk, grey-marker walls, black-marker void */
+  --world-bg: #e6ddc9;
+  --world-ground: #fcf9f1;
+  --world-ground-2: #efe8d9;
+  --world-wall: #7a7367;
+  --world-wall-edge: #2d2a26;
+  --world-void: #24211d;
+  --world-line: #b3c2d2;
   --world-item: #ffffff;
-  --world-shadow: rgba(43, 33, 64, 0.2);
+  --world-shadow: rgba(45, 42, 38, 0.17);
 
   /* Shape */
-  --radius-s: 10px;
-  --radius-m: 16px;
-  --radius-l: 24px;
+  --radius-s: 8px;
+  --radius-m: 12px;
+  --radius-l: 18px;
   --radius-pill: 999px;
-  --outline-width: 3px;
-  --lip: 6px;
-  --wobble: 0;
+  --outline-width: 2.5px;
+  --lip: 4px;
+  --wobble: 0.5;
   --glow: 0px;
-  --shadow-soft: 0 10px 28px rgba(16, 10, 36, 0.28);
+  --shadow-soft: 3px 5px 0 rgba(45, 42, 38, 0.13);
 
   /* Type */
   --font-display: 'Kalam', 'Comic Sans MS', cursive;
   --font-body: 'Patrick Hand', 'Comic Sans MS', cursive;
-  --weight-display: 600;
-  --weight-body: 600;
-  --weight-bold: 800;
+  --weight-display: 700;
+  --weight-body: 400;
+  --weight-bold: 700;
 
   /* Motion */
-  --dur-fast: 150ms;
-  --dur: 250ms;
-  --dur-slow: 450ms;
-  --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
-  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --dur-fast: 140ms;
+  --dur: 240ms;
+  --dur-slow: 420ms;
+  --ease-spring: cubic-bezier(0.3, 1.45, 0.6, 1);
+  --ease-out: cubic-bezier(0.25, 1, 0.4, 1);
+}
+
+/* With no player, things are drawn in graphite rather than Cute's lavender. */
+[data-theme='sketchbook'] {
+  --player: #b5ad9f;
+  --player-dark: #857d70;
+  --player-light: #ebe5d8;
+  --on-player: #2d2a26;
+}
+
+/* ---- Paper ---- */
+
+/* The parts built for the dark backdrop, pointed at the paper instead: the call to
+   action is the black marker, soft buttons are clean sheets. */
+:root[data-theme='sketchbook'],
+:root[data-theme='sketchbook'] .pp-backdrop {
+  --cta-fill: var(--accent);
+  --cta-edge: var(--accent-edge);
+  --cta-ink: var(--on-accent);
+  --soft-fill: var(--surface);
+  --soft-edge: var(--surface-edge);
+  --soft-ink: var(--ink);
+  --well: color-mix(in srgb, var(--on-bg) 7%, transparent);
+}
+
+/* Off-white paper with a faint grid, a little darker towards the edges. */
+:root[data-theme='sketchbook'] .pp-backdrop {
+  background-color: var(--bg);
+  background-image:
+    radial-gradient(130% 110% at 50% 45%, transparent 55%, color-mix(in srgb, var(--bg-2) 75%, transparent) 100%),
+    linear-gradient(color-mix(in srgb, var(--world-line) 50%, transparent) 1px, transparent 1px),
+    linear-gradient(90deg, color-mix(in srgb, var(--world-line) 50%, transparent) 1px, transparent 1px);
+  background-size:
+    100% 100%,
+    3.6vmin 3.6vmin,
+    3.6vmin 3.6vmin;
+  background-position: center;
+}
+
+/* The phone's page, and the controller over it, is a sheet from the same pad. */
+:root[data-theme='sketchbook'] :is(.ph-app, .ppk.pp-surface) {
+  background-color: var(--surface);
+  background-image:
+    linear-gradient(color-mix(in srgb, var(--world-line) 36%, transparent) 1px, transparent 1px),
+    linear-gradient(90deg, color-mix(in srgb, var(--world-line) 36%, transparent) 1px, transparent 1px);
+  background-size: 22px 22px;
+  background-position: center;
+}
+
+/* The drifting shapes become faint pencil doodles. */
+:root[data-theme='sketchbook'] .pp-drift > i {
+  background: none;
+  border: 3px solid var(--on-bg);
+  border-radius: 255px 25px 225px 25px / 25px 225px 25px 255px;
+  opacity: 0.06;
+}
+
+:root[data-theme='sketchbook'] .pp-drift > i:nth-child(3n) {
+  border-radius: 48% 52% 45% 55% / 55% 45% 52% 48%;
+}
+
+/* ---- Hand-drawn corners ---- */
+
+/* Boxes: uneven elliptical corners read as a line drawn by hand. */
+:root[data-theme='sketchbook'] :where(.pp-btn:not(.pp-btn--ghost), .pp-field, .run-pad, .ph-tile, .ph-code__box, .ph-hold, .ppk-btn, .ppk-stick) {
+  border-radius: 255px 18px 225px 18px / 18px 225px 18px 255px;
+}
+
+:root[data-theme='sketchbook'] :where(.pp-card, .host-game, .run-board__row) {
+  border-radius: 18px 255px 20px 225px / 225px 20px 255px 18px;
+}
+
+:root[data-theme='sketchbook'] .run-podium__block {
+  border-radius: 225px 18px 12px 12px / 18px 225px 12px 12px;
+}
+
+/* Pills: slightly lopsided. */
+:root[data-theme='sketchbook'] :where(
+    .pp-chip:not(.pp-chip--stack),
+    .pp-toast,
+    .run-hud__cell,
+    .run-hud__banner,
+    .run-award,
+    .host-offline,
+    .host-segments,
+    .ph-pill,
+    .ph-tabs,
+    .ph-iconbtn
+  ),
+:root[data-theme='sketchbook'] .pp-chip--stack .pp-chip__plate {
+  border-radius: 999px 900px 999px 820px / 820px 999px 900px 999px;
+}
+
+/* Rounds: not quite circles. */
+:root[data-theme='sketchbook'] :where(.run-step__n, .run-hud__clock, .run-podium__face, .host-join__lock, .ppk-stick__knob, .ppk-tap__face, .pp-toggle__knob),
+:root[data-theme='sketchbook'] .ppk-stick:not([data-mode='horizontal']) .ppk-stick__base::before,
+:root[data-theme='sketchbook'] .run-pad:not([data-shape='form']) .run-pad__part {
+  border-radius: 50% 46% 52% 48% / 48% 53% 46% 51%;
+}
+
+/* ---- Pencil outlines and flat marker fills ---- */
+
+/* Everything in a player's colour is outlined in pencil; the colour is the fill. */
+:root[data-theme='sketchbook'] :is(.pp-btn--player, .ppk-btn:not(.ppk-btn--secondary)) {
+  --_edge: var(--outline);
+}
+
+:root[data-theme='sketchbook'] :is(.pp-chip:not(.pp-chip--stack), .pp-chip--stack .pp-chip__plate, .run-hud__cell, .run-hud__banner[data-player]) {
+  border-color: var(--outline);
+  box-shadow: 0 calc(var(--lp) * 0.6) 0 var(--outline);
+}
+
+:root[data-theme='sketchbook'] .run-podium__face {
+  border-color: var(--outline);
+}
+
+/* The tap zone's face keeps its thick ring of marker (the player's or team's colour)
+   and gets a pencil line around it. */
+:root[data-theme='sketchbook'] .ppk-tap__face {
+  box-shadow:
+    0 0 0 var(--ow) var(--outline),
+    0 var(--lp) 0 var(--ow) var(--outline);
+}
+
+:root[data-theme='sketchbook'] .ppk-stick__knob {
+  border-color: var(--outline);
+  box-shadow: 0 calc(var(--lp) * 0.7) 0 var(--outline);
+}
+
+/* No shine: marker ink is flat. */
+:root[data-theme='sketchbook'] :where(.pp-btn, .ppk-btn) {
+  box-shadow: 0 var(--lp) 0 var(--_edge);
+}
+
+:root[data-theme='sketchbook'] :is(.pp-btn, .ppk-btn):is(:active, .is-pressed, .is-cooling) {
+  box-shadow: 0 0 0 var(--_edge);
+}
+
+:root[data-theme='sketchbook'] .pp-btn--ghost {
+  box-shadow: none;
+}
+
+:root[data-theme='sketchbook'] .pp-timerbar__fill {
+  box-shadow: none;
+}
+
+:root[data-theme='sketchbook'] .ph-bar.is-sideways .pp-btn {
+  box-shadow: calc(var(--lp) * -1) 0 0 var(--_edge);
+}
+
+:root[data-theme='sketchbook'] :is(.ph-bar.is-sideways .pp-btn:active, .ph-bar.is-sideways .ph-ready.is-on) {
+  box-shadow: 0 0 0 var(--_edge);
+}
+
+/* On paper a white ring vanishes: the countdown's ring is drawn in pencil. */
+:root[data-theme='sketchbook'] .run-count__ring {
+  border-color: var(--outline);
 }

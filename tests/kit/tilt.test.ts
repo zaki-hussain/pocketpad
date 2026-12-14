@@ -205,6 +205,8 @@ interface Harness {
   host(payload: HostToPhone): void;
   axes: Array<[string, number, number]>;
   released: string[];
+  /** What the host holds for each part now: the last value sent, or zero after a release. */
+  now: Map<string, [number, number]>;
   sounds: string[];
   boxes: Map<string, Box>;
 }
@@ -237,6 +239,7 @@ function start(area: Box = LANDSCAPE): Harness {
     },
     axes: [],
     released: [],
+    now: new Map(),
     sounds: [],
     boxes: new Map([
       ['ppk-stick', { x: 0, y: 0, width: 400, height: 300 }],
@@ -250,8 +253,14 @@ function start(area: Box = LANDSCAPE): Harness {
     },
     sendEvent: () => true,
     inputs: {
-      set: (partId, x, y) => void out.axes.push([partId, x, y]),
-      release: (partId) => void out.released.push(partId),
+      set: (partId, x, y) => {
+        out.axes.push([partId, x, y]);
+        out.now.set(partId, [x, y]);
+      },
+      release: (partId) => {
+        out.released.push(partId);
+        out.now.set(partId, [0, 0]);
+      },
       releaseAll: () => {},
       resync: () => {},
     },
@@ -294,6 +303,7 @@ const shown = (h: Harness, selector: string): boolean => {
   const el = h.mount.querySelector<HTMLElement>(selector);
   return el !== null && !el.hidden;
 };
+const held = (h: Harness): [number, number] => h.now.get('steer') ?? [0, 0];
 const last = (h: Harness): [number, number] => {
   const entry = h.axes.at(-1);
   return entry ? [entry[1], entry[2]] : [0, 0];
@@ -637,7 +647,7 @@ describe('tilt: steering', () => {
     expect(last(h)).toEqual([0, 0]);
   });
 
-  it('sends zero when the window loses focus, then carries on from the same centre', () => {
+  it('sends zero and ignores readings while the window is out of focus, then carries on from the same centre', () => {
     secure();
     const h = start();
     h.host(['s', kart(), 1]);
@@ -645,8 +655,95 @@ describe('tilt: steering', () => {
     feed(readingFor(90, 50, 20));
     window.dispatchEvent(new Event('blur'));
     expect(h.released.at(-1)).toBe('steer');
+    // A notification shade is down: the phone keeps sending, nothing steers.
+    const sent = h.axes.length;
     feed(readingFor(90, 50, 15));
-    expect(last(h)[0]).toBeCloseTo(tiltValue(15, 0, 'x', 30).x, 3);
+    vi.advanceTimersByTime(1000);
+    expect(h.axes.length).toBe(sent);
+    expect(held(h)).toEqual([0, 0]);
+    // Focus back: the hold now, against the same centre, with no new reading needed.
+    window.dispatchEvent(new Event('focus'));
+    vi.advanceTimersByTime(16);
+    expect(held(h)[0]).toBeCloseTo(tiltValue(15, 0, 'x', 30).x, 3);
+    feed(readingFor(90, 50, 0));
+    expect(held(h)).toEqual([0, 0]);
+    // A touch on the page brings focus back too.
+    feed(readingFor(90, 50, -10));
+    window.dispatchEvent(new Event('blur'));
+    feed(readingFor(90, 50, -20));
+    expect(held(h)).toEqual([0, 0]);
+    pointer(q(h, '.ppk-tilt'), 'pointerdown', 1);
+    feed(readingFor(90, 50, -20), 3);
+    expect(held(h)[0]).toBeCloseTo(tiltValue(-20, 0, 'x', 30).x, 3);
+  });
+
+  it('starts while out of focus, centred on the hold, and steers once focus is back', () => {
+    secure();
+    const h = start();
+    h.host(['s', kart(), 1]);
+    expect(mode(h)).toBe('wait');
+    window.dispatchEvent(new Event('blur'));
+    feed(readingFor(90, 50, 6), 3);
+    vi.advanceTimersByTime(TILT_WAIT_MS * 2);
+    expect(mode(h)).toBe('tilt');
+    expect(h.axes).toEqual([]);
+    window.dispatchEvent(new Event('focus'));
+    feed(readingFor(90, 50, 6 + 15));
+    expect(held(h)[0]).toBeCloseTo(tiltValue(15, 0, 'x', 30).x, 3);
+  });
+
+  it('eases all the way to a hold the phone stops reporting, then stops sending', () => {
+    secure();
+    const h = start();
+    h.host(['s', kart(), 1]);
+    goLive(h, readingFor(90, 50, 0));
+    // A quick turn to 20 degrees, then held dead still: the browser goes quiet.
+    for (const roll of [4, 8, 12, 16, 20]) feed(readingFor(90, 50, roll), 1);
+    const target = tiltValue(20, 0, 'x', 30).x;
+    expect(held(h)[0]).toBeLessThan(target - 0.02);
+    vi.advanceTimersByTime(1000);
+    expect(held(h)[0]).toBeCloseTo(target, 3);
+    const sent = h.axes.length;
+    vi.advanceTimersByTime(2000);
+    expect(h.axes.length).toBe(sent);
+    // Quickly back to straight, then still: exactly zero.
+    for (const roll of [15, 10, 5, 0]) feed(readingFor(90, 50, roll), 1);
+    expect(held(h)[0]).toBeGreaterThan(0);
+    vi.advanceTimersByTime(1000);
+    expect(held(h)).toEqual([0, 0]);
+  });
+
+  it('takes the centre from the first readings, even when the next comes much later', () => {
+    secure();
+    const h = start();
+    h.host(['s', kart(), 1]);
+    // One reading, then a phone held still sends nothing.
+    feed(readingFor(90, 50, 3), 1);
+    expect(mode(h)).toBe('tilt');
+    vi.advanceTimersByTime(2000);
+    // The player turns: steering, not part of the centre.
+    feed(readingFor(90, 50, 3 + 15), 2);
+    vi.advanceTimersByTime(1000);
+    expect(held(h)[0]).toBeCloseTo(tiltValue(15, 0, 'x', 30).x, 3);
+  });
+
+  it('recentres on a phone held still, and shows a new maxAngle without a reading', () => {
+    secure();
+    const h = start();
+    h.host(['s', kart(), 1]);
+    goLive(h, readingFor(90, 50, 0));
+    feed(readingFor(90, 50, 10), 3);
+    vi.advanceTimersByTime(1000);
+    expect(held(h)[0]).toBeCloseTo(tiltValue(10, 0, 'x', 30).x, 3);
+    h.host(['p', 'steer', { maxAngle: 10 }, 1]);
+    vi.advanceTimersByTime(16);
+    expect(held(h)).toEqual([1, 0]);
+    q(h, '.ppk-tilt__centre').click();
+    vi.advanceTimersByTime(1000);
+    expect(held(h)).toEqual([0, 0]);
+    feed(readingFor(90, 50, 15), 3);
+    vi.advanceTimersByTime(1000);
+    expect(held(h)[0]).toBeCloseTo(tiltValue(5, 0, 'x', 10).x, 3);
   });
 
   it('keeps maxAngle within sensible bounds', () => {
@@ -719,6 +816,25 @@ describe('tilt: switching to the stick and back', () => {
     expect(last(h)).toEqual([0, 0]);
   });
 
+  it('switches back to tilt at once on a phone held still', () => {
+    secure();
+    const h = start();
+    h.host(['s', kart(), 1]);
+    goLive(h, readingFor(90, 50, 0));
+    q(h, '.ppk-tilt__switch').click();
+    feed(readingFor(90, 50, 12), 3);
+    // Held still: no more readings. Tilt goes live from the last one, which is straight.
+    vi.advanceTimersByTime(3000);
+    q(h, '.ppk-tilt__switch').click();
+    expect(mode(h)).toBe('tilt');
+    vi.advanceTimersByTime(TILT_WAIT_MS * 2);
+    expect(mode(h)).toBe('tilt');
+    expect(held(h)).toEqual([0, 0]);
+    feed(readingFor(90, 50, 12 + 15), 3);
+    vi.advanceTimersByTime(1000);
+    expect(held(h)[0]).toBeCloseTo(tiltValue(15, 0, 'x', 30).x, 3);
+  });
+
   it('keeps the chosen stick when the same screen is sent again', () => {
     secure();
     const h = start();
@@ -785,8 +901,12 @@ describe('tilt: switching to the stick and back', () => {
     q(h, '.ppk-tilt__switch').click();
     expect(mode(h)).toBe('stick');
     h.host(['p', 'steer', { allowSwitch: false }, 1]);
-    expect(mode(h)).toBe('wait');
-    goLive(h, readingFor(90, 50, 0));
+    // Readings came before: live at once from the last one.
+    expect(mode(h)).toBe('tilt');
+    expect(shown(h, '.ppk-tilt__switch')).toBe(false);
+    feed(readingFor(90, 50, 15), 3);
+    vi.advanceTimersByTime(1000);
+    expect(held(h)[0]).toBeCloseTo(tiltValue(15, 0, 'x', 30).x, 3);
   });
 
   it('still falls back to the stick with allowSwitch false when there is no tilt', () => {
