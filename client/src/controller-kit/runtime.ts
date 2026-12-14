@@ -60,8 +60,7 @@ export interface PartContext {
   readonly slot: PartSlot;
   /**
    * Sends a discrete event from this part, tagged with the screen's revision.
-   * False when it could not go out (the link is down; events are never queued),
-   * so a part need not show it as sent.
+   * False when it could not go (the phone's link is down): don't show it as sent.
    */
   emit(event: PartEvent): boolean;
   /** Reports this part's stick value, each axis from -1 to 1. Rate limiting is handled for you. */
@@ -103,7 +102,7 @@ const registry = new Map<PartType, PartFactory>();
 
 /**
  * Makes a part type available to every screen. Registering a type again
- * replaces the earlier factory (the real tilt part replaces the stand-in).
+ * replaces the earlier factory.
  */
 export function registerPart<T extends PartType>(type: T, factory: PartFactory<PartOf<T>>): void {
   registry.set(type, factory as unknown as PartFactory);
