@@ -667,7 +667,7 @@ describe('Paint Brawl game', () => {
     expect(outcome.result.placements.map((g) => g.slice().sort())).toEqual([['p1', 'p2']]);
   });
 
-  it('plays a busy round with twelve, everyone moving and firing', async () => {
+  it('plays a busy game with twelve, everyone moving and firing, to the end', async () => {
     const t = start({ players: 12 });
     const sides = sidesOf(t);
     expect(sideCounts(sides)).toEqual({ 1: 6, 2: 6 });
@@ -688,6 +688,25 @@ describe('Paint Brawl game', () => {
     expect(t.sfx).toContain('timer-end');
     expect(t.sfx.filter((s) => s === 'tick').length).toBeGreaterThanOrEqual(10);
     expect(t.music).toContain('tense');
+
+    // And on to the end: the sides are the placements, or everyone shares first.
+    await t.runUntil(() => {
+      frame += 1;
+      for (let i = 1; i <= 12; i++) {
+        const ahead = sides[`p${i}`] === 1 ? 1 : -1;
+        if (frame % 10 === i % 10) t.link.axis(`p${i}`, 'move', ahead * 0.8, Math.sin(frame / 40 + i * 1.3) * 0.6);
+        if (frame % 23 === i) t.link.event(`p${i}`, 'fire', { n: 'down' });
+      }
+      return t.session.state === 'ended';
+    }, (ROUND_MS + BREAK_MS) * 3);
+    await settle();
+    const outcome = t.ended[0]!;
+    if (outcome.type !== 'finished') throw new Error('not finished');
+    const groups = outcome.result.placements.map((g) => g.slice().sort());
+    const side = (k: Side): string[] => Object.keys(sides).filter((id) => sides[id] === k).sort();
+    if (groups.length === 1) expect(groups[0]).toHaveLength(12);
+    else expect([groups, groups.slice().reverse()]).toContainEqual([side(1), side(2)]);
+    expect(outcome.result.awards!.map((a) => a.title)).toEqual(['Most splats', 'Most floor']);
   });
 
   it('saves each round, and a refresh replays it on a fresh floor with the sides and wins kept', async () => {
