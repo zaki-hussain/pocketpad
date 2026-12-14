@@ -4,8 +4,11 @@
 
 import type { Vec2 } from '../../sdk/helpers.ts';
 
-/** The floor on the stage: centred across, below the score strip, inside the TV-safe area. */
-export const FLOOR = { x: 150, y: 200, w: 1620, h: 800 };
+/**
+ * The floor on the stage: centred across, inside the TV-safe area, and below
+ * the score strip even when twelve players wrap it onto a second row.
+ */
+export const FLOOR = { x: 150, y: 222, w: 1620, h: 780 };
 export const CENTRE: Vec2 = { x: FLOOR.x + FLOOR.w / 2, y: FLOOR.y + FLOOR.h / 2 };
 /** Players start on this circle round the crown, all the same distance away. */
 export const START_RADIUS = 300;
@@ -57,7 +60,7 @@ export const COURTS: readonly Court[] = [
   {
     id: 'garden',
     obstacles: mirrored([
-      { look: 'hedge', dx: 400, dy: 300, w: 280, h: 44 },
+      { look: 'hedge', dx: 400, dy: 290, w: 280, h: 44 },
       { look: 'hedge', dx: 660, dy: 0, w: 44, h: 260 },
     ]),
   },
