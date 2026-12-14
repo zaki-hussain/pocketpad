@@ -329,7 +329,13 @@ export default defineGame<Saved>({
     let endLine: { show: string } | null = null;
     const endTitle = (): string => endLine?.show ?? SIDE_NAME[state.winner ?? 'town'];
 
+    /** From "close your eyes" until dawn every phone is quiet: no taps, no sounds, no buzz, the same for all. */
+    const NIGHT_PHASES: readonly Phase[] = ['nightfall', 'mafia', 'doctor', 'detective'];
     const screenFor = (id: PlayerId): ControllerScreen => {
+      const screen = screenOf(id);
+      return NIGHT_PHASES.includes(state.phase) ? { ...screen, quiet: true } : screen;
+    };
+    const screenOf = (id: PlayerId): ControllerScreen => {
       const role = roleOf(id);
       if (view === 'wait' || role === undefined) return waitScreen();
       if (view === 'end') return endScreen(role, sideOf(role) === state.winner, endTitle());
@@ -631,6 +637,8 @@ export default defineGame<Saved>({
       await wait(PACING.revealMs);
       const { out } = tally(reveal, livingSet());
       tonight().day = { votes: { ...reveal }, out };
+      // The faces clear for the verdict, so its words have the middle to themselves.
+      reveal = null;
       try {
         if (out) {
           const name = ctx.player(out)?.name ?? '';
@@ -831,7 +839,7 @@ export default defineGame<Saved>({
     // --- Start ---
 
     // Until GO (and after a refresh, until the game picks up), phones wait.
-    for (const p of ctx.players) ctx.controller.set(p, waitScreen());
+    for (const p of ctx.players) ctx.controller.set(p, screenFor(p.id));
 
     return {
       start() {
@@ -890,7 +898,7 @@ export default defineGame<Saved>({
             expression = 'hit';
           } else if (unmasked && state.winner) {
             expression = sideOf(role) === state.winner ? 'cheer' : 'hit';
-          } else if (sceneK > 0.5 || !player.connected) {
+          } else if ((sceneK > 0.5 && view !== 'end') || !player.connected) {
             expression = 'asleep';
           }
           ctx.drawAvatar(g, player, x, seat.y, size, { expression, alpha, shadow: t['world-shadow'] });

@@ -70,7 +70,7 @@ class Table {
   /** Spoken lines, with the game time and phase. */
   readonly said: { text: string; at: number; phase: Phase | undefined }[] = [];
   /** For each phone, each screen it was sent with the step it came in. */
-  readonly screens = new Map<PlayerId, { step: number; screen: ControllerScreen | null }[]>();
+  readonly screens = new Map<PlayerId, { step: number; screen: ControllerScreen | null; phase: Phase | undefined }[]>();
   readonly buzzes: { to: PlayerId; pattern: string; phase: Phase | undefined }[] = [];
   /** Every message to each phone before it was out and before the end, for the secrecy checks. */
   readonly secretSafe = new Map<PlayerId, HostToPhone[]>();
@@ -193,7 +193,7 @@ class Table {
         if (d[0] === 'b') this.buzzes.push({ to: id, pattern: d[1], phase });
         if (d[0] === 's') {
           const list = this.screens.get(id) ?? [];
-          list.push({ step: this.step, screen: d[1] });
+          list.push({ step: this.step, screen: d[1], phase });
           this.screens.set(id, list);
           if (kindOf(d[1]) === 'ghost') this.ghosted.add(id);
         }
@@ -430,6 +430,35 @@ describe('Mafia: the night', () => {
     expect(table.buzzes.length).toBeGreaterThan(0);
     expect(table.buzzes.filter((b) => b.phase && NIGHT.includes(b.phase))).toEqual([]);
   });
+
+  it('makes every phone quiet from nightfall until dawn, and only then', async () => {
+    for (const players of [7, 12]) {
+      const table = open({ players, seed: players }, { ...brisk, everyone: true });
+      // A phone that drops and comes back at night gets a quiet screen too.
+      await table.toPhase('mafia');
+      table.t.link.disconnect('p2');
+      table.tick();
+      table.t.link.reconnect('p2');
+      table.tick();
+      await table.toEnd();
+      let night = 0;
+      let day = 0;
+      for (const [id, list] of table.screens) {
+        for (const { screen, phase } of list) {
+          if (!screen || !phase) continue;
+          if (NIGHT.includes(phase)) {
+            night++;
+            expect(screen.quiet, `${id}'s ${kindOf(screen)} screen at ${phase}`).toBe(true);
+          } else {
+            day++;
+            expect(screen.quiet, `${id}'s ${kindOf(screen)} screen at ${phase}`).toBeUndefined();
+          }
+        }
+      }
+      expect(night).toBeGreaterThan(players * 4);
+      expect(day).toBeGreaterThan(players * 3);
+    }
+  }, 60_000);
 
   it('shows the Mafia each other’s picks on their own phones, and nobody else', async () => {
     const table = open({ players: 10, seed: 5 }, {});
