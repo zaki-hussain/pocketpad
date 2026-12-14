@@ -8,35 +8,42 @@
 // never comes is a draw. The winning side shares first place.
 //
 // The rules live in world.ts and teams.ts; this file deals with the platform:
-// phones, the clock, kick-offs, checkpoints and drawing. Every kick-off is a
-// checkpoint, so a host refresh replays from the last kick-off with the score
-// and the clock as they were then.
+// phones, the clock, kick-offs, checkpoints and drawing. Picking sides saves the
+// picks and its clock; play saves at every goal, every kick-off and every 10 s,
+// so a host refresh kicks off again with the score and the clock as they were;
+// the final whistle saves the result.
 
-import type { ChoiceListPart, ControllerScreen, FormScreen, MessageScreen } from '../../../../shared/controller.ts';
+import type { ChoiceListPart, ControllerScreen, FormScreen, MessageScreen, StatusPanelPart } from '../../../../shared/controller.ts';
 import { colorIndex } from '../../../../shared/palette.ts';
 import type { PlayerId } from '../../../../shared/protocol.ts';
 import type { Award } from '../../../../shared/scoring.ts';
 import { defineGame } from '../../sdk/game.ts';
 import { clamp, ease } from '../../sdk/helpers.ts';
 import type { Player } from '../../sdk/types.ts';
-import { drawBall, drawBallShadow, drawBurst, drawDash, drawGoal, drawGoalBurst, drawPitch, drawRing, drawScoreboard } from './art.ts';
+import { drawBall, drawBallShadow, drawBurst, drawCallout, drawDash, drawGoal, drawGoalBurst, drawPitch, drawRing, drawScoreboard } from './art.ts';
 import { manifest } from './manifest.ts';
 import { evenSides, fromHalfway, lineUp, sideCounts } from './teams.ts';
 import type { Sides } from './teams.ts';
-import { CHARGE_MS, DASH_COOLDOWN_MS, DASH_MS, SIDES, World, otherSide } from './world.ts';
+import { CHARGE_MS, DASH_COOLDOWN_MS, DASH_MS, PITCH, SIDES, World, otherSide } from './world.ts';
 import type { Kicker, Side, WorldEvents } from './world.ts';
 
 export interface Saved {
-  /** `teams`: sides were being picked. `play`: from the last kick-off. */
-  phase: 'teams' | 'play';
+  /** `teams`: sides were being picked. `play`: kick off again. `over`: the final whistle has gone. */
+  phase: 'teams' | 'play' | 'over';
   sides: Record<PlayerId, Side>;
   score: Record<Side, number>;
-  /** Clock left at that kick-off, ms. */
+  /** Match clock left, ms. */
   leftMs: number;
   /** In golden goal: the next goal wins. */
   golden: boolean;
   goals: Record<PlayerId, number>;
   saves: Record<PlayerId, number>;
+  /** While picking sides: time left to pick, and when each player last tapped and last changed side, in ms since picking began. */
+  teamsLeftMs?: number;
+  picked?: Record<PlayerId, number>;
+  switched?: Record<PlayerId, number>;
+  /** Once over: the winning side, or null for a draw. */
+  winner?: Side | null;
 }
 
 // ---------------------------------------------------------------------------
@@ -59,9 +66,14 @@ export const END_MS = 2600;
 const TENSE_MS = 20_000;
 /** While play runs, the clock is saved this often, so a refresh in a long goalless spell loses little. */
 export const SAVE_EVERY_MS = 10_000;
+/** While sides are picked, the picking clock is saved this often. */
+const TEAMS_SAVE_MS = 2000;
+/** How long a message under the scoreboard stays. */
+const CALLOUT_MS = 1700;
 const AVATAR_SIZE = 84;
 /** The avatar stands this far above the middle of its ring. */
 const LIFT = 24;
+const TAG_SCALE = 0.76;
 
 const SIDE_NAME: Record<Side, string> = { left: 'Left', right: 'Right' };
 
@@ -70,8 +82,10 @@ interface Seat {
   kicker: Kicker;
   goals: number;
   saves: number;
-  /** When they last picked a side, -1 for never. */
-  pickedAt: number;
+  /** When they last tapped a side on the phone; null for never. */
+  pickedAt: number | null;
+  /** While sides are picked: when they swapped off the side they were dealt, null while on it. */
+  switchedAt: number | null;
   /** Their place for the next kick-off, and where they walk from. */
   homeX: number;
   homeY: number;
@@ -93,12 +107,14 @@ export default defineGame<Saved>({
     let leftMs = resume?.leftMs ?? matchMs;
     /** When the clock runs out, on the game clock; null until the first kick-off is played. */
     let endsAt: number | null = null;
-    let stage: Stage = resume?.phase === 'play' ? 'kickoff' : 'teams';
+    let stage: Stage = resume?.phase === 'teams' || !resume ? 'teams' : 'kickoff';
     let stageAt = 0;
     let dead = false;
     let tense = false;
     let lastGoal: { into: Side; at: number; scorer: Seat | null } | null = null;
-    let winner: Side | null = null;
+    /** When golden goal began, for the scoreboard's pop. */
+    let goldenAt = -1e9;
+    let winner: Side | null = resume?.winner ?? null;
     let savedAt = 0;
     const cancels: (() => void)[] = [];
 
@@ -135,7 +151,7 @@ export default defineGame<Saved>({
         const seat = seats.get(k.id);
         if (!seat || stage !== 'play') return;
         seat.saves += 1;
-        ctx.hud.banner(`${seat.player.name} saves`, { player: seat.player, tone: 'good', ms: 1400 });
+        say(`${seat.player.name} saves`, { player: seat.player, tone: 'good', ms: 1400 });
         ctx.audio.sfx('pickup', note(seat));
         ctx.controller.buzz(seat.player, 'win');
       },
@@ -148,7 +164,8 @@ export default defineGame<Saved>({
     // --- Sides ---
 
     // Fresh: dealt in a shuffled order, so the sides differ every game. Back
-    // from a refresh: as saved, with anyone who has left since gone.
+    // from a refresh: as saved, with anyone who has left since gone, and evened
+    // out again unless sides were still being picked.
     const ids = ctx.players.map((p) => p.id);
     const dealt: Sides = {};
     if (resume) {
@@ -161,7 +178,7 @@ export default defineGame<Saved>({
         const counts = sideCounts(dealt);
         dealt[id] = counts.left <= counts.right ? 'left' : 'right';
       }
-      evenSides(dealt);
+      if (resume.phase !== 'teams') evenSides(dealt);
     } else {
       ctx.random.shuffle(ids).forEach((id, i) => {
         dealt[id] = i % 2 === 0 ? 'left' : 'right';
@@ -174,7 +191,8 @@ export default defineGame<Saved>({
         kicker,
         goals: resume?.goals[player.id] ?? 0,
         saves: resume?.saves[player.id] ?? 0,
-        pickedAt: -1,
+        pickedAt: null,
+        switchedAt: null,
         homeX: 0,
         homeY: 0,
         fromX: 0,
@@ -210,16 +228,34 @@ export default defineGame<Saved>({
 
     // --- Phones ---
 
-    const scoreText = (): string => `${score.left} – ${score.right}`;
+    /** The score as one player sees it: their side's goals first. */
+    const scoreText = (seat: Seat): string => `${score[seat.kicker.side]} – ${score[otherSide(seat.kicker.side)]}`;
+    /** The phone's strip: an arrow the way they attack, the score their side first, coloured by who leads. */
+    const statusOf = (seat: Seat): Omit<StatusPanelPart, 'type' | 'id'> => {
+      const mine = score[seat.kicker.side];
+      const theirs = score[otherSide(seat.kicker.side)];
+      return {
+        icon: seat.kicker.side === 'left' ? 'arrow-right' : 'arrow-left',
+        title: scoreText(seat),
+        text: SIDE_NAME[seat.kicker.side],
+        tone: mine > theirs ? 'good' : mine < theirs ? 'bad' : 'neutral',
+      };
+    };
+
+    /** Dash still cooling in the game, as the phone's lock on the server clock. */
+    const dashCooling = (seat: Seat): { cooldownUntil?: number } => {
+      const left = seat.kicker.dashReadyAt - now();
+      return left > 0 ? { cooldownUntil: ctx.time.timerBar('dash', DASH_COOLDOWN_MS, left).endsAt } : {};
+    };
 
     const playScreen = (seat: Seat): ControllerScreen => ({
       template: 'gamepad',
       left: { type: 'joystick', id: 'move' },
       right: [
         { type: 'button', id: 'kick', label: 'Kick', icon: 'kick', chargeMs: CHARGE_MS },
-        { type: 'button', id: 'dash', label: 'Dash', icon: 'dash', variant: 'secondary', cooldownMs: DASH_COOLDOWN_MS },
+        { type: 'button', id: 'dash', label: 'Dash', icon: 'dash', variant: 'secondary', cooldownMs: DASH_COOLDOWN_MS, ...dashCooling(seat) },
       ],
-      status: { type: 'status', id: 'state', title: scoreText(), text: SIDE_NAME[seat.kicker.side] },
+      status: { type: 'status', id: 'state', ...statusOf(seat) },
     });
 
     /** Everyone else's side, as the avatars shown on each option. */
@@ -248,24 +284,57 @@ export default defineGame<Saved>({
       const side = seat.kicker.side;
       const status =
         winner === null
-          ? { type: 'status' as const, id: 'state', title: 'Draw', text: scoreText() }
+          ? { type: 'status' as const, id: 'state', title: 'Draw', text: scoreText(seat) }
           : winner === side
-            ? { type: 'status' as const, id: 'state', icon: 'trophy' as const, title: 'Win', text: scoreText(), tone: 'good' as const }
-            : { type: 'status' as const, id: 'state', title: 'Beaten', text: scoreText(), tone: 'bad' as const };
+            ? { type: 'status' as const, id: 'state', icon: 'trophy' as const, title: 'Win', text: scoreText(seat), tone: 'good' as const }
+            : { type: 'status' as const, id: 'state', title: 'Beaten', text: scoreText(seat), tone: 'bad' as const };
       return { template: 'message', status };
     };
 
     const patchScore = (): void => {
-      for (const seat of seats.values()) ctx.controller.patch(seat.player, 'state', { title: scoreText(), text: SIDE_NAME[seat.kicker.side] });
+      for (const seat of seats.values()) ctx.controller.patch(seat.player, 'state', statusOf(seat));
     };
 
     // Phones are ready to try out before GO.
     for (const seat of seats.values()) ctx.controller.set(seat.player, playScreen(seat));
 
+    // --- Messages under the scoreboard ---
+    // A short pill between the scoreboard and the pitch, one at a time, so the
+    // play area stays clear (the HUD's banners would sit over the top of the pitch).
+
+    interface Callout {
+      text: string;
+      player: Player | null;
+      tone: 'good' | 'bad' | 'warn' | 'neutral';
+      ms: number;
+      /** When it went up, once it is showing. */
+      from: number;
+    }
+    const callouts: Callout[] = [];
+    const say = (text: string, options: { player?: Player | null; tone?: Callout['tone']; ms?: number } = {}): void => {
+      // Anything still waiting is old news by now.
+      callouts.splice(1);
+      callouts.push({ text, player: options.player ?? null, tone: options.tone ?? 'neutral', ms: options.ms ?? CALLOUT_MS, from: -1 });
+    };
+    /** The message showing now, if any, with how far through it is. */
+    const callout = (t: number): Callout | null => {
+      while (callouts.length > 0) {
+        const head = callouts[0]!;
+        if (head.from < 0) head.from = t;
+        // A newer one waiting cuts the current one short, after a moment to read it.
+        const until = callouts.length > 1 ? Math.min(head.from + head.ms, head.from + 900) : head.from + head.ms;
+        if (t < until) return head;
+        callouts.shift();
+      }
+      return null;
+    };
+
+    // --- Checkpoints ---
+
     const save = (phase: Saved['phase']): void => {
       const list = sorted();
       savedAt = now();
-      ctx.checkpoint({
+      const state: Saved = {
         phase,
         sides: sidesNow(),
         score: { ...score },
@@ -273,7 +342,14 @@ export default defineGame<Saved>({
         golden,
         goals: Object.fromEntries(list.map((s) => [s.player.id, s.goals])),
         saves: Object.fromEntries(list.map((s) => [s.player.id, s.saves])),
-      });
+      };
+      if (phase === 'teams') {
+        state.teamsLeftMs = Math.max(0, Math.round(teamsEndsAt - now()));
+        state.picked = Object.fromEntries(list.flatMap((s) => (s.pickedAt === null ? [] : [[s.player.id, Math.round(s.pickedAt - stageAt)]])));
+        state.switched = Object.fromEntries(list.flatMap((s) => (s.switchedAt === null ? [] : [[s.player.id, Math.round(s.switchedAt - stageAt)]])));
+      }
+      if (phase === 'over') state.winner = winner;
+      ctx.checkpoint(state);
     };
 
     const later = (ms: number, fn: () => void): void => {
@@ -286,18 +362,34 @@ export default defineGame<Saved>({
     };
 
     // --- Picking sides ---
+    // Each phone shows the side its player is on, ticked, and the faces on each
+    // side. The ticked side is their pick, tapped or dealt: a tap on the other
+    // side swaps, a tap on their own says they are ready. When everyone has
+    // tapped, or the time is up, the sides are evened out: those who swapped go
+    // back first, the latest swap first; only then anyone else, from the last seat.
 
     let teamsEndsAt = 0;
     let earlyEnd = false;
 
     const beginTeams = (): void => {
       stage = 'teams';
-      stageAt = now();
-      teamsEndsAt = stageAt + TEAMS_MS;
+      // Back from a refresh: the picks and the time left, as saved.
+      const left = resume?.phase === 'teams' ? Math.max(TEAMS_EARLY_MS, Math.min(TEAMS_MS, resume.teamsLeftMs ?? TEAMS_MS)) : TEAMS_MS;
+      stageAt = now() - (TEAMS_MS - left);
+      teamsEndsAt = now() + left;
+      if (resume?.phase === 'teams') {
+        for (const seat of seats.values()) {
+          const picked = resume.picked?.[seat.player.id];
+          const switched = resume.switched?.[seat.player.id];
+          if (picked !== undefined) seat.pickedAt = stageAt + picked;
+          if (switched !== undefined) seat.switchedAt = stageAt + switched;
+        }
+      }
       save('teams');
       ctx.hud.timer({ endsAt: teamsEndsAt, totalMs: TEAMS_MS });
-      for (const seat of seats.values()) ctx.controller.set(seat.player, teamsScreen(seat, TEAMS_MS));
-      later(TEAMS_MS, endTeams);
+      for (const seat of seats.values()) ctx.controller.set(seat.player, teamsScreen(seat, left));
+      later(left, endTeams);
+      checkAllPicked();
     };
 
     /** Tells every phone who is on which side now. */
@@ -309,13 +401,14 @@ export default defineGame<Saved>({
 
     const checkAllPicked = (): void => {
       if (stage !== 'teams' || earlyEnd || seats.size === 0) return;
-      if ([...seats.values()].every((s) => s.pickedAt >= 0)) {
+      if ([...seats.values()].every((s) => s.pickedAt !== null)) {
         earlyEnd = true;
-        later(TEAMS_EARLY_MS, endTeams);
+        const left = Math.min(TEAMS_EARLY_MS, Math.max(0, teamsEndsAt - now()));
+        later(left, endTeams);
         // The clocks on the TV and the phones jump to the early end.
-        teamsEndsAt = now() + TEAMS_EARLY_MS;
+        teamsEndsAt = now() + left;
         ctx.hud.timer({ endsAt: teamsEndsAt, totalMs: TEAMS_MS });
-        const clock = ctx.time.timerBar('clock', TEAMS_MS, TEAMS_EARLY_MS);
+        const clock = ctx.time.timerBar('clock', TEAMS_MS, left);
         for (const seat of seats.values()) ctx.controller.patch(seat.player, 'clock', { endsAt: clock.endsAt, durationMs: clock.durationMs });
       }
     };
@@ -324,6 +417,8 @@ export default defineGame<Saved>({
       if (stage !== 'teams') return;
       seat.pickedAt = now();
       if (seat.kicker.side !== side) {
+        // Off the side dealt (or back on it).
+        seat.switchedAt = seat.switchedAt === null ? now() : null;
         setSide(seat, side);
         placeHomes();
         ctx.audio.sfx('select', note(seat));
@@ -331,19 +426,24 @@ export default defineGame<Saved>({
       ctx.controller.buzz(seat.player, 'tap');
       showPicks();
       checkAllPicked();
+      save('teams');
     };
 
     /** Evens the sides out, then tells anyone moved. `moveFirst` lists who should move first. */
     const evenOut = (moveFirst: string[]): void => {
       const sides = sidesNow();
       const moved = evenSides(sides, moveFirst);
+      const names: Seat[] = [];
       for (const id of moved) {
         const seat = seats.get(id);
         if (!seat) continue;
         setSide(seat, sides[id]!);
-        ctx.hud.banner(`${seat.player.name} swaps`, { player: seat.player, ms: 1800 });
+        names.push(seat);
         ctx.controller.buzz(seat.player, 'turn');
       }
+      if (names.length === 1) say(`${names[0]!.player.name} swaps`, { player: names[0]!.player });
+      else if (names.length === 2) say(`${names[0]!.player.name} and ${names[1]!.player.name} swap`);
+      else if (names.length > 2) say(`${names.length} players swap`);
       if (moved.length > 0) {
         placeHomes();
         if (stage === 'teams') showPicks();
@@ -354,10 +454,11 @@ export default defineGame<Saved>({
     const endTeams = (): void => {
       if (stage !== 'teams') return;
       cancelAll();
-      // Who moves first: anyone who never picked, then the latest pickers.
-      const never = sorted().filter((s) => s.pickedAt < 0).reverse();
-      const pickers = sorted().filter((s) => s.pickedAt >= 0).sort((a, b) => b.pickedAt - a.pickedAt);
-      evenOut([...never, ...pickers].map((s) => s.player.id));
+      // Who moves first: those who swapped, the latest first; then the rest, from the last seat.
+      const all = sorted();
+      const swapped = all.filter((s) => s.switchedAt !== null).sort((a, b) => b.switchedAt! - a.switchedAt!);
+      const stayed = all.filter((s) => s.switchedAt === null).reverse();
+      evenOut([...swapped, ...stayed].map((s) => s.player.id));
       kickOff();
     };
 
@@ -411,12 +512,20 @@ export default defineGame<Saved>({
       stage = 'goal';
       stageAt = now();
       lastGoal = { into, at: now(), scorer };
-      if (own && scorer) ctx.hud.banner('Own goal', { player: scorer.player, tone: 'bad' });
-      else if (scorer) ctx.hud.banner(`${scorer.player.name} scores`, { player: scorer.player, tone: 'good' });
-      else ctx.hud.banner('Goal', { tone: 'good' });
+      if (own && scorer) say('Own goal', { player: scorer.player, tone: 'bad', ms: 2200 });
+      else if (scorer) say(`${scorer.player.name} scores`, { player: scorer.player, tone: 'good', ms: 2200 });
+      else say('Goal', { tone: 'good', ms: 2200 });
       ctx.audio.sfx('goal', scorer && !own ? note(scorer) : {});
       if (scorer && !own) ctx.controller.buzz(scorer.player, 'win');
       patchScore();
+      // Saved at once, so a refresh in the break keeps the goal.
+      if (golden) {
+        winner = scoring;
+        save('over');
+      } else {
+        if (endsAt !== null) leftMs = Math.max(0, endsAt - now());
+        save('play');
+      }
       later(GOAL_BREAK_MS, () => {
         if (stage !== 'goal') return;
         if (golden) finish(scoring);
@@ -438,10 +547,11 @@ export default defineGame<Saved>({
       }
       // Level: the next goal wins. Play runs straight on, or kicks off after a goal.
       golden = true;
+      goldenAt = now();
       leftMs = GOLDEN_MS;
       endsAt = now() + GOLDEN_MS;
       ctx.hud.timer({ endsAt, totalMs: GOLDEN_MS });
-      ctx.hud.banner('Golden goal', { tone: 'warn' });
+      // The scoreboard itself turns to "Golden goal", with a pop.
       ctx.audio.sfx('whoosh');
       if (!tense) {
         tense = true;
@@ -458,8 +568,9 @@ export default defineGame<Saved>({
       winner = side;
       world.live = false;
       cancelAll();
+      save('over');
       ctx.hud.timer(null);
-      ctx.hud.banner(side === null ? 'Draw' : 'Full time', side === null ? {} : { tone: 'good' });
+      say(side === null ? 'Draw' : 'Full time', { tone: side === null ? 'neutral' : 'good', ms: END_MS + 1000 });
       ctx.audio.sfx('round-end');
       for (const seat of seats.values()) {
         ctx.controller.set(seat.player, endScreen(seat));
@@ -487,20 +598,36 @@ export default defineGame<Saved>({
 
     // --- Input and players ---
 
+    // A kick's power is the charge the game saw build, never the phone's hold time:
+    // a pause, a goal break or a shove clears it, and `holdKicks` starts it again
+    // from nothing while Kick stays down.
     ctx.input.on('kick', 'down', (player) => {
       const seat = seats.get(player.id);
-      if (seat && (stage === 'play' || stage === 'kickoff')) world.press(seat.kicker, now());
+      if (seat && stage === 'play') world.press(seat.kicker, now());
     });
-    ctx.input.on('kick', 'up', (player, event) => {
+    ctx.input.on('kick', 'up', (player) => {
       const seat = seats.get(player.id);
       if (!seat) return;
-      if (stage === 'play') world.release(seat.kicker, event.ms, now());
+      if (stage === 'play') world.release(seat.kicker, now());
       else world.letGo(seat.kicker);
     });
     ctx.input.on('dash', 'down', (player) => {
       const seat = seats.get(player.id);
       if (seat && stage === 'play') world.dash(seat.kicker, now());
     });
+
+    /** Matches each charge to whether Kick is down on the phone now. */
+    const holdKicks = (t: number): void => {
+      for (const seat of seats.values()) {
+        const k = seat.kicker;
+        const held = stage === 'play' && seat.player.connected && ctx.input.held(seat.player, 'kick');
+        if (!held) {
+          if (k.chargeFrom !== null) world.letGo(k);
+        } else if (k.chargeFrom === null && t >= k.shovedUntil) {
+          world.press(k, t);
+        }
+      }
+    };
     ctx.input.on('team', 'choose', (player, event) => {
       const seat = seats.get(player.id);
       const side = event.ids[0];
@@ -530,6 +657,62 @@ export default defineGame<Saved>({
 
     // --- The frame ---
 
+    // Name tags sit over the heads, nudged apart where players bunch up, and
+    // under the feet of anyone up against the top boards (the scoreboard and the
+    // clock live above them). Each tag eases to its place, so they never jump.
+    const tagDy = new Map<PlayerId, number>();
+    let lastFrame = 0;
+    const frameDt = (t: number): number => {
+      const dt = clamp((t - lastFrame) / 1000, 0, 0.1);
+      lastFrame = t;
+      return dt;
+    };
+    const drawTags = (g: CanvasRenderingContext2D, list: Seat[], dt: number): void => {
+      const th = ctx.theme;
+      const size = 28 * TAG_SCALE;
+      const h = size * 1.5;
+      g.save();
+      g.font = `${th['weight-display']} ${size}px ${th['font-display']}`;
+      const above = LIFT + AVATAR_SIZE * 0.66;
+      const below = 44;
+      const tags = list.map((seat) => {
+        const k = seat.kicker;
+        const over = k.y - above;
+        const y = over - h / 2 < PITCH.y - 4 ? k.y + below : over;
+        return { seat, x: k.x, y, w: g.measureText(seat.player.name).width + size * 1.1 };
+      });
+      g.restore();
+      // Push overlapping tags apart, a few rounds; the higher one goes up.
+      for (let round = 0; round < 6; round++) {
+        let moved = false;
+        for (let i = 0; i < tags.length; i++) {
+          for (let j = i + 1; j < tags.length; j++) {
+            const a = tags[i]!;
+            const b = tags[j]!;
+            if (Math.abs(a.x - b.x) >= (a.w + b.w) / 2 + 4) continue;
+            const gap = h + 3 - Math.abs(a.y - b.y);
+            if (gap <= 0) continue;
+            const up = a.y < b.y || (a.y === b.y && a.seat.kicker.y <= b.seat.kicker.y) ? a : b;
+            const down = up === a ? b : a;
+            up.y -= gap / 2;
+            down.y += gap / 2;
+            moved = true;
+          }
+        }
+        if (!moved) break;
+      }
+      const ease = 1 - Math.exp(-14 * dt);
+      for (const tag of tags) {
+        const id = tag.seat.player.id;
+        const want = tag.y - tag.seat.kicker.y;
+        const had = tagDy.get(id);
+        // A tag flipping above or below the player jumps; small nudges ease.
+        const dy = had === undefined || Math.abs(want - had) > 60 ? want : had + (want - had) * ease;
+        tagDy.set(id, dy);
+        ctx.hud.nameTag(g, tag.seat.player, tag.x, tag.seat.kicker.y + dy, { scale: TAG_SCALE });
+      }
+    };
+
     const glide = (dt: number): void => {
       const k = 1 - Math.exp(-9 * dt);
       for (const seat of seats.values()) {
@@ -540,14 +723,32 @@ export default defineGame<Saved>({
 
     return {
       start() {
-        if (stage === 'kickoff') kickOff();
+        if (resume?.phase === 'over') finish(resume.winner ?? null);
+        else if (resume?.phase === 'play' && resume.leftMs <= 0) fullTime();
+        else if (stage === 'kickoff') kickOff();
         else beginTeams();
+      },
+
+      paused(paused) {
+        if (paused || dead) return;
+        holdKicks(now());
+        // A dev-wall phone can press Dash while the game is frozen: the press is
+        // lost but the button shows its cooldown. Phones not touching anything get
+        // their pad again, with Dash cooling only if it really is.
+        if (stage !== 'play' && stage !== 'kickoff' && stage !== 'goal') return;
+        for (const seat of seats.values()) {
+          const stick = ctx.input.axis(seat.player, 'move');
+          const busy = ctx.input.held(seat.player, 'kick') || ctx.input.held(seat.player, 'dash') || stick.x !== 0 || stick.y !== 0;
+          if (!busy && seat.player.connected) ctx.controller.set(seat.player, playScreen(seat));
+        }
       },
 
       update(dt) {
         const t = now();
         if (stage === 'teams') {
           glide(dt);
+          // The picks are saved as they come; the clock now and then.
+          if (t - savedAt >= TEAMS_SAVE_MS) save('teams');
           return;
         }
         if (stage === 'kickoff') {
@@ -566,6 +767,7 @@ export default defineGame<Saved>({
           const stick = ctx.input.axis(seat.player, 'move');
           world.steer(seat.kicker, stick.x, stick.y);
         }
+        holdKicks(t);
         world.step(dt, t);
         if (stage !== 'play' || endsAt === null) return;
         if (!tense && !golden && endsAt - t <= TENSE_MS) {
@@ -619,7 +821,7 @@ export default defineGame<Saved>({
                   ? 'cheer'
                   : t - seat.shovedAt < 500 || sad
                     ? 'hit'
-                    : t - seat.kickedAt < 350 || (seat.pickedAt >= 0 && stage === 'teams' && t - seat.pickedAt < 400)
+                    : t - seat.kickedAt < 350 || (seat.pickedAt !== null && stage === 'teams' && t - seat.pickedAt < 400)
                       ? 'happy'
                       : 'idle';
               const hop = celebrating ? Math.abs(Math.sin((t - stageAt) / 140 + seat.player.index)) * 16 : 0;
@@ -652,17 +854,17 @@ export default defineGame<Saved>({
           drawGoalBurst(g, th, lastGoal.into, otherSide(lastGoal.into), scorer ? scorer.player.color : null, goalAge);
         }
 
-        for (const seat of list) {
-          ctx.hud.nameTag(g, seat.player, seat.kicker.x, seat.kicker.y - LIFT - AVATAR_SIZE * 0.66, { scale: 0.7 });
-        }
+        drawTags(g, list, frameDt(t));
 
+        const said = callout(t);
         if (stage === 'teams') {
           const counts = sideCounts(sidesNow());
           drawScoreboard(g, th, counts.left, counts.right, 'teams', t, null);
         } else {
           const pop = lastGoal && stage === 'goal' ? { side: otherSide(lastGoal.into), at: lastGoal.at } : null;
-          drawScoreboard(g, th, score.left, score.right, golden ? 'golden' : 'play', t, pop);
+          drawScoreboard(g, th, score.left, score.right, golden ? 'golden' : 'play', t, pop, said ? null : t - goldenAt);
         }
+        if (said) drawCallout(g, th, said.text, said.player?.color ?? null, said.tone, t - said.from, said.ms);
       },
 
       destroy() {

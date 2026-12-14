@@ -18,6 +18,8 @@ import {
   KICK_MAX,
   KICK_MIN,
   KICK_REACH,
+  AIM_LEAN,
+  BODY_HIT_MAX,
   PITCH,
   PLAYER_R,
   PLAYER_SPEED,
@@ -25,6 +27,12 @@ import {
 } from '../../client/src/games/kickabout/world.ts';
 import type { Kicker, Side, WorldEvents } from '../../client/src/games/kickabout/world.ts';
 import { createRandom } from '../../client/src/sdk/helpers.ts';
+
+/** Kick held for `heldMs` as the world saw it, then let go now. */
+function release(t: ReturnType<typeof world>, k: Kicker, heldMs: number): boolean {
+  if (heldMs > 0) t.w.press(k, t.now - heldMs);
+  return t.w.release(k, t.now);
+}
 
 const DT = 1 / 60;
 const STEP = 1000 / 60;
@@ -155,21 +163,91 @@ describe('Kickabout players', () => {
     expect(k.x).toBeLessThan(1000 - 100);
   });
 
-  it('shove whoever a dash runs into, and push each other aside otherwise', () => {
+  it('shove whoever a dash runs into a short way, the dash spent on the hit, and push each other aside otherwise', () => {
     const t = world();
     const a = t.w.addKicker('a', 'left', 600, 500);
     const b = t.w.addKicker('b', 'right', 600 + PLAYER_R * 2 + 60, 500);
+    const b0 = b.x;
     t.w.steer(a, 1, 0);
     t.w.dash(a, t.now);
-    t.run(150);
+    t.run(100);
     expect(t.heard.shoves).toEqual([{ id: 'b', by: 'a' }]);
-    expect(b.vx).toBeGreaterThan(300);
-    t.run(1000);
+    expect(b.vx).toBeGreaterThan(200);
+    expect(a.vx).toBeLessThan(PLAYER_SPEED);
+    t.w.steer(a, 0, 0);
+    t.run(1500);
+    // Knocked aside, not carried off.
+    expect(b.x - b0).toBeGreaterThan(40);
+    expect(b.x - b0).toBeLessThan(160);
     expect(Math.hypot(a.x - b.x, a.y - b.y)).toBeGreaterThanOrEqual(PLAYER_R * 2 - 0.5);
+  });
+
+  it('a lone dash goes a short way, then brakes back to running speed', () => {
+    const t = world();
+    const k = t.w.addKicker('a', 'left', 400, 500);
+    k.faceX = 0;
+    k.faceY = 1;
+    t.w.dash(k, t.now);
+    t.run(1500);
+    expect(k.y - 500).toBeGreaterThan(150);
+    expect(k.y - 500).toBeLessThan(240);
+    // Stick held: a dash gains a little over running.
+    const u = world();
+    const j = u.w.addKicker('a', 'left', 400, 300);
+    const r = u.w.addKicker('b', 'left', 800, 300);
+    u.w.steer(j, 0, 1);
+    u.w.steer(r, 0, 1);
+    u.run(300);
+    u.w.dash(j, u.now);
+    u.run(600);
+    expect(j.y - r.y).toBeGreaterThan(60);
+    expect(j.y - r.y).toBeLessThan(140);
+  });
+
+  it('a dash or a run into a still ball sends it on slower than a tap kick', () => {
+    const t = world();
+    t.ball(800, 500);
+    const k = t.w.addKicker('a', 'left', 800 - 200, 500);
+    t.w.steer(k, 1, 0);
+    t.w.dash(k, t.now);
+    t.run(400);
+    expect(t.w.ball.vx).toBeGreaterThan(300);
+    expect(speedOf(t.w.ball)).toBeLessThanOrEqual(BODY_HIT_MAX + 1);
+    expect(BODY_HIT_MAX).toBeLessThan(KICK_MIN);
+    // A fast ball off a body keeps its pace, no more.
+    const u = world();
+    u.ball(800, 500, -1500, 0);
+    u.w.addKicker('a', 'left', 800 - 200, 500);
+    u.run(300);
+    expect(u.w.ball.vx).toBeGreaterThan(0);
+    expect(speedOf(u.w.ball)).toBeLessThanOrEqual(1500);
   });
 });
 
 describe('Kickabout kicks', () => {
+  it('take their power from the charge the world saw, not from how long the phone held', () => {
+    const t = world();
+    t.ball(800, 500);
+    const k = behind(t, 'a', 'left');
+    // Let go with no press seen (held through a pause or a goal break): a tap.
+    expect(t.w.release(k, t.now)).toBe(true);
+    expect(speedOf(t.w.ball)).toBeCloseTo(KICK_MIN, 0);
+    // A press seen, then a shove: the charge is knocked out.
+    const u = world();
+    u.ball(800, 500);
+    const j = behind(u, 'a', 'left');
+    const bully = u.w.addKicker('b', 'right', j.x, j.y - PLAYER_R * 2 - 50);
+    u.w.press(j, u.now);
+    u.run(CHARGE_MS / 2);
+    expect(u.w.charge(j, u.now)).toBeGreaterThan(0.4);
+    u.w.steer(bully, 0, 1);
+    u.w.dash(bully, u.now);
+    u.run(100);
+    expect(u.heard.shoves).toEqual([{ id: 'a', by: 'b' }]);
+    expect(j.chargeFrom).toBeNull();
+    expect(u.w.charge(j, u.now)).toBe(0);
+  });
+
   it('kick a tap softly and a full charge hard, in between in proportion', () => {
     for (const [held, power] of [
       [0, KICK_MIN],
@@ -180,44 +258,93 @@ describe('Kickabout kicks', () => {
       const t = world();
       t.ball(800, 500);
       const k = behind(t, 'a', 'left');
-      expect(t.w.release(k, held, t.now)).toBe(true);
+      expect(release(t, k, held)).toBe(true);
       expect(speedOf(t.w.ball)).toBeCloseTo(power, 0);
       expect(t.w.ball.vx).toBeGreaterThan(0);
       expect(t.heard.kicks).toEqual([{ id: 'a', charge: Math.min(1, held / CHARGE_MS) }]);
     }
   });
 
-  it('kicks between where the player faces and where the ball sits', () => {
+  it('kicks mostly where the stick points, turned from the foot-to-ball line', () => {
     const t = world();
     t.ball(800, 500);
-    // Ball straight ahead, facing up: it goes up and away, about halfway.
+    // Ball straight ahead, stick up: it goes mostly up.
     const k = t.w.addKicker('a', 'left', 800 - KICK_REACH + 4, 500);
     k.faceX = 0;
     k.faceY = -1;
-    t.w.release(k, 0, t.now);
+    release(t, k, 0);
     const angle = Math.atan2(t.w.ball.vy, t.w.ball.vx);
-    expect(angle).toBeCloseTo(-Math.PI / 4, 1);
+    expect(angle).toBeCloseTo(-(Math.PI / 2) * AIM_LEAN, 2);
+    // A ball a little off to one side goes where the stick points, near enough.
+    const v = world();
+    v.ball(800, 520);
+    const m = v.w.addKicker('a', 'left', 800 - KICK_REACH + 10, 500);
+    m.faceX = 1;
+    m.faceY = 0;
+    release(v, m, 0);
+    expect(Math.abs(Math.atan2(v.w.ball.vy, v.w.ball.vx))).toBeLessThan(0.1);
     // Ball behind, facing away: it still leaves the foot, never into the player.
     const u = world();
     u.ball(800, 500);
     const j = u.w.addKicker('a', 'left', 800 + PLAYER_R + BALL_R + 4, 500);
     j.faceX = 1;
     j.faceY = 0;
-    u.w.release(j, 0, u.now);
+    release(u, j, 0);
     expect(u.w.ball.vx).toBeLessThan(0);
+  });
+
+  it('holds a loose ball at the foot while charging, so turning to aim keeps it in reach', () => {
+    const t = world();
+    t.ball(800, 500);
+    const k = behind(t, 'a', 'left');
+    t.w.press(k, t.now);
+    // Turn round: down, then back the other way, then up.
+    for (const [x, y] of [
+      [0, 1],
+      [-1, 0],
+      [0, -1],
+    ] as const) {
+      t.w.steer(k, x, y);
+      t.run(250, () => {
+        expect(Math.hypot(t.w.ball.x - k.x, t.w.ball.y - k.y)).toBeLessThanOrEqual(KICK_REACH);
+      });
+    }
+    expect(t.w.ball.heldBy).toBe('a');
+    expect(t.w.release(k, t.now)).toBe(true);
+    // Mostly the way the stick points (up).
+    expect(t.w.ball.vy).toBeLessThan(-Math.abs(t.w.ball.vx));
+    expect(t.w.ball.heldBy).toBeNull();
+    expect(t.heard.kicks[0]!.charge).toBeCloseTo(750 / CHARGE_MS, 1);
+  });
+
+  it('lets a fast ball past a charger, and lets go of a held ball when Kick is let go without a kick', () => {
+    const t = world();
+    t.ball(800, 500, -1400, 0);
+    const k = t.w.addKicker('a', 'left', 800 - 60, 560);
+    t.w.press(k, t.now);
+    t.run(50);
+    expect(t.w.ball.heldBy).toBeNull();
+    const u = world();
+    u.ball(800, 500);
+    const j = behind(u, 'a', 'left');
+    u.w.press(j, u.now);
+    u.run(100);
+    expect(u.w.ball.heldBy).toBe('a');
+    u.w.letGo(j);
+    expect(u.w.ball.heldBy).toBeNull();
   });
 
   it('does nothing out of reach, but lands a kick let go just before the ball arrives', () => {
     const t = world();
     t.ball(800, 500);
     const k = t.w.addKicker('a', 'left', 800 - KICK_REACH - 60, 500);
-    expect(t.w.release(k, 0, t.now)).toBe(false);
+    expect(release(t, k, 0)).toBe(false);
     t.run(KICK_BUFFER_MS + 50);
     expect(t.heard.kicks).toHaveLength(0);
     // Now let go early with the ball rolling in.
     t.run(KICK_GAP_MS);
     t.ball(k.x + KICK_REACH + 40, 500, -500, 0);
-    expect(t.w.release(k, 0, t.now)).toBe(false);
+    expect(release(t, k, 0)).toBe(false);
     t.run(KICK_BUFFER_MS);
     expect(t.heard.kicks).toHaveLength(1);
     expect(t.w.ball.vx).toBeGreaterThan(0);
@@ -227,17 +354,17 @@ describe('Kickabout kicks', () => {
     const t = world();
     t.ball(800, 500);
     const k = behind(t, 'a', 'left');
-    expect(t.w.release(k, 0, t.now)).toBe(true);
+    expect(release(t, k, 0)).toBe(true);
     t.ball(800, 500);
     k.x = 800 - KICK_REACH + 4;
     t.run(KICK_GAP_MS / 2);
     t.ball(800, 500);
-    expect(t.w.release(k, 0, t.now)).toBe(false);
+    expect(release(t, k, 0)).toBe(false);
     t.run(KICK_GAP_MS);
     t.ball(800, 500);
     k.x = 800 - KICK_REACH + 4;
     k.y = 500;
-    expect(t.w.release(k, 0, t.now)).toBe(true);
+    expect(release(t, k, 0)).toBe(true);
   });
 
   it('ignores kicks and dashes between a goal and the kick-off', () => {
@@ -245,7 +372,7 @@ describe('Kickabout kicks', () => {
     t.ball(800, 500);
     const k = behind(t, 'a', 'left');
     t.w.live = false;
-    expect(t.w.release(k, 0, t.now)).toBe(false);
+    expect(release(t, k, 0)).toBe(false);
     expect(t.w.dash(k, t.now)).toBe(false);
   });
 });
@@ -305,7 +432,7 @@ describe('Kickabout ball', () => {
       for (const k of players) {
         const a = random.angle();
         t.w.steer(k, Math.cos(a), Math.sin(a));
-        if (random.chance(0.3)) t.w.release(k, random.float(0, CHARGE_MS), t.now);
+        if (random.chance(0.3)) release(t, k, random.float(0, CHARGE_MS));
         if (random.chance(0.1)) t.w.dash(k, t.now);
       }
       // Now and then a hard shot somewhere, so the posts and nets are tested too.
@@ -332,7 +459,7 @@ describe('Kickabout goals and saves', () => {
     const t = world();
     t.ball(PITCH.x + PITCH.w - 300, CENTRE.y);
     const k = behind(t, 'a', 'left');
-    t.w.release(k, CHARGE_MS, t.now);
+    release(t, k, CHARGE_MS);
     t.run(1000);
     expect(t.heard.goals).toEqual([{ into: 'right', by: 'a', own: false }]);
     expect(t.w.ball.inGoal).toBe('right');
@@ -346,7 +473,7 @@ describe('Kickabout goals and saves', () => {
     const t = world();
     t.ball(PITCH.x + 300, CENTRE.y);
     const k = behind(t, 'a', 'left', -1);
-    t.w.release(k, CHARGE_MS, t.now);
+    release(t, k, CHARGE_MS);
     t.run(1000);
     expect(t.heard.goals).toEqual([{ into: 'left', by: 'a', own: true }]);
   });
@@ -369,19 +496,44 @@ describe('Kickabout goals and saves', () => {
     const keeper = t.w.addKicker('k', 'left', PITCH.x + 120, CENTRE.y);
     t.ball(PITCH.x + 640, CENTRE.y);
     shooter.faceX = -1;
-    t.w.release(shooter, CHARGE_MS / 2, t.now);
+    // The keeper steps up to it.
+    t.w.steer(keeper, 1, 0);
+    release(t, shooter, CHARGE_MS / 2);
     t.run(600);
     expect(t.heard.saves).toEqual(['k']);
     expect(t.heard.goals).toHaveLength(0);
     expect(t.w.ball.lastId).toBe('k');
 
+    // Charging a kick as it comes counts too.
+    const c = world();
+    const s3 = c.w.addKicker('s', 'right', PITCH.x + 700, CENTRE.y);
+    const k3 = c.w.addKicker('k', 'left', PITCH.x + 120, CENTRE.y);
+    c.ball(PITCH.x + 640, CENTRE.y);
+    s3.faceX = -1;
+    c.w.press(k3, c.now);
+    release(c, s3, CHARGE_MS / 2);
+    c.run(600);
+    expect(c.heard.saves).toEqual(['k']);
+
+    // Standing still in the way is no save.
+    const v = world();
+    const s4 = v.w.addKicker('s', 'right', PITCH.x + 700, CENTRE.y);
+    v.w.addKicker('k', 'left', PITCH.x + 120, CENTRE.y);
+    v.ball(PITCH.x + 640, CENTRE.y);
+    s4.faceX = -1;
+    release(v, s4, CHARGE_MS / 2);
+    v.run(600);
+    expect(v.heard.saves).toHaveLength(0);
+    expect(v.heard.goals).toHaveLength(0);
+
     // Well wide of the post: the same block is no save.
     const u = world();
     const s2 = u.w.addKicker('s', 'right', PITCH.x + 700, PITCH.y + 120);
-    u.w.addKicker('k', 'left', PITCH.x + 300, PITCH.y + 120);
+    const k2 = u.w.addKicker('k', 'left', PITCH.x + 300, PITCH.y + 120);
     u.ball(PITCH.x + 640, PITCH.y + 120);
     s2.faceX = -1;
-    u.w.release(s2, CHARGE_MS / 2, u.now);
+    u.w.steer(k2, 1, 0);
+    release(u, s2, CHARGE_MS / 2);
     u.run(600);
     expect(u.heard.saves).toHaveLength(0);
   });

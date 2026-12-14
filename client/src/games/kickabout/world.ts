@@ -3,7 +3,7 @@
 // presses on the game clock, and hears what happened through `WorldEvents`.
 // That keeps the rules testable on their own.
 
-import { clamp } from '../../sdk/helpers.ts';
+import { angleDelta, approachAngle, clamp } from '../../sdk/helpers.ts';
 
 // ---------------------------------------------------------------------------
 // The pitch. Stage pixels.
@@ -50,6 +50,8 @@ export const POST_BOUNCE = 0.85;
 export const NET_BOUNCE = 0.2;
 /** How hard the ball springs off a running player (0 dead, 1 elastic). */
 export const BODY_BOUNCE = 0.35;
+/** Running or dashing into the ball never sends it faster than this, px/s: under a tap kick. */
+export const BODY_HIT_MAX = 760;
 
 /** Hold Kick this long for the hardest kick. */
 export const CHARGE_MS = 900;
@@ -64,19 +66,39 @@ export const KICK_BUFFER_MS = 160;
 export const KICK_GAP_MS = 220;
 /** After a kick the ball passes through the kicker this long, so it leaves cleanly. */
 const KICK_CLEAR_MS = 120;
+/** A kick goes this share of the way from the foot-to-ball line round to where the stick points... */
+export const AIM_LEAN = 0.85;
+/** ...but never more than this far off the foot-to-ball line (radians), so a ball behind the foot is not kicked through the kicker. */
+export const AIM_MAX_TURN = (80 * Math.PI) / 180;
 
-export const DASH_SPEED = 1050;
-export const DASH_MS = 170;
+/** A player charging a kick holds a loose ball at the foot: one within reach and slower than this, px/s... */
+export const HOLD_MAX_SPEED = 700;
+/** ...this far from their middle... */
+export const HOLD_DIST = PLAYER_R + BALL_R + 4;
+/** ...turning it round the foot this fast as they aim (rad/s)... */
+export const HOLD_TURN = 9;
+/** ...for at most this long into the charge, then it slips loose. */
+export const HOLD_MAX_MS = 1600;
+/** A ball knocked off someone's foot cannot be held again for this long. */
+const LOOSE_MS = 300;
+
+export const DASH_SPEED = 1000;
+export const DASH_MS = 150;
 export const DASH_COOLDOWN_MS = 2500;
-/** A dash into someone shoves them this hard, px/s. */
-export const DASH_SHOVE = 560;
-/** A shoved player has no control this long. */
-export const SHOVE_MS = 260;
+/** After a dash the player brakes back to running speed this hard, px/s². */
+export const DASH_BRAKE = 7000;
+/** A dash into someone shoves them this hard, px/s, and the dash stops there. */
+export const DASH_SHOVE = 520;
+/** A shoved player has no control this long, sliding to a stop. */
+export const SHOVE_MS = 240;
+const SHOVE_SLIDE = 7;
 
 /** A touch counts as a save when the shot was this close to the line... */
 export const SAVE_RANGE = 640;
-/** ...and moving at least this fast. */
+/** ...and moving at least this fast... */
 export const SAVE_MIN_SPEED = 420;
+/** ...and the player meant it: kicked it, held it, dashed or was moving at least this fast. */
+export const SAVE_MOVE_SPEED = 120;
 
 // ---------------------------------------------------------------------------
 // Things in the world
@@ -126,6 +148,8 @@ export interface Ball {
   clearUntil: number;
   /** The goal it went into; it stays in the net. */
   inGoal: Side | null;
+  /** Held at the foot of this charging player. */
+  heldBy: string | null;
 }
 
 /** A short-lived effect for the renderer. */
@@ -215,11 +239,13 @@ export class World {
   bursts: Burst[] = [];
   /** False between a goal and the next kick-off: kicks and dashes do nothing. */
   live = true;
+  /** Until then a ball knocked off a foot cannot be held again. */
+  private looseUntil = 0;
   private readonly events: WorldEvents;
 
   constructor(events: WorldEvents) {
     this.events = events;
-    this.ball = { x: CENTRE.x, y: CENTRE.y, vx: 0, vy: 0, rolled: 0, lastId: null, lastSide: null, clearId: null, clearUntil: 0, inGoal: null };
+    this.ball = { x: CENTRE.x, y: CENTRE.y, vx: 0, vy: 0, rolled: 0, lastId: null, lastSide: null, clearId: null, clearUntil: 0, inGoal: null, heldBy: null };
   }
 
   addKicker(id: string, side: Side, x: number, y: number): Kicker {
@@ -252,11 +278,12 @@ export class World {
   removeKicker(id: string): void {
     this.kickers.delete(id);
     if (this.ball.lastId === id) this.ball.lastId = null;
+    if (this.ball.heldBy === id) this.ball.heldBy = null;
   }
 
   /** Back to a kick-off: the ball still in the middle, everyone standing. Positions are the caller's. */
   resetBall(): void {
-    Object.assign(this.ball, { x: CENTRE.x, y: CENTRE.y, vx: 0, vy: 0, lastId: null, lastSide: null, clearId: null, clearUntil: 0, inGoal: null });
+    Object.assign(this.ball, { x: CENTRE.x, y: CENTRE.y, vx: 0, vy: 0, lastId: null, lastSide: null, clearId: null, clearUntil: 0, inGoal: null, heldBy: null });
     for (const k of this.kickers.values()) {
       k.vx = 0;
       k.vy = 0;
@@ -297,13 +324,16 @@ export class World {
   }
 
   /**
-   * Kick came up after `heldMs`: kick now if the ball is in reach, or as soon as
-   * it comes into reach in the next moment. True if the kick has landed.
+   * Kick came up: kick now if the ball is in reach, or as soon as it comes into
+   * reach in the next moment. The power is the charge this world saw build up
+   * (0 for a tap, or when it saw no press), never the phone's hold time: a
+   * pause, a goal break or a shove clears a charge. True if the kick has landed.
    */
-  release(k: Kicker, heldMs: number, now: number): boolean {
-    k.chargeFrom = null;
+  release(k: Kicker, now: number): boolean {
+    const charge = this.charge(k, now);
+    this.letGo(k);
     if (!this.live || now - k.lastKickAt < KICK_GAP_MS) return false;
-    k.armedCharge = clamp(heldMs / CHARGE_MS, 0, 1);
+    k.armedCharge = charge;
     k.armedUntil = now + KICK_BUFFER_MS;
     return this.tryKick(k, now);
   }
@@ -326,10 +356,11 @@ export class World {
     return true;
   }
 
-  /** Clears a held kick, e.g. when the phone drops while Kick is down. */
+  /** Clears a held kick, e.g. when the phone drops while Kick is down. A ball held at the foot rolls loose. */
   letGo(k: Kicker): void {
     k.chargeFrom = null;
     k.armedUntil = 0;
+    if (this.ball.heldBy === k.id) this.ball.heldBy = null;
   }
 
   inReach(k: Kicker): boolean {
@@ -343,23 +374,11 @@ export class World {
     const dy = b.y - k.y;
     const d = Math.hypot(dx, dy);
     if (d > KICK_REACH) return false;
-    // Between where the player faces and where the ball sits: running at the
-    // ball sends it on, and a ball off to one side still goes away from the foot.
-    const tx = d > 1e-6 ? dx / d : k.faceX;
-    const ty = d > 1e-6 ? dy / d : k.faceY;
-    let ax = tx + k.faceX;
-    let ay = ty + k.faceY;
-    let len = Math.hypot(ax, ay);
-    if (len < 0.4) {
-      ax = tx;
-      ay = ty;
-      len = 1;
-    }
-    ax /= len;
-    ay /= len;
+    const [ax, ay] = this.aim(k);
     const charge = k.armedCharge;
     const power = KICK_MIN + (KICK_MAX - KICK_MIN) * charge;
-    this.touch(k);
+    this.touch(k, true);
+    b.heldBy = null;
     b.vx = ax * power + k.vx * 0.2;
     b.vy = ay * power + k.vy * 0.2;
     this.capBall();
@@ -370,6 +389,22 @@ export class World {
     this.bursts.push({ kind: 'kick', x: b.x, y: b.y, at: now, power: charge });
     this.events.kick(k, charge);
     return true;
+  }
+
+  /**
+   * Where a kick from `k` would send the ball now, as a unit vector: mostly where
+   * the stick points (the way the player faces), turned from the foot-to-ball
+   * line by at most AIM_MAX_TURN.
+   */
+  aim(k: Kicker): [number, number] {
+    const b = this.ball;
+    const dx = b.x - k.x;
+    const dy = b.y - k.y;
+    const d = Math.hypot(dx, dy);
+    const foot = d > 1e-6 ? Math.atan2(dy, dx) : Math.atan2(k.faceY, k.faceX);
+    const turn = clamp(angleDelta(foot, Math.atan2(k.faceY, k.faceX)) * AIM_LEAN, -AIM_MAX_TURN, AIM_MAX_TURN);
+    const a = foot + turn;
+    return [Math.cos(a), Math.sin(a)];
   }
 
   // --- Rules --------------------------------------------------------------
@@ -393,10 +428,15 @@ export class World {
     return speed / BALL_DRAG >= Math.max(0, toLine) * (speed / Math.abs(b.vx));
   }
 
-  /** A player touched the ball: a save if it was an opponent's shot going in. */
-  private touch(k: Kicker): void {
+  /**
+   * A player touched the ball: a save if it was an opponent's shot going in and
+   * the player meant it (`intent`: a kick or a hold), or was on the move. Standing
+   * in the way is not a save.
+   */
+  private touch(k: Kicker, intent: boolean): void {
     const b = this.ball;
-    if (b.lastSide !== null && b.lastSide !== k.side && this.goingIn(k.side)) this.events.save(k);
+    const meant = intent || Math.hypot(k.vx, k.vy) >= SAVE_MOVE_SPEED;
+    if (meant && b.lastSide !== null && b.lastSide !== k.side && this.goingIn(k.side)) this.events.save(k);
     b.lastId = k.id;
     b.lastSide = k.side;
   }
@@ -427,7 +467,8 @@ export class World {
         const dvx = tx - k.vx;
         const dvy = ty - k.vy;
         const dv = Math.hypot(dvx, dvy);
-        const most = PLAYER_ACCEL * dt;
+        // Faster than running (just after a dash): brake hard.
+        const most = (Math.hypot(k.vx, k.vy) > PLAYER_SPEED + 1 ? DASH_BRAKE : PLAYER_ACCEL) * dt;
         if (dv <= most) {
           k.vx = tx;
           k.vy = ty;
@@ -437,7 +478,7 @@ export class World {
         }
       } else {
         // Sliding after a shove.
-        const keep = Math.exp(-6 * dt);
+        const keep = Math.exp(-SHOVE_SLIDE * dt);
         k.vx *= keep;
         k.vy *= keep;
       }
@@ -483,7 +524,12 @@ export class World {
             hit.vx = nx * sign * DASH_SHOVE;
             hit.vy = ny * sign * DASH_SHOVE;
             hit.shovedUntil = now + SHOVE_MS;
-            hit.chargeFrom = null;
+            // The shove knocks a charge out, and a ball held at the foot comes loose.
+            this.letGo(hit);
+            // The dash spends itself on the hit, so the dasher does not carry them off.
+            by.dashUntil = now;
+            by.vx *= 0.3;
+            by.vy *= 0.3;
             this.bursts.push({ kind: 'shove', x: (a.x + c.x) / 2, y: (a.y + c.y) / 2, at: now, power: 1 });
             this.events.shove(hit, by);
           }
@@ -519,10 +565,25 @@ export class World {
     b.y += b.vy * dt;
     b.rolled += Math.hypot(b.vx, b.vy) * dt;
 
+    const holder = this.holder(now, list);
+    b.heldBy = holder?.id ?? null;
+    if (holder) {
+      // At the foot, turning round it as the player aims, drawn in close.
+      const from = Math.atan2(b.y - holder.y, b.x - holder.x);
+      const a = approachAngle(from, Math.atan2(holder.faceY, holder.faceX), HOLD_TURN * dt);
+      const d = Math.hypot(b.x - holder.x, b.y - holder.y);
+      const r = d + (HOLD_DIST - d) * (1 - Math.exp(-20 * dt));
+      b.x = holder.x + Math.cos(a) * r;
+      b.y = holder.y + Math.sin(a) * r;
+      b.vx = holder.vx;
+      b.vy = holder.vy;
+      if (b.lastId !== holder.id) this.touch(holder, true);
+    }
+
     // Players push the ball along, and it springs off them.
     for (const k of list) {
       if (b.clearId === k.id && now < b.clearUntil) continue;
-      if (b.inGoal) continue;
+      if (b.inGoal || k === holder) continue;
       const dx = b.x - k.x;
       const dy = b.y - k.y;
       const d = Math.hypot(dx, dy);
@@ -530,15 +591,28 @@ export class World {
       if (d >= min) continue;
       const nx = d > 1e-6 ? dx / d : k.faceX;
       const ny = d > 1e-6 ? dy / d : k.faceY;
-      this.touch(k);
+      this.touch(k, now < k.dashUntil || k.chargeFrom !== null);
       b.x = k.x + nx * min;
       b.y = k.y + ny * min;
       const rvx = b.vx - k.vx;
       const rvy = b.vy - k.vy;
       const vn = rvx * nx + rvy * ny;
       if (vn < 0) {
+        const before = Math.hypot(b.vx, b.vy);
         b.vx -= (1 + BODY_BOUNCE) * vn * nx;
         b.vy -= (1 + BODY_BOUNCE) * vn * ny;
+        // A body sends the ball on, but never harder than a tap kick; a fast ball keeps its pace.
+        const after = Math.hypot(b.vx, b.vy);
+        const most = Math.max(before, BODY_HIT_MAX);
+        if (after > most) {
+          b.vx *= most / after;
+          b.vy *= most / after;
+        }
+      }
+      // Knocked off someone's foot: loose for a moment, so a tackle can win it.
+      if (b.heldBy !== null && b.heldBy !== k.id) {
+        b.heldBy = null;
+        this.looseUntil = now + LOOSE_MS;
       }
     }
     this.capBall();
@@ -568,6 +642,29 @@ export class World {
         this.events.goal(into, by, by !== null && by.side === into);
       }
     }
+  }
+
+  /** Who holds the ball at their foot this step: the nearest player charging a kick with a loose, slow ball in reach. */
+  private holder(now: number, list: Kicker[]): Kicker | null {
+    const b = this.ball;
+    if (!this.live || b.inGoal || now < this.looseUntil) return null;
+    let best: Kicker | null = null;
+    let bestD = Infinity;
+    for (const k of list) {
+      if (k.chargeFrom === null || now - k.chargeFrom > HOLD_MAX_MS) continue;
+      if (now < k.dashUntil || now < k.shovedUntil) continue;
+      if (b.clearId === k.id && now < b.clearUntil) continue;
+      const d = Math.hypot(b.x - k.x, b.y - k.y);
+      if (d > KICK_REACH) continue;
+      // Already at this foot, or slow enough to trap.
+      const rel = Math.hypot(b.vx - k.vx, b.vy - k.vy);
+      if (b.heldBy !== k.id && rel > HOLD_MAX_SPEED) continue;
+      if (d < bestD) {
+        best = k;
+        bestD = d;
+      }
+    }
+    return best;
   }
 
   private confineBall(now: number): void {

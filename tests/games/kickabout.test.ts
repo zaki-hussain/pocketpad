@@ -6,12 +6,36 @@ import { CHARGE_MS, DASH_COOLDOWN_MS, PITCH } from '../../client/src/games/kicka
 import type { ChoiceListPart, FormScreen, GamepadScreen, MessageScreen, StatusPanelPart } from '../../shared/controller.ts';
 import { playGame, settle } from './harness.ts';
 
-type Game = ReturnType<typeof playGame<Saved>>;
+type Game = ReturnType<typeof playGame<Saved>> & {
+  /** Every piece of text drawn on the TV so far (messages under the scoreboard, the scoreboard). */
+  captions: Set<string>;
+  /** The charge rings drawn in the last frame: where, and how full (0..1). */
+  rings: { x: number; charge: number }[];
+};
 
 function start(o: Parameters<typeof playGame<Saved>>[1] = {}): Game {
-  const t = playGame(game, o);
+  const t = playGame(game, o) as Game;
+  t.captions = new Set();
+  t.rings = [];
+  const g = t.stage.g as unknown as Record<string, unknown>;
+  g.fillText = (text: string) => void t.captions.add(text);
+  // A charge ring is the only part-ellipse drawn: from the top, round by the charge.
+  g.ellipse = (x: number, _y: number, _rx: number, _ry: number, _r: number, from: number, to: number) => {
+    if (from !== 0) t.rings.push({ x, charge: (to - from) / (Math.PI * 2) });
+  };
+  const before = t.stage.onBegin;
+  t.stage.onBegin = () => {
+    before?.();
+    t.rings = [];
+  };
   t.go();
   return t;
+}
+
+/** How full p's charge ring is now (0 for none). */
+function ringOf(t: Game, id: string): number {
+  const at = t.avatarOf(id)!;
+  return t.rings.find((r) => Math.abs(r.x - at.x) < 0.5)?.charge ?? 0;
 }
 
 /** A game picked up at a kick-off with these sides (p1, p2, … in order) and score. */
@@ -45,11 +69,11 @@ const choose = (t: Game, id: string, side: 'left' | 'right'): void => t.link.eve
 
 /** p1 on the left runs straight at the ball and on into the right goal, while p2 steps out of the way. */
 async function p1Scores(t: Game): Promise<void> {
-  const before = t.hud.banners.length;
+  t.captions.clear();
   await t.runUntil(() => {
     t.link.axis('p1', 'move', 1, 0);
     t.link.axis('p2', 'move', 0, -1);
-    return t.hud.banners.slice(before).some((b) => /scores$/.test(b));
+    return [...t.captions].some((b) => /scores$/.test(b));
   }, 15_000);
   t.link.axis('p1', 'move', 0, 0);
   t.link.axis('p2', 'move', 0, 0);
@@ -98,7 +122,7 @@ describe('Kickabout', () => {
     expect(t.sfx).toContain('select');
   });
 
-  it('kicks off early once everyone has picked, evening the sides out with the latest pick moving', () => {
+  it('kicks off early once everyone has picked, evening the sides out by moving a swapper back', () => {
     const t = fromTeams(['left', 'right', 'left', 'right']);
     choose(t, 'p1', 'right');
     t.run(100);
@@ -109,9 +133,11 @@ describe('Kickabout', () => {
     choose(t, 'p4', 'right');
     t.run(TEAMS_EARLY_MS + 50);
     expect(t.screen('p1')!.template).toBe('gamepad');
-    expect(['p1', 'p2', 'p3', 'p4'].map((id) => sideOf(t, id))).toEqual(['Right', 'Right', 'Left', 'Left']);
-    expect(t.hud.banners).toContain('P4 swaps');
-    expect(t.saved()).toMatchObject({ phase: 'play', sides: { p1: 'right', p2: 'right', p3: 'left', p4: 'left' } });
+    // 1 v 3: p1 swapped, so p1 goes back; the others kept the side they were dealt.
+    expect(['p1', 'p2', 'p3', 'p4'].map((id) => sideOf(t, id))).toEqual(['Left', 'Right', 'Left', 'Right']);
+    expect(t.captions).toContain('P1 swaps');
+    expect(t.saved()).toMatchObject({ phase: 'play', sides: { p1: 'left', p2: 'right', p3: 'left', p4: 'right' } });
+    expect(t.hud.banners).toEqual([]);
   });
 
   it('runs the clocks on the TV and the phones down to the early kick-off once everyone has picked', () => {
@@ -129,16 +155,55 @@ describe('Kickabout', () => {
     expect(fullBar - bar.endsAt).toBeGreaterThan(TEAMS_MS - 1050 - TEAMS_EARLY_MS - 100);
   });
 
-  it('kicks off when time to pick runs out, moving those who never picked first', () => {
+  it('kicks off when time to pick runs out, moving the latest swapper back first', () => {
     const t = fromTeams(['left', 'right', 'left', 'right', 'left']);
     choose(t, 'p1', 'right');
+    t.run(300);
     choose(t, 'p3', 'right');
-    t.run(TEAMS_MS - 500);
+    t.run(TEAMS_MS - 800);
     expect(t.screen('p1')!.template).toBe('form');
     t.run(600);
-    // 1 v 4: two move back, the never-pickers from the last seat up.
-    expect(['p1', 'p2', 'p3', 'p4', 'p5'].map((id) => sideOf(t, id))).toEqual(['Right', 'Right', 'Right', 'Left', 'Left']);
-    expect(t.hud.banners).toEqual(['P4 swaps']);
+    // 1 v 4: one goes back, the latest swapper; the untapped keep the side they were shown.
+    expect(['p1', 'p2', 'p3', 'p4', 'p5'].map((id) => sideOf(t, id))).toEqual(['Right', 'Right', 'Left', 'Right', 'Left']);
+    expect([...t.captions].filter((c) => /swaps?$/.test(c))).toEqual(['P3 swaps']);
+  });
+
+  it('counts a swap back to the side dealt as no swap', () => {
+    const t = fromTeams(['left', 'right', 'left', 'right']);
+    choose(t, 'p1', 'right');
+    t.run(100);
+    choose(t, 'p1', 'left');
+    t.run(100);
+    choose(t, 'p4', 'left');
+    t.run(TEAMS_MS);
+    // 3 v 1: p4 is the only one off their dealt side.
+    expect(['p1', 'p2', 'p3', 'p4'].map((id) => sideOf(t, id))).toEqual(['Left', 'Right', 'Left', 'Right']);
+  });
+
+  it('comes back from a refresh while picking sides with the picks and the time left', () => {
+    const t = fromTeams(['left', 'right', 'left', 'right']);
+    choose(t, 'p1', 'right');
+    t.run(200);
+    choose(t, 'p2', 'right');
+    t.run(3000);
+    const saved = t.saved()!;
+    expect(saved).toMatchObject({ phase: 'teams', sides: { p1: 'right', p2: 'right', p3: 'left', p4: 'right' } });
+    // Saved at each pick and every 2 s.
+    expect(saved.teamsLeftMs).toBeGreaterThanOrEqual(TEAMS_MS - 3200 - 50);
+    expect(saved.teamsLeftMs).toBeLessThanOrEqual(TEAMS_MS - 3200 + 2050);
+
+    const back = start({ players: 4, resume: saved });
+    // Not dealt again, nor evened out yet.
+    expect(['p1', 'p2', 'p3', 'p4'].map((id) => sideOf(back, id))).toEqual(['right', 'right', 'left', 'right']);
+    const left = back.hud.timers.at(-1)!.endsAt - back.ctx.time.now();
+    expect(left).toBeLessThanOrEqual(saved.teamsLeftMs!);
+    expect(left).toBeGreaterThan(saved.teamsLeftMs! - 100);
+    expect((back.screen('p3') as FormScreen).timer!.endsAt - back.link.now).toBeLessThanOrEqual(saved.teamsLeftMs! + 50);
+    // p3 and p4 tap: everyone has, so it kicks off early, and p1 (who swapped) goes back.
+    choose(back, 'p3', 'left');
+    choose(back, 'p4', 'right');
+    back.run(TEAMS_EARLY_MS + 50);
+    expect(['p1', 'p2', 'p3', 'p4'].map((id) => sideOf(back, id))).toEqual(['Left', 'Right', 'Left', 'Right']);
   });
 
   it('starts the clock at the first kick-off and plays on it', () => {
@@ -171,10 +236,14 @@ describe('Kickabout', () => {
     const t = fromKickOff(['left', 'right']);
     t.run(KICKOFF_MS + 50);
     await p1Scores(t);
-    expect(t.hud.banners).toContain('P1 scores');
+    expect(t.captions).toContain('P1 scores');
+    expect(t.hud.banners).toEqual([]);
     expect(t.sfx).toContain('goal');
-    expect(status(t, 'p1')).toMatchObject({ title: '1 – 0', text: 'Left' });
-    expect(status(t, 'p2')).toMatchObject({ title: '1 – 0', text: 'Right' });
+    // Each phone puts its own side's goals first.
+    expect(status(t, 'p1')).toMatchObject({ title: '1 – 0', text: 'Left', tone: 'good' });
+    expect(status(t, 'p2')).toMatchObject({ title: '0 – 1', text: 'Right', tone: 'bad' });
+    // Saved at once: a refresh in the break keeps the goal.
+    expect(t.saved()).toMatchObject({ phase: 'play', score: { left: 1, right: 0 }, goals: { p1: 1 } });
     // The phones keep their gamepad through the break: a fresh screen would drop a held Kick.
     const screens = t.link.screensTo('p1').length;
     t.run(GOAL_BREAK_MS + 100);
@@ -189,7 +258,7 @@ describe('Kickabout', () => {
     // No picking sides again.
     expect(t.screen('p1')!.template).toBe('gamepad');
     expect(status(t, 'p1')).toMatchObject({ title: '2 – 1', text: 'Left' });
-    expect(status(t, 'p3')).toMatchObject({ title: '2 – 1', text: 'Right' });
+    expect(status(t, 'p3')).toMatchObject({ title: '1 – 2', text: 'Right' });
     t.run(KICKOFF_MS + 100);
     expect(t.hud.timers.at(-1)!.endsAt - t.ctx.time.now()).toBeGreaterThan(49_000);
     expect(t.hud.timers.at(-1)!.endsAt - t.ctx.time.now()).toBeLessThanOrEqual(50_000);
@@ -226,14 +295,16 @@ describe('Kickabout', () => {
       ['p2', 'p4'],
     ]);
     expect(outcome.result.awards).toEqual([{ playerId: 'p3', title: 'Most goals', value: '1' }]);
-    expect(t.hud.banners).toContain('Full time');
+    expect(t.captions).toContain('Full time');
     expect((t.screen('p1') as MessageScreen).status).toMatchObject({ title: 'Win', tone: 'good' });
     expect((t.screen('p2') as MessageScreen).status).toMatchObject({ title: 'Beaten', tone: 'bad' });
   });
 
   it('goes to golden goal when level, and the next goal wins it', async () => {
     const t = fromKickOff(['left', 'right'], { leftMs: 2000 });
-    await t.runUntil(() => t.hud.banners.includes('Golden goal'), 10_000);
+    await t.runUntil(() => t.captions.has('Golden goal'), 10_000);
+    // Said once, on the scoreboard, not again as a banner.
+    expect(t.hud.banners).toEqual([]);
     expect(t.music).toContain('tense');
     expect(t.hud.timers.at(-1)).toMatchObject({ totalMs: GOLDEN_MS });
     expect(t.saved()).toMatchObject({ golden: true });
@@ -254,7 +325,7 @@ describe('Kickabout', () => {
     const outcome = t.ended[0]!;
     if (outcome.type !== 'finished') throw new Error('not finished');
     expect(outcome.result.placements).toEqual([['p1', 'p2', 'p3']]);
-    expect(t.hud.banners).toContain('Draw');
+    expect(t.captions).toContain('Draw');
     expect((t.screen('p1') as MessageScreen).status).toMatchObject({ title: 'Draw' });
   });
 
@@ -266,7 +337,7 @@ describe('Kickabout', () => {
     expect(t.drawn().length).toBe(2);
     // Two against none: the one nearer the halfway line crosses over.
     expect(['p1', 'p3'].map((id) => sideOf(t, id)).sort()).toEqual(['Left', 'Right']);
-    expect(t.hud.banners.some((b) => /swaps$/.test(b))).toBe(true);
+    expect([...t.captions].some((b) => /swaps$/.test(b))).toBe(true);
     expect(t.session.state).toBe('running');
 
     const u = fromKickOff(['left', 'right', 'left', 'right']);
@@ -274,7 +345,7 @@ describe('Kickabout', () => {
     u.link.remove('p4');
     u.run(100);
     expect(['p1', 'p2', 'p3'].map((id) => sideOf(u, id))).toEqual(['Left', 'Right', 'Left']);
-    expect(u.hud.banners).toEqual([]);
+    expect([...u.captions].some((b) => /swaps?$/.test(b))).toBe(false);
   });
 
   it('takes a kicked player off the side picker too', () => {

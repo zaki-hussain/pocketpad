@@ -45,40 +45,41 @@ export function evenSides(sides: Sides, moveFirst: readonly string[] = []): stri
  * Where the players of one side line up, in seat order. `u` runs from the
  * side's own goal line (0) to the halfway line (1), `v` from top to bottom.
  * The right side is the left one mirrored, so neither has an edge. Nobody
- * starts inside the centre circle.
+ * starts inside the centre circle, and whatever the numbers, each side's
+ * nearest player starts the same distance from the ball.
  */
 const SHAPES: readonly (readonly [number, number][])[] = [
   [],
   [[0.72, 0.5]],
   [
-    [0.32, 0.5],
-    [0.74, 0.5],
+    [0.3, 0.5],
+    [0.72, 0.5],
   ],
   [
     [0.3, 0.5],
-    [0.7, 0.26],
-    [0.7, 0.74],
+    [0.76, 0.356],
+    [0.76, 0.644],
   ],
   [
     [0.24, 0.5],
-    [0.54, 0.22],
-    [0.54, 0.78],
-    [0.76, 0.5],
+    [0.52, 0.22],
+    [0.52, 0.78],
+    [0.72, 0.5],
   ],
   [
     [0.2, 0.5],
-    [0.48, 0.24],
-    [0.48, 0.76],
-    [0.76, 0.34],
-    [0.76, 0.66],
+    [0.48, 0.2],
+    [0.48, 0.8],
+    [0.76, 0.356],
+    [0.76, 0.644],
   ],
   [
     [0.18, 0.5],
-    [0.44, 0.18],
+    [0.44, 0.16],
     [0.44, 0.5],
-    [0.44, 0.82],
-    [0.76, 0.34],
-    [0.76, 0.66],
+    [0.44, 0.84],
+    [0.76, 0.356],
+    [0.76, 0.644],
   ],
 ];
 

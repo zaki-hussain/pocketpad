@@ -165,7 +165,7 @@ export function drawGoal(g: G, t: ThemeTokens, side: Side, bulge: number): void 
   g.lineTo(back, bottom - 10);
   g.lineTo(x0, bottom);
   g.lineJoin = 'round';
-  g.lineWidth = 12;
+  g.lineWidth = 7 + line * 2;
   g.strokeStyle = t.outline;
   g.stroke();
   g.save();
@@ -266,9 +266,10 @@ export function drawRing(g: G, t: ThemeTokens, x: number, y: number, side: Side,
   g.fill();
   const rx = 44;
   const ry = 24;
+  const line = t['outline-width'];
   g.beginPath();
   g.ellipse(x, y + 4, rx, ry, 0, 0, TAU);
-  g.lineWidth = 17;
+  g.lineWidth = 11 + line * 2;
   g.strokeStyle = t.outline;
   g.stroke();
   g.lineWidth = 11;
@@ -294,7 +295,7 @@ export function drawDash(g: G, t: ThemeTokens, x: number, y: number, dx: number,
   g.save();
   g.strokeStyle = t['world-item'];
   g.lineCap = 'round';
-  g.lineWidth = 6;
+  g.lineWidth = t['outline-width'] * 2;
   g.globalAlpha = 0.85 * k;
   for (const off of [-22, 0, 22]) {
     const bx = x - dx * 40 - dy * off;
@@ -310,13 +311,15 @@ export function drawDash(g: G, t: ThemeTokens, x: number, y: number, dx: number,
 
 export function drawBurst(g: G, t: ThemeTokens, b: Burst, now: number): void {
   const age = (now - b.at) / 1000;
+  // Line widths follow the theme's outline (3 px in Cute).
+  const line = t['outline-width'] / 3;
   g.save();
   if (b.kind === 'kick') {
     const k = Math.min(1, age / 0.35);
     if (k >= 1) return g.restore();
     g.beginPath();
     g.arc(b.x, b.y, BALL_R + 10 + (30 + 40 * b.power) * k, 0, TAU);
-    g.lineWidth = (4 + 6 * b.power) * (1 - k);
+    g.lineWidth = (4 + 6 * b.power) * (1 - k) * line;
     g.strokeStyle = t['world-item'];
     g.globalAlpha = 1 - k;
     g.stroke();
@@ -324,7 +327,7 @@ export function drawBurst(g: G, t: ThemeTokens, b: Burst, now: number): void {
     const k = Math.min(1, age / 0.3);
     if (k >= 1) return g.restore();
     g.strokeStyle = t['world-item'];
-    g.lineWidth = 5;
+    g.lineWidth = 5 * line;
     g.lineCap = 'round';
     g.globalAlpha = 1 - k;
     for (let i = 0; i < 6; i++) {
@@ -340,7 +343,7 @@ export function drawBurst(g: G, t: ThemeTokens, b: Burst, now: number): void {
     if (k >= 1) return g.restore();
     g.fillStyle = t['world-item'];
     g.strokeStyle = t.outline;
-    g.lineWidth = 2;
+    g.lineWidth = 2 * line;
     g.globalAlpha = 1 - k;
     for (let i = 0; i < 5; i++) {
       const a = (i / 5) * TAU + 0.4;
@@ -373,7 +376,7 @@ export function drawGoalBurst(g: G, t: ThemeTokens, into: Side, scoring: Side, c
     g.rotate(age * 6 + i);
     g.fillStyle = i % 3 === 0 && color ? color.base : i % 3 === 1 ? teamColor(t, scoring) : t['world-item'];
     g.fillRect(-9, -5, 18, 10);
-    g.lineWidth = 2;
+    g.lineWidth = (2 * t['outline-width']) / 3;
     g.strokeStyle = t.outline;
     g.strokeRect(-9, -5, 18, 10);
     g.restore();
@@ -400,6 +403,8 @@ export function drawScoreboard(
   mode: BoardMode,
   now: number,
   pop: { side: Side; at: number } | null,
+  /** How far into golden goal, ms, to pop its tag in; or null to leave the tag off. */
+  goldenAge: number | null = null,
 ): void {
   const cx = CENTRE.x;
   const cy = 100;
@@ -448,20 +453,67 @@ export function drawScoreboard(
     g.restore();
   }
 
-  if (mode === 'golden') {
-    const w = 260;
-    const y = cy + 62;
-    g.beginPath();
-    g.roundRect(cx - w / 2, y - 22, w, 44, 22);
-    g.fillStyle = t.warn;
-    g.fill();
-    g.lineWidth = line;
-    g.strokeStyle = t.outline;
-    g.stroke();
-    g.font = font(30);
-    g.fillStyle = t.outline;
-    g.fillText('Golden goal', cx, y + 1);
+  if (mode === 'golden' && goldenAge !== null) {
+    const k = clamp01(goldenAge / 260);
+    const scale = k < 1 ? 0.6 + 0.4 * k + 0.25 * Math.sin(k * Math.PI) : 1;
+    g.save();
+    g.translate(cx, CALLOUT_Y);
+    g.scale(scale, scale);
+    pill(g, t, 'Golden goal', t.warn, t.outline);
+    g.restore();
   }
+  g.restore();
+}
+
+/** Where short messages sit: in the gap between the scoreboard and the boards. */
+export const CALLOUT_Y = 171;
+const CALLOUT_H = 42;
+
+function clamp01(v: number): number {
+  return v < 0 ? 0 : v > 1 ? 1 : v;
+}
+
+/** A pill of text centred on the origin, in the display font. */
+function pill(g: G, t: ThemeTokens, text: string, fill: string, ink: string): void {
+  g.font = `${t['weight-display']} 28px ${t['font-display']}`;
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  const w = g.measureText(text).width + 44;
+  g.beginPath();
+  g.roundRect(-w / 2, -CALLOUT_H / 2, w, CALLOUT_H, CALLOUT_H / 2);
+  g.fillStyle = fill;
+  g.fill();
+  g.lineWidth = t['outline-width'];
+  g.strokeStyle = t.outline;
+  g.stroke();
+  g.fillStyle = ink;
+  g.fillText(text, 0, 1);
+}
+
+/**
+ * A short message under the scoreboard ("Sam scores", "Bo swaps"), clear of the
+ * pitch: in the player's colour if it is about one player, otherwise in the
+ * tone's. `age` and `ms` (how long it shows) pop it in and fade it out.
+ */
+export function drawCallout(
+  g: G,
+  t: ThemeTokens,
+  text: string,
+  color: Pick<PlayerColor, 'base' | 'on'> | null,
+  tone: 'good' | 'bad' | 'warn' | 'neutral',
+  age: number,
+  ms: number,
+): void {
+  const k = clamp01(age / 200);
+  const out = clamp01((ms - age) / 220);
+  const scale = (0.7 + 0.3 * k + 0.18 * Math.sin(k * Math.PI)) * (0.85 + 0.15 * out);
+  const fill = color ? color.base : tone === 'neutral' ? t.surface : t[tone];
+  const ink = color ? color.on : tone === 'neutral' ? t.ink : t.outline;
+  g.save();
+  g.globalAlpha = out;
+  g.translate(CENTRE.x, CALLOUT_Y);
+  g.scale(scale, scale);
+  pill(g, t, text, fill, ink);
   g.restore();
 }
 
