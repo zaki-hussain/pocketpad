@@ -101,6 +101,8 @@ export const STEP_TITLES: Record<Task, string> = { write: 'Write!', draw: 'Draw!
 /** The card between steps. */
 export const STEP_CARDS: Record<Task, string> = { write: 'Write', draw: 'Draw', describe: 'Describe' };
 export const ALBUM_CARD = 'Album';
+/** The like list's confirm button. */
+export const LIKES_DONE_LABEL = 'Done';
 
 /** One step being played: who does what, the phases that collect it, and the TV's panel. */
 interface StepRun {
@@ -123,6 +125,8 @@ interface Liking {
   voters: Set<PlayerId>;
   done: Set<PlayerId>;
   cancel: () => void;
+  /** Everyone is done: the album moves on in a moment. */
+  closing: boolean;
 }
 
 type Mode = 'steps' | 'passing' | 'album' | 'over';
@@ -372,9 +376,10 @@ export default defineGame<Saved>({
 
     const checkAllLiked = (): void => {
       const l = liking;
-      if (!l) return;
+      if (!l || l.closing) return;
       // A phone that has dropped cannot press Done: nobody waits for it.
       for (const id of l.voters) if (!l.done.has(id) && ctx.player(id)?.connected) return;
+      l.closing = true;
       l.cancel();
       l.cancel = ctx.time.after(LIKES_DONE_MS, () => closeLikes(l.chain));
     };
@@ -383,7 +388,7 @@ export default defineGame<Saved>({
       const chain = shown[i];
       if (!chain) return;
       const timer = ctx.time.timerBar(TIMER_ID, LIKE_MS);
-      const l: Liking = { chain: i, voters: new Set(), done: new Set(), cancel: ctx.time.after(LIKE_MS, () => closeLikes(i)) };
+      const l: Liking = { chain: i, voters: new Set(), done: new Set(), cancel: ctx.time.after(LIKE_MS, () => closeLikes(i)), closing: false };
       liking = l;
       for (const p of ctx.players) {
         const options = entryOptions(chain, p.id);
@@ -392,7 +397,11 @@ export default defineGame<Saved>({
           continue;
         }
         l.voters.add(p.id);
-        ctx.controller.set(p, likeScreen({ options, timer, selected: selectionOf(likes, chain, p.id) }));
+        const screen = likeScreen({ options, timer, selected: selectionOf(likes, chain, p.id) });
+        // A Done to press, so the album moves on once everyone has liked what they want.
+        // Without one, the list sends its choice on every tap.
+        if (screen.content.type === 'choice') screen.content.submitLabel = LIKES_DONE_LABEL;
+        ctx.controller.set(p, screen);
       }
       ctx.controller.buzz([...l.voters], 'turn');
       ctx.hud.timer({ endsAt: ctx.time.now() + LIKE_MS, totalMs: LIKE_MS });
@@ -450,10 +459,10 @@ export default defineGame<Saved>({
         showScores();
         saveLikesSoon();
       }
-      if (event.n === 'choose') {
-        l.done.add(player.id);
-        checkAllLiked();
-      }
+      // Done is a choose; any change after it is a pick, and the player is not done after all.
+      if (event.n === 'choose') l.done.add(player.id);
+      else if (changed.length > 0) l.done.delete(player.id);
+      checkAllLiked();
     });
 
     // --- The end ---

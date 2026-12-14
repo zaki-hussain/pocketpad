@@ -424,8 +424,21 @@ describe('Doodle Telephone', () => {
     const t = start({ players: 4 });
     await playSteps(t, ids(4), 4);
     await t.runUntil(() => ids(4).some((id) => asked(t.screen(id)) === 'like'), 120_000);
-    const timer = (t.screen(ids(4).find((id) => asked(t.screen(id)) === 'like')!) as FormScreen).timer!;
-    expect(timer.durationMs).toBe(LIKE_MS);
+    const voters = ids(4).filter((id) => asked(t.screen(id)) === 'like');
+    const first = t.screen(voters[0]!) as FormScreen;
+    expect(first.timer!.durationMs).toBe(LIKE_MS);
+    expect(first.content).toMatchObject({ type: 'choice', live: true, min: 0, submitLabel: 'Done' });
     expect(t.hud.timers.at(-1)).toMatchObject({ totalMs: LIKE_MS });
+    const rev = new Map(voters.map((id) => [id, t.link.revOf(id)]));
+    const optionsOf = (id: PlayerId): { id: string }[] => ((t.screen(id) as FormScreen).content as { options: { id: string }[] }).options;
+    // Likes alone (no Done) keep the window open...
+    for (const id of voters) t.link.event(id, PICK_ID, { n: 'pick', ids: [optionsOf(id)[0]!.id] });
+    t.run(LIKE_MS / 2);
+    expect(voters.every((id) => t.link.revOf(id) === rev.get(id))).toBe(true);
+    // ...and once everyone presses Done, the album moves on at once.
+    for (const id of voters) t.link.event(id, PICK_ID, { n: 'choose', ids: [optionsOf(id)[0]!.id] });
+    t.run(1500);
+    expect(voters.every((id) => t.link.revOf(id) !== rev.get(id))).toBe(true);
+    expect(voters.every((id) => asked(t.screen(id)) !== 'like')).toBe(true);
   }, 30_000);
 });
