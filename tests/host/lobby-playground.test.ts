@@ -20,6 +20,8 @@ import type { FrameClock } from '../../client/src/host/floor.ts';
 import { createLobby } from '../../client/src/host/lobby.ts';
 import type { Lobby } from '../../client/src/host/lobby.ts';
 import { BALL_RADIUS, BODY_RADIUS, MAX_SPEED, Playground } from '../../client/src/host/playground.ts';
+import { Bot } from '../../client/src/dev/wall-bots.ts';
+import type { BotClient } from '../../client/src/dev/wall-bots.ts';
 import type { PlaygroundEvent } from '../../client/src/host/playground.ts';
 
 const STEP = 1 / 60;
@@ -653,5 +655,48 @@ describe('the host screen and the lobby sticks', () => {
     host.shell().backToLobby();
     expect(lobby.floor.running).toBe(true);
     host.dispose();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// The dev wall's bots
+// ---------------------------------------------------------------------------
+
+describe('a wall bot in the lobby', () => {
+  function botIn(snapshot: RoomSnapshot) {
+    const axes: Array<[string, number, number]> = [];
+    let releases = 0;
+    let state = 9;
+    const client: BotClient = {
+      room: { get: () => snapshot },
+      inputs: {
+        set: (id, x, y) => void axes.push([id, x, y]),
+        releaseAll: () => void releases++,
+      },
+      me: () => snapshot.players[0] ?? null,
+      setReady: vi.fn(),
+      sendEvent: vi.fn(() => true),
+      onHostMessage: () => () => {},
+    };
+    const bot = new Bot(client, {
+      random: () => {
+        state = (state * 1103515245 + 12345) & 0x7fffffff;
+        return state / 0x7fffffff;
+      },
+    });
+    return { bot, axes, releases: () => releases };
+  }
+
+  it('strolls on the lobby stick, with pauses, and only while the big screen is there', () => {
+    const snapshot = room();
+    const { bot, axes, releases } = botIn(snapshot);
+    for (let now = 0; now <= 30000; now += 80) bot.tick(now);
+    expect(axes.length).toBeGreaterThan(50);
+    expect(axes.every(([id, x, y]) => id === LOBBY_STICK_ID && Math.hypot(x, y) <= 1.0001)).toBe(true);
+    expect(releases()).toBeGreaterThan(2);
+    const sent = axes.length;
+    snapshot.hostConnected = false;
+    for (let now = 30000; now <= 40000; now += 80) bot.tick(now);
+    expect(axes.length).toBe(sent);
   });
 });
