@@ -258,8 +258,9 @@ These are shared furniture, so every game looks related:
 - The stage is always 1920×1080 logical pixels, scaled to fit the screen.
   `ctx.stage.safe` is the area inside the 5% margin that every TV shows. Keep
   anything that matters inside it, and leave the top of the stage to the score strip:
-  one row reaches about y 150, and from about 6 players it wraps to a second row that
-  reaches about y 210. A team game may leave the strip out and draw its own scoreboard
+  one row reaches about y 150; from about 6 players it wraps to a second row, which
+  reaches about y 226 at 7–8 players (full-size cells) and about y 202 from 9 (small
+  ones). Measure with the scores you will really show. A team game may leave the strip out and draw its own scoreboard
   there (Kickabout).
 - `ctx.drawAvatar(g, player, x, y, size, options)` draws a player. Options:
   `expression` (`'idle' | 'happy' | 'hit' | 'asleep'` and the rest in `shared/avatar.ts`),
