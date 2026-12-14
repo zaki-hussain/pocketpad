@@ -41,7 +41,8 @@ export const TILES = makeTileset([{ name: PLACED, kind: 'solid', look: 'custom' 
 
 /** Walking speed: 4.5 tiles a second. No jump: a one-tile step is climbed by walking into it. */
 export const WALK_SPEED = 4.5 * TILE;
-export const TUNING: Partial<Tuning> = { runSpeed: WALK_SPEED, stepUp: TILE };
+/** Crewmates pass through each other: blocks are the only way up. */
+export const TUNING: Partial<Tuning> = { runSpeed: WALK_SPEED, stepUp: TILE, bodyContact: 'none' };
 
 /** The rising water's zone id. */
 export const FLOOD = 'flood';
@@ -325,6 +326,11 @@ export function voteReset(copy: Copy, id: PlayerId, now: number): CopyEvent[] {
   return out;
 }
 
+/** Votes the copy needs to reset now. */
+export function votesNeededFor(copy: Copy): number {
+  return votesNeeded(active(copy).length);
+}
+
 /** Live votes: who has voted within VOTE_MS. */
 export function voters(copy: Copy, now: number): PlayerId[] {
   return active(copy)
@@ -374,7 +380,13 @@ export function stepCopy(copy: Copy, move: (id: PlayerId) => number, dtMs: numbe
       out.push({ type: 'bubble', who: m.id });
     }
   }
-  if (waterTop(copy) <= copy.sillY + 0.5) {
+  // Bubbles float on the water.
+  const top = waterTop(copy);
+  for (const m of copy.members) {
+    const b = m.bubble ? getBody(world, m.id) : undefined;
+    if (b) teleport(b, b.x, Math.min(b.y, top - b.h * 0.3));
+  }
+  if (top <= copy.sillY + 0.5) {
     out.push(flood(copy, 'sill', now));
     return out;
   }
