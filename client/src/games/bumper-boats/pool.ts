@@ -22,14 +22,30 @@ export const SPEED_CAP = BOOST_SPEED;
 export const HEAVY_MS = 400;
 export const HEAVY_MASS = 3;
 export const BOOST_COOLDOWN_MS = 2500;
-/** Boats bounce off each other with a little more energy than went in. */
+/** A boosting boat's ram throws the other boat off a little faster than it came in. */
 export const BOAT_BOUNCE = 1.15;
-/** The least two boats fly apart at after a real bump. */
-export const MIN_BUMP = 120;
-/** Contacts slower than this do not bounce at all, so a pile settles instead of jittering. */
+/** Two motors meeting fast bounce apart, losing a little, so a pile can never pump itself up. */
+export const RAM_BOUNCE = 0.8;
+/** Slow contacts barely bounce: the boats just stop against each other. */
+export const SOFT_BOUNCE = 0.15;
+/** Contacts closing faster than this, px/s, are real bumps; slower ones are a shove. */
+export const RAM_SPEED = 200;
+/** Contacts slower than this make no bump at all, so a pile settles quietly. */
 export const REST_SPEED = 60;
+/**
+ * A hard ram knocks the other boat's motor out for a beat: its stick and Boost
+ * do nothing. A boost into it at RAM_SPEED does it, or a plain ram this fast.
+ */
+export const KNOCK_SPEED = 300;
+export const KNOCK_MS = 500;
+/** After a knock, a boat can't be knocked again for this long, so nobody is held helpless. */
+export const KNOCK_GUARD_MS = 600;
+/** A knocked boat skids: the water drags it this much less. */
+export const SKID = 0.5;
 /** How much speed the tyres give back. */
 export const TYRE_BOUNCE = 0.85;
+/** A knocked boat is thrown off the tyres with all the speed it hit them at, and a little more. */
+export const TYRE_KICK = 1.1;
 /** Where the pull equals a full engine, at the start of a round. */
 export const FOAM_START = 105;
 /** The foam ring grows to this fraction of the pool's radius: right out to the tyres, so in the end nowhere is safe. */
@@ -47,8 +63,8 @@ export const SPIN_DOWN_MS = 1000;
 export const GROW_FROM_S = 30;
 export const GROW_TO_S = 75;
 /** A boat that goes in within this long of being rammed was dunked by the rammer. */
-export const DUNK_MS = 3000;
-/** Pushing into another boat this hard, px/s, counts as ramming it. */
+export const DUNK_MS = 2000;
+/** Driving into another boat at this speed through the water, px/s, motor or Boost on, counts as ramming it. */
 export const CREDIT_SPEED = 60;
 /** A bump this hard is a hit: a bigger sound and a buzz. */
 export const HARD_HIT = 250;
@@ -110,6 +126,11 @@ export interface Boat {
   heavyUntil: number;
   boostAt: number;
   boostReadyAt: number;
+  /** Its motor is knocked out until then. */
+  knockedUntil: number;
+  /** The water's own speed where it floats, px/s. */
+  flowX: number;
+  flowY: number;
   /** Who rammed it last, and when. */
   hitBy: string | null;
   hitAt: number;
@@ -121,15 +142,17 @@ export interface Boat {
 
 export interface Sinking {
   boat: Boat;
-  /** The rival who rammed it within DUNK_MS, out or not; null if it went in by itself. */
+  /** The rival still afloat who last rammed it, within DUNK_MS; null if it went in by itself. */
   by: Boat | null;
 }
 
 export interface PoolEvents {
   /** Every boat that reached the eye in one step, together. */
   sunk(list: readonly Sinking[]): void;
-  /** Two boats bumped at this closing speed. `rammer` pushed hardest, if either did. */
+  /** Two boats bumped at this closing speed. `rammer` drove into the other, if either did. */
   bump(a: Boat, b: Boat, speed: number, rammer: Boat | null): void;
+  /** A hard ram knocked this boat's motor out. */
+  knock(boat: Boat, by: Boat): void;
   /** A boat hit the tyres at this speed. */
   tyre(boat: Boat, speed: number): void;
   /** A boat went inside the foam ring, or got clear of it. */
@@ -216,6 +239,9 @@ export class Pool {
       heavyUntil: -1e9,
       boostAt: -1e9,
       boostReadyAt: -1e9,
+      knockedUntil: -1e9,
+      flowX: 0,
+      flowY: 0,
       hitBy: null,
       hitAt: -1e9,
       bumpAt: -1e9,
@@ -246,9 +272,9 @@ export class Pool {
     boat.stickY = y * k;
   }
 
-  /** A burst towards the stick, or straight ahead with the stick at rest. False while it is cooling down. */
+  /** A burst towards the stick, or straight ahead with the stick at rest. False while it is cooling down or knocked. */
   boost(boat: Boat, now: number): boolean {
-    if (boat.out || boat.anchored || now < boat.boostReadyAt) return false;
+    if (boat.out || boat.anchored || now < boat.boostReadyAt || now < boat.knockedUntil) return false;
     const len = Math.hypot(boat.stickX, boat.stickY);
     const dir = len > 0.25 ? { x: boat.stickX / len, y: boat.stickY / len } : { x: Math.cos(boat.heading), y: Math.sin(boat.heading) };
     const along = boat.vx * dir.x + boat.vy * dir.y;
@@ -282,14 +308,16 @@ export class Pool {
       this.strength = clamp(t / SPIN_UP_MS, 0, 1);
       this.foam = foamAt(t / 1000, this.radius);
     } else {
+      // The drain is shut: the swirl winds down on screen, but it pulls nobody now.
       this.strength = Math.max(0, this.strength - (dt * 1000) / SPIN_DOWN_MS);
     }
+    const force = this.open ? this.strength : 0;
 
     for (const ring of this.swirl) ring.turned = (ring.turned - (this.strength * this.currentAt(ring.r) * dt) / ring.r) % TAU;
     this.eyeTurn = (this.eyeTurn - this.strength * 3.2 * dt) % TAU;
 
     const live = this.afloat();
-    for (const boat of live) this.drive(boat, dt);
+    for (const boat of live) this.drive(boat, dt, now, force);
     for (const boat of live) {
       boat.x += boat.vx * dt;
       boat.y += boat.vy * dt;
@@ -302,32 +330,38 @@ export class Pool {
 
     if (this.open) {
       for (const boat of live) this.trackFoam(boat, now);
-      const sinking: Sinking[] = [];
-      for (const boat of live) {
-        if (Math.hypot(boat.x - this.cx, boat.y - this.cy) >= this.eye) continue;
+      const going = live.filter((boat) => Math.hypot(boat.x - this.cx, boat.y - this.cy) < this.eye);
+      for (const boat of going) {
         boat.out = true;
         boat.outAt = now;
         boat.sinkX = boat.x;
         boat.sinkY = boat.y;
-        const by = boat.hitBy && now - boat.hitAt <= DUNK_MS ? (this.boats.find((b) => b.id === boat.hitBy) ?? null) : null;
-        sinking.push({ boat, by });
         // A splash in the drain as it goes down.
         this.ripples.push({ x: this.cx, y: this.cy, at: now + SINK_MS * 0.8, size: 1.3 });
       }
-      if (sinking.length > 0) this.events.sunk(sinking);
+      // Marked out first, so a boat going down in the same moment never gets the credit.
+      if (going.length > 0) this.events.sunk(going.map((boat) => ({ boat, by: this.rammerOf(boat, now) })));
     }
 
     const keep = this.ripples.filter((r) => now - r.at < 1200);
     this.ripples.splice(0, this.ripples.length, ...keep);
   }
 
-  /** The engine, the pull and the current, then drag towards the water's own speed. */
-  private drive(boat: Boat, dt: number): void {
+  /** Who dunked this boat: the last rival to ram it, within DUNK_MS, if that rival is still afloat. */
+  private rammerOf(boat: Boat, now: number): Boat | null {
+    if (!boat.hitBy || now - boat.hitAt > DUNK_MS) return null;
+    const by = this.boats.find((b) => b.id === boat.hitBy);
+    return by && !by.out ? by : null;
+  }
+
+  /** The engine, the pull and the current, then drag towards the water's own speed. `force` is the drain's strength. */
+  private drive(boat: Boat, dt: number, now: number, force: number): void {
     const dx = boat.x - this.cx;
     const dy = boat.y - this.cy;
     const d = Math.max(Math.hypot(dx, dy), 1);
     const nx = dx / d;
     const ny = dy / d;
+    const knocked = now < boat.knockedUntil;
     let ax = 0;
     let ay = 0;
     let wx = 0;
@@ -336,18 +370,20 @@ export class Pool {
     if (boat.anchored) {
       drag = DRAG * ANCHOR_DRAG;
       if (d < this.foam) {
-        const pull = this.strength * this.pullAt(d);
+        const pull = force * this.pullAt(d);
         ax -= nx * pull;
         ay -= ny * pull;
       }
     } else {
-      ax = ENGINE * boat.stickX;
-      ay = ENGINE * boat.stickY;
-      const pull = this.strength * this.pullAt(d);
+      if (!knocked) {
+        ax = ENGINE * boat.stickX;
+        ay = ENGINE * boat.stickY;
+      } else drag *= SKID;
+      const pull = force * this.pullAt(d);
       ax -= nx * pull;
       ay -= ny * pull;
       // Round the pool anticlockwise on screen (y is down).
-      const water = this.strength * this.currentAt(d);
+      const water = force * this.currentAt(d);
       wx = ny * water;
       wy = -nx * water;
     }
@@ -356,10 +392,19 @@ export class Pool {
     const keep = Math.exp(-drag * dt);
     boat.vx = wx + (boat.vx - wx) * keep;
     boat.vy = wy + (boat.vy - wy) * keep;
+    boat.flowX = wx;
+    boat.flowY = wy;
 
-    if (Math.hypot(boat.stickX, boat.stickY) > 0.2) boat.heading = approachAngle(boat.heading, Math.atan2(boat.stickY, boat.stickX), TURN_RATE * dt);
+    if (!knocked && Math.hypot(boat.stickX, boat.stickY) > 0.2) boat.heading = approachAngle(boat.heading, Math.atan2(boat.stickY, boat.stickX), TURN_RATE * dt);
     boat.spin += boat.spinRate * dt;
     boat.spinRate *= Math.exp(-2.2 * dt);
+  }
+
+  /** Is this boat's own motor or Boost driving it along (nx, ny)? */
+  private drives(boat: Boat, nx: number, ny: number, now: number): boolean {
+    if (boat.anchored || now < boat.knockedUntil) return false;
+    if (now < boat.heavyUntil) return true;
+    return boat.stickX * nx + boat.stickY * ny >= 0.5;
   }
 
   private collide(a: Boat, b: Boat, now: number): void {
@@ -378,32 +423,44 @@ export class Pool {
     b.x += nx * overlap * (1 - share);
     b.y += ny * overlap * (1 - share);
 
-    // Thrusting into a boat you touch keeps the ram yours, so a slow shove into the drain counts too.
-    if (a.stickX * nx + a.stickY * ny > 0.5) credit(b, a, now);
-    if (-(b.stickX * nx + b.stickY * ny) > 0.5) credit(a, b, now);
+    // A ram is a boat driving into the other under its own power, fast enough
+    // through the water: drifting with the current or the pull doesn't count.
+    // Only one of the two can be the rammer.
+    const pushA = (a.vx - a.flowX) * nx + (a.vy - a.flowY) * ny;
+    const pushB = -((b.vx - b.flowX) * nx + (b.vy - b.flowY) * ny);
+    const ramA = pushA >= CREDIT_SPEED && this.drives(a, nx, ny, now);
+    const ramB = pushB >= CREDIT_SPEED && this.drives(b, -nx, -ny, now);
+    const rammer = ramA && (!ramB || pushA >= pushB) ? a : ramB ? b : null;
+    const victim = rammer === a ? b : rammer === b ? a : null;
+    if (rammer && victim) credit(victim, rammer, now);
 
     const approach = (a.vx - b.vx) * nx + (a.vy - b.vy) * ny;
     if (approach <= 0) return;
-    const pushA = a.vx * nx + a.vy * ny;
-    const pushB = -(b.vx * nx + b.vy * ny);
-    // A resting contact stops dead; a real bump flies apart, a little faster than it came in.
-    const apart = approach > REST_SPEED ? Math.max(approach * BOAT_BOUNCE, MIN_BUMP) : 0;
-    const j = (approach + apart) / (ia + ib);
+    // A shove barely bounces, so a pile settles; two motors meeting fast bounce
+    // apart losing a little; a boost throws the other boat harder than it came.
+    const heavy = now < a.heavyUntil || now < b.heavyUntil;
+    const bounce = approach <= RAM_SPEED ? SOFT_BOUNCE : heavy ? BOAT_BOUNCE : RAM_BOUNCE;
+    const j = (approach * (1 + bounce)) / (ia + ib);
     a.vx -= nx * j * ia;
     a.vy -= ny * j * ia;
     b.vx += nx * j * ib;
     b.vy += ny * j * ib;
     if (approach <= REST_SPEED) return;
 
-    if (pushA >= CREDIT_SPEED) credit(b, a, now);
-    if (pushB >= CREDIT_SPEED) credit(a, b, now);
     a.bumpAt = now;
     b.bumpAt = now;
     // A glancing blow sets the rings turning.
     const slide = clamp(((a.vx - b.vx) * -ny + (a.vy - b.vy) * nx) / 60, -8, 8);
     a.spinRate -= slide;
     b.spinRate -= slide;
-    const rammer = pushA >= CREDIT_SPEED && pushA >= pushB ? a : pushB >= CREDIT_SPEED ? b : null;
+    if (rammer && victim && now >= victim.knockedUntil + KNOCK_GUARD_MS) {
+      const boosted = now < rammer.heavyUntil && approach >= RAM_SPEED;
+      if (boosted || approach >= KNOCK_SPEED) {
+        victim.knockedUntil = now + KNOCK_MS;
+        victim.spinRate += victim.spinRate >= 0 ? 10 : -10;
+        this.events.knock(victim, rammer);
+      }
+    }
     this.events.bump(a, b, approach, rammer);
   }
 
@@ -420,7 +477,9 @@ export class Pool {
     boat.y = this.cy + ny * edge;
     const out = boat.vx * nx + boat.vy * ny;
     if (out <= 0) return;
-    const back = out > REST_SPEED ? out * (1 + TYRE_BOUNCE) : out;
+    // A knocked boat can't hold itself off the tyres: they throw it back towards the middle.
+    const spring = now < boat.knockedUntil ? TYRE_KICK : TYRE_BOUNCE;
+    const back = out > REST_SPEED ? out * (1 + spring) : out;
     boat.vx -= nx * back;
     boat.vy -= ny * back;
     if (out <= REST_SPEED) return;
