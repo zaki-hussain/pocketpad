@@ -441,27 +441,37 @@ function sparkle(g: G, x: number, y: number, r: number): void {
 // The library card
 // ---------------------------------------------------------------------------
 
+/** The card's art: a strip (776 × 184 in the library), filled edge to edge. */
 export function drawCard(g: G, width: number, height: number, t: ThemeTokens): void {
   g.fillStyle = t['world-ground'];
   g.fillRect(0, 0, width, height);
-  const k = height / 640;
+  const k = height / 184;
   g.save();
   g.scale(k, k);
   const W = width / k;
-  const tile = 80;
+  const tile = 46;
   g.fillStyle = t['world-ground-2'];
-  for (let r = 0; r < 9; r++) for (let c = r % 2; c * tile < W; c += 2) g.fillRect(c * tile, r * tile, tile, tile);
-  const now = 0;
-  // The holder, crowned and lit, with a chaser lunging in from the left.
-  const hx = W * 0.6;
-  const hy = 390;
-  drawSpotlight(g, t, hx, hy + 70, 130);
-  drawAvatar(g, { color: 'honey', body: 'round', face: 'beam', extra: 'none' }, hx, hy, 190, { expression: 'happy' });
-  drawCrown(g, t, hx, hy - 170, 120, now, { rays: 1, tilt: 0.12 });
-  const cx = W * 0.24;
-  const cy = 430;
-  drawLunge(g, t, cx, cy, 0);
-  drawAvatar(g, { color: 'sky', body: 'bean', face: 'cheeky', extra: 'cap' }, cx, cy, 160, { expression: 'idle', scaleX: 1.12, scaleY: 0.92 });
-  drawAvatar(g, { color: 'cherry', body: 'drop', face: 'wide', extra: 'none' }, W * 0.88, 520, 130, { expression: 'idle', flip: true });
+  for (let r = 0; r * tile < 184; r++) for (let c = r % 2; c * tile < W; c += 2) g.fillRect(c * tile, r * tile, tile, tile);
+  // Pillars at both ends.
+  drawObstacle(g, t, { shape: 'circle', look: 'pillar', x: W * 0.06, y: 120, r: 40 });
+  drawObstacle(g, t, { shape: 'circle', look: 'pillar', x: W * 0.94, y: 120, r: 40 });
+  // A chaser lunging in from the left.
+  const cx = W * 0.3;
+  const cy = 128;
+  g.save();
+  g.translate(cx, cy);
+  g.scale(1.3, 1.3);
+  drawLunge(g, t, 0, 0, 0);
+  g.restore();
+  drawAvatar(g, { color: 'sky', body: 'bean', face: 'cheeky', extra: 'cap' }, cx, cy, 104, { expression: 'idle', scaleX: 1.14, scaleY: 0.9 });
+  // The holder in the middle, crowned and lit.
+  const hx = W * 0.52;
+  const hy = 124;
+  drawSpotlight(g, t, hx, hy + 38, 66);
+  drawAvatar(g, { color: 'honey', body: 'round', face: 'beam', extra: 'none' }, hx, hy, 116, { expression: 'happy' });
+  drawCrown(g, t, hx, hy - 86, 64, 0, { rays: 1, tilt: 0.1 });
+  // More on their way.
+  drawAvatar(g, { color: 'cherry', body: 'drop', face: 'wide', extra: 'none' }, W * 0.73, 132, 98, { expression: 'idle', flip: true });
+  drawAvatar(g, { color: 'clover', body: 'square', face: 'dots', extra: 'bow' }, W * 0.85, 140, 86, { expression: 'idle', flip: true });
   g.restore();
 }
