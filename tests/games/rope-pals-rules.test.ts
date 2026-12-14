@@ -328,13 +328,33 @@ describe('a crew on the world', () => {
     placeCrew(climb, spotsIn(summit, 3));
     steps(climb, 100);
     expect(crewIsUp(climb)).toBe(true);
-    teleport(getBody(climb.world, 'p3')!, 10 * T, 9 * T);
+    // One steps off the summit onto the ledge beside it (in rope reach of the others).
+    teleport(getBody(climb.world, 'p3')!, 0.5 * T, 3 * T - BODY_SIZE / 2 - 1);
     steps(climb, 100);
     expect(crewIsUp(climb)).toBe(false);
     // Asleep members don't hold the crew back.
     setAwake(climb, 'p3', false);
     expect(crewIsUp(climb)).toBe(true);
     expect(getBody(climb.world, 'p3')!.mass).toBe(0.5);
+  });
+
+  it('climbs the rope to a teammate standing above, and tops out beside them', () => {
+    const climb = createClimb(playLevel(), ['p1', 'p2']);
+    const top = getBody(climb.world, 'p1')!;
+    const low = getBody(climb.world, 'p2')!;
+    // p1 braced at the right end of the ledge (top at row 3); p2 hanging past its edge.
+    teleport(top, 5.5 * T, 3 * T - BODY_SIZE / 2 - 1);
+    teleport(low, 6.6 * T, 5.5 * T);
+    steps(climb, 100, () => pads({ p1: { grab: true } }));
+    expect(climb.climbers.get('p1')!.hold?.kind).toBe('ground');
+    const events = steps(climb, 1500, () => pads({ p1: { grab: true }, p2: { y: -1 } }));
+    expect(events).toContainEqual({ type: 'pull-up', id: 'p2' });
+    steps(climb, 300, () => pads({ p1: { grab: true } }));
+    expect(low.ground).toBe(true);
+    expect(low.y).toBeCloseTo(top.y, 0);
+    expect(climb.climbers.get('p2')!.climbed).toBeGreaterThan(T);
+    // The rope is slack again, at its rest length.
+    expect(getLink(climb.world, ropeId('p1', 'p2'))!.length).toBe(ROPE_REST);
   });
 
   it('closes the rope round a kicked player', () => {

@@ -32,8 +32,10 @@ export const ROPE_REST = 3 * M;
 export const ROPE_LIMIT = 4 * M;
 /** As short as climbing takes a rope. */
 export const ROPE_MIN = 0.9 * M;
+/** Climbed to the top of the rope, a teammate standing at most this far above you: you climb up beside them. */
+export const TOP_OUT_REACH = 2 * M;
 /** How much of its stretch the rope takes back each step (the kit's `stiffness`). */
-export const ROPE_STIFFNESS = 0.35;
+export const ROPE_STIFFNESS = 0.03;
 /** Climbing up or letting out rope, units a second. A re-tied rope longer than rest shrinks back at a third of it. */
 export const CLIMB_SPEED = 3 * M;
 /** A rope this close to its length counts as taut (holding someone). */
@@ -55,7 +57,7 @@ export const ASLEEP_MASS = 0.5;
 export const CATCH_SPEED = 9 * M;
 
 /** Brittle pegs drop this long after being grabbed (time for one swing), and come back after this. */
-export const BRITTLE_MS = 4000;
+export const BRITTLE_MS = 6000;
 export const BRITTLE_BACK_MS = 5000;
 
 /** The clock. */

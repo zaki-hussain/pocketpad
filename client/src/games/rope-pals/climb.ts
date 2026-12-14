@@ -54,6 +54,7 @@ import {
   PUSH_OFF,
   ROPE_LIMIT,
   ROPE_MIN,
+  TOP_OUT_REACH,
   ROPE_REST,
   ROPE_STIFFNESS,
   STICK_PUSH,
@@ -448,6 +449,12 @@ function control(climb: Climb, c: Climber, body: Body, pad: Pad, up: boolean, dt
 
   const stick = Math.abs(pad.x) < 0.12 ? 0 : pad.x;
   if (body.ground) {
+    // Standing, rope you climbed in pays back out to its rest length.
+    for (const r of climb.ropes) {
+      if (r.a !== c.id && r.b !== c.id) continue;
+      const link = getLink(world, r.id);
+      if (link && link.length < ROPE_REST) link.length = Math.min(ROPE_REST, link.length + CLIMB_SPEED * dt);
+    }
     body.control = 'run';
     body.move = holdsBack(climb, body, stick) ? 0 : stick;
     body.jumpHeld = true;
@@ -479,6 +486,37 @@ function control(climb: Climb, c: Climber, body: Body, pad: Pad, up: boolean, dt
     const next = before + pad.y * CLIMB_SPEED * dt;
     hang.link.length = Math.min(Math.max(ROPE_MIN, next), Math.max(ROPE_REST, before));
     if (hang.link.length < before) c.climbed += before - hang.link.length;
+    // At the top of the rope, below someone standing: climb up beside them.
+    if (up && hang.link.length <= ROPE_MIN + 1) tryTopOut(climb, c, body, hang.other, events);
+  }
+}
+
+/** Climbed to a teammate who stands on something: up and over onto it, beside them. */
+function tryTopOut(climb: Climb, c: Climber, body: Body, other: Body, events: ClimbEvent[]): void {
+  const world = climb.world;
+  const holder = climb.climbers.get(other.id);
+  const standing = other.ground || holder?.hold?.kind === 'ground';
+  if (!standing || other.y > body.y || other.y < body.y - TOP_OUT_REACH) return;
+  const tile = climb.level.tile;
+  // The surface under the teammate's feet, one body-width either side (yours first), or right where they are.
+  const feet = other.y + other.h / 2 + 1;
+  const side = Math.sign(body.x - other.x) || 1;
+  for (const dx of [side * body.w, -side * body.w, 0]) {
+    const toX = other.x + dx;
+    const toY = other.y;
+    const target = { x: toX - body.w / 2, y: toY - body.h / 2, w: body.w, h: body.h };
+    if (overlapsSolid(world, body, target)) continue;
+    const under = tileAt(world, Math.floor(toX / tile), Math.floor(feet / tile));
+    if (under.kind !== 'solid' && under.kind !== 'oneway') continue;
+    c.hold = null;
+    body.pinned = true;
+    body.attachedTo = null;
+    c.pullUp = { fromX: body.x, fromY: body.y, toX, toY, ms: 0 };
+    // Beside them now: the rope between you goes slack again.
+    const link = getLink(world, ropeId(c.id, other.id));
+    if (link) link.length = Math.max(link.length, ROPE_REST);
+    events.push({ type: 'pull-up', id: c.id });
+    return;
   }
 }
 
