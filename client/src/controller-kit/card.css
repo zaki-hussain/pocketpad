@@ -1,0 +1,368 @@
+/*
+ * Private card. Sized by the form it sits in, never by what it says, so a
+ * covered card is the same box whatever the secret. Neutral surface; the tone
+ * tints the face, the badge and the big line; only the players on it carry
+ * their own colours.
+ */
+
+.ppk-card {
+  position: relative;
+  flex: 1;
+  align-self: center;
+  width: 100%;
+  max-width: 26em;
+  min-height: 0;
+  max-height: 30em;
+  margin: auto 0;
+  overflow: hidden;
+  color: var(--text);
+  background: var(--surface);
+  border: var(--ow) solid var(--soft-edge);
+  border-radius: var(--r-l);
+  box-shadow: 0 var(--lp) 0 var(--soft-edge);
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+  transition:
+    transform var(--dur-fast) var(--ease-spring),
+    box-shadow var(--dur-fast) var(--ease-spring);
+}
+
+/* Held open: the card sinks into its edge, like a pressed button. */
+.ppk-card.is-held {
+  transform: translateY(var(--lp));
+  box-shadow: 0 0 0 var(--soft-edge);
+  transition-duration: 40ms;
+}
+
+/* ---- The face: what the card says ---- */
+
+.ppk-card__face {
+  --tone: var(--text);
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.8em;
+  padding: 1.2em;
+  text-align: center;
+}
+
+.ppk-card__face[data-tone='good'] {
+  --tone: var(--good);
+}
+
+.ppk-card__face[data-tone='bad'] {
+  --tone: var(--bad);
+}
+
+.ppk-card__face[data-tone='warn'] {
+  --tone: var(--warn);
+}
+
+.ppk-card__face:not([data-tone='neutral']) {
+  background: color-mix(in srgb, var(--tone) 9%, var(--surface));
+}
+
+.ppk-card[data-reveal='hold'] .ppk-card__face {
+  animation: ppk-card-in var(--dur) var(--ease-spring);
+}
+
+@keyframes ppk-card-in {
+  from {
+    opacity: 0.2;
+    transform: scale(0.94);
+  }
+}
+
+.ppk-card__badge {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 5.4em;
+  height: 5.4em;
+  border-radius: 50%;
+  color: var(--text);
+  background: var(--well);
+  border: var(--ow) solid var(--soft-edge);
+}
+
+.ppk-card__face:not([data-tone='neutral']) .ppk-card__badge {
+  color: var(--surface);
+  background: var(--tone);
+  border-color: color-mix(in srgb, var(--tone) 70%, var(--ink));
+}
+
+.ppk-card__badge .pp-icon {
+  width: 3em;
+  height: 3em;
+}
+
+.ppk-card__words {
+  flex: none;
+  max-width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.35em;
+}
+
+.ppk-card__title {
+  font-family: var(--font-display);
+  font-weight: var(--weight-display);
+  font-size: 1.1em;
+  line-height: 1.1;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-soft);
+}
+
+.ppk-card__text {
+  max-width: 100%;
+  font-family: var(--font-display);
+  font-weight: var(--weight-display);
+  line-height: 1;
+  color: var(--tone);
+  overflow-wrap: anywhere;
+}
+
+.ppk-card__text[data-size='xl'] {
+  font-size: 3.6em;
+}
+
+.ppk-card__text[data-size='l'] {
+  font-size: 2.8em;
+}
+
+.ppk-card__text[data-size='m'] {
+  font-size: 2.2em;
+}
+
+.ppk-card__text[data-size='s'] {
+  font-size: 1.7em;
+}
+
+.ppk-card__players {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.35em 0.45em;
+  margin-top: 0.5em;
+}
+
+.ppk-card__players .pp-chip {
+  font-size: 1.15em;
+}
+
+/* A drawing takes whatever room the words leave, at its own shape. */
+.ppk-card__art {
+  flex: 1 1 0;
+  align-self: stretch;
+  min-width: 0;
+  min-height: 5em;
+  display: grid;
+  place-items: center;
+  container-type: size;
+}
+
+.ppk-card__art .ppk-drawing {
+  width: min(100cqw, 100cqh * var(--ar, 1));
+  height: auto;
+}
+
+/* With a drawing the words sit at the top and the picture fills the rest. */
+.ppk-card__face.has-art {
+  justify-content: flex-start;
+  gap: 0.6em;
+}
+
+.ppk-card__face.has-art .ppk-card__badge {
+  width: 3.6em;
+  height: 3.6em;
+}
+
+.ppk-card__face.has-art .ppk-card__badge .pp-icon {
+  width: 2em;
+  height: 2em;
+}
+
+/* ---- The cover: one look for every secret ---- */
+
+/* Like the back of a playing card: a striped panel inside a plain border. */
+.ppk-card__cover {
+  position: absolute;
+  inset: 0.55em;
+  display: grid;
+  place-items: center;
+  border-radius: calc(var(--r-l) - 0.55em);
+  background: repeating-linear-gradient(
+    135deg,
+    var(--well) 0 1.1em,
+    color-mix(in srgb, var(--soft-edge) 45%, var(--well)) 1.1em 2.2em
+  );
+}
+
+/* Sized by the card's height too, so a short sideways card still shows it whole. */
+.ppk-card__eye {
+  position: relative;
+  display: grid;
+  place-items: center;
+  height: min(6.6em, 64%);
+  aspect-ratio: 1;
+  border-radius: 50%;
+  color: var(--text);
+  background: var(--surface);
+  border: var(--ow) solid var(--soft-edge);
+  box-shadow: 0 var(--lp) 0 var(--soft-edge);
+}
+
+.ppk-card__eye > .pp-icon {
+  grid-area: 1 / 1;
+  width: 52%;
+  height: 52%;
+}
+
+/* A ring that keeps rippling out: press here. */
+.ppk-card__eye::before {
+  content: '';
+  position: absolute;
+  inset: calc(var(--ow) * -1);
+  border-radius: 50%;
+  border: var(--ow) solid var(--text-soft);
+  opacity: 0;
+  animation: ppk-card-pulse 1800ms var(--ease-out) infinite;
+  pointer-events: none;
+}
+
+@keyframes ppk-card-pulse {
+  0% {
+    opacity: 0.6;
+    transform: scale(1);
+  }
+  80%,
+  100% {
+    opacity: 0;
+    transform: scale(1.75);
+  }
+}
+
+/* The eye is shut, and peeks open now and then. */
+.ppk-card__eye > .pp-icon:first-child {
+  animation: ppk-card-shut 3600ms var(--ease-out) infinite;
+}
+
+.ppk-card__eye > .pp-icon:last-child {
+  opacity: 0;
+  animation: ppk-card-peek 3600ms var(--ease-out) infinite;
+}
+
+@keyframes ppk-card-shut {
+  0%,
+  58%,
+  92%,
+  100% {
+    opacity: 1;
+  }
+  62%,
+  88% {
+    opacity: 0;
+  }
+}
+
+@keyframes ppk-card-peek {
+  0%,
+  58%,
+  92%,
+  100% {
+    opacity: 0;
+    transform: scaleY(0.3);
+  }
+  62%,
+  88% {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* ---- Held sideways: the card reads left to right to save height ---- */
+
+.ppk-stage[data-shape='wide'] .ppk-card {
+  max-width: none;
+}
+
+.ppk-stage[data-shape='wide'] .ppk-card__face {
+  flex-direction: row;
+  gap: 1.2em;
+  padding: 0.7em 1.4em;
+  text-align: left;
+}
+
+.ppk-stage[data-shape='wide'] .ppk-card__words {
+  align-items: flex-start;
+  flex-shrink: 1;
+  min-width: 0;
+}
+
+.ppk-stage[data-shape='wide'] .ppk-card__players {
+  justify-content: flex-start;
+  margin-top: 0.2em;
+}
+
+.ppk-stage[data-shape='wide'] .ppk-card__badge {
+  width: 4.2em;
+  height: 4.2em;
+}
+
+.ppk-stage[data-shape='wide'] .ppk-card__badge .pp-icon {
+  width: 2.4em;
+  height: 2.4em;
+}
+
+.ppk-stage[data-shape='wide'] .ppk-card__text[data-size='xl'] {
+  font-size: 2.8em;
+}
+
+.ppk-stage[data-shape='wide'] .ppk-card__text[data-size='l'] {
+  font-size: 2.3em;
+}
+
+.ppk-stage[data-shape='wide'] .ppk-card__text[data-size='m'] {
+  font-size: 1.9em;
+}
+
+.ppk-stage[data-shape='wide'] .ppk-card__text[data-size='s'] {
+  font-size: 1.5em;
+}
+
+.ppk-stage[data-shape='wide'] .ppk-card__face.has-art {
+  justify-content: center;
+}
+
+/* Sideways the picture is as tall as the card and as wide as its shape needs. */
+.ppk-stage[data-shape='wide'] .ppk-card__art {
+  flex: 0 1 auto;
+  height: 100%;
+  min-height: 0;
+  aspect-ratio: var(--ar, 1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ppk-card[data-reveal='hold'] .ppk-card__face,
+  .ppk-card__eye::before,
+  .ppk-card__eye > .pp-icon {
+    animation: none;
+  }
+
+  /* Still: just the open eye. */
+  .ppk-card__eye > .pp-icon:first-child {
+    opacity: 0;
+  }
+
+  .ppk-card__eye > .pp-icon:last-child {
+    opacity: 1;
+  }
+}
