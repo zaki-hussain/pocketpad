@@ -63,11 +63,11 @@ Joystick, button, status. Sounds: `tap` (quiet, in the player's note) per crack,
 
 | What | Start |
 |---|---|
-| Tile | fits the safe area under the strip, 96 px at most (78 px at 21×11) |
-| Avatar | 54 px; body radius 0.3 tile |
+| Tile | fits the safe area under the strip, 96 px at most (76 px at 21×11) |
+| Avatar | drawn 0.74 tile across; body radius 0.3 tile |
 | Step-in margin | feet 0.1 tile past a border before the next tile counts, so a nudge on a border never flickers |
 | Walk | 2.6 tiles/s, grip 14/s (crisp, a touch of slide) |
-| Shove | reach 1.35 tiles, arc ±55°, slide 1.5 tiles, no steering 300 ms, cooldown 900 ms |
+| Shove | reach 1.35 tiles, arc ±55°; slide starts at 7 tiles/s, slowing 15 tiles/s² (about 1.6 tiles); no steering 350 ms; cooldown 900 ms |
 | Knock-out credit | 2.5 s |
 | Quakes | from 40 s, every 7 s, shudder 1.5 s; under players from the 3rd; scatter 10, 20, 35, 50, 70, 100% |
 | Floor from round 2 | about 6% pre-cracked, 4% holes |
