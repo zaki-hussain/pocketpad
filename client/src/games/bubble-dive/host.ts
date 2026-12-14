@@ -318,7 +318,7 @@ export default defineGame<Saved>({
             if (p.tag !== 'jelly') continue;
             const x = p.px + (p.x - p.px) * alpha + p.w / 2;
             if (!inSight(x)) continue;
-            drawJelly(g, t, x, p.py + (p.y - p.py) * alpha + p.h / 2, p.w * 1.15, time);
+            drawJelly(g, t, x, p.py + (p.y - p.py) * alpha + p.h / 2, p.w * 1.4, time);
           }
           for (const c of dive!.clams) {
             if (inSight(c.x)) drawClam(g, t, c.x, c.y, TILE_SIZE * 1.6, clamOpenness(c, time), !c.taken, time);

@@ -114,7 +114,7 @@ export const SPILL_GRAB_MS = 300;
 export const SPILL_SPEED = 300;
 export const SPILL_DRAG = 3;
 export const SPILL_SINK = 120;
-export const PEARL_RADIUS = 14;
+export const PEARL_RADIUS = 16;
 
 export interface Pearl {
   /** Unique within a cave. */

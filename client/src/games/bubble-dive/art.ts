@@ -189,14 +189,14 @@ export function drawClam(g: CanvasRenderingContext2D, t: ThemeTokens, x: number,
   g.moveTo(0, 0);
   g.quadraticCurveTo(w / 2, -h * 1.5, w, 0);
   g.closePath();
-  g.fillStyle = t['world-wall'];
+  g.fillStyle = t['world-ground'];
   g.fill();
   g.lineWidth = line;
   g.strokeStyle = t.outline;
   g.stroke();
   // Ridges.
   g.lineWidth = Math.max(1.5, line * 0.6);
-  g.strokeStyle = t['world-wall-edge'];
+  g.strokeStyle = t['world-line'];
   for (const k of [0.3, 0.5, 0.7]) {
     g.beginPath();
     g.moveTo(w * k, -h * 0.05);
@@ -212,26 +212,32 @@ export function drawUrchin(g: CanvasRenderingContext2D, t: ThemeTokens, cx: numb
   const spikes = 14;
   const sway = Math.sin(time / 420 + cx * 0.01) * 0.08;
   g.lineCap = 'round';
-  g.lineWidth = Math.max(2, t['outline-width'] * 0.9);
-  g.strokeStyle = t.outline;
-  for (let i = 0; i < spikes; i++) {
-    const a = (i / spikes) * TAU + sway;
-    const long = i % 2 === 0 ? size * 0.47 : size * 0.38;
-    g.beginPath();
-    g.moveTo(cx + Math.cos(a) * r * 0.8, cy + Math.sin(a) * r * 0.8);
-    g.lineTo(cx + Math.cos(a) * long, cy + Math.sin(a) * long);
-    g.stroke();
+  for (const [width, color] of [
+    [Math.max(4, t['outline-width'] * 2.2), t.outline],
+    [Math.max(2, t['outline-width'] * 0.9), t['world-line']],
+  ] as const) {
+    g.lineWidth = width;
+    g.strokeStyle = color;
+    for (let i = 0; i < spikes; i++) {
+      const a = (i / spikes) * TAU + sway;
+      const long = i % 2 === 0 ? size * 0.5 : size * 0.4;
+      g.beginPath();
+      g.moveTo(cx + Math.cos(a) * r * 0.8, cy + Math.sin(a) * r * 0.8);
+      g.lineTo(cx + Math.cos(a) * long, cy + Math.sin(a) * long);
+      g.stroke();
+    }
   }
   g.beginPath();
   g.arc(cx, cy, r, 0, TAU);
-  g.fillStyle = t['world-void'];
+  g.fillStyle = t.bad;
   g.fill();
   g.lineWidth = t['outline-width'];
+  g.strokeStyle = t.outline;
   g.stroke();
   g.beginPath();
   g.arc(cx - r * 0.3, cy - r * 0.3, r * 0.25, 0, TAU);
-  g.fillStyle = t.bad;
-  faded(g, 0.6, () => g.fill());
+  g.fillStyle = t['world-item'];
+  faded(g, 0.5, () => g.fill());
 }
 
 /** A jelly centred on (x, y), `size` across: a dome and trailing tentacles. */
@@ -241,8 +247,8 @@ export function drawJelly(g: CanvasRenderingContext2D, t: ThemeTokens, x: number
   const top = y - size * 0.34;
   const base = y + size * 0.06;
   g.lineCap = 'round';
-  g.lineWidth = Math.max(2, t['outline-width'] * 0.9);
-  g.strokeStyle = t.bad;
+  g.lineWidth = Math.max(3, t['outline-width'] * 1.1);
+  g.strokeStyle = t['world-line'];
   for (let i = 0; i < 4; i++) {
     const sx = x - w * 0.6 + (i / 3) * w * 1.2;
     g.beginPath();
@@ -256,7 +262,7 @@ export function drawJelly(g: CanvasRenderingContext2D, t: ThemeTokens, x: number
   g.quadraticCurveTo(x, base - size * 0.1, x - w, base);
   g.closePath();
   g.fillStyle = t.bad;
-  faded(g, 0.55, () => g.fill());
+  faded(g, 0.85, () => g.fill());
   g.lineWidth = t['outline-width'];
   g.strokeStyle = t.outline;
   g.stroke();
