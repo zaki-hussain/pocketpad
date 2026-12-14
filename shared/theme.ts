@@ -77,6 +77,14 @@ export const THEME_TOKENS = {
   good: 'color',
   bad: 'color',
   warn: 'color',
+  /**
+   * The two sides of a team game (Kickabout, Tug of War): rings, ropes, the
+   * phone's team-coloured controls. Clearly apart from each other, and muted
+   * like the status colours so they never read as a player's colour. Added
+   * after the freeze.
+   */
+  'team-1': 'color',
+  'team-2': 'color',
   /** Scrim behind modals and the pause screen. */
   overlay: 'color',
 

@@ -1,5 +1,6 @@
 // The first controller parts (PLAN 4.1): tap zone, big button, joystick,
-// status panel and timer bar. Each is a factory `(part, ctx) => handle`,
+// status panel and timer bar. (Tilt has its own file and reuses the joystick
+// as its fallback.) Each is a factory `(part, ctx) => handle`,
 // registered at the bottom. Later waves add theirs the same way.
 //
 // Colour rule: the screen stays neutral. Only the main button, the stick's
@@ -11,7 +12,6 @@ import type {
   Meter,
   StatusPanelPart,
   TapZonePart,
-  TiltPart,
   TimerBarPart,
 } from '../../../shared/controller.ts';
 import { avatarSvg, updateAvatar } from '../avatar/index.ts';
@@ -43,7 +43,9 @@ export const tapZone: PartFactory<TapZonePart> = (initial, ctx) => {
   let part = initial;
   const face = h('div', { class: 'ppk-tap__face' });
   const caption = h('div', { class: 'ppk-tap__label' });
-  const el = h('div', { class: 'ppk-tap', role: 'button' }, face, caption);
+  // The beat ring sits behind the face and pulses on every beat (`beat`).
+  const beatRing = h('div', { class: 'ppk-tap__beat', 'aria-hidden': 'true' });
+  const el = h('div', { class: 'ppk-tap', role: 'button' }, beatRing, face, caption);
   let avatar: SVGSVGElement | null = null;
   /** Fingers on the glass. `down` goes out for each; `up` when the last lifts. */
   const fingers = new Set<number>();
@@ -60,13 +62,47 @@ export const tapZone: PartFactory<TapZonePart> = (initial, ctx) => {
     }
   };
 
+  // Beats are counted on the server clock, so every phone pulses with the TV.
+  let beatFrame = 0;
+  let lastBeat = Number.NaN;
+  const beatTick = (): void => {
+    beatFrame = 0;
+    const beat = part.beat;
+    if (!beat || !(beat.everyMs > 0) || part.disabled) return;
+    const n = Math.floor((ctx.now() - beat.at) / beat.everyMs);
+    if (n !== lastBeat) {
+      // The first sighting only finds our place; the pulse waits for a real beat.
+      const first = Number.isNaN(lastBeat);
+      lastBeat = n;
+      if (!first) {
+        beatRing.classList.remove('is-on');
+        void beatRing.offsetWidth;
+        beatRing.classList.add('is-on');
+      }
+    }
+    beatFrame = requestAnimationFrame(beatTick);
+  };
+  const followBeat = (): void => {
+    if (beatFrame) cancelAnimationFrame(beatFrame);
+    beatFrame = 0;
+    lastBeat = Number.NaN;
+    const beat = part.beat;
+    beatRing.hidden = !beat;
+    if (!beat) return;
+    beatRing.style.setProperty('--ppk-beat-ms', `${Math.round(Math.min(480, Math.max(120, beat.everyMs * 0.8)))}ms`);
+    beatTick();
+  };
+
   const render = (): void => {
     el.classList.toggle('is-disabled', part.disabled === true);
+    if (part.team) el.dataset.team = String(part.team);
+    else delete el.dataset.team;
     caption.textContent = '';
     if (part.icon) caption.append(icon(part.icon));
     if (part.label) caption.append(part.label);
     caption.hidden = !part.icon && !part.label;
     drawFace();
+    followBeat();
   };
 
   const lift = (pointerId: number): void => {
@@ -107,8 +143,14 @@ export const tapZone: PartFactory<TapZonePart> = (initial, ctx) => {
     release() {
       for (const id of [...fingers]) lift(id);
     },
+    resync() {
+      if (fingers.size > 0) ctx.emit({ n: 'down', again: true });
+    },
     roomChanged: drawFace,
-    destroy() {},
+    destroy() {
+      if (beatFrame) cancelAnimationFrame(beatFrame);
+      beatFrame = 0;
+    },
   };
 };
 
@@ -136,21 +178,26 @@ export const bigButton: PartFactory<ButtonPart> = (initial, ctx) => {
 
   let heldBy: number | null = null;
   let downAt = 0;
-  /** Local cooldown, on the page clock. */
+  /** Local cooldown, on the page clock less the time the game stood still. */
   let coolFrom = 0;
   let coolUntil = 0;
   /** A cooldown the game set, on the server clock, and its full length for the ring. */
   let serverCoolUntil = 0;
   let serverCoolLength = 0;
+  /** How long the game had stood still when the game set it. */
+  let serverCoolStopped = 0;
   let frame = 0;
+  const stopped = (): number => ctx.stoppedMs?.() ?? 0;
+  /** The page clock, standing still while the game does. */
+  const playNow = (): number => now() - stopped();
 
   /** Fraction of the cooldown left, 0 when ready. */
   const cooling = (): number => {
     let left = 0;
-    const t = now();
+    const t = playNow();
     if (coolUntil > t) left = Math.max(left, (coolUntil - t) / Math.max(1, coolUntil - coolFrom));
     if (serverCoolUntil > 0) {
-      const remaining = serverCoolUntil - ctx.now();
+      const remaining = serverCoolUntil - (ctx.now() - (stopped() - serverCoolStopped));
       if (remaining > 0) left = Math.max(left, Math.min(1, remaining / Math.max(1, serverCoolLength)));
     }
     return left;
@@ -173,7 +220,7 @@ export const bigButton: PartFactory<ButtonPart> = (initial, ctx) => {
 
   const startCooldown = (): void => {
     if (!part.cooldownMs) return;
-    coolFrom = now();
+    coolFrom = playNow();
     coolUntil = coolFrom + part.cooldownMs;
     paint();
   };
@@ -196,6 +243,7 @@ export const bigButton: PartFactory<ButtonPart> = (initial, ctx) => {
     const until = part.cooldownUntil ?? 0;
     if (until !== serverCoolUntil) {
       serverCoolUntil = until;
+      serverCoolStopped = stopped();
       serverCoolLength = until > 0 ? (part.cooldownMs ?? Math.max(1, until - ctx.now())) : 0;
     }
     paint();
@@ -242,6 +290,9 @@ export const bigButton: PartFactory<ButtonPart> = (initial, ctx) => {
       render();
     },
     release: lift,
+    resync() {
+      if (heldBy !== null) ctx.emit({ n: 'down', again: true });
+    },
     destroy() {
       if (frame) cancelAnimationFrame(frame);
       frame = 0;
@@ -362,27 +413,6 @@ export const joystick: PartFactory<JoystickPart> = (initial, ctx) => {
   };
 };
 
-/**
- * Stand-in until the tilt part is built: a stick with the same id and axis
- * convention, which is also what tilt falls back to when a phone has no motion
- * sensor (PLAN 4.1). A steering-only tilt becomes a left-right stick.
- */
-export const tiltStandIn: PartFactory<TiltPart> = (initial, ctx) => {
-  const asStick = (tilt: TiltPart): JoystickPart => ({
-    type: 'joystick',
-    id: tilt.id,
-    mode: tilt.axes === 'xy' ? 'analog' : 'horizontal',
-  });
-  const stick = joystick(asStick(initial), ctx);
-  return {
-    el: stick.el,
-    update: (next) => stick.update(asStick(next)),
-    release: () => stick.release?.(),
-    resize: () => stick.resize?.(),
-    destroy: () => stick.destroy(),
-  };
-};
-
 // ---------------------------------------------------------------------------
 // Status panel: passive state. A thin strip in gamepad and tap; full size in message.
 // ---------------------------------------------------------------------------
@@ -448,7 +478,6 @@ export function registerBuiltInParts(): void {
   registerPart('tap', tapZone);
   registerPart('button', bigButton);
   registerPart('joystick', joystick);
-  registerPart('tilt', tiltStandIn);
   registerPart('status', statusPanel);
   registerPart('timer', timerPart);
 }

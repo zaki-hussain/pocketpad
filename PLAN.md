@@ -27,7 +27,7 @@ Nothing is blocking. These were open and are now settled.
 
 ## 0.1 Status
 
-Last updated 2026-12-14. Phases 1 and 2 are merged into `main`, after the user's first play test; their branches, `phase-1-platform` and `phase-2-games`, are kept. Phase 3 is on the branch `phase-3-games`, taken from `main`; so far it holds only the `accessory` to `extra` rename below.
+Last updated 2026-12-14. Phases 1 and 2 are merged into `main`, after the user's first play test; their branches, `phase-1-platform` and `phase-2-games`, are kept. Phase 3 is in progress on the branch `phase-3-games`, taken from `main` (see "Phase 3" below); it is not merged into `main` until the user has played it.
 
 **Phase 1 (platform): built, checked, and used by the user in the Phase 2 play test.** Type-check is clean, 488 tests pass, the production build succeeds, a clean clone builds and starts from the documented commands, and the full loop (join by QR link, customise, a Playground round, results, refreshes on both sides, a server restart) was driven in headless Chrome against the production build.
 
@@ -85,7 +85,7 @@ Platform changes made for Phase 2: the timer part has a `clock` look; a utility 
 
 **Known rough edges and choices worth knowing:**
 
-- The library scrolls: eleven cards cannot fit at once with text readable from a distance.
+- The library scrolls: eleven cards (thirteen with Paint Grab and Tug of War) cannot fit at once with text readable from a distance.
 - Long names are cut short on the lobby seat once scores show.
 - The shared icon set has no gear, joystick, button, tap or people icon; the host library draws five small ones locally in `client/src/host/library.ts`. The `flap` icon is weak.
 - Avatars: horns sit awkwardly on the drop and star bodies, and faces are small at 48 px on the star body.
@@ -94,13 +94,35 @@ Platform changes made for Phase 2: the timer part has a `clock` look; a utility 
 - A phone that leaves while it has no connection waits four seconds for the link; if it does not return, the player stays in the room, asleep, until kicked.
 - A first join lands in the avatar customiser; a rejoin lands on the waiting screen. The customiser is available in the lobby only.
 - Mute and Leave are on the phone's own screens, not over a live controller.
-- Midnight, Arcade and Sketchbook have token names and sound-set ids but no values yet; their sound sets are simple variants of Cute.
 - Host volume, mute and theme are saved in the browser; a player's mute is saved on the phone.
 - In development builds the host exposes `window.__pocketpad` and `window.__pocketpadRunner()` for driving a live room from the console or from a script.
 
+**Phase 3 (the library): in progress.** Run by a lead session, with every wave at once (the user's choice) and one real dependency: the three drawing games start once the doodle kit's API is merged.
+
+- *How it runs.* Each builder is a fresh sub-agent on Opus, in its own worktree on a branch `p3/<name>`. Builder *n* uses ports 3301+*n*, 5301+*n* and Chrome 9401+*n*. Builders run only their own tests; the lead runs the whole suite, type-check and build at every merge. When a builder reports done, a fresh checker (not shown the builder's report) plays the piece on the dev wall under all four themes, runs the 6.10 checklist and hunts for leaked secrets; the lead merges on its findings plus its own look.
+- *Set up on `phase-3-games` so parallel builders never edit the same lines:* one CSS file per new theme (`client/src/design/themes/`), one file per sound set (`client/src/audio/sets/`), one file per new kit part (`client/src/controller-kit/{tilt,choice,card,text,draw}.ts`), one kit-demo sample file per part (`client/src/dev/kit-samples/`), and `look.mjs --theme`. Fonts installed for the new themes: Outfit and Inter (Midnight), Pixelify Sans and Chakra Petch (Arcade), Kalam and Patrick Hand (Sketchbook).
+- *Content as plain data, written by two content writers:* Mafia's narration script and pacing (`client/src/games/mafia/script.ts`), and the drawing games' words and prompts (`client/src/games/_doodle-kit/words.ts`).
+- *Added to Phase 3 by the user:* Paint Grab (6.11), Tug of War (6.12) and the lobby playground (5.4).
+- *Optional SDK additions so far in Phase 3:* the tap zone's `beat` and `team`, `ctx.time.beat`, and the theme tokens `team-1` and `team-2` (for Tug of War; Kickabout's team rings use the tokens too); the draw pad's defaults `DRAW_PAD_INKS`, `DRAW_PAD_SIZES` and `DRAW_PAD_PAPER` (so the doodle kit knows a picture's paper before it is done); a screen's `quiet` flag (no sound or vibration from the phone, for Mafia's night, where a tap sound would tell neighbours who is choosing). Platform fixes: the score strip shows a dropped phone asleep without the game resending it. The guide gained what builders found missing, chiefly: change a screen with `patch`, never `set`, while players hold or answer, because a new screen drops what the phone sent from the old one. All recorded in `tests/sdk/surface.test.ts` and the guide. `client/src/games/index.ts` is union-merged (`.gitattributes`), so parallel game branches never conflict there.
+- *28 more games, approved by the user* (Flip Run to Crack Up, with a side-view `_platform-kit`): set up on the branch `phase-3-extras` (one folder and planned card each, and the categories `puzzle` and `battle`), then moved by the user to two other leads on other machines, in their own clones (`pocketpad-platform`, `pocketpad-arena`). They come back as branches to merge after this set is in; their designs then join section 6. Library browsing for about 45 games (categories, a player-count filter) stays here, on `p3x/library`.
+
+| Piece | Branch | State |
+|-------|--------|-------|
+| Private card, tilt, lobby playground | `p3/card`, `p3/tilt`, `p3/lobby-playground` | Merged (checked; tilt and the lobby after fixes: tilt stops on a blurred page, the lobby ball can't stick in a corner, and the host's ways out land on the library) |
+| Sketchbook | `p3/theme-sketchbook` | Merged (checked), with `warn` darkened for contrast |
+| Words and prompts, Mafia script | `p3/words`, `p3/mafia-script` | Merged |
+| Choice list, text input, Midnight | `p3/choice`, `p3/text`, `p3/theme-midnight` | Checked: merge after fixes (a re-given vote was lost and scrolling grids hid rows; Settings sliders and team tap zones on Midnight's dark; right-to-left text, emoji at the limit). Being fixed |
+| Draw pad, Arcade, doodle kit | `p3/draw`, `p3/theme-arcade`, `p3/doodle-kit` | Built; being checked. Arcade is checked on top of Midnight (they share the avatar's `--avatar-paper` and `--avatar-ring`); the draw pad on top of the doodle kit |
+| Boom Toss, Kart Dash | `p3/boom-toss`, `p3/kart-dash` | Checked: merge after fixes (an aim kept after a pause; a lap counted twice by backing over the line). Being fixed |
+| Tug of War, Paint Grab, Plank Panic, Kickabout, Mafia | `p3/<id>` | Built; being checked (Kickabout and Mafia on top of the choice list) |
+| Copycat, Doodle Telephone, Sketch & Guess | `p3/copycat`, `p3/doodle-telephone`, `p3/sketch-and-guess` | Building, on the doodle kit and the real parts |
+| Library browsing | `p3x/library` | Built (a full-screen library behind the lobby's Games button: categories, a player-count filter, keys); wiring into the merged lobby, then checked |
+
+Platform fixes found by checkers, all optional additions: every phone gets its screen again at GO and when the host's link returns, so an answer the game never got reopens; a phone still holding a button says so after a drop (`{ n: 'down', again: true }`); a part's `emit` says whether the event could go; the score strip shows a dropped phone asleep by itself; a quit stops the narrator.
+
 **Next, in order:**
 
-1. Phase 3 (9.3): the other eight games, each built by a fresh builder from `docs/game-builder-guide.md`. Wave A first (Kickabout, Plank Panic, Boom Toss), which needs no new kit parts, with the Midnight, Arcade and Sketchbook themes built alongside it (moved from Phase 4 by the user), so every game from then on is checked under all four themes as it is built. The kit parts for each later wave are built before its games: tilt (Kart Dash); choice list, private card and narration voice (Mafia); draw pad, text input and doodle kit (Copycat, Doodle Telephone, Sketch & Guess).
+1. Phase 3 (9.3), as above. The user tries it at three milestones: parts and themes in, Wave A games in, all games in.
 2. Phase 4 (9.4): consistency review under all four themes, the networking talk with the user, then deployment and the real-device pass.
 
 Trying a build on a real phone before Phase 4 works over plain HTTP on the same wifi (9.6), as in the first play test.
@@ -226,6 +248,7 @@ pocketpad/
         index.ts     the library registry
         timer/  flutter-rush/  tank-tussle/  kickabout/  kart-dash/  mafia/
         copycat/  doodle-telephone/  sketch-and-guess/  plank-panic/  boom-toss/
+        paint-grab/  tug-of-war/
         _doodle-kit/ shared code for the three drawing games
       dev/           phone simulator wall, bot players
   tests/
@@ -382,9 +405,9 @@ Shared parts that games compose into a controller screen. A game asks for parts 
 
 | Part | What it does | Used by |
 |------|--------------|---------|
-| **Tap zone** | The whole screen is one button. | Flutter Rush |
+| **Tap zone** | The whole screen is one button. Can pulse on a beat and take a team colour. | Flutter Rush, Tug of War |
 | **Big button** | Tap or hold. Label and icon. Optional cooldown ring and charge meter. Up to three per screen. | Most action games |
-| **Joystick** | Appears under the thumb anywhere in its half of the screen. Analogue, with a dead zone. | Tanks, Kickabout, Plank Panic, Boom Toss, Kart Dash fallback |
+| **Joystick** | Appears under the thumb anywhere in its half of the screen. Analogue, with a dead zone. | Tanks, Kickabout, Plank Panic, Boom Toss, Paint Grab, Kart Dash fallback, lobby playground |
 | **Tilt** | Steer by tilting. Handles the permission prompt and calibration; falls back to the joystick if unavailable or declined. | Kart Dash |
 | **Choice list** | Pick one or several options. Options can be players (avatar + name), which makes it the voting part. | Mafia, drawing games, team selection |
 | **Text input** | Short text with a character limit and a submit button. | Doodle Telephone, Sketch & Guess |
@@ -447,6 +470,15 @@ Buttons (chunky, with a pressed state), cards, avatar, player chip (avatar + nam
 - Controller templates (section 4.2).
 - Overlays: reconnecting, removed by host, room closed, tilt permission, hold-sideways hint.
 - Leave room, behind a hold-to-confirm.
+
+### 5.4 Lobby playground
+
+Added to Phase 3 by the user. Something to do while everyone gathers. Platform work, not a game: it changes the host lobby and the phone's lobby screen.
+
+- **Phone:** the lobby screen gets a small joystick below the player's name, avatar and Ready button, which stay as they are.
+- **TV:** avatars wander the lobby floor, bump softly into each other, and can knock a ball about. The room code and QR code always stay visible and unobstructed.
+- **Rules:** it stops as soon as the host opens the game library or a game starts. Late joiners drop straight in. Players who never touch the joystick just stand where they appeared. No scoring.
+- **Networking:** anything new between phone, server and host is an optional addition only; how networking works is not changed before the Phase 4 talk (section 0).
 
 ---
 
@@ -578,6 +610,29 @@ Three library entries that share one kit (`_doodle-kit`): the draw pad, the stro
 - Only kit parts on the phone; only the shared sound palette; the shared intro, countdown and results.
 - Text on either screen is kept to a few words.
 
+### 6.11 Paint Grab (paint the floor, steal it back)
+
+Added to Phase 3 by the user, after 6.10 was written, so the rules above keep their number.
+
+- **Players:** 2–12.
+- **Rules:** top-down arena. Each player leaves paint in their colour wherever they go, and painting over someone's colour steals that floor. **Dash**: a short burst on a cooldown; dashing into someone stuns them for a moment. A splat pickup appears now and then and paints a big circle around whoever takes it. Three rounds of 60 seconds; each round gives points by place, and most points wins. The arena grows with the player count.
+- **Phone:** `gamepad` template: joystick, **Dash** showing its cooldown.
+- **TV:** the whole arena; a live bar along the top showing each colour's share, a big countdown for the last 10 seconds, and the bar revealed at the end of each round.
+- **Results:** placed by total points. Awards for most floor stolen and biggest splat.
+- **Parts:** joystick, big button, status panel.
+
+### 6.12 Tug of War (pull in rhythm)
+
+Added to Phase 3 by the user, with Paint Grab.
+
+- **Players:** 2–12, in two teams.
+- **Rules:** teams are balanced automatically; with uneven teams, the smaller team pulls a bit harder per player. You pull hardest by tapping at a steady pace that matches a drum beat; mashing faster than the beat tires you out, so rhythm beats speed. Each player is judged on the gaps between their own taps, not on when the taps arrive, so phone lag doesn't matter. A round ends when the marker crosses a team's line; after 45 seconds the team ahead wins it. Best of three rounds.
+- **Phone:** `tap` template. The whole screen is the pull button, pulsing with the beat in the player's team colour.
+- **TV:** side view, with both teams' avatars leaning on the rope, a mud pit in the middle, the beat shown clearly, and round wins at the top.
+- **Results:** the winning team shares first place. Awards for best rhythm and most pulls.
+- **Parts:** tap zone, status panel.
+- **Kit additions made for it (optional, after the freeze):** the tap zone's `beat` (it pulses on the server clock, in step with the TV; built with `ctx.time.beat`) and `team` (drawn in a team colour), and two theme tokens, `team-1` and `team-2`, for the sides of any team game (Kickabout's team rings use them too).
+
 ---
 
 ## 7. Look, feel and sound
@@ -703,7 +758,7 @@ Each game builder is a **fresh** sub-agent, not a copy of the coordinator's conv
 
 | Wave | Kit work first | Games built in parallel |
 |------|----------------|-------------------------|
-| A | none (joystick and buttons exist). The Midnight, Arcade and Sketchbook themes are built alongside | Kickabout, Plank Panic, Boom Toss |
+| A | none (joystick and buttons exist; the tap zone's beat and team colour were added for Tug of War). The Midnight, Arcade and Sketchbook themes and the lobby playground (5.4) are built alongside | Kickabout, Plank Panic, Boom Toss, Paint Grab, Tug of War |
 | B | Tilt | Kart Dash |
 | C | Choice list, private card, narration voice | Mafia |
 | D | Draw pad, text input, doodle kit | Copycat, Doodle Telephone, Sketch & Guess |
