@@ -1,0 +1,192 @@
+// The magnet rule (DESIGN.md "Rules"): same poles push, opposite poles pull,
+// between any two magnets within MAGNET_RANGE. The force does not grow or fade
+// with distance inside the range, so a pull is the same pull anywhere in the
+// ring. Both sides feel it, by their mass; forces from several magnets add up.
+//
+//   players  a pole the player flips; mass 1; held still while rooted
+//   crates   a printed pole; mass 2
+//   plates   fixed tiles with a printed pole; never move. A run of touching
+//            plates of one pole counts as one magnet, measured to its nearest
+//            point, so a long ceiling of plates pulls like one plate.
+//
+// Pure: no ctx, no kit calls. The room (room.ts) feeds it the bodies each step
+// and adds the accelerations it returns with the kit's addForce.
+
+import type { Rect, Vec2 } from '../../sdk/helpers.ts';
+import type { Pole } from './levels.ts';
+import { MAGNET_FORCE, MAGNET_RANGE } from './tuning.ts';
+
+export interface Magnet {
+  id: string;
+  /** Centre, world units. */
+  x: number;
+  y: number;
+  pole: Pole;
+  mass: number;
+  /** False: it pushes and pulls but is not moved (a rooted player). */
+  free: boolean;
+}
+
+/** Touching plate tiles of one pole: one fixed magnet. */
+export interface Strip {
+  id: string;
+  pole: Pole;
+  rects: Rect[];
+}
+
+/** One pair in range, for drawing the field line and crediting launches and tows. */
+export interface FieldLink {
+  kind: 'push' | 'pull';
+  /** Body ids; `b` is a strip id when `strip` is true. */
+  a: string;
+  b: string;
+  strip: boolean;
+  /** Where the line runs: a's centre to b's centre, or to the strip's nearest point. */
+  ax: number;
+  ay: number;
+  bx: number;
+  by: number;
+}
+
+/** What one source did to one body this step, as an acceleration. */
+export interface Contribution {
+  from: string;
+  kind: 'push' | 'pull';
+  ax: number;
+  ay: number;
+}
+
+export interface FieldResult {
+  /** Summed acceleration per free body id. */
+  accel: Map<string, Vec2>;
+  /** Per body, every source acting on it (players only need this, for the awards). */
+  sources: Map<string, Contribution[]>;
+  links: FieldLink[];
+}
+
+export interface FieldOptions {
+  range?: number;
+  force?: number;
+}
+
+function nearestOnRect(p: Vec2, r: Rect): Vec2 {
+  return { x: Math.min(Math.max(p.x, r.x), r.x + r.w), y: Math.min(Math.max(p.y, r.y), r.y + r.h) };
+}
+
+/** The strip's point nearest to `p`, and how far. */
+export function nearestOnStrip(p: Vec2, strip: Strip): { x: number; y: number; d: number } {
+  let best = { x: 0, y: 0, d: Infinity };
+  for (const r of strip.rects) {
+    const q = nearestOnRect(p, r);
+    const d = Math.hypot(p.x - q.x, p.y - q.y);
+    if (d < best.d) best = { x: q.x, y: q.y, d };
+  }
+  return best;
+}
+
+/**
+ * Every force between magnets and strips this step. Pairs closer than a hair
+ * (one inside the other) have no direction and are skipped.
+ */
+export function computeField(magnets: readonly Magnet[], strips: readonly Strip[], options: FieldOptions = {}): FieldResult {
+  const range = options.range ?? MAGNET_RANGE;
+  const force = options.force ?? MAGNET_FORCE;
+  const accel = new Map<string, Vec2>();
+  const sources = new Map<string, Contribution[]>();
+  const links: FieldLink[] = [];
+
+  const give = (m: Magnet, from: string, kind: 'push' | 'pull', ux: number, uy: number): void => {
+    if (!m.free) return;
+    const k = force / Math.max(m.mass, 1e-6);
+    const a = accel.get(m.id) ?? { x: 0, y: 0 };
+    a.x += ux * k;
+    a.y += uy * k;
+    accel.set(m.id, a);
+    const list = sources.get(m.id) ?? [];
+    list.push({ from, kind, ax: ux * k, ay: uy * k });
+    sources.set(m.id, list);
+  };
+
+  for (let i = 0; i < magnets.length; i++) {
+    const a = magnets[i]!;
+    for (let j = i + 1; j < magnets.length; j++) {
+      const b = magnets[j]!;
+      const dx = b.x - a.x;
+      const dy = b.y - a.y;
+      const d = Math.hypot(dx, dy);
+      if (d >= range || d < 1e-3) continue;
+      const ux = dx / d;
+      const uy = dy / d;
+      const kind = a.pole === b.pole ? 'push' : 'pull';
+      // Push: b goes along (a -> b), a the other way. Pull: towards each other.
+      const s = kind === 'push' ? 1 : -1;
+      give(b, a.id, kind, ux * s, uy * s);
+      give(a, b.id, kind, -ux * s, -uy * s);
+      links.push({ kind, a: a.id, b: b.id, strip: false, ax: a.x, ay: a.y, bx: b.x, by: b.y });
+    }
+  }
+
+  for (const m of magnets) {
+    for (const strip of strips) {
+      const near = nearestOnStrip(m, strip);
+      if (near.d >= range || near.d < 1e-3) continue;
+      const ux = (m.x - near.x) / near.d;
+      const uy = (m.y - near.y) / near.d;
+      const kind = m.pole === strip.pole ? 'push' : 'pull';
+      const s = kind === 'push' ? 1 : -1;
+      give(m, strip.id, kind, ux * s, uy * s);
+      links.push({ kind, a: m.id, b: strip.id, strip: true, ax: m.x, ay: m.y, bx: near.x, by: near.y });
+    }
+  }
+
+  return { accel, sources, links };
+}
+
+/**
+ * The level's plates as strips: touching cells (side by side or one above the
+ * other) with the same pole join up. `poleAt` says a cell's pole, 0 for none.
+ */
+export function findStrips(cols: number, rows: number, tile: number, poleAt: (col: number, row: number) => Pole | 0): Strip[] {
+  const seen = new Uint8Array(cols * rows);
+  const strips: Strip[] = [];
+  for (let row = 0; row < rows; row++) {
+    for (let col = 0; col < cols; col++) {
+      const pole = poleAt(col, row);
+      if (pole === 0 || seen[row * cols + col]) continue;
+      const rects: Rect[] = [];
+      const stack: [number, number][] = [[col, row]];
+      seen[row * cols + col] = 1;
+      while (stack.length > 0) {
+        const [c, r] = stack.pop()!;
+        rects.push({ x: c * tile, y: r * tile, w: tile, h: tile });
+        for (const [nc, nr] of [
+          [c + 1, r],
+          [c - 1, r],
+          [c, r + 1],
+          [c, r - 1],
+        ] as const) {
+          if (nc < 0 || nr < 0 || nc >= cols || nr >= rows || seen[nr * cols + nc]) continue;
+          if (poleAt(nc, nr) !== pole) continue;
+          seen[nr * cols + nc] = 1;
+          stack.push([nc, nr]);
+        }
+      }
+      strips.push({ id: `strip${strips.length + 1}`, pole, rects });
+    }
+  }
+  return strips;
+}
+
+/** Flipping: + becomes -, - becomes +. */
+export function flipped(pole: Pole): Pole {
+  return pole === 1 ? -1 : 1;
+}
+
+/** Poles at a level's start: alternating along the team (+, -, +, -). */
+export function startPoles(members: readonly string[]): Record<string, Pole> {
+  const out: Record<string, Pole> = {};
+  members.forEach((id, i) => {
+    out[id] = i % 2 === 0 ? 1 : -1;
+  });
+  return out;
+}
