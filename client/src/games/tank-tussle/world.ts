@@ -67,8 +67,6 @@ export interface Tank {
   ammo: number;
   /** When the next shot comes back, while it is not full. */
   reloadAt: number;
-  /** When it picked up its shield, to tell which power is newest. */
-  shieldAt: number;
   lastShotAt: number;
   /** How far the treads have rolled, for drawing them. */
   rolled: number;
@@ -137,7 +135,7 @@ export class World {
   }
 
   addTank(id: string, x: number, y: number, heading: number): Tank {
-    const tank: Tank = { id, x, y, heading, out: false, outAt: 0, shield: false, speedUntil: 0, tripleUntil: 0, ammo: AMMO, reloadAt: 0, shieldAt: 0, lastShotAt: -1e9, rolled: 0 };
+    const tank: Tank = { id, x, y, heading, out: false, outAt: 0, shield: false, speedUntil: 0, tripleUntil: 0, ammo: AMMO, reloadAt: 0, lastShotAt: -1e9, rolled: 0 };
     this.tanks.set(id, tank);
     return tank;
   }
@@ -323,10 +321,7 @@ export class World {
 
   private collect(tank: Tank, pickup: Pickup, now: number): void {
     this.pickups.splice(this.pickups.indexOf(pickup), 1);
-    if (pickup.kind === 'shield') {
-      tank.shield = true;
-      tank.shieldAt = now;
-    }
+    if (pickup.kind === 'shield') tank.shield = true;
     if (pickup.kind === 'speed') tank.speedUntil = now + SPEED_MS;
     if (pickup.kind === 'triple') tank.tripleUntil = now + TRIPLE_MS;
     this.bursts.push({ kind: 'pickup', x: pickup.x, y: pickup.y, at: now });

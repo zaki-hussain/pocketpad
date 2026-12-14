@@ -97,15 +97,14 @@ export default defineGame<Saved>({
 
     // --- Phones ---
 
-    /** The newest power the tank holds, with the icon its pickup shows on the TV. */
-    const powerIcon = (tank: Tank): IconId | null => {
+    /** Every power the tank holds, each with the icon its pickup shows on the TV. Null for none. */
+    const powerIcons = (tank: Tank): IconId[] | null => {
       const now = ctx.time.now();
-      const held: [IconId, number][] = [];
-      if (tank.shield) held.push(['shield', tank.shieldAt]);
-      if (now < tank.tripleUntil) held.push(['triple', tank.tripleUntil - TRIPLE_MS]);
-      if (now < tank.speedUntil) held.push(['bolt', tank.speedUntil - SPEED_MS]);
-      held.sort((a, b) => b[1] - a[1]);
-      return held[0]?.[0] ?? null;
+      const held: IconId[] = [];
+      if (tank.shield) held.push('shield');
+      if (now < tank.tripleUntil) held.push('triple');
+      if (now < tank.speedUntil) held.push('bolt');
+      return held.length > 0 ? held : null;
     };
     const winsMeter = (seat: Seat) => ({ filled: Math.min(seat.wins, WIN_ROUNDS), total: WIN_ROUNDS });
 
@@ -166,7 +165,7 @@ export default defineGame<Saved>({
       power(tank) {
         const seat = seats.get(tank.id);
         if (!seat || tank.out || stage !== 'fighting') return;
-        ctx.controller.patch(seat.player, 'state', { icon: powerIcon(tank) });
+        ctx.controller.patch(seat.player, 'state', { icons: powerIcons(tank) });
       },
       sound(name, tank) {
         const seat = tank ? seats.get(tank.id) : undefined;

@@ -294,6 +294,8 @@ export interface StatusPanelPart {
   type: 'status';
   id: PartId;
   icon?: IconId;
+  /** Small icons after `icon`, such as the powers a player holds. Added after the freeze. */
+  icons?: IconId[];
   /** The big line: "Out", "Waiting". */
   title?: string;
   /** A second short line. */

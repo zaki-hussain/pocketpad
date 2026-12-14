@@ -155,7 +155,8 @@ Parts you will use most (all fields are in `shared/controller.ts`):
   It sends `down`, then `up` with `ms`. `pips` are small markers on it, such as shots left.
 - `joystick`: `{ type: 'joystick', id, mode?: 'analog' | '8way' | 'horizontal', deadZone? }`. Read it with `ctx.input.axis`.
 - `tap`: `{ type: 'tap', id, label?, icon?, disabled? }`. It sends `down` and `up`.
-- `status`: `{ type: 'status', id, icon?, title?, text?, tone?, hearts?, pips?, score?, place?, busy? }`.
+- `status`: `{ type: 'status', id, icon?, icons?, title?, text?, tone?, hearts?, pips?, score?, place?, busy? }`.
+  `icons` is a list of small icons after `icon`, such as the powers a player holds.
   This is the player's own panel: hearts, points, their place, a word or two.
 - `timer`: build it with `ctx.time.timerBar(id, durationMs, leftMs?)`. It is a thin
   bar, or `look: 'clock'` for a ring with digits. It follows the game clock, pauses included.

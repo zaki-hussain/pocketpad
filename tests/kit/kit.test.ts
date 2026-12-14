@@ -776,4 +776,12 @@ describe('status panel', () => {
     h.host(['s', TANKS, 2]);
     expect(h.mount.querySelector('.ppk-status--strip')).not.toBeNull();
   });
+
+  it('shows a list of icons after the main one, and drops them on a null patch', () => {
+    const h = start({ x: 0, y: 0, width: 390, height: 844 });
+    h.host(['s', { template: 'message', status: { type: 'status', id: 'st', icon: 'crown', icons: ['shield', 'triple', 'bolt'] } }, 1]);
+    expect(h.mount.querySelectorAll('.ppk-status__icon')).toHaveLength(4);
+    h.host(['p', 'st', { icons: null }, 1]);
+    expect(h.mount.querySelectorAll('.ppk-status__icon')).toHaveLength(1);
+  });
 });

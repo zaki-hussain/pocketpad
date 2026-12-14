@@ -147,8 +147,8 @@ const SAMPLES: Record<string, () => ControllerScreen | null> = {
   tanks: () => ({
     template: 'gamepad',
     left: { type: 'joystick', id: 'move' },
-    right: [{ type: 'button', id: 'fire', label: 'Fire', icon: 'fire', pips: { filled: 3, total: 3 } }],
-    status: { type: 'status', id: 'st', title: 'Round 2', score: 1 },
+    right: [{ type: 'button', id: 'fire', label: 'Fire', icon: 'fire', pips: { filled: 2, total: 3 } }],
+    status: { type: 'status', id: 'st', icons: ['shield', 'triple', 'bolt'], pips: { filled: 1, total: 3 } },
   }),
   kickabout: () => ({
     template: 'gamepad',

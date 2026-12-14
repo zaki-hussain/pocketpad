@@ -396,9 +396,8 @@ export const statusPanel: PartFactory<StatusPanelPart> = (initial, ctx) => {
     el.dataset.tone = part.tone ?? 'neutral';
     const bits: Array<HTMLElement | SVGElement> = [];
     if (part.place !== undefined) bits.push(h('span', { class: 'ppk-status__place' }, ordinal(part.place)));
-    if (part.icon) {
-      const mark = h('span', { class: 'ppk-status__icon' }, icon(part.icon));
-      bits.push(mark);
+    for (const id of [...(part.icon ? [part.icon] : []), ...(part.icons ?? [])]) {
+      bits.push(h('span', { class: 'ppk-status__icon' }, icon(id)));
     }
     if (part.title) bits.push(h('span', { class: 'ppk-status__title' }, part.title));
     if (part.text) bits.push(h('span', { class: 'ppk-status__text' }, part.text));
