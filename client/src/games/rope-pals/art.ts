@@ -262,27 +262,30 @@ export function drawSlick(g: G, t: ThemeTokens, r: Rect): void {
 // On the stage (stage pixels)
 // ---------------------------------------------------------------------------
 
-/** The crew's number over its column, and its reset votes as pips beside it. */
-export function drawCrewBadge(g: G, t: ThemeTokens, x: number, y: number, crew: number, votes: number, needed: number, up: boolean): void {
-  const h = 52;
-  const w = 52;
+/** The crew's number over its column (null with one crew), and its reset votes as pips beside it. */
+export function drawCrewBadge(g: G, t: ThemeTokens, x: number, y: number, crew: number | null, votes: number, needed: number, up: boolean): void {
+  const size = 52;
   g.save();
-  g.beginPath();
-  g.roundRect(x, y, w, h, t['radius-m']);
-  g.fillStyle = up ? t.good : t.surface;
-  g.fill();
-  g.lineWidth = t['outline-width'];
-  g.strokeStyle = t.outline;
-  g.stroke();
-  g.fillStyle = t.ink;
-  g.font = `${t['weight-display']} 34px ${t['font-display']}`;
-  g.textAlign = 'center';
-  g.textBaseline = 'middle';
-  g.fillText(String(crew), x + w / 2, y + h / 2 + 2);
+  let pipsX = x + 20;
+  if (crew !== null) {
+    g.beginPath();
+    g.roundRect(x, y, size, size, t['radius-m']);
+    g.fillStyle = up ? t.good : t.surface;
+    g.fill();
+    g.lineWidth = t['outline-width'];
+    g.strokeStyle = t.outline;
+    g.stroke();
+    g.fillStyle = t.ink;
+    g.font = `${t['weight-display']} 34px ${t['font-display']}`;
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.fillText(String(crew), x + size / 2, y + size / 2 + 2);
+    pipsX = x + size + 20;
+  }
   if (votes > 0) {
     for (let i = 0; i < needed; i++) {
       g.beginPath();
-      g.arc(x + w + 20 + i * 26, y + h / 2, 9, 0, TAU);
+      g.arc(pipsX + i * 30, y + size / 2, 11, 0, TAU);
       g.fillStyle = i < votes ? t.warn : t['surface-2'];
       g.fill();
       g.lineWidth = 3;
