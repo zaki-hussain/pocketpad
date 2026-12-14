@@ -507,7 +507,8 @@ export class Race {
       .sort((a, b) => b.x - a.x);
     for (const r of boosters) {
       const victim = this.ahead(r);
-      if (!victim || now < victim.immuneUntil || this.tumbling(victim, now)) continue;
+      // Someone just knocked, down, or already going through someone: no ram, just a bump.
+      if (!victim || now < victim.immuneUntil || this.tumbling(victim, now) || victim.passing) continue;
       if (victim.x - r.x > BODY + Math.max(0, r.speed - victim.speed) * dt + 1) continue;
       this.ram(r, victim, now);
     }

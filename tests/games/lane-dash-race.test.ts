@@ -407,6 +407,22 @@ describe('Lane Dash: crates, mud and boosts', () => {
     expect(t.r('b').lane).toBe(1);
     expect(t.r('a').x).toBeGreaterThan(t.r('b').x + BODY);
   });
+  it('never lets two boosters pass through each other at once', () => {
+    const t = setUp(['a', 'b', 'c', 'd']);
+    t.put('a', 1, 1000);
+    t.put('b', 1, 1000 + BODY + 10);
+    t.put('c', 0, 1000 + BODY + 10);
+    t.put('d', 2, 1000 + BODY + 10);
+    t.race.useBoost('a', t.now);
+    t.run(150);
+    expect(t.r('a').passing).toBe('b');
+    t.race.useBoost('b', t.now);
+    for (let i = 0; i < 90; i++) {
+      t.step();
+      expect(t.r('a').passing !== null && t.r('b').passing !== null).toBe(false);
+    }
+    expect(Math.abs(t.r('a').x - t.r('b').x)).toBeGreaterThanOrEqual(BODY - 1e-6);
+  });
 });
 
 describe('Lane Dash: the roller and the finish', () => {
