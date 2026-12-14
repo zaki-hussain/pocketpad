@@ -452,18 +452,17 @@ export default defineGame<Saved>({
       const stageView = { x: 0, y: 0, w: STAGE_WIDTH, h: STAGE_HEIGHT };
       const full = { ...cam, x: cam.x - (view.x + view.w / 2 - STAGE_WIDTH / 2) / cam.zoom, y: cam.y - (view.y + view.h / 2 - STAGE_HEIGHT / 2) / cam.zoom };
       const scale = Math.max(1, WHOLE_KART_PX / (62 * cam.zoom));
-      drawWorld(g, full, stageView, { scale, focus: null, badges: true });
-      // One kart alone: its lap, in the corner.
+      drawWorld(g, full, stageView, { scale, focus: null, badges: seats.size > 1 });
+      // One kart alone: its lap, in the corner away from the sound button.
       if (seats.size === 1) {
         const seat = [...seats.values()][0]!;
         if (!seat.kart.finished) {
           const label = race.wrongWay(seat.kart) ? 'Wrong way' : `Lap ${race.lapOf(seat.kart)}/${laps}`;
-          drawPill(g, t, label, ctx.stage.safe.x + ctx.stage.safe.w, ctx.stage.safe.y + ctx.stage.safe.h - 64, {
+          drawPill(g, t, label, ctx.stage.safe.x, ctx.stage.safe.y + ctx.stage.safe.h - 64, {
             size: 40,
             fill: race.wrongWay(seat.kart) ? t.warn : t['world-item'],
             ink: t.outline,
             edge: t.outline,
-            align: 'right',
           });
         }
       }
