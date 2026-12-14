@@ -182,7 +182,7 @@ function pilot(room: Room, options: { beatLimitMs?: number; log?: boolean; falls
     const fell = got.find((e) => e.type === 'fell');
     if (fell && options.falls !== true) throw new PilotError(`${label}: ${JSON.stringify(fell)} | ${where()}\n${trace.join('\n')}`);
     if (Math.round(time) % 250 < STEP_MS) trace.push(`${Math.round(time)} ${where()}`);
-    if (trace.length > 40) trace.splice(0, trace.length - 40);
+    if (trace.length > 160) trace.splice(0, trace.length - 160);
   };
   return {
     room,
@@ -290,8 +290,16 @@ function wallBoost(run: Run, team: number[], booster: number, who: number, wallX
  * across pulling. Then `who` stays at the lip as the next anchor and the old
  * anchor steps back to `parkX`.
  */
-function tow(run: Run, across: number[], rest: number[], who: number, fromX: number, dir: number, parkX: number): void {
-  poles(run, across, -1, rest);
+function tow(run: Run, across: number[], rest: number[], who: number, fromX: number, dir: number, parkX: number, anchorPole: Pole = -1): void {
+  poles(run, across, anchorPole, rest);
+  // The rest stand back a body or more, so the one towed doesn't carry a mate up on its shoulder.
+  const back: Record<number, Act[]> = {};
+  rest
+    .filter((j) => j !== who)
+    .forEach((j, k) => {
+      back[j] = [walkTo(fromX - dir * (1.8 + k * 0.8), 0.15), stand()];
+    });
+  run.beat(back, `tow ${who}: the rest stand back`);
   run.beat({ [who]: [walkTo(fromX, 0.1), stand()] }, `tow ${who} lines up`);
   const anchor = across[0]!;
   const lip = run.room.body(run.room.members[anchor]!)!.x / TILE;
@@ -332,9 +340,10 @@ const fromRight = (n: number): number[] => range(0, n).reverse();
  * `parkX` and flips back there (so the next one across is pulled down to
  * them, not pushed back).
  */
-function hang(run: Run, who: number, platePole: Pole, fromX: number, toX: number, parkX: number): void {
+function hang(run: Run, who: number, platePole: Pole, fromX: number, toX: number, parkX: number, flipBack = true): void {
   run.beat({ [who]: [pole(other(platePole)), walkTo(fromX, 0.1), stand()] }, `hang ${who} lines up`);
-  run.beat({ [who]: [leap(0), steerTo(toX), pole(platePole), land(), walkTo(parkX, 0.15), pole(other(platePole)), stand()] }, `hang ${who}`);
+  const after = flipBack ? [pole(other(platePole))] : [];
+  run.beat({ [who]: [leap(0), steerTo(toX), pole(platePole), land(), walkTo(parkX, 0.15), ...after, stand()] }, `hang ${who}`);
 }
 
 const SOLVES: Solve[] = [
@@ -381,33 +390,44 @@ const SOLVES: Solve[] = [
     lift(run, room, up.slice(0, 2), -1, 12);
     allHome(run, n, 21.5);
   },
-  // 5 Heavy Lift: the shelf's + face and one mate up top lift the - crate. Be - to ride the
-  // wall up off the crate; the rest are towed (be -, the anchor +); then lift and lead.
+  // 5 Heavy Lift: the shelf's + face and one mate up top lift the - crate. Be - and hop by the
+  // crate: it pushes you up, the wall holds you, a mate behind shoves you up and over. The rest
+  // are towed the same way (the one up top +, out of the crate's reach so it stays down); then
+  // one up top (+) and the wall lift the crate.
   (run, room, n) => {
     const order = fromRight(n);
-    const crate = (): Body => room.crates()[0]!.body;
-    poles(run, order, -1);
-    run.beat({ [order[0]!]: [walkTo(crate().x / TILE, 0.3), stand()] }, 'onto the crate');
-    run.beat({ [order[1]!]: [walkTo(crate().x / TILE - 1, 0.15), stand()] }, 'booster');
-    run.beat({ [order[0]!]: [hop(1), walkTo(12.6, 0.1), stand()] }, 'ride the wall up');
-    const up = [order[0]!];
-    for (const i of order.slice(1)) {
-      poles(run, up, 1, order.filter((j) => !up.includes(j)));
-      run.beat({ [up[0]!]: [walkTo(12.4, 0.1), stand()], [i]: [walkTo(crate().x / TILE, 0.3), stand()] }, `tow ${i} lines up`);
-      run.beat({ [i]: [hop(1), walkTo(13.4, 0.1), stand()] }, `tow ${i}`);
+    const up: number[] = [];
+    order.forEach((i, k) => {
+      const below = order.filter((j) => !up.includes(j));
+      poles(run, up, 1, below);
+      if (up.length > 0) run.beat({ [up[0]!]: [walkTo(14.5 + (up.length - 1) * 0.8, 0.15), stand()] }, 'step along');
+      const booster = below.find((j) => j !== i);
+      run.beat({ [i]: [walkTo(9.6, 0.1), stand()] }, `${i} by the crate`);
+      if (booster !== undefined) run.beat({ [booster]: [walkTo(8.8, 0.1), stand()] }, `${booster} behind`);
+      run.beat({ [i]: [hop(1), walkTo(13.7, 0.15), stand()] }, `${i} up`);
       up.unshift(i);
-    }
-    poles(run, up, 1);
-    run.beat({ [up[0]!]: [walkTo(12.6, 0.1), stand()] }, 'lifter');
-    run.beat({ [up[0]!]: [until('crate up', () => crate().y < 8 * TILE && crate().ground)] }, 'lift');
-    const lead: Record<number, Act[]> = {};
-    up.forEach((i, k) => {
-      lead[i] = [walkTo(18 - k * 0.7, 0.2), stand()];
+      void k;
     });
-    run.beat(lead, 'lead it to the notch');
-    run.beat({ [up[0]!]: [until('pad down', (r) => r.isPadDown('pad1'))] }, 'pad down');
+    lift(run, room, up.slice(0, 1), 1, 12.4);
     poles(run, up, -1);
-    allHome(run, n, 21);
+    allHome(run, n, 21.5);
+  },
+  // 6 Tower: wall boost and tow onto the first shelf; hang under the + plates across the gap
+  // (be -), drop off the end onto the pillar (be +); then wall boost and tow onto the top.
+  (run, room, n) => {
+    const order = fromRight(n);
+    wallBoost(run, order, order[1]!, order[0]!, 6, 6.9);
+    const up = [order[0]!];
+    order.slice(1).forEach((i, k) => tow(run, up, order.filter((j) => !up.includes(j)), i, 5.6, 1, 9.6 - k * 0.8));
+    // Across, right-most first.
+    const x = (i: number): number => room.body(room.members[i]!)!.x;
+    const onA = [...up].sort((a, b) => x(b) - x(a));
+    onA.forEach((i, k) => hang(run, i, 1, 10.5, 14.9, 18.4 - k * 0.8));
+    const onB = [...onA];
+    wallBoost(run, onB, onB[1]!, onB[0]!, 19, 19.9);
+    const top = [onB[0]!];
+    onB.slice(1).forEach((i, k) => tow(run, top, onB.filter((j) => !top.includes(j)), i, 18.6, 1, 22.6 - k * 0.8));
+    allHome(run, n, 21.5);
   },
 ];
 

@@ -56,9 +56,10 @@ export const HELD_TUNE: Partial<Tuning> = { gravity: 0, drag: HOLD_DRAG };
 /**
  * Crates brake like a sliding block: this much on the ground (one magnet,
  * 0.75 g = 1950, still slides one; it stops within a step or two once let
- * go), a little in the air. A held crate also glides like a held player.
+ * go), a little in the air. A held crate also glides like a held player,
+ * and a crate pulled against a lip steps up over the last half tile.
  */
-export const CRATE_TUNE: Partial<Tuning> = { runDecel: 1000, airDecel: 100 };
+export const CRATE_TUNE: Partial<Tuning> = { runDecel: 1000, airDecel: 100, stepUp: TILE / 2 };
 export const HELD_CRATE_TUNE: Partial<Tuning> = { ...CRATE_TUNE, ...HELD_TUNE };
 
 /** Stick travel that still counts as at rest. */

@@ -326,7 +326,9 @@ export class Room {
     }
     // Held bodies glide: no gravity, some drag, until they land or let go.
     for (const b of world.state.bodies) {
-      const held = b.active && !b.ground && field.held.has(b.id);
+      // A held crate floats even from the floor (a plate beside it pulls sideways, yet counts);
+      // a player on their feet is never moved by magnets, so never held.
+      const held = b.active && field.held.has(b.id) && (b.kind === 'box' || !b.ground);
       const want = b.kind === 'box' ? (held ? HELD_CRATE_TUNE : CRATE_TUNE) : held ? HELD_TUNE : null;
       if (want === null) b.tune = null;
       else if (b.tune?.gravity !== want.gravity) b.tune = { ...want };
