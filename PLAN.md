@@ -57,12 +57,12 @@ Last updated 2026-12-14. Phase 1 is on the branch `phase-1-platform`, and Phase 
 | Game test harness | `tests/games/harness.ts` | `playGame()` runs a game on the real session with a fake room |
 | Headless look | `scripts/look.mjs` | Plays a game on the dev wall in headless Chrome and saves screenshots |
 
-Platform changes made for Phase 2: the timer part has a `clock` look; a utility takes in everyone in the room, late joiners too (the `playerJoined` event); `corepack pnpm dev` takes `PORT` and `VITE_PORT` so copies can run side by side.
+Platform changes made for Phase 2: the timer part has a `clock` look; a utility takes in everyone in the room, late joiners too (the `playerJoined` event); `corepack pnpm dev` takes `PORT` and `VITE_PORT` so copies can run side by side. After the first try on a laptop and phone: the host has a sound button in the bottom-right corner (mute, remembered; it shows off until the page is clicked, since browsers keep sound off until then and a refresh of `/host` comes up silent), and the avatar editor's wide Body tiles fit their avatars.
 
 **Game details decided while building, worth knowing when testing:**
 
-- *Flutter Rush:* each tower passed is a point for everyone still flying, and a round win is three more. Flyers hover at staggered heights until their first flap (or 1.8 s), so each can find themselves. A round still going at 110 s is a shared win.
-- *Tank Tussle:* a tank's own shots pass through it (a shot into a nearby wall comes straight back too fast to dodge; with own hits on, every knock-out in random play was self-inflicted). Two shots that meet cancel out. Pickups appear from 7 s, every 9–13 s, at most two at a time: shield (stops one hit), triple shot (8 s), speed (7 s). The arena starts closing at 60 s, one ring every 7 s, six rings; a tank caught by it is out. The last tanks going out together, or two still running at 110 s, is a draw. Ties on round wins are broken by knock-outs; after seven rounds most wins takes it.
+- *Flutter Rush:* each tower passed is a point for everyone still flying, and a round win is three more. Flyers hover at staggered heights until their first flap (or 1.8 s), so each can find themselves. A round still going at 110 s is a shared win. Trail dots stay where they were left and move off with the world.
+- *Tank Tussle:* a tank holds 4 shots; one comes back each second, whatever happens to the shots in the air (they used to come back as soon as a shot popped, which near walls meant endless fire), with 0.2 s at least between shots. Dots under each tank show its shots, and a badge beside them for each power that runs out, with a ring that drains and blinks for its last two seconds. A tank's own shot can knock it out once it is a quarter second old (the user asked for this; younger than that it passes over, so a shot into a wall at point blank is safe). Two shots that meet cancel out. Pickups appear from 7 s, every 9–13 s, at most two at a time: shield (stops one hit), triple shot (8 s), speed (7 s). The arena starts closing at 60 s, one ring every 7 s, six rings; a tank caught by it is out. The last tanks going out together, or two still running at 110 s, is a draw. Ties on round wins are broken by knock-outs; after seven rounds most wins takes it.
 - Tuning to check on real phones: Flutter Rush's gravity and flap (`host.ts` constants), and Tank Tussle's turn rate, tank speed and shot speed (`world.ts`). All were set by eye in headless runs.
 
 **Never verified, because it needs real devices or a real host:**
@@ -466,7 +466,7 @@ Not a game: a countdown for the room to look at while playing something off-scre
 
 - **Players:** 2–8.
 - **Rules:** top-down arena, generated fresh each round (mirrored for fairness, guaranteed to be fully connected, with some breakable crates). The tank drives and aims in the direction of the joystick. Shots bounce off a wall once; three shots can be in the air at a time. One hit knocks a tank out. After 60 seconds the arena shrinks to force an ending. Occasional pickups: shield, triple shot, speed. First to three round wins.
-- **Phone:** `gamepad` template: joystick, **Fire** button with ammo pips.
+- **Phone:** `gamepad` template: joystick, **Fire** button with ammo pips (4 shots; one comes back each second).
 - **TV:** the whole map on one screen; round score along the top.
 - **Parts:** joystick, big button.
 

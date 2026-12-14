@@ -56,6 +56,8 @@ export const TOWER_SPACING = 640;
 /** No round lasts longer: whoever is still flying then shares the win. */
 export const ROUND_LIMIT_S = 110;
 const BREAK_MS = 2600;
+/** How long a trail dot takes to fade. */
+const TRAIL_MS = 500;
 
 /** How fast the world moves and how big the gaps are, `t` seconds into a round. */
 export function difficulty(t: number): { speed: number; gap: number } {
@@ -81,8 +83,8 @@ interface Flyer {
   outAt: number;
   /** Place in this round, given when knocked out (or at the end). */
   place: number;
-  /** Earlier y values, newest first, for the trail. */
-  trail: number[];
+  /** Where it has been, newest first, for the trail: its y, and the world's scroll and the clock then. */
+  trail: { y: number; at: number; time: number }[];
   roundTowers: number;
   points: number;
   towers: number;
@@ -428,8 +430,9 @@ export default defineGame<Saved>({
         trailClock += dt;
         if (trailClock >= 0.05) {
           trailClock = 0;
+          const time = ctx.time.now();
           for (const f of flyers.values()) {
-            f.trail.unshift(f.y);
+            f.trail.unshift({ y: f.y, at: scroll, time });
             if (f.trail.length > 10) f.trail.length = 10;
           }
         }
@@ -452,18 +455,20 @@ export default defineGame<Saved>({
         drawGround(g, t, width, GROUND_Y, height, scroll);
 
         const list = sorted();
-        const speed = difficulty((ctx.time.now() - roundStart) / 1000).speed;
-        // Trails: a fading line of dots in each flyer's colour, left behind as the world moves.
+        // Trails: a fading line of dots in each flyer's colour, left in the air where
+        // it was and carried off with the world, so they glide rather than jump.
+        const now = ctx.time.now();
         for (const f of list) {
           if (f.out) continue;
           g.fillStyle = f.player.color.base;
-          f.trail.forEach((y, i) => {
-            const k = 1 - i / f.trail.length;
+          for (const dot of f.trail) {
+            const k = 1 - (now - dot.time) / TRAIL_MS;
+            if (k <= 0) continue;
             g.globalAlpha = 0.55 * k;
             g.beginPath();
-            g.arc(FLYER_X - 34 - (i + 1) * speed * 0.05, y + 8, 6 + 12 * k, 0, TAU);
+            g.arc(FLYER_X - 34 - (scroll - dot.at), dot.y + 8, 6 + 12 * k, 0, TAU);
             g.fill();
-          });
+          }
         }
         g.globalAlpha = 1;
 
