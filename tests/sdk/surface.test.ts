@@ -29,7 +29,7 @@ import type {
 } from '../../client/src/sdk/types.ts';
 import type { AvatarSpec } from '../../shared/avatar.ts';
 import { BUZZ_PATTERNS, DRAW_PAD_INKS, DRAW_PAD_PAPER, DRAW_PAD_SIZES, ICON_IDS, MAX_ACTION_BUTTONS, PART_TYPES, TEMPLATE_IDS } from '../../shared/controller.ts';
-import type { TapZonePart } from '../../shared/controller.ts';
+import type { ScreenOptions, TapZonePart } from '../../shared/controller.ts';
 import type { GameResult } from '../../shared/scoring.ts';
 import { THEME_TOKEN_NAMES } from '../../shared/theme.ts';
 
@@ -87,6 +87,8 @@ const surface = {
   result: { placements: true, awards: true } satisfies Keys<GameResult>,
   // `beat` and `team` added after the freeze, for Tug of War.
   tapZone: { type: true, id: true, label: true, icon: true, disabled: true, beat: true, team: true } satisfies Keys<TapZonePart>,
+  // Added after the freeze: a silent phone while the screen is up (Mafia's night).
+  screenOptions: { quiet: true } satisfies Keys<ScreenOptions>,
 };
 
 describe('SDK version 1', () => {
