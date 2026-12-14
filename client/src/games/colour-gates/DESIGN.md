@@ -27,9 +27,10 @@ Side view. Every player has gates in their own colour that only they can walk th
 - How-to bullets: "Your colour lets you through", "Plates open gates", "All reach the exit".
 
 ## TV
-- 1 crew: the level (24 x 12 tiles, 72 px tiles) fills the stage under the score strip.
-- 2 crews: two halves side by side, each level at 36 px tiles, with the crew's avatars, marks and level pips under it.
-- 3 crews: a 2 x 2 grid; the fourth cell is the race board (one row per crew: its faces and level pips). Four copies never happen: crews hold up to four, so 12 players make three crews.
+- 1 crew: the level (24 x 12 tiles, 72 px tiles) fills the stage under the score strip; avatars about 73 px.
+- 2 crews: two bands, one above the other, each showing the level's full width at 56 px tiles. Its camera follows the crew up and down. Beside each band, a panel with the crew's faces, marks and level pips.
+- 3 crews: a 2 x 2 grid at 56 px tiles, each camera following its crew; the fourth cell is the race board (one row per crew: its faces and level pips). Four copies never happen: crews hold up to four, so 12 players make three crews.
+- In split views avatars are drawn at least 56 px across (the copies are zoomed rather than shrunk), and a member outside their copy's view shows as a face with a pointer at its edge.
 - Each copy shows "3/5" in its corner. The score strip shows each player's crew's levels cleared.
 - At a glance: gates solid or dashed-open, plates up or sunk and glowing, exit slots filling in colour, reset icons over voters, last-call clock.
 - Each avatar wears its mark as a small badge beside the name tag, so a player can match themselves to their gates by shape as well as colour.
@@ -45,8 +46,8 @@ Joystick, big button, status panel.
 ## Tuning
 - Run 6 tiles/s, full speed in 0.08 s, 70% control in the air.
 - Jump peaks at 2.4 tiles after 0.36 s, falls 1.4x faster; 0.1 s grace off ledges, 0.12 s early-press buffer. So 2-tile steps are climbable, 3 tiles need a lift, gaps up to 3 tiles can be jumped.
-- Avatar 0.8 tiles wide, 0.95 tall, so one-tile tunnels fit.
-- Lifts 3 tiles/s up, 2 tiles/s down; a lift stops rather than crush. Gates open or close in 0.2 s. A plate lets go 0.1 s after the feet leave it.
+- Bodies are the kit's 48 px square (0.75 tile), drawn 1.35x so the face reads; one-tile tunnels fit.
+- Lifts rest on the floor (nobody can be shut under one), 3 tiles/s up, 2 tiles/s down; a lift stops rather than crush. Gates open or close in 0.2 s. A plate lets go 0.1 s after the feet leave it.
 - Exit 0.6 s; level-cleared pause 2.5 s; reset vote hold 0.8 s, lasts 10 s.
 - Five levels, 10 min cap, 60 s last call, 15 s asleep before a colour goes neutral.
 
@@ -60,7 +61,7 @@ Joystick, big button, status panel.
 None. Everything is on the TV.
 
 ## Kit use
-- Leans on: tiles and tile collision (walls, floors), gravity and jumping, moving platforms (lifts), the level data format, the camera fixed on the whole level and scaled into a viewport, tile drawing from theme tokens.
+- Leans on: tiles and tile collision (walls, floors), gravity and jumping, moving platforms (lifts, sent with `sendPlatform`), the level data format, a fit camera for one crew and zoomed follow cameras for split views, tile drawing from theme tokens, `formTeams`.
 - Needs from the kit: (1) a per-body solidity test, so a gate tile is solid for all but one body; (2) moving platforms whose target the game sets each step, that stop rather than crush; (3) several independent worlds and cameras at once, one per crew copy.
 - Adds in its own folder: gates, plates, lift links, the exit, crews and marks, the reset vote, the race and scoring, the mark art, and the levels as data (the kit's format plus a legend: gates and plates per crew slot, lifts tied to a slot, start spots, exit).
 
@@ -68,6 +69,6 @@ None. Everything is on the TV.
 Each level is hand-built three times, for crews of 2, 3 and 4. Teams are the crews above; every crew plays the same version for its size. A scripted test solves every version.
 1. **Leapfrog**: a row of gates, one per member, each member's plate just past the next member's gate. Teaches gates and plates.
 2. **Lift**: the exit is on a high shelf; plates on the floor lift the others up, and a plate on the shelf brings the last one up.
-3. **Trapdoors**: floors made of gates; each owner drops through their own floor to a plate below while the others cross on top.
+3. **Trapdoors**: floors made of gates; each owner drops through their own floor into the hall below while the others cross on top, and a lift brings them back.
 4. **Swap**: the crew starts split between two rooms whose gates are each other's colours, and meets at an exit in the middle.
-5. **Tower**: a tall climb of gates, lifts and trapdoors, one relay to the top.
+5. **Tower**: three floors and a relay of lifts up both sides; each lift rises on another member's plate (bigger crews add gates at the top and bottom).
