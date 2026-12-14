@@ -116,8 +116,10 @@ describe('Lane Dash', () => {
     active.push(t);
     expect(t.hud.scores).toHaveLength(0);
     expect(t.screen('p1')?.template).toBe('gamepad');
+    t.link.remove('p3');
+    expect(t.hud.scores).toHaveLength(0);
     t.go();
-    expect(t.hud.scores.at(-1)).toHaveLength(3);
+    expect(t.hud.scores.at(-1)).toHaveLength(2);
   });
 
   it('ignores Boost during the countdown', () => {

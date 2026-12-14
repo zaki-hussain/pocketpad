@@ -365,7 +365,7 @@ export default defineGame<Saved>({
       if (!seats.delete(player.id)) return;
       race?.remove(player.id);
       shownPlace.delete(player.id);
-      showScores();
+      if (stage !== 'ready') showScores();
       if (stage === 'running' && race?.over) finishHeat();
     });
 
