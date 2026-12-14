@@ -510,7 +510,18 @@ export function planShaft(round: number, seed: number, tile = 64): ShaftPlan {
   });
   const expected = SECTIONS_PER_ROUND[Math.min(round, SECTIONS_PER_ROUND.length) - 1]!;
   if (picked.length !== expected) throw new Error(`balloon-drift: round ${round} has ${picked.length} sections, not ${expected}`);
+  return assembleShaft(picked, tile);
+}
 
+/** A section by name (tests build shafts of chosen sections). */
+export function sectionNamed(name: string): Section {
+  const section = SECTIONS.find((s) => s.name === name);
+  if (!section) throw new Error(`balloon-drift: no section '${name}'`);
+  return section;
+}
+
+/** A shaft of these sections, bottom up, between the pad and the sky. */
+export function assembleShaft(picked: readonly { section: Section; mirrored: boolean }[], tile = 64): ShaftPlan {
   const part = (name: string, rows: readonly string[]): LevelSource => ({ name, tile, grid: rows, legend: LEGEND });
   const topDown = picked.slice().reverse();
   const parts: LevelSource[] = [
