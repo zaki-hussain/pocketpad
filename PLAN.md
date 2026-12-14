@@ -108,18 +108,17 @@ Platform changes made for Phase 2: the timer part has a `clock` look; a utility 
 
 | Piece | Branch | State |
 |-------|--------|-------|
-| Private card | `p3/card` | Merged (checked: the secret stays hidden covered, on every release, reconnect and refresh) |
+| Private card, tilt, lobby playground | `p3/card`, `p3/tilt`, `p3/lobby-playground` | Merged (checked; tilt and the lobby after fixes: tilt stops on a blurred page, the lobby ball can't stick in a corner, and the host's ways out land on the library) |
 | Sketchbook | `p3/theme-sketchbook` | Merged (checked), with `warn` darkened for contrast |
-| Tilt, choice list, lobby playground | `p3/tilt`, `p3/choice`, `p3/lobby-playground` | Checked: merge after fixes (tilt kept steering on a blurred page; a re-given vote was lost and scrolling grids hid rows; the lobby ball could stick in corners). Being fixed |
-| Text input, draw pad, Midnight, Arcade, doodle kit | `p3/text`, `p3/draw`, `p3/theme-midnight`, `p3/theme-arcade`, `p3/doodle-kit` | Built; being checked. Arcade is checked on top of Midnight (they share the avatar's `--avatar-paper` and `--avatar-ring`); the draw pad on top of the doodle kit |
-| Boom Toss, Kart Dash, Tug of War, Paint Grab, Plank Panic, Kickabout | `p3/<id>` | Built; being checked (Kart Dash on top of tilt, Kickabout on top of the choice list) |
-| Mafia | `p3/mafia` | Building, on the card and choice list; night screens are `quiet` |
-| Copycat, Doodle Telephone, Sketch & Guess | `p3/copycat`, `p3/doodle-telephone`, `p3/sketch-and-guess` | Built against the doodle kit; now playing on the wall with its bodies and the real parts |
-| Library browsing | `p3x/library` | Built (a full-screen library behind the lobby's Games button: categories, a player-count filter, keys); joins the lobby playground once that is merged |
-| Words and prompts | `p3/words` | Merged |
-| Mafia script | `p3/mafia-script` | Merged |
-| Words and prompts | `p3/words` | Merged |
-| Library browsing: categories, player-count filter | `p3x/library` | Building |
+| Words and prompts, Mafia script | `p3/words`, `p3/mafia-script` | Merged |
+| Choice list, text input, Midnight | `p3/choice`, `p3/text`, `p3/theme-midnight` | Checked: merge after fixes (a re-given vote was lost and scrolling grids hid rows; Settings sliders and team tap zones on Midnight's dark; right-to-left text, emoji at the limit). Being fixed |
+| Draw pad, Arcade, doodle kit | `p3/draw`, `p3/theme-arcade`, `p3/doodle-kit` | Built; being checked. Arcade is checked on top of Midnight (they share the avatar's `--avatar-paper` and `--avatar-ring`); the draw pad on top of the doodle kit |
+| Boom Toss, Kart Dash | `p3/boom-toss`, `p3/kart-dash` | Checked: merge after fixes (an aim kept after a pause; a lap counted twice by backing over the line). Being fixed |
+| Tug of War, Paint Grab, Plank Panic, Kickabout, Mafia | `p3/<id>` | Built; being checked (Kickabout and Mafia on top of the choice list) |
+| Copycat, Doodle Telephone, Sketch & Guess | `p3/copycat`, `p3/doodle-telephone`, `p3/sketch-and-guess` | Building, on the doodle kit and the real parts |
+| Library browsing | `p3x/library` | Built (a full-screen library behind the lobby's Games button: categories, a player-count filter, keys); wiring into the merged lobby, then checked |
+
+Platform fixes found by checkers, all optional additions: every phone gets its screen again at GO and when the host's link returns, so an answer the game never got reopens; a phone still holding a button says so after a drop (`{ n: 'down', again: true }`); a part's `emit` says whether the event could go; the score strip shows a dropped phone asleep by itself; a quit stops the narrator.
 
 **Next, in order:**
 
