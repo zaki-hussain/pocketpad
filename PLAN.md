@@ -116,7 +116,7 @@ Platform changes made for Phase 2: the timer part has a `clock` look; a utility 
 | Doodle kit | `p3/doodle-kit` | API merged; bodies being built |
 | Copycat, Doodle Telephone, Sketch & Guess | `p3/copycat`, `p3/doodle-telephone`, `p3/sketch-and-guess` | Building |
 | Mafia script | `p3/mafia-script` | Merged |
-| Words and prompts | `p3/words` | Writing |
+| Words and prompts | `p3/words` | Merged |
 | Library browsing: categories, player-count filter | `p3x/library` | Building |
 
 **Next, in order:**
