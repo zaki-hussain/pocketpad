@@ -673,8 +673,73 @@ describe('Paint Grab', () => {
     const titles = (outcome.result.awards ?? []).map((a) => a.title);
     expect(titles).toContain('Most floor stolen');
     expect(titles).toContain('Biggest splat');
-    for (const a of outcome.result.awards ?? []) expect(a.value).toMatch(/^\d+%$/);
+    for (const a of outcome.result.awards ?? []) {
+      expect(a.value).toMatch(/^\d+%$/);
+      // Shares of the floor: never past the whole of it.
+      expect(Number(a.value.slice(0, -1)), a.title).toBeLessThanOrEqual(100);
+    }
     expect(t.sfx).toContain('explode');
+  });
+
+  it('shows the scorers only once the bar has filled, in every round, and fades them with the panel', async () => {
+    const t = start({ players: 2 });
+    const podium = () => t.drawn().filter((d) => d.size === 112);
+    let frame = 0;
+    for (const r of [1, 2, 3]) {
+      await t.runUntil(() => {
+        frame += 1;
+        wander(t, 'p1', frame);
+        return t.saved()?.round === r + 1;
+      }, ROUND_MS + 15_000);
+      // From the whistle until the phones hear, no scorers on the TV.
+      let early = 0;
+      await t.runUntil(() => {
+        const heard = status(t, 'p1').title === 'Round win';
+        if (!heard && podium().length > 0) early += 1;
+        return heard;
+      }, 5000);
+      expect(early, `round ${r}`).toBe(0);
+      t.run(800);
+      expect(podium().length, `round ${r}`).toBeGreaterThan(0);
+      // As the panel goes, the faces go with it.
+      if (r < 3) await t.runUntil(() => podium().some((d) => (d.options.alpha ?? 1) < 0.5), 6000);
+    }
+  });
+
+  it('keeps Dash locked after a pause until the host would take it, as the phone\'s ring ran on', () => {
+    const t = start({ players: 2 });
+    const button = (id: string) => (t.screen(id) as GamepadScreen).right[0]!;
+    t.run(50);
+    dash(t, 'p1');
+    t.run(500);
+    t.session.setPaused(true);
+    t.run(5000);
+    t.session.setPaused(false);
+    t.run(20);
+    expect(button('p1').disabled).toBe(true);
+    expect(button('p2').disabled).toBeUndefined();
+    t.run(DASH_COOLDOWN_MS - DASH_GRACE_MS - 500 - 100);
+    expect(button('p1').disabled).toBe(true);
+    t.run(200);
+    expect(button('p1').disabled).toBeUndefined();
+    dash(t, 'p1');
+    t.run(50);
+    expect(t.sfx.filter((s) => s === 'boost')).toHaveLength(2);
+  });
+
+  it('keeps Dash locked for a phone that comes back while it is cooling', () => {
+    const t = start({ players: 2 });
+    const button = () => (t.screen('p1') as GamepadScreen).right[0]!;
+    t.run(50);
+    dash(t, 'p1');
+    t.run(300);
+    t.link.disconnect('p1');
+    t.run(300);
+    t.link.reconnect('p1');
+    t.run(20);
+    expect(button().disabled).toBe(true);
+    t.run(DASH_COOLDOWN_MS);
+    expect(button().disabled).toBeUndefined();
   });
 
   it('saves each round, and a refresh replays it with the points kept', async () => {
