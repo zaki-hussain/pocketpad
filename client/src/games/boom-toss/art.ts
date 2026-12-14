@@ -94,10 +94,33 @@ export function drawArena(g: G, t: ThemeTokens, cells: Uint8Array, warning: numb
   if (warning >= 0) drawWarning(g, t, warning, now);
 }
 
+/** Relative luminance of a `#rgb` or `#rrggbb` colour; 0.5 for any other form. */
+function luminance(color: string): number {
+  const hex = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(color.trim())?.[1];
+  if (!hex) return 0.5;
+  const full = hex.length === 3 ? [...hex].map((c) => c + c).join('') : hex;
+  const [r, g, b] = [0, 2, 4].map((i) => {
+    const v = Number.parseInt(full.slice(i, i + 2), 16) / 255;
+    return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+  }) as [number, number, number];
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
+/** Of two colours, the one that stands out more on `fill`. */
+function contrasting(fill: string, a: string, b: string): string {
+  const f = luminance(fill);
+  const ratio = (x: string): number => {
+    const l = luminance(x);
+    return (Math.max(l, f) + 0.05) / (Math.min(l, f) + 0.05);
+  };
+  return ratio(b) > ratio(a) ? b : a;
+}
+
 /**
- * The ring about to close: hazard stripes in `warn` and `outline` over the whole
- * band, walls and crates included, pulsing, with a thick `bad` line along its
- * inner edge, the line to get inside. Ink on gold reads in every theme.
+ * The ring about to close: hazard stripes over the whole band, walls and crates
+ * included, pulsing, with a thick `bad` line along its inner edge, the line to
+ * get inside. The band is `warn`; the stripes are `outline` or `world-item`,
+ * whichever stands out more on it (ink on gold, or white on Sketchbook's brown).
  */
 function drawWarning(g: G, t: ThemeTokens, ring: number, now: number): void {
   const x0 = ARENA.x + ring * TILE;
@@ -118,7 +141,7 @@ function drawWarning(g: G, t: ThemeTokens, ring: number, now: number): void {
   const step = 36;
   const shift = (now / 30) % (step * 2);
   g.globalAlpha = 0.55 + 0.25 * pulse;
-  g.fillStyle = t.outline;
+  g.fillStyle = contrasting(t.warn, t.outline, t['world-item']);
   g.beginPath();
   for (let s = -h - step * 2 + shift; s < w + h; s += step * 2) {
     g.moveTo(x0 + s, y0 + h);

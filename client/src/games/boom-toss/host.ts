@@ -373,7 +373,8 @@ export default defineGame<Saved>({
      * The phone's Throw against the wind-up. While the game is frozen a press or
      * a let-go is lost; `held` has the truth. A wind-up whose button is up is
      * dropped without a throw; a button held down winds up. With no bomb ready
-     * the wind-up waits, starting from nothing once one is back.
+     * it charges all the same, as the phone's meter does, but the guide and the
+     * bomb in hand only show once a bomb is back.
      */
     const reconcileAim = (): void => {
       if (!world || stage !== 'playing') return;
@@ -386,7 +387,7 @@ export default defineGame<Saved>({
           if (bomber.aimFrom >= 0) world.cancelAim(bomber);
           continue;
         }
-        if (bomber.aimFrom < 0 || world.ready(bomber, now) < 1) world.aim(bomber, now);
+        if (bomber.aimFrom < 0) world.aim(bomber, now);
       }
     };
 
