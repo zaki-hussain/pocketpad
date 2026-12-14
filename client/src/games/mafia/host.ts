@@ -92,7 +92,8 @@ const STOP = new Error('Mafia: phase stopped');
 
 const WAKE: Record<NightStep, NarrationStep> = { mafia: 'mafiaWake', doctor: 'doctorWake', detective: 'detectiveWake' };
 const SLEEP: Record<NightStep, NarrationStep> = { mafia: 'mafiaSleep', doctor: 'doctorSleep', detective: 'detectiveSleep' };
-const PICK_MS: Record<NightStep, number> = { mafia: PACING.mafiaPickMs, doctor: PACING.doctorPickMs, detective: PACING.detectivePickMs };
+/** How long each night step's pick runs, read from the script when it starts. */
+const pickMs = (step: NightStep): number => (step === 'mafia' ? PACING.mafiaPickMs : step === 'doctor' ? PACING.doctorPickMs : PACING.detectivePickMs);
 
 /** The icon shown on the TV with each line. */
 const LINE_ICON: Record<NarrationStep, IconId> = {
@@ -518,7 +519,7 @@ export default defineGame<Saved>({
       picks.clear();
       confirmed.clear();
       pressed.clear();
-      const total = PICK_MS[which];
+      const total = pickMs(which);
       const from = ctx.time.now();
       step = which;
       view = 'pick';
