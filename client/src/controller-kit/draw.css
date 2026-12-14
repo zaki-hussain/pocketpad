@@ -311,6 +311,11 @@
   grid-area: strip;
 }
 
+/* The name's column is as wide as the name: a share of it would be circular. */
+.ppk-stage[data-shape='wide'] .ppk-form:has(> .ppk-form__content > .ppk-draw) > .ppk-strip > .ppk-who {
+  max-width: none;
+}
+
 .ppk-stage[data-shape='wide'] .ppk-form:has(> .ppk-form__content > .ppk-draw) > .ppk-timer {
   grid-area: timer;
 }
@@ -366,6 +371,10 @@
   align-content: end;
   gap: 0.6em;
   width: 15em;
+}
+
+.ppk-stage[data-shape='wide'] .ppk-draw.is-locked .ppk-draw__tools {
+  display: none;
 }
 
 .ppk-stage[data-shape='wide'] .ppk-draw__row {
