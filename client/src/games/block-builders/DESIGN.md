@@ -30,7 +30,7 @@ Build it before the flood. Side view, working together. Each player carries one 
   - **Layout:** one crew's level fills the stage below the score strip. Two crews: two copies side by side. Three crews: a 2×2 grid, with the race board in the fourth cell. There are never four copies.
   - **The level:** each copy frames its whole level (18×10 tiles). The ground is drawn from the theme. The door stands on the highest ledge, a dashed flood line marks its sill, and the kit's water rises below it.
   - **Blocks:** drawn in the colour of whoever placed them and marked by kind (plank grain, brick joint, post bands), so a finished bridge is a patchwork of the crew.
-  - **Avatars:** the kit's, never under 56 px on screen, with name tags above. Beside each avatar, on the side away from where it faces, a chip shows its kind's shape in the player's colour and the number left; the chip is at least 30 px tall in any split. A dashed ghost in the player's colour sits where their next block would land, or a soft cross when there is no room.
+  - **Avatars:** the kit's, never under 56 px on screen (its `minPx` default). Over each head, a chip shows the kind's shape in the player's colour and the number left; it is at least 30 px tall in any split, and the name tag sits above it. A dashed ghost in the player's colour sits where their next block would land, or a soft cross when there is no room.
   - **At a glance:**
     - Each copy has a corner badge: "Crew 2" when there are several crews, then six level dots (cleared ones filled, the current one ringed), then "Reset 1/2" while a vote is open.
     - Score strip: each player's crew's levels cleared. HUD timer: the 8 minutes.
