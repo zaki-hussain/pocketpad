@@ -585,8 +585,8 @@ describe('Bumper Boats', () => {
     ]);
   });
 
-  it('plays three rounds, then ranks by points', async () => {
-    const t = start({ players: 3 });
+  it('plays three rounds with the fewest players, then ranks by points', async () => {
+    const t = start({ players: 2 });
     await t.runUntil(() => {
       holdOut(t, 'p1');
       return t.session.state === 'ended';
@@ -596,8 +596,7 @@ describe('Bumper Boats', () => {
     const outcome = t.ended[0]!;
     expect(outcome.type).toBe('finished');
     if (outcome.type !== 'finished') return;
-    expect(outcome.result.placements[0]).toEqual(['p1']);
-    expect(outcome.result.placements.flat().sort()).toEqual(['p1', 'p2', 'p3']);
+    expect(outcome.result.placements).toEqual([['p1'], ['p2']]);
   });
 
   it('plays a whole game with twelve boats in a melee, with awards only when earned', async () => {
