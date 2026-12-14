@@ -17,9 +17,9 @@ import { defineGame } from '../../sdk/game.ts';
 import { createRandom } from '../../sdk/helpers.ts';
 import type { Player } from '../../sdk/types.ts';
 import { ARENA, makeLayout } from './arena.ts';
-import { drawAim, drawArena, drawBlast, drawBomb, drawBurst, drawFacing, drawHearts, drawPickup, drawPowerBadge, drawScorch, drawShield, heartsWidth } from './art.ts';
+import { drawAim, drawArena, drawBlast, drawBlocked, drawBomb, drawBurst, drawFacing, drawHearts, drawPickup, drawPowerBadge, drawScorch, drawShield, heartsWidth } from './art.ts';
 import { manifest } from './manifest.ts';
-import { BLAST_SHOW_MS, CHARGE_MS, FUSE_MS, HEARTS, PICKUP_LIFE_MS, POWER_MS, TIMED_POWERS, World, throwDistance } from './world.ts';
+import { BLAST_SHOW_MS, CHARGE_MS, FUSE_MS, HEARTS, PICKUP_LIFE_MS, POWER_MS, TIMED_POWERS, World } from './world.ts';
 import type { Bomber, HitHow, PowerKind, WorldEvents } from './world.ts';
 
 export interface Saved {
@@ -218,6 +218,10 @@ export default defineGame<Saved>({
         const seat = by ? seats.get(by.id) : undefined;
         if (seat) seat.crates += 1;
       },
+      shielded(bomber) {
+        const seat = seats.get(bomber.id);
+        if (seat) ctx.controller.buzz(seat.player, 'turn');
+      },
       sound(name, bomber, gain) {
         const seat = bomber ? seats.get(bomber.id) : undefined;
         ctx.audio.sfx(name, { ...note(seat), ...(gain !== undefined ? { gain } : {}) });
@@ -243,7 +247,7 @@ export default defineGame<Saved>({
         finishGame();
         return;
       }
-      const layout = makeLayout(createRandom(seed));
+      const layout = makeLayout(createRandom(seed), seats.size);
       world = new World(layout, events, createRandom(seed ^ 0x5bd1e995));
       const centre = { x: ARENA.x + ARENA.w / 2, y: ARENA.y + ARENA.h / 2 };
       // A different spot each round.
@@ -262,27 +266,28 @@ export default defineGame<Saved>({
       showScores();
     };
 
-    /** Ends the round: `winner` is null for a draw. */
-    const finishRound = (winner: Seat | null): void => {
+    /** Ends the round: `winner` is null for a draw, between the seats in `drawn`. */
+    const finishRound = (winner: Seat | null, drawn: Seat[] = []): void => {
       if (stage !== 'playing') return;
       stage = 'break';
       if (world) world.warning = -1;
       ctx.hud.timer(null);
+      const top = winner ? [winner] : drawn.filter((s) => seats.has(s.player.id));
+      for (const seat of top) seat.place = 1;
       if (winner) {
         winner.wins += 1;
-        winner.place = 1;
         ctx.controller.set(winner.player, endScreen(winner, true));
         ctx.controller.buzz(winner.player, 'win');
         ctx.hud.banner(`${winner.player.name} wins`, { player: winner.player, tone: 'good' });
-        // At the time limit others may still be standing: they share second.
-        for (const seat of standing()) {
-          if (seat === winner) continue;
-          seat.place = 2;
-          ctx.controller.set(seat.player, timeScreen(seat));
-        }
       } else {
-        for (const seat of standing()) ctx.controller.set(seat.player, endScreen(seat, false));
+        for (const seat of top) ctx.controller.set(seat.player, endScreen(seat, false));
         ctx.hud.banner('Draw');
+      }
+      // At the time limit others may still be standing, with fewer hearts: they share the next place.
+      for (const seat of standing()) {
+        if (top.includes(seat)) continue;
+        seat.place = top.length + 1;
+        ctx.controller.set(seat.player, timeScreen(seat));
       }
       ctx.audio.sfx('round-end');
       showScores();
@@ -306,14 +311,15 @@ export default defineGame<Saved>({
       if (stage !== 'playing') return;
       const left = standing();
       if (left.length <= 1 && (roundSize >= 2 || left.length === 0)) {
-        finishRound(left[0] ?? null);
+        // None left: the last ones went out together (a ring, or one blast), a draw between them.
+        finishRound(left[0] ?? null, together.seats);
         return;
       }
       if (ctx.time.now() - roundStart < ROUND_LIMIT_S * 1000) return;
       // Time: the one with the most hearts left takes it, if only one has that many.
       const most = Math.max(...left.map((s) => s.bomber!.hearts));
       const leaders = left.filter((s) => s.bomber!.hearts === most);
-      finishRound(leaders.length === 1 ? leaders[0]! : null);
+      finishRound(leaders.length === 1 ? leaders[0]! : null, leaders);
     };
 
     const finishGame = (): void => {
@@ -339,17 +345,50 @@ export default defineGame<Saved>({
 
     // --- Input and players ---
 
+    /** Let go with nothing to throw: a soft thud on the TV and a tick on the phone. */
+    const empty = (seat: Seat): void => {
+      ctx.audio.sfx('error', { ...note(seat), gain: 0.5 });
+      ctx.controller.buzz(seat.player, 'tap');
+    };
+
     ctx.input.on('throw', 'down', (player) => {
       const bomber = seats.get(player.id)?.bomber;
-      if (!bomber || !world || stage !== 'playing') return;
+      if (!bomber || !world || stage !== 'playing' || bomber.aimFrom >= 0) return;
       world.aim(bomber, ctx.time.now());
     });
-    ctx.input.on('throw', 'up', (player, event) => {
-      const bomber = seats.get(player.id)?.bomber;
-      if (!bomber || !world) return;
-      if (stage !== 'playing') world.cancelAim(bomber);
-      else world.throw(bomber, event.ms, ctx.time.now());
+    ctx.input.on('throw', 'up', (player) => {
+      const seat = seats.get(player.id);
+      const bomber = seat?.bomber;
+      if (!seat || !bomber || !world) return;
+      if (stage !== 'playing' || bomber.out || bomber.aimFrom < 0) {
+        world.cancelAim(bomber);
+        return;
+      }
+      const now = ctx.time.now();
+      // Charged by the game clock, as the guide showed, so time in a pause does not count.
+      if (!world.throw(bomber, now - bomber.aimFrom, now)) empty(seat);
     });
+
+    /**
+     * The phone's Throw against the wind-up. While the game is frozen a press or
+     * a let-go is lost; `held` has the truth. A wind-up whose button is up is
+     * dropped without a throw; a button held down winds up. With no bomb ready
+     * the wind-up waits, starting from nothing once one is back.
+     */
+    const reconcileAim = (): void => {
+      if (!world || stage !== 'playing') return;
+      const now = ctx.time.now();
+      for (const seat of seats.values()) {
+        const bomber = seat.bomber;
+        if (!bomber || bomber.out) continue;
+        const held = ctx.input.held(seat.player, 'throw');
+        if (!held) {
+          if (bomber.aimFrom >= 0) world.cancelAim(bomber);
+          continue;
+        }
+        if (bomber.aimFrom < 0 || world.ready(bomber, now) < 1) world.aim(bomber, now);
+      }
+    };
 
     ctx.on('playerDisconnected', (player) => {
       const bomber = seats.get(player.id)?.bomber;
@@ -372,9 +411,14 @@ export default defineGame<Saved>({
         else beginRound();
       },
 
+      paused(paused) {
+        if (!paused) reconcileAim();
+      },
+
       update(dt) {
         if (stage === 'over' || !world) return;
         const now = ctx.time.now();
+        reconcileAim();
         if (stage === 'playing') {
           for (const seat of seats.values()) {
             if (!seat.bomber || seat.bomber.out) continue;
@@ -423,6 +467,20 @@ export default defineGame<Saved>({
         }
 
         const list = sorted().filter((s) => s.bomber);
+        const alive = list.filter((s) => !s.bomber!.out).sort((a, b) => a.bomber!.y - b.bomber!.y);
+        // Aim guides lie on the floor, under everyone. Only with a bomb ready to throw.
+        const plans = new Map<Seat, ReturnType<World['plan']>>();
+        for (const s of alive) {
+          const b = s.bomber!;
+          if (!world.winding(b, now)) continue;
+          const plan = world.plan(b, now - b.aimFrom, now);
+          plans.set(s, plan);
+          if (plan) drawAim(g, t, b.x, b.y, plan, world.blastRadius(b, now), s.player.color, now);
+          else drawBlocked(g, t, b.x, b.y, b.facing);
+        }
+        // Blasts go under the bombers, so a hit face and a knocked-out float show through.
+        for (const blast of world.blasts) drawBlast(g, t, blast, (now - blast.at) / BLAST_SHOW_MS);
+
         // The knocked out float away.
         for (const s of list) {
           const b = s.bomber!;
@@ -431,15 +489,6 @@ export default defineGame<Saved>({
           if (fade > 0) ctx.drawAvatar(g, s.player, b.x, b.y - 10 - (1 - fade) * 60, AVATAR_SIZE, { expression: 'hit', alpha: fade, rotation: (1 - fade) * 0.8 });
         }
 
-        const alive = list.filter((s) => !s.bomber!.out).sort((a, b) => a.bomber!.y - b.bomber!.y);
-        // Aim guides lie on the floor, under everyone.
-        for (const s of alive) {
-          const b = s.bomber!;
-          if (b.aimFrom < 0) continue;
-          const d = throwDistance(world.aimCharge(b, now));
-          const spot = world.landingSpot(b.x + Math.cos(b.facing) * d, b.y + Math.sin(b.facing) * d, b.x, b.y);
-          drawAim(g, t, b.x, b.y, spot.x, spot.y, world.blastRadius(b, now), s.player.color, now);
-        }
         for (const s of alive) {
           const b = s.bomber!;
           drawFacing(g, t, b.x, b.y + 8, b.facing, s.player.color);
@@ -454,7 +503,7 @@ export default defineGame<Saved>({
             shadow: t['world-shadow'],
           });
           // Winding up: a bomb held out in front, growing with the charge.
-          if (b.aimFrom >= 0) {
+          if (plans.has(s)) {
             const charge = world.aimCharge(b, now);
             const shake = charge >= 1 ? Math.sin(now / 30) * 2 : 0;
             drawBomb(g, t, b.x + Math.cos(b.facing) * 30 + shake, b.y - 30 + Math.sin(b.facing) * 10, s.player.color, now, { fuse: null, scale: 0.6 + 0.3 * charge, shadow: false });
@@ -462,7 +511,6 @@ export default defineGame<Saved>({
           if (b.shield) drawShield(g, t, b.x, b.y - 8, now);
         }
 
-        for (const blast of world.blasts) drawBlast(g, t, blast, (now - blast.at) / BLAST_SHOW_MS);
         for (const bomb of world.bombs) {
           if (!bomb.flying) continue;
           drawBomb(g, t, bomb.x, bomb.y, colorOf(bomb.owner.id), now, { fuse: null, lift: world.heightOf(bomb, now) });

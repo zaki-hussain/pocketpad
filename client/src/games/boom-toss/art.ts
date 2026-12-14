@@ -7,8 +7,8 @@ import type { PlayerColor } from '../../../../shared/palette.ts';
 import type { ThemeTokens } from '../../../../shared/theme.ts';
 import { drawAvatar } from '../../avatar/index.ts';
 import { TAU } from '../../sdk/helpers.ts';
-import { ARENA, COLS, CRATE, ROWS, TILE, VOID, WALL, cellAt, ringOf } from './arena.ts';
-import type { Blast, Burst, PowerKind } from './world.ts';
+import { ARENA, COLS, CRATE, ROWS, TILE, VOID, WALL, cellAt } from './arena.ts';
+import type { Blast, Burst, PowerKind, ThrowPlan } from './world.ts';
 
 /** How tall the front face of a wall looks: walls are seen a little from the front. */
 const DEPTH = 12;
@@ -34,14 +34,6 @@ export function drawArena(g: G, t: ThemeTokens, cells: Uint8Array, warning: numb
 
   const at = (c: number, r: number) => ({ x: ARENA.x + c * TILE, y: ARENA.y + r * TILE });
   const cell = (c: number, r: number): number => cellAt(cells, c, r);
-
-  // The ring about to close flashes.
-  if (warning >= 0) {
-    g.fillStyle = t.warn;
-    g.globalAlpha = 0.25 + 0.3 * (0.5 + 0.5 * Math.sin(now / 90));
-    for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) if (ringOf(c, r) === warning && cell(c, r) !== VOID) g.fillRect(at(c, r).x, at(c, r).y, TILE, TILE);
-    g.globalAlpha = 1;
-  }
 
   // Closed tiles: a sunken dark floor.
   g.fillStyle = t['world-void'];
@@ -98,6 +90,56 @@ export function drawArena(g: G, t: ThemeTokens, cells: Uint8Array, warning: numb
   g.stroke();
 
   for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) if (cell(c, r) === CRATE) drawCrate(g, t, at(c, r).x, at(c, r).y);
+
+  if (warning >= 0) drawWarning(g, t, warning, now);
+}
+
+/**
+ * The ring about to close: hazard stripes in `warn` and `outline` over the whole
+ * band, walls and crates included, pulsing, with a thick `bad` line along its
+ * inner edge, the line to get inside. Ink on gold reads in every theme.
+ */
+function drawWarning(g: G, t: ThemeTokens, ring: number, now: number): void {
+  const x0 = ARENA.x + ring * TILE;
+  const y0 = ARENA.y + ring * TILE;
+  const w = ARENA.w - ring * 2 * TILE;
+  const h = ARENA.h - ring * 2 * TILE;
+  const pulse = 0.5 + 0.5 * Math.sin(now / 110);
+  g.save();
+  // The band: the ring's outer rectangle less its inner one.
+  g.beginPath();
+  g.rect(x0, y0, w, h);
+  g.rect(x0 + TILE, y0 + TILE, w - 2 * TILE, h - 2 * TILE);
+  g.clip('evenodd');
+  g.globalAlpha = 0.72 + 0.2 * pulse;
+  g.fillStyle = t.warn;
+  g.fillRect(x0, y0, w, h);
+  // Stripes slant across and creep along.
+  const step = 36;
+  const shift = (now / 30) % (step * 2);
+  g.globalAlpha = 0.55 + 0.25 * pulse;
+  g.fillStyle = t.outline;
+  g.beginPath();
+  for (let s = -h - step * 2 + shift; s < w + h; s += step * 2) {
+    g.moveTo(x0 + s, y0 + h);
+    g.lineTo(x0 + s + step, y0 + h);
+    g.lineTo(x0 + s + step + h, y0);
+    g.lineTo(x0 + s + h, y0);
+    g.closePath();
+  }
+  g.fill();
+  g.restore();
+  // The edge of the safe ground.
+  g.save();
+  g.lineJoin = 'round';
+  g.globalAlpha = 1;
+  g.strokeStyle = t.outline;
+  g.lineWidth = 12;
+  g.strokeRect(x0 + TILE, y0 + TILE, w - 2 * TILE, h - 2 * TILE);
+  g.strokeStyle = t.bad;
+  g.lineWidth = 7 + 3 * pulse;
+  g.strokeRect(x0 + TILE, y0 + TILE, w - 2 * TILE, h - 2 * TILE);
+  g.restore();
 }
 
 function drawCrate(g: G, t: ThemeTokens, x: number, y: number): void {
@@ -237,7 +279,19 @@ export function drawBlast(g: G, t: ThemeTokens, b: Blast, age: number): void {
 }
 
 /** Where a bomb will come down with the charge so far, and how far its blast will reach. */
-export function drawAim(g: G, t: ThemeTokens, fromX: number, fromY: number, toX: number, toY: number, reach: number, color: Ramp, now: number, inArena = true): void {
+export function drawAim(
+  g: G,
+  t: ThemeTokens,
+  fromX: number,
+  fromY: number,
+  plan: Pick<ThrowPlan, 'to' | 'rest' | 'roll'>,
+  reach: number,
+  color: Ramp,
+  now: number,
+  inArena = true,
+): void {
+  const { x: toX, y: toY } = plan.to;
+  const { x: restX, y: restY } = plan.rest;
   const d = Math.hypot(toX - fromX, toY - fromY);
   g.save();
   // Kept to the arena, so a throw at the edge does not spill onto the backdrop.
@@ -265,14 +319,29 @@ export function drawAim(g: G, t: ThemeTokens, fromX: number, fromY: number, toX:
     g.globalAlpha = 0.5;
     g.stroke();
   }
-  // The blast's reach, dashed, round where it lands.
+  // A bomb that rolls on (bouncy): its way along the floor to where it will burst.
+  const rolled = Math.hypot(restX - toX, restY - toY);
+  if (rolled > 30) {
+    g.globalAlpha = 0.85;
+    g.lineCap = 'round';
+    g.lineJoin = 'round';
+    g.setLineDash([2, 14]);
+    g.lineDashOffset = -now / 25;
+    g.lineWidth = 9;
+    g.strokeStyle = color.dark;
+    g.beginPath();
+    plan.roll.forEach((p, i) => (i === 0 ? g.moveTo(p.x, p.y) : g.lineTo(p.x, p.y)));
+    g.stroke();
+    g.setLineDash([]);
+  }
+  // The blast's reach, dashed, round where it will burst.
   g.globalAlpha = 0.75;
   g.setLineDash([12, 10]);
   g.lineDashOffset = -now / 40;
   g.lineWidth = 4;
   g.strokeStyle = color.base;
   g.beginPath();
-  g.arc(toX, toY, reach, 0, TAU);
+  g.arc(restX, restY, reach, 0, TAU);
   g.stroke();
   g.setLineDash([]);
   g.globalAlpha = 0.18;
@@ -288,6 +357,38 @@ export function drawAim(g: G, t: ThemeTokens, fromX: number, fromY: number, toX:
   g.moveTo(toX + 10, toY - 10);
   g.lineTo(toX - 10, toY + 10);
   g.stroke();
+  // And, if it rolls on, the spot it bursts on: a ring round a dot.
+  if (rolled > 30) {
+    g.beginPath();
+    g.arc(restX, restY, 12, 0, TAU);
+    g.stroke();
+    g.beginPath();
+    g.arc(restX, restY, 4, 0, TAU);
+    g.fillStyle = color.dark;
+    g.fill();
+  }
+  g.restore();
+}
+
+/** Throw held point blank at a wall or the edge: nowhere to land. A cross just in front. */
+export function drawBlocked(g: G, t: ThemeTokens, x: number, y: number, angle: number): void {
+  const cx = x + Math.cos(angle) * 46;
+  const cy = y + Math.sin(angle) * 46;
+  g.save();
+  g.lineCap = 'round';
+  for (const [color, width] of [
+    [t.outline, 11],
+    [t.bad, 6],
+  ] as const) {
+    g.strokeStyle = color;
+    g.lineWidth = width;
+    g.beginPath();
+    g.moveTo(cx - 9, cy - 9);
+    g.lineTo(cx + 9, cy + 9);
+    g.moveTo(cx + 9, cy - 9);
+    g.lineTo(cx - 9, cy + 9);
+    g.stroke();
+  }
   g.restore();
 }
 
@@ -617,7 +718,7 @@ export function drawCard(g: G, width: number, height: number, t: ThemeTokens): v
   const to = { x: W * 0.8, y: 205 };
   const blast: Blast = { x: to.x - 10, y: to.y - 5, r: 165, at: 0, rays: Array.from({ length: 72 }, () => 165), ownerId: 'card' };
   drawBlast(g, t, blast, 0.12);
-  drawAim(g, t, from.x, from.y, to.x, to.y, 0, red, 0, false);
+  drawAim(g, t, from.x, from.y, { to, rest: to, roll: [to] }, 0, red, 0, false);
   const d = Math.hypot(to.x - from.x, to.y - from.y);
   const lift = (40 + d * 0.22) * 0.6;
   drawBomb(g, t, (from.x + to.x) / 2, (from.y + to.y) / 2, red, 0, { fuse: null, lift, scale: 2.6 });

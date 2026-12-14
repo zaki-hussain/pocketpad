@@ -3,7 +3,7 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { ARENA, COLS, CRATE, MAX_SPAWNS, OPEN, ROWS, SPAWN_TILES, TILE, VOID, WALL, centreOf, index, isConnected, makeLayout, mirrorsOf, ringOf, tileOf } from '../../client/src/games/boom-toss/arena.ts';
+import { ARENA, COLS, CRATE, MAX_SPAWNS, OPEN, ROWS, SPAWN_SETS, TILE, VOID, WALL, centreOf, index, isConnected, makeLayout, ringOf, spawnTiles, tileOf } from '../../client/src/games/boom-toss/arena.ts';
 import type { Layout } from '../../client/src/games/boom-toss/arena.ts';
 import {
   BIG_BLAST_RADIUS,
@@ -14,6 +14,7 @@ import {
   FUSE_MS,
   HEARTS,
   MAX_THROW,
+  BOMB_RADIUS,
   MIN_FLIGHT_MS,
   MIN_THROW,
   POWER_MS,
@@ -64,34 +65,60 @@ describe('Boom Toss arenas', () => {
     }
   });
 
-  it('leaves the spawn tile and the eight round it open', () => {
-    for (const { layout } of layouts) {
-      expect(layout.spawns).toHaveLength(MAX_SPAWNS);
-      for (const spot of layout.spawns) {
-        const { c, r } = tileOf(spot.x, spot.y);
-        for (let dr = -1; dr <= 1; dr++) for (let dc = -1; dc <= 1; dc++) expect(layout.cells[index(c + dc, r + dr)]).toBe(OPEN);
+  it('leaves the spawn tile and the eight round it open, for every number of players', () => {
+    for (let count = 2; count <= MAX_SPAWNS; count++) {
+      for (let seed = 1; seed <= 30; seed++) {
+        const layout = makeLayout(createRandom(seed), count);
+        expect(layout.spawns).toHaveLength(count);
+        if (!isConnected(layout.cells)) throw new Error(`seed ${seed} at ${count} is cut up`);
+        for (const spot of layout.spawns) {
+          const { c, r } = tileOf(spot.x, spot.y);
+          for (let dr = -1; dr <= 1; dr++) for (let dc = -1; dc <= 1; dc++) expect(layout.cells[index(c + dc, r + dr)]).toBe(OPEN);
+        }
       }
     }
   });
 
-  it('places twelve spawns fairly: a mirrored set, all one tile from the edge, well apart, opposite corners first', () => {
-    expect(MAX_SPAWNS).toBe(12);
+  it('spreads the spawns evenly for every number of players: everyone\'s nearest rival about as far off', () => {
     const key = (c: number, r: number) => `${c},${r}`;
-    const all = new Set(SPAWN_TILES.map(([c, r]) => key(c, r)));
-    expect(all.size).toBe(12);
-    for (const [c, r] of SPAWN_TILES) {
-      // Every mirror image of a spawn is a spawn too.
-      for (const [mc, mr] of mirrorsOf(c, r)) expect(all.has(key(mc, mr))).toBe(true);
-      // The same distance from the closing arena, so nobody is caught sooner.
-      expect(ringOf(c, r)).toBe(1);
-    }
-    const spots = SPAWN_TILES.map(([c, r]) => centreOf(c, r));
-    for (let i = 0; i < spots.length; i++) {
-      for (let j = i + 1; j < spots.length; j++) expect(Math.hypot(spots[i]!.x - spots[j]!.x, spots[i]!.y - spots[j]!.y)).toBeGreaterThanOrEqual(5 * TILE);
+    for (let count = 2; count <= MAX_SPAWNS; count++) {
+      const tiles = spawnTiles(count);
+      expect(tiles).toBe(SPAWN_SETS[count]);
+      expect(new Set(tiles.map(([c, r]) => key(c, r))).size).toBe(count);
+      // The same seen from the left or the right (two players: turned round), and nobody in the middle.
+      const all = new Set(tiles.map(([c, r]) => key(c, r)));
+      const mirrored = tiles.every(([c, r]) => all.has(key(COLS - 1 - c, r)));
+      const turned = tiles.every(([c, r]) => all.has(key(COLS - 1 - c, ROWS - 1 - r)));
+      expect(mirrored || (count === 2 && turned)).toBe(true);
+      for (const [c, r] of tiles) {
+        expect(ringOf(c, r)).toBeGreaterThanOrEqual(1);
+        expect(ringOf(c, r)).toBeLessThanOrEqual(4);
+      }
+      const spots = tiles.map(([c, r]) => centreOf(c, r));
+      const nearest = spots.map((a, i) => Math.min(...spots.filter((_, j) => j !== i).map((b) => Math.hypot(a.x - b.x, a.y - b.y))));
+      const least = Math.min(...nearest);
+      const most = Math.max(...nearest);
+      // Within 5% of each other: at 3 players the old order had 560 px against 1344 px.
+      expect(most / least).toBeLessThanOrEqual(1.05);
+      // And never crowded: at least 5.8 tiles apart, even at twelve.
+      expect(least).toBeGreaterThanOrEqual(5.8 * TILE);
     }
     // Two players start in opposite corners, point for point.
-    const [a, b] = SPAWN_TILES;
+    const [a, b] = spawnTiles(2);
     expect([COLS - 1 - a![0], ROWS - 1 - a![1]]).toEqual(b);
+    // Out of range, the nearest set.
+    expect(spawnTiles(1)).toBe(SPAWN_SETS[2]);
+    expect(spawnTiles(20)).toBe(SPAWN_SETS[12]);
+  });
+
+  it('keeps a side spawn clear of the corners at seven and more', () => {
+    for (let count = 7; count <= MAX_SPAWNS; count++) {
+      const spots = spawnTiles(count).map(([c, r]) => centreOf(c, r));
+      for (const a of spots) {
+        const close = spots.filter((b) => b !== a && Math.hypot(a.x - b.x, a.y - b.y) < 300);
+        expect(close).toEqual([]);
+      }
+    }
   });
 
   it('counts rings from the edge in', () => {
@@ -101,12 +128,14 @@ describe('Boom Toss arenas', () => {
     expect(ringOf((COLS - 1) / 2, (ROWS - 1) / 2)).toBe((ROWS - 1) / 2);
   });
 
-  it('keeps the arena inside the TV-safe area and clear of the score strip', () => {
+  it('keeps the arena inside the TV-safe area and 40 px clear of the score strip', () => {
     expect(ARENA.x).toBeGreaterThanOrEqual(96);
     expect(ARENA.x + ARENA.w).toBeLessThanOrEqual(1920 - 96);
-    expect(ARENA.y).toBeGreaterThanOrEqual(240);
-    // The hearts drawn under a bomber on the bottom row stay inside too.
-    expect(ARENA.y + ARENA.h + 30).toBeLessThanOrEqual(1080 - 54);
+    // A name tag (30 px tall, 56 px over a bomber's feet) on a bomber against
+    // the top edge, against the strip's second row at about y 210.
+    expect(ARENA.y + BODY_RADIUS - 56 - 15 - 210).toBeGreaterThanOrEqual(40);
+    // The hearts drawn under a bomber against the bottom edge stay inside too.
+    expect(ARENA.y + ARENA.h - BODY_RADIUS + 38 + 12).toBeLessThanOrEqual(1080 - 54);
   });
 });
 
@@ -133,11 +162,13 @@ function makeWorld(layout = openArena(), random: Random = createRandom(1)) {
   const bombs: string[] = [];
   const power: string[] = [];
   const crates: (string | null)[] = [];
+  const shields: string[] = [];
   const events: WorldEvents = {
     hit: (b, by, how) => hits.push({ id: b.id, by: by?.id ?? null, how, hearts: b.hearts, out: b.out }),
     bombs: (b) => bombs.push(b.id),
     power: (b) => power.push(b.id),
     crate: (by) => crates.push(by?.id ?? null),
+    shielded: (b) => shields.push(b.id),
     sound: (name) => sounds.push(name),
   };
   const world = new World(layout, events, random);
@@ -156,7 +187,7 @@ function makeWorld(layout = openArena(), random: Random = createRandom(1)) {
       }
     },
   };
-  return { world, hits, sounds, bombs, power, crates, clock };
+  return { world, hits, sounds, bombs, power, crates, shields, clock };
 }
 
 /** The middle of a tile on the middle row. */
@@ -256,28 +287,65 @@ describe('Boom Toss world: throwing', () => {
     expect(bomb.x).toBeGreaterThan(ARENA.x + 9 * TILE);
   });
 
-  it('never flies out over the edge: thrown at the edge, it drops at the thrower\'s feet', () => {
+  it('never flies out over the edge: thrown at it, it comes down in front, and point blank not at all', () => {
     const { world, clock } = makeWorld();
     const right = ARENA.x + ARENA.w;
-    const a = world.addBomber('a', right - 30, midY, 0);
+    // Three tiles in: it lands against the edge, in front of the thrower.
+    const a = world.addBomber('a', right - 3 * TILE + TILE / 2, midY, 0);
     const bomb = world.throw(a, CHARGE_MS, clock.now)!;
     for (let ms = 0; ms < bomb.flightMs + 400; ms += STEP) {
-      expect(bomb.x).toBeLessThanOrEqual(right - 14 + 0.5);
+      expect(bomb.x).toBeLessThanOrEqual(right - BOMB_RADIUS + 0.5);
       clock.run(STEP);
     }
     expect(bomb.flying).toBe(false);
-    expect(Math.abs(bomb.x - a.x)).toBeLessThan(20);
+    expect(bomb.x).toBeGreaterThan(right - TILE);
+    // Against the edge, facing out, there is nowhere: no throw, the bomb kept.
+    const b = world.addBomber('b', right - 30, midY + 2 * TILE, 0);
+    expect(world.plan(b, 0, clock.now)).toBeNull();
+    expect(world.throw(b, 0, clock.now)).toBeNull();
+    expect(world.ready(b, clock.now)).toBe(1);
   });
 
-  it('drops a bomb that comes down on a wall off the near side', () => {
+  it('carries a short throw that would land on a crate or wall over to the floor beyond', () => {
+    for (const kind of [CRATE, WALL]) {
+      const layout = openArena();
+      layout.cells[index(9, 6)] = kind;
+      layout.cells[index(10, 6)] = kind;
+      const { world, clock } = makeWorld(layout);
+      // A tap lands MIN_THROW off: right on the block.
+      const a = world.addBomber('a', at(9).x + TILE / 2 - MIN_THROW, midY, 0);
+      const bomb = world.throw(a, 0, clock.now)!;
+      clock.run(bomb.flightMs + 400);
+      expect(bomb.x).toBeGreaterThanOrEqual(ARENA.x + 11 * TILE + BOMB_RADIUS - 0.5);
+      expect(bomb.x).toBeLessThan(ARENA.x + 11 * TILE + 60);
+      // Nowhere near the thrower's own blast.
+      expect(bomb.x - a.x).toBeGreaterThan(BLAST_RADIUS + BODY_RADIUS);
+    }
+  });
+
+  it('drops a bomb off the near side when there is no floor beyond within the longest throw', () => {
     const layout = openArena();
-    layout.cells[index(9, 6)] = WALL;
+    for (let c = 9; c < COLS; c++) layout.cells[index(c, 6)] = WALL;
     const { world, clock } = makeWorld(layout);
     const a = world.addBomber('a', at(9).x - MIN_THROW, midY, 0);
     const bomb = world.throw(a, 0, clock.now)!;
     clock.run(bomb.flightMs + 400);
-    expect(bomb.x).toBeLessThanOrEqual(ARENA.x + 9 * TILE - 14 + 0.5);
+    expect(bomb.x).toBeLessThanOrEqual(ARENA.x + 9 * TILE - BOMB_RADIUS + 0.5);
     expect(bomb.x).toBeGreaterThan(ARENA.x + 9 * TILE - 40);
+  });
+
+  it('never drops a bomb on the thrower\'s own tile, whatever is in front', () => {
+    const layout = openArena();
+    layout.cells[index(9, 6)] = WALL;
+    for (let c = 10; c < COLS; c++) layout.cells[index(c, 6)] = CRATE;
+    const { world, clock } = makeWorld(layout);
+    // Right up against the wall, facing it: nothing within reach beyond, nothing in front.
+    const a = world.addBomber('a', ARENA.x + 9 * TILE - BODY_RADIUS, midY, 0);
+    for (const held of [0, CHARGE_MS / 2, CHARGE_MS]) expect(world.plan(a, held, clock.now)).toBeNull();
+    // A tile back, it lands in the gap in front.
+    const b = world.addBomber('b', ARENA.x + 7 * TILE + TILE / 2, midY, 0);
+    const plan = world.plan(b, 0, clock.now)!;
+    expect(tileOf(plan.to.x, plan.to.y)).toEqual({ c: 8, r: 6 });
   });
 
   it('holds one bomb at a time: the next is ready once the first has burst', () => {
@@ -483,8 +551,8 @@ describe('Boom Toss world: power-ups', () => {
     expect(a.x - from).toBeGreaterThan(SPEED * 0.5 * 1.3);
   });
 
-  it('shield: stops one blast, then is gone', () => {
-    const { world, a, hits, power, clock } = holding('shield');
+  it('shield: stops one blast, then is gone, with its own sound', () => {
+    const { world, a, hits, power, shields, sounds, clock } = holding('shield');
     expect(a.shield).toBe(true);
     const b = world.addBomber('b', at(20).x, midY, 0);
     world.plant(b, a.x + 40, a.y, clock.now);
@@ -493,6 +561,9 @@ describe('Boom Toss world: power-ups', () => {
     expect(a.shield).toBe(false);
     expect(hits).toEqual([]);
     expect(power).toEqual(['a', 'a']);
+    expect(shields).toEqual(['a']);
+    expect(sounds).toContain('chime');
+    expect(sounds).not.toContain('hit');
   });
 
   it('bouncy: a bomb rolls on after landing and rebounds off walls; a plain one stops dead', () => {
@@ -516,6 +587,40 @@ describe('Boom Toss world: power-ups', () => {
     expect(plain.bouncy).toBe(false);
     expect(plain.x).toBeLessThanOrEqual(ARENA.x + 14 * TILE - 13);
     expect(Math.abs(plain.vx)).toBeLessThan(5);
+  });
+
+  it('bursts a rolling bomb where the plan said: the guide shows where, rebounds and all', () => {
+    const layout = openArena();
+    for (let r = 0; r < ROWS; r++) layout.cells[index(16, r)] = WALL;
+    for (const [power, held] of [
+      [null, CHARGE_MS / 2],
+      ['bouncy', CHARGE_MS / 3],
+      ['bouncy', CHARGE_MS],
+    ] as const) {
+      const w = makeWorld(layout);
+      const a = w.world.addBomber('a', at(4).x, midY, 0);
+      if (power) {
+        w.world.addPickup(power, a.x + 10, a.y, w.clock.now);
+        w.clock.run(STEP);
+      }
+      const plan = w.world.plan(a, held, w.clock.now)!;
+      const bomb = w.world.throw(a, held, w.clock.now)!;
+      expect({ x: bomb.toX, y: bomb.toY }).toEqual(plan.to);
+      let last: { x: number; y: number } | null = null;
+      w.clock.run(bomb.flightMs + FUSE_MS + 200, () => {
+        if (w.world.bombs.includes(bomb)) last = { x: bomb.x, y: bomb.y };
+      });
+      expect(w.sounds).toContain('explode');
+      const end = last as unknown as { x: number; y: number };
+      expect(Math.hypot(end.x - plan.rest.x, end.y - plan.rest.y)).toBeLessThan(8);
+      // A bouncy bomb's path shows its rebound off the wall; a full one rolls on about four tiles, no more.
+      const rolled = Math.hypot(plan.rest.x - plan.to.x, plan.rest.y - plan.to.y);
+      if (power && held === CHARGE_MS) {
+        expect(plan.roll.length).toBeGreaterThanOrEqual(3);
+        expect(rolled).toBeLessThan(5 * TILE);
+      }
+      if (!power) expect(rolled).toBeLessThan(30);
+    }
   });
 
   it('runs out after its time; picking it again starts the time over', () => {

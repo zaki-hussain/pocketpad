@@ -7,16 +7,17 @@
 
 import type { Random, Vec2 } from '../../sdk/helpers.ts';
 
-export const TILE = 56;
+export const TILE = 52;
 /** Odd both ways, so the arena has a middle row and column. */
 export const COLS = 27;
 export const ROWS = 13;
 /**
  * The arena on the stage: centred across, inside the TV-safe area, and low
- * enough that the score strip's second row (over eight players) never covers a
- * name tag on the top row.
+ * enough that a name tag on the top row stays about 40 px clear of the score
+ * strip's second row (which reaches about y 210), with the hearts under the
+ * bottom row still inside the safe area.
  */
-export const ARENA = { x: (1920 - COLS * TILE) / 2, y: 252, w: COLS * TILE, h: ROWS * TILE };
+export const ARENA = { x: (1920 - COLS * TILE) / 2, y: 300, w: COLS * TILE, h: ROWS * TILE };
 
 export const OPEN = 0;
 export const WALL = 1;
@@ -33,27 +34,37 @@ export interface Layout {
 }
 
 /**
- * Spawn tiles, all one tile in from the edge, every six tiles along the top and
- * bottom and in the middle of the sides. The order fills opposite corners first,
- * then the other corners, the middles, and the rest, so a small game starts
- * spread out. The set as a whole is mirrored both ways.
+ * Where bombers start, one set for each number of players (2 to 12). Each set
+ * is chosen so that everyone's nearest rival is about as far off as everyone
+ * else's, as far as the arena allows, and is the same seen from the left or the
+ * right. Nobody starts in the middle. Nearest rival, in tiles:
+ *
+ *   2: 26.9   3: 15.6   4: 10   5: 11.7   6: 10   7: 8   8: 8
+ *   9: 6     10: 6     11: 5.8 to 6     12: 5.8 to 6
  */
-export const SPAWN_TILES: readonly [number, number][] = [
-  [1, 1],
-  [COLS - 2, ROWS - 2],
-  [COLS - 2, 1],
-  [1, ROWS - 2],
-  [(COLS - 1) / 2, 1],
-  [(COLS - 1) / 2, ROWS - 2],
-  [1, (ROWS - 1) / 2],
-  [COLS - 2, (ROWS - 1) / 2],
-  [7, 1],
-  [COLS - 8, ROWS - 2],
-  [COLS - 8, 1],
-  [7, ROWS - 2],
-];
+export const SPAWN_SETS: Readonly<Record<number, readonly (readonly [number, number])[]>> = {
+  2: [[1, 1], [25, 11]],
+  // A wide triangle: two top corners and the middle of the bottom.
+  3: [[1, 1], [25, 1], [13, 11]],
+  4: [[1, 1], [25, 11], [25, 1], [1, 11]],
+  5: [[1, 1], [25, 1], [13, 1], [7, 11], [19, 11]],
+  6: [[1, 1], [25, 11], [25, 1], [1, 11], [13, 1], [13, 11]],
+  // Four along the top, three in the gaps along the bottom.
+  7: [[1, 1], [9, 1], [17, 1], [25, 1], [5, 11], [13, 11], [21, 11]],
+  8: [[1, 1], [9, 1], [17, 1], [25, 1], [1, 11], [9, 11], [17, 11], [25, 11]],
+  9: [[1, 1], [7, 1], [13, 1], [19, 1], [25, 1], [4, 11], [10, 11], [16, 11], [22, 11]],
+  10: [[1, 1], [7, 1], [13, 1], [19, 1], [25, 1], [1, 11], [7, 11], [13, 11], [19, 11], [25, 11]],
+  // Five along the top and bottom, and one each side, a few tiles in so the corners keep their room.
+  11: [[1, 1], [7, 1], [13, 1], [19, 1], [25, 1], [1, 11], [7, 11], [19, 11], [25, 11], [4, 6], [22, 6]],
+  12: [[1, 1], [7, 1], [13, 1], [19, 1], [25, 1], [1, 11], [7, 11], [13, 11], [19, 11], [25, 11], [4, 6], [22, 6]],
+};
 
-export const MAX_SPAWNS = SPAWN_TILES.length;
+export const MAX_SPAWNS = 12;
+
+/** The spawn tiles for a round of `count` players (held to 2 to 12). */
+export function spawnTiles(count: number): readonly (readonly [number, number])[] {
+  return SPAWN_SETS[Math.max(2, Math.min(MAX_SPAWNS, Math.round(count)))]!;
+}
 
 /** Shapes of wall, as tile offsets. */
 const SHAPES: readonly (readonly [number, number][])[] = [
@@ -114,18 +125,18 @@ export function mirrorsOf(c: number, r: number): [number, number][] {
 }
 
 /** Tiles kept clear: each spawn tile and the eight round it. */
-const RESERVED = (() => {
+function reserved(spawns: readonly (readonly [number, number])[]): Uint8Array {
   const keep = new Uint8Array(COLS * ROWS);
-  for (const [sc, sr] of SPAWN_TILES) {
+  for (const [sc, sr] of spawns) {
     for (let r = sr - 1; r <= sr + 1; r++) for (let c = sc - 1; c <= sc + 1; c++) if (inside(c, r)) keep[index(c, r)] = 1;
   }
   return keep;
-})();
+}
 
-/** The open tiles reachable from the first spawn, stepping between open neighbours. One flag per tile. */
+/** The open tiles reachable from the top-left corner spawn, stepping between open neighbours. One flag per tile. */
 export function reachable(cells: Uint8Array): Uint8Array {
   const out = new Uint8Array(COLS * ROWS);
-  const [sc, sr] = SPAWN_TILES[0]!;
+  const [sc, sr] = [1, 1];
   if (cells[index(sc, sr)] !== OPEN) return out;
   const queue: number[] = [index(sc, sr)];
   out[index(sc, sr)] = 1;
@@ -156,23 +167,25 @@ export function isConnected(cells: Uint8Array): boolean {
   return true;
 }
 
-/** Puts a piece and its mirror images in, unless that would cut the arena up. */
-function place(cells: Uint8Array, tiles: readonly [number, number][], kind: number): boolean {
+/** Puts a piece and its mirror images in, unless that would cut the arena up or cover a spawn. */
+function place(cells: Uint8Array, keep: Uint8Array, tiles: readonly [number, number][], kind: number): boolean {
   const all = tiles.flatMap(([c, r]) => mirrorsOf(c, r));
-  if (all.some(([c, r]) => !inside(c, r) || cells[index(c, r)] !== OPEN || RESERVED[index(c, r)])) return false;
+  if (all.some(([c, r]) => !inside(c, r) || cells[index(c, r)] !== OPEN || keep[index(c, r)])) return false;
   for (const [c, r] of all) cells[index(c, r)] = kind;
   if (isConnected(cells)) return true;
   for (const [c, r] of all) cells[index(c, r)] = OPEN;
   return false;
 }
 
-/** The spawn points on the stage, in seat-filling order. */
-export function spawnPoints(): Vec2[] {
-  return SPAWN_TILES.map(([c, r]) => centreOf(c, r));
+/** The spawn points on the stage for `count` players. */
+export function spawnPoints(count: number): Vec2[] {
+  return spawnTiles(count).map(([c, r]) => centreOf(c, r));
 }
 
-/** A fresh arena. The same random sequence gives the same arena. */
-export function makeLayout(random: Random): Layout {
+/** A fresh arena for `count` players. The same random sequence and count give the same arena. */
+export function makeLayout(random: Random, count = MAX_SPAWNS): Layout {
+  const spawns = spawnTiles(count);
+  const keep = reserved(spawns);
   // The top-left quarter, middle row and column included.
   const qc = (COLS - 1) / 2;
   const qr = (ROWS - 1) / 2;
@@ -185,10 +198,10 @@ export function makeLayout(random: Random): Layout {
       const h = Math.max(...shape.map(([, dy]) => dy)) + 1;
       const c = random.int(0, qc + 1 - w);
       const r = random.int(0, qr + 1 - h);
-      if (place(cells, shape.map(([dx, dy]) => [c + dx, r + dy] as [number, number]), kind)) placed += 1;
+      if (place(cells, keep, shape.map(([dx, dy]) => [c + dx, r + dy] as [number, number]), kind)) placed += 1;
     }
   };
   piece(SHAPES, WALL, random.int(4, 6), 80);
   piece(CLUMPS, CRATE, random.int(6, 8), 120);
-  return { cells, spawns: spawnPoints() };
+  return { cells, spawns: spawns.map(([c, r]) => centreOf(c, r)) };
 }

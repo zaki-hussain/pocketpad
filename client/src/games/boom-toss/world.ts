@@ -4,9 +4,9 @@
 // `WorldEvents`. That keeps the rules testable on their own.
 
 import type { SfxName } from '../../audio/index.ts';
-import { TAU, circleRectHit, clamp, pushOut, separateCircles } from '../../sdk/helpers.ts';
+import { STEP_SECONDS, TAU, circleRectHit, clamp, pushOut, separateCircles } from '../../sdk/helpers.ts';
 import type { Random, Rect, Vec2 } from '../../sdk/helpers.ts';
-import { ARENA, COLS, CRATE, OPEN, ROWS, TILE, VOID, cellAt, index, tileOf } from './arena.ts';
+import { ARENA, COLS, CRATE, OPEN, ROWS, TILE, VOID, cellAt, index, inside, tileOf } from './arena.ts';
 import type { Layout } from './arena.ts';
 
 // ---------------------------------------------------------------------------
@@ -45,9 +45,14 @@ export const BLAST_SHOW_MS = 450;
 /** A landed bomb skids on a little, at this share of its flight speed, slowing at SKID_FRICTION a second. */
 export const SKID = 0.2;
 export const SKID_FRICTION = 7;
-/** A bouncy bomb keeps rolling, rebounding off walls and crates. */
-export const BOUNCY_ROLL = 0.6;
-export const BOUNCY_FRICTION = 1.4;
+/**
+ * A bouncy bomb rolls on, rebounding off walls and crates, at this share of its
+ * flight speed, slowing at BOUNCY_FRICTION a second. It bursts wherever it has
+ * got to when the fuse runs out: a full throw rolls about 4 tiles on. The aim
+ * guide shows where.
+ */
+export const BOUNCY_ROLL = 0.5;
+export const BOUNCY_FRICTION = 1.6;
 
 /** Chance that a broken crate leaves a power-up. */
 export const CRATE_DROP = 0.35;
@@ -157,10 +162,31 @@ export interface WorldEvents {
   power(bomber: Bomber): void;
   /** A crate broke in someone's blast. */
   crate(by: Bomber | null): void;
+  /** A shield stopped a blast: no heart lost, and the shield is gone. */
+  shielded(bomber: Bomber): void;
   sound(name: SfxName, bomber?: Bomber, gain?: number): void;
 }
 
 const rectOf = (c: number, r: number): Rect => ({ x: ARENA.x + c * TILE, y: ARENA.y + r * TILE, w: TILE, h: TILE });
+
+/** Where a throw will go: worked out the same way for the aim guide and the throw itself. */
+export interface ThrowPlan {
+  /** Where it comes down. */
+  to: Vec2;
+  flightMs: number;
+  /** Where it will be when the fuse runs out, and the way it rolls there: the landing spot, each rebound, the end. */
+  rest: Vec2;
+  roll: Vec2[];
+}
+
+/** Something rolling along the floor. */
+interface Roller {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  bouncy: boolean;
+}
 
 /** How far a throw goes for a charge from 0 to 1. */
 export function throwDistance(charge: number): number {
@@ -272,7 +298,7 @@ export class World {
       return;
     }
     bomber.facing = Math.atan2(stickY, stickX);
-    const speed = SPEED * (this.has(bomber, 'speed', now) ? SPEED_BOOST : 1) * (bomber.aimFrom >= 0 ? AIM_SLOW : 1) * strength;
+    const speed = SPEED * (this.has(bomber, 'speed', now) ? SPEED_BOOST : 1) * (this.winding(bomber, now) ? AIM_SLOW : 1) * strength;
     const x0 = bomber.x;
     const y0 = bomber.y;
     bomber.x += Math.cos(bomber.facing) * speed * dt;
@@ -309,33 +335,60 @@ export class World {
     bomber.aimFrom = -1;
   }
 
+  /** Throw is held with a bomb ready: the guide shows, and the bomber walks slower. */
+  winding(bomber: Bomber, now: number): boolean {
+    return bomber.aimFrom >= 0 && !bomber.out && this.ready(bomber, now) >= 1;
+  }
+
   /** 0 to 1: how far the wind-up has got, by the game clock. 0 when not aiming. */
   aimCharge(bomber: Bomber, now: number): number {
     return bomber.aimFrom < 0 ? 0 : clamp((now - bomber.aimFrom) / CHARGE_MS, 0, 1);
   }
 
   /**
-   * Throw came up after `heldMs`: lob a bomb the way the bomber faces, further
-   * the longer it was held. It flies over walls and crates. False when no bomb
-   * is ready.
+   * Where a throw held for `heldMs` would go now, the way the bomber faces:
+   * further the longer it was held. Null when there is nowhere for it to come
+   * down (point blank at a wall or the edge).
+   */
+  plan(bomber: Bomber, heldMs: number, now: number): ThrowPlan | null {
+    const distance = throwDistance(heldMs / CHARGE_MS);
+    const to = this.landingSpot(bomber.x + Math.cos(bomber.facing) * distance, bomber.y + Math.sin(bomber.facing) * distance, bomber.x, bomber.y);
+    if (!to) return null;
+    const path = Math.hypot(to.x - bomber.x, to.y - bomber.y);
+    const flightMs = Math.max(MIN_FLIGHT_MS, (path / FLIGHT_SPEED) * 1000);
+    const bouncy = this.has(bomber, 'bouncy', now);
+    const body: Roller = { x: to.x, y: to.y, ...this.launch(bomber.x, bomber.y, to.x, to.y, flightMs, bouncy), bouncy };
+    const roll: Vec2[] = [{ x: to.x, y: to.y }];
+    // The world rolls a landed bomb once a frame until the fuse runs out.
+    for (let i = 0; i < Math.round(FUSE_MS / (STEP_SECONDS * 1000)); i++) {
+      const moved = this.rollStep(body, STEP_SECONDS);
+      if (moved === 'rebound') roll.push({ x: body.x, y: body.y });
+      if (moved === 'stopped') break;
+    }
+    roll.push({ x: body.x, y: body.y });
+    return { to, flightMs, rest: { x: body.x, y: body.y }, roll };
+  }
+
+  /**
+   * Throw came up after `heldMs`: lob a bomb where `plan` says. It flies over
+   * walls and crates. Null when no bomb is ready or there is nowhere to land.
    */
   throw(bomber: Bomber, heldMs: number, now: number): Bomb | null {
     bomber.aimFrom = -1;
     if (bomber.out || this.ready(bomber, now) < 1 || now - bomber.lastThrowAt < THROW_GAP_MS) return null;
-    const distance = throwDistance(heldMs / CHARGE_MS);
-    // Aimed past the edge or onto a wall, it flies only as far as where it comes down.
-    const to = this.landingSpot(bomber.x + Math.cos(bomber.facing) * distance, bomber.y + Math.sin(bomber.facing) * distance, bomber.x, bomber.y);
-    const path = Math.hypot(to.x - bomber.x, to.y - bomber.y);
+    const plan = this.plan(bomber, heldMs, now);
+    if (!plan) return null;
+    const path = Math.hypot(plan.to.x - bomber.x, plan.to.y - bomber.y);
     const bomb: Bomb = {
       owner: bomber,
       x: bomber.x,
       y: bomber.y,
       fromX: bomber.x,
       fromY: bomber.y,
-      toX: to.x,
-      toY: to.y,
+      toX: plan.to.x,
+      toY: plan.to.y,
       thrownAt: now,
-      flightMs: Math.max(MIN_FLIGHT_MS, (path / FLIGHT_SPEED) * 1000),
+      flightMs: plan.flightMs,
       peak: 40 + path * 0.22,
       flying: true,
       landedAt: 0,
@@ -387,57 +440,80 @@ export class World {
   }
 
   /**
-   * Where a bomb aimed at (x, y) comes down. On a wall or crate it drops off
-   * the near side, back along its path towards where it was thrown from.
+   * Where a bomb thrown from (fromX, fromY) and aimed at (x, y) comes down.
+   * Open floor: right there. On a wall or crate, or past the edge: on over it to
+   * the first open floor beyond, if that is within the longest throw; if not,
+   * back off the near side. Never in the thrower's own tile: null if that is all
+   * there is.
    */
-  landingSpot(x: number, y: number, fromX: number, fromY: number): Vec2 {
+  landingSpot(x: number, y: number, fromX: number, fromY: number): Vec2 | null {
     if (this.isFree(x, y, BOMB_RADIUS)) return { x, y };
-    const steps = Math.ceil(Math.hypot(x - fromX, y - fromY) / 4);
-    for (let i = 1; i <= steps; i++) {
-      const t = 1 - i / steps;
-      const px = fromX + (x - fromX) * t;
-      const py = fromY + (y - fromY) * t;
-      if (this.isFree(px, py, BOMB_RADIUS)) return { x: px, y: py };
+    const d = Math.hypot(x - fromX, y - fromY);
+    if (d < 1) return null;
+    const ux = (x - fromX) / d;
+    const uy = (y - fromY) / d;
+    const along = (s: number): Vec2 => ({ x: fromX + ux * s, y: fromY + uy * s });
+    for (let s = d + 4; s <= MAX_THROW; s += 4) {
+      const p = along(s);
+      const { c, r } = tileOf(p.x, p.y);
+      if (!inside(c, r)) break;
+      if (this.isFree(p.x, p.y, BOMB_RADIUS)) return p;
     }
-    return { x: fromX, y: fromY };
+    const own = tileOf(fromX, fromY);
+    for (let s = d - 4; s > 0; s -= 4) {
+      const p = along(s);
+      const { c, r } = tileOf(p.x, p.y);
+      if (c === own.c && r === own.r) break;
+      if (this.isFree(p.x, p.y, BOMB_RADIUS)) return p;
+    }
+    return null;
+  }
+
+  /** How fast a bomb sets off rolling as it lands, from its flight. */
+  private launch(fromX: number, fromY: number, toX: number, toY: number, flightMs: number, bouncy: boolean): { vx: number; vy: number } {
+    const d = Math.hypot(toX - fromX, toY - fromY) || 1;
+    const speed = (d / flightMs) * 1000 * (bouncy ? BOUNCY_ROLL : SKID);
+    return { vx: ((toX - fromX) / d) * speed, vy: ((toY - fromY) / d) * speed };
   }
 
   private land(bomb: Bomb, now: number): void {
-    const spot = this.landingSpot(bomb.toX, bomb.toY, bomb.fromX, bomb.fromY);
+    // Ground may have closed under it in flight: then it comes down where it can, or at the thrower's spot.
+    const spot = this.landingSpot(bomb.toX, bomb.toY, bomb.fromX, bomb.fromY) ?? { x: bomb.toX, y: bomb.toY };
     bomb.x = spot.x;
     bomb.y = spot.y;
     bomb.flying = false;
     bomb.landedAt = now;
     bomb.burstAt = now + FUSE_MS;
-    const d = Math.hypot(bomb.toX - bomb.fromX, bomb.toY - bomb.fromY) || 1;
-    const speed = (d / bomb.flightMs) * 1000 * (bomb.bouncy ? BOUNCY_ROLL : SKID);
-    bomb.vx = ((bomb.toX - bomb.fromX) / d) * speed;
-    bomb.vy = ((bomb.toY - bomb.fromY) / d) * speed;
+    Object.assign(bomb, this.launch(bomb.fromX, bomb.fromY, bomb.toX, bomb.toY, bomb.flightMs, bomb.bouncy));
     this.bursts.push({ kind: 'land', x: bomb.x, y: bomb.y, at: now });
     this.events.sound('bounce', bomb.owner, 0.5);
   }
 
-  /** A landed bomb skids to a stop, or, if bouncy, rolls on and rebounds off walls. */
-  private roll(bomb: Bomb, dt: number): void {
-    const friction = bomb.bouncy ? BOUNCY_FRICTION : SKID_FRICTION;
+  /** One frame of rolling: a plain bomb skids to a stop, a bouncy one rolls on and rebounds off walls. */
+  private rollStep(body: Roller, dt: number): 'rolled' | 'rebound' | 'stopped' {
+    const friction = body.bouncy ? BOUNCY_FRICTION : SKID_FRICTION;
     const k = Math.exp(-friction * dt);
-    bomb.vx *= k;
-    bomb.vy *= k;
-    if (Math.abs(bomb.vx) < 2 && Math.abs(bomb.vy) < 2) return;
+    body.vx *= k;
+    body.vy *= k;
+    if (Math.abs(body.vx) < 2 && Math.abs(body.vy) < 2) return 'stopped';
     let rebounded = false;
-    const nx = bomb.x + bomb.vx * dt;
-    if (this.isFree(nx, bomb.y, BOMB_RADIUS)) bomb.x = nx;
-    else if (bomb.bouncy) {
-      bomb.vx = -bomb.vx;
+    const nx = body.x + body.vx * dt;
+    if (this.isFree(nx, body.y, BOMB_RADIUS)) body.x = nx;
+    else if (body.bouncy) {
+      body.vx = -body.vx;
       rebounded = true;
-    } else bomb.vx = 0;
-    const ny = bomb.y + bomb.vy * dt;
-    if (this.isFree(bomb.x, ny, BOMB_RADIUS)) bomb.y = ny;
-    else if (bomb.bouncy) {
-      bomb.vy = -bomb.vy;
+    } else body.vx = 0;
+    const ny = body.y + body.vy * dt;
+    if (this.isFree(body.x, ny, BOMB_RADIUS)) body.y = ny;
+    else if (body.bouncy) {
+      body.vy = -body.vy;
       rebounded = true;
-    } else bomb.vy = 0;
-    if (rebounded) this.events.sound('bounce', bomb.owner, 0.4);
+    } else body.vy = 0;
+    return rebounded ? 'rebound' : 'rolled';
+  }
+
+  private roll(bomb: Bomb, dt: number): void {
+    if (this.rollStep(bomb, dt) === 'rebound') this.events.sound('bounce', bomb.owner, 0.4);
   }
 
   // --- Blasts --------------------------------------------------------------
@@ -521,7 +597,8 @@ export class World {
         bomber.shield = false;
         bomber.safeUntil = now + SAFE_MS;
         this.bursts.push({ kind: 'shield', x: bomber.x, y: bomber.y, at: now });
-        this.events.sound('hit', bomber);
+        this.events.sound('chime', bomber);
+        this.events.shielded(bomber);
         this.events.power(bomber);
         continue;
       }

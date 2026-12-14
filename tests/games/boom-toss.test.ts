@@ -47,10 +47,11 @@ function headForMiddle(t: Play, id: string): void {
   const at = t.avatarOf(id);
   const seed = t.saved()?.seed;
   if (!at || at.options.expression === 'hit' || seed === undefined) return;
-  let cells = layouts.get(seed);
+  const count = Object.keys(t.saved()!.wins).length;
+  let cells = layouts.get(seed * 100 + count);
   if (!cells) {
-    cells = makeLayout(createRandom(seed)).cells;
-    layouts.set(seed, cells);
+    cells = makeLayout(createRandom(seed), count).cells;
+    layouts.set(seed * 100 + count, cells);
   }
   const { x, y } = feet(t, id);
   const here = tileOf(x, y);
@@ -87,6 +88,39 @@ function headForMiddle(t: Play, id: string): void {
   const d = Math.hypot(dx, dy);
   if (d < 8) t.link.axis(id, 'move', 0, 0);
   else t.link.axis(id, 'move', dx / d, dy / d);
+}
+
+/**
+ * From a spawn, a step towards the nearer top or bottom edge and a tap of
+ * Throw at it: the bomb comes down just in front, inside the thrower's own blast.
+ */
+function ownBomb(t: Play, id: string): void {
+  const up = feet(t, id).y < ARENA.y + ARENA.h / 2;
+  t.link.axis(id, 'move', 0, up ? -1 : 1);
+  t.run(20);
+  t.link.axis(id, 'move', 0, 0);
+  t.link.event(id, 'throw', { n: 'down' });
+  t.run(20);
+  t.link.event(id, 'throw', { n: 'up', ms: 20 });
+}
+
+const buzzes = (t: Play, id: string) => t.link.to(id).filter((d) => d[0] === 'b').map((d) => d[1]);
+
+/**
+ * How far a bomber walks in a fifth of a second at full stick, towards the
+ * middle row and back again, inside the open ground round its spawn.
+ */
+function stride(t: Play, id: string): number {
+  const from = feet(t, id);
+  const dir = from.y < ARENA.y + ARENA.h / 2 ? 1 : -1;
+  t.link.axis(id, 'move', 0, dir);
+  t.run(200);
+  const to = feet(t, id);
+  t.link.axis(id, 'move', 0, -dir);
+  t.run(200);
+  t.link.axis(id, 'move', 0, 0);
+  t.run(20);
+  return Math.hypot(to.x - from.x, to.y - from.y);
 }
 
 describe('Boom Toss', () => {
@@ -151,11 +185,14 @@ describe('Boom Toss', () => {
     t.run(50);
     expect(t.sfx).toContain('throw');
     expect(throwButton(t, 'p1').pips).toEqual({ filled: 0, total: 1 });
-    // A second throw while the first is out does nothing.
+    // A second throw while the first is out does nothing, but says so: a thud and a tick.
+    expect(t.sfx).not.toContain('error');
     t.link.event('p1', 'throw', { n: 'down' });
     t.link.event('p1', 'throw', { n: 'up', ms: 100 });
     t.run(50);
     expect(t.sfx.filter((s) => s === 'throw')).toHaveLength(1);
+    expect(t.sfx).toContain('error');
+    expect(buzzes(t, 'p1')).toEqual(['tap']);
     t.run(MIN_FLIGHT_MS + 1200);
     expect(t.sfx).toContain('explode');
     expect(throwButton(t, 'p1').pips).toEqual({ filled: 1, total: 1 });
@@ -164,12 +201,8 @@ describe('Boom Toss', () => {
   it('shows a heart lost on the phone and the score strip, and buzzes the thrower', () => {
     const t = start({ players: 2 });
     t.run(50);
-    // p1 throws at its own feet against the arena edge: the bomb drops back beside it.
-    const side = feet(t, 'p1').x < ARENA.x + ARENA.w / 2 ? -1 : 1;
-    t.link.axis('p1', 'move', side, 0);
-    t.run(400);
-    t.link.axis('p1', 'move', 0, 0);
-    t.link.event('p1', 'throw', { n: 'up', ms: 0 });
+    // p1 taps Throw at the arena edge from its spawn: the bomb drops just in front.
+    ownBomb(t, 'p1');
     t.run(2000);
     expect(status(t, 'p1').hearts).toEqual({ filled: HEARTS - 1, total: HEARTS });
     expect(t.hud.scores.at(-1)!.find((s) => s.playerId === 'p1')!.hearts).toEqual({ filled: HEARTS - 1, total: HEARTS });
@@ -197,9 +230,71 @@ describe('Boom Toss', () => {
     const spent = await t.runUntil(() => t.hud.banners.includes('Draw'), 120_000);
     expect(spent).toBeLessThan(120_000);
     expect(spent).toBeLessThan((SHRINK_START_S + 2 * SHRINK_EVERY_S + 1) * 1000);
-    expect(status(t, 'p1')).toMatchObject({ title: 'Out', place: 1 });
-    expect(status(t, 'p2')).toMatchObject({ title: 'Out', place: 1 });
+    // Caught together: both phones say Draw, not "1st, Out".
+    for (const id of ['p1', 'p2']) {
+      expect(status(t, id)).toMatchObject({ title: 'Draw' });
+      expect(status(t, id).tone).not.toBe('bad');
+    }
   }, 120_000);
+
+  it('drops a wind-up whose let-go was lost in a pause: no throw, no guide, full speed', () => {
+    const t = start({ players: 2 });
+    t.run(50);
+    const full = stride(t, 'p1');
+    expect(full).toBeGreaterThan(45);
+    t.link.event('p1', 'throw', { n: 'down' });
+    t.run(300);
+    // Winding up, it walks slower.
+    expect(stride(t, 'p1')).toBeLessThan(full * 0.7);
+    t.session.setPaused(true);
+    t.link.event('p1', 'throw', { n: 'up', ms: 900 });
+    t.run(200);
+    t.session.setPaused(false);
+    t.run(100);
+    expect(t.sfx).not.toContain('throw');
+    // Back to full speed: the wind-up is gone.
+    expect(stride(t, 'p1')).toBeGreaterThan(full * 0.9);
+    // The next press winds up afresh and throws.
+    t.link.event('p1', 'throw', { n: 'down' });
+    t.run(100);
+    t.link.event('p1', 'throw', { n: 'up', ms: 100 });
+    t.run(50);
+    expect(t.sfx.filter((s) => s === 'throw')).toHaveLength(1);
+  });
+
+  it('winds up from a press made during a pause, and throws on the let-go', () => {
+    const t = start({ players: 2 });
+    t.run(50);
+    t.session.setPaused(true);
+    t.link.event('p1', 'throw', { n: 'down' });
+    t.run(200);
+    t.session.setPaused(false);
+    t.run(400);
+    t.link.event('p1', 'throw', { n: 'up', ms: 4000 });
+    t.run(50);
+    expect(t.sfx.filter((s) => s === 'throw')).toHaveLength(1);
+  });
+
+  it('holds a throw while the bomb is out, and lets it go once the bomb is back', () => {
+    const t = start({ players: 2 });
+    t.run(50);
+    t.link.event('p1', 'throw', { n: 'down' });
+    t.run(100);
+    t.link.event('p1', 'throw', { n: 'up', ms: 100 });
+    t.run(20);
+    // Held again at once: nothing ready, so it walks at full speed and waits.
+    const full = stride(t, 'p2');
+    t.link.event('p1', 'throw', { n: 'down' });
+    t.run(20);
+    expect(stride(t, 'p1')).toBeGreaterThan(full * 0.9);
+    t.run(MIN_FLIGHT_MS + 1200);
+    expect(t.sfx).toContain('explode');
+    t.run(200);
+    t.link.event('p1', 'throw', { n: 'up', ms: 2500 });
+    t.run(50);
+    expect(t.sfx.filter((s) => s === 'throw')).toHaveLength(2);
+    expect(t.sfx).not.toContain('error');
+  });
 
   it('calls time at the limit when two are still standing with the same hearts: a draw', async () => {
     const t = start({ players: 2 });
@@ -242,11 +337,7 @@ describe('Boom Toss', () => {
     const t = start({ players: 2 });
     t.run(50);
     // p2 costs itself a heart at the start.
-    const side = feet(t, 'p2').x < ARENA.x + ARENA.w / 2 ? -1 : 1;
-    t.link.axis('p2', 'move', side, 0);
-    t.run(400);
-    t.link.axis('p2', 'move', 0, 0);
-    t.link.event('p2', 'throw', { n: 'up', ms: 0 });
+    ownBomb(t, 'p2');
     t.run(2000);
     expect(status(t, 'p2').hearts).toEqual({ filled: HEARTS - 1, total: HEARTS });
     const spent = await t.runUntil(() => {
