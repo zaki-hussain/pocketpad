@@ -9,8 +9,12 @@
 
 import type { SoundSetId } from '../../../shared/theme.ts';
 import { mulberry32 } from './scale.ts';
+import { chip } from './sets/chip.ts';
+import { pluck } from './sets/pluck.ts';
+import { soft } from './sets/soft.ts';
+import { wood } from './sets/wood.ts';
 
-// --- Sound sets: timbre per theme. Key and notes never change. ---
+// --- Sound sets: timbre per theme, one file each in sets/. Key and notes never change. ---
 
 /** How a pitched voice sounds. */
 export interface Timbre {
@@ -52,56 +56,7 @@ export interface SoundSet {
   kickGain: number;
 }
 
-export const SOUND_SETS: Record<SoundSetId, SoundSet> = {
-  // Cute: kalimba and marimba plucks, round bloops, brushed percussion.
-  pluck: {
-    id: 'pluck',
-    tone: { wave: 'sine', partial: { ratio: 2, gain: 0.22, decay: 0.45 }, attack: 0.004, decay: 1, cutoff: 0, cutoffTrack: 0, gain: 1 },
-    pluck: { wave: 'triangle', partial: { ratio: 4, gain: 0.2, decay: 0.2 }, attack: 0.002, decay: 1, cutoff: 600, cutoffTrack: 5, gain: 1.05 },
-    bass: { wave: 'triangle', attack: 0.006, decay: 1, cutoff: 420, cutoffTrack: 1.5, gain: 1.2 },
-    pad: { wave: 'sine', attack: 0.25, decay: 1, cutoff: 0, cutoffTrack: 0, gain: 0.8 },
-    brush: { type: 'bandpass', hz: 4200, q: 0.7, dur: 0.09, gain: 0.5 },
-    shaker: { type: 'highpass', hz: 7000, q: 0.5, dur: 0.035, gain: 0.3 },
-    kickHz: 120,
-    kickGain: 1,
-  },
-  // Midnight: pure sines, slower attacks, longer tails, quieter percussion.
-  soft: {
-    id: 'soft',
-    tone: { wave: 'sine', attack: 0.012, decay: 1.4, cutoff: 0, cutoffTrack: 0, gain: 0.85 },
-    pluck: { wave: 'sine', partial: { ratio: 2, gain: 0.1, decay: 0.5 }, attack: 0.01, decay: 1.6, cutoff: 0, cutoffTrack: 0, gain: 0.8 },
-    bass: { wave: 'sine', attack: 0.012, decay: 1.2, cutoff: 0, cutoffTrack: 0, gain: 1.05 },
-    pad: { wave: 'sine', attack: 0.4, decay: 1.2, cutoff: 0, cutoffTrack: 0, gain: 0.75 },
-    brush: { type: 'bandpass', hz: 3000, q: 0.6, dur: 0.12, gain: 0.3 },
-    shaker: { type: 'highpass', hz: 6000, q: 0.5, dur: 0.04, gain: 0.16 },
-    kickHz: 100,
-    kickGain: 0.7,
-  },
-  // Arcade: square-wave chips, short and bright, kept soft by a lowpass.
-  chip: {
-    id: 'chip',
-    tone: { wave: 'square', attack: 0.001, decay: 0.8, cutoff: 2600, cutoffTrack: 2, gain: 0.95 },
-    pluck: { wave: 'square', attack: 0.001, decay: 0.7, cutoff: 2200, cutoffTrack: 3, gain: 0.8 },
-    bass: { wave: 'triangle', attack: 0.002, decay: 0.9, cutoff: 900, cutoffTrack: 2, gain: 1.2 },
-    pad: { wave: 'triangle', attack: 0.15, decay: 1, cutoff: 1200, cutoffTrack: 1, gain: 0.7 },
-    brush: { type: 'bandpass', hz: 5200, q: 1.2, dur: 0.06, gain: 0.45 },
-    shaker: { type: 'highpass', hz: 8000, q: 0.5, dur: 0.02, gain: 0.3 },
-    kickHz: 150,
-    kickGain: 0.9,
-  },
-  // Sketchbook: woody taps, short notes with a bar-like overtone.
-  wood: {
-    id: 'wood',
-    tone: { wave: 'triangle', partial: { ratio: 2.76, gain: 0.2, decay: 0.15, wave: 'sine' }, attack: 0.002, decay: 0.7, cutoff: 900, cutoffTrack: 4, gain: 1.4 },
-    pluck: { wave: 'sine', partial: { ratio: 3.9, gain: 0.25, decay: 0.12 }, attack: 0.001, decay: 0.6, cutoff: 0, cutoffTrack: 0, gain: 1.1 },
-    bass: { wave: 'sine', partial: { ratio: 2, gain: 0.2, decay: 0.3 }, attack: 0.004, decay: 0.7, cutoff: 0, cutoffTrack: 0, gain: 1.3 },
-    pad: { wave: 'sine', attack: 0.3, decay: 1, cutoff: 0, cutoffTrack: 0, gain: 0.7 },
-    brush: { type: 'bandpass', hz: 1800, q: 3.5, dur: 0.05, gain: 0.8 },
-    shaker: { type: 'bandpass', hz: 3200, q: 4, dur: 0.025, gain: 0.5 },
-    kickHz: 140,
-    kickGain: 0.9,
-  },
-};
+export const SOUND_SETS: Record<SoundSetId, SoundSet> = { pluck, soft, chip, wood };
 
 // --- Levels. Tuned by offline measurement (client/audio-test.html). ---
 

@@ -8,7 +8,7 @@ import { MAX_PLAYERS } from '../shared/limits.ts';
 import { COLOR_IDS, PLAYER_COLORS, firstFreeColor } from '../shared/palette.ts';
 import { clockOffset, decodeAxis, encodeAxis, isRoomCode, isValidName, sameName } from '../shared/protocol.ts';
 import { scoreDeltas } from '../shared/scoring.ts';
-import { PLAYER_VARS, THEME_TOKEN_NAMES, readThemeTokens, tokenVar } from '../shared/theme.ts';
+import { PLAYER_VARS, THEME_IDS, THEME_TOKEN_NAMES, readThemeTokens, tokenVar } from '../shared/theme.ts';
 
 const tokensCss = readFileSync(resolve(import.meta.dirname, '../client/src/design/tokens.css'), 'utf8');
 
@@ -26,6 +26,15 @@ describe('theme tokens', () => {
 
   it('tokens.css declares the per-player variables', () => {
     for (const cssVar of Object.values(PLAYER_VARS)) expect(cssValue(cssVar)).toBeDefined();
+  });
+
+  it.each(THEME_IDS.filter((id) => id !== 'cute'))('the %s theme file gives every token a value in its own block', (id) => {
+    const file = readFileSync(resolve(import.meta.dirname, `../client/src/design/themes/${id}.css`), 'utf8');
+    const start = file.indexOf(`[data-theme='${id}'] {`);
+    expect(start).toBeGreaterThanOrEqual(0);
+    const block = file.slice(start, file.indexOf('\n}', start));
+    const missing = THEME_TOKEN_NAMES.filter((name) => !new RegExp(`${tokenVar(name)}:\\s*[^;]+;`).test(block));
+    expect(missing).toEqual([]);
   });
 
   it('numeric tokens parse to numbers', () => {

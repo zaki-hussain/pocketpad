@@ -24,6 +24,12 @@ import type { ControllerClient } from '../controller-kit/index.ts';
 import { lockPhone } from '../design/index.ts';
 import { AxisSender, Store } from '../net/clients.ts';
 import { h } from '../ui/index.ts';
+import { cardSamples } from './kit-samples/card.ts';
+import { choiceSamples } from './kit-samples/choice.ts';
+import { drawSamples } from './kit-samples/draw.ts';
+import { textSamples } from './kit-samples/text.ts';
+import { tiltSamples } from './kit-samples/tilt.ts';
+import type { KitDemoApi } from './kit-samples/types.ts';
 
 const params = new URLSearchParams(location.search);
 const colorParam = params.get('color');
@@ -231,6 +237,22 @@ const SAMPLES: Record<string, () => ControllerScreen | null> = {
   none: () => null,
 };
 
+/** Each new part's own samples (kit-samples/), listed after the ones above. */
+const PART_SAMPLES = [tiltSamples, choiceSamples, cardSamples, textSamples, drawSamples];
+
+const api: KitDemoApi = {
+  current: () => game.id,
+  others,
+  doodle,
+  patch: (part, change) => game.patch(part, change),
+  buzz: (pattern) => fromHost(['b', pattern]),
+  show: (id) => game.show(id),
+  resend: () => game.resend(),
+};
+for (const extra of PART_SAMPLES) {
+  for (const [id, make] of Object.entries(extra.samples)) SAMPLES[id] = () => make(api);
+}
+
 // ---------------------------------------------------------------------------
 // A pretend host: sends screens, and answers a few inputs with patches and
 // buzzes so those paths can be seen working.
@@ -291,6 +313,7 @@ const game = {
       this.patch('st', { tone: 'good', icon: 'check' });
     }
     if (this.id === 'plank' && part === 'push' && event.n === 'down') fromHost(['b', 'tap']);
+    for (const extra of PART_SAMPLES) extra.onEvent?.(part, event, api);
   },
 };
 

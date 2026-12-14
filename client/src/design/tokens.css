@@ -1,11 +1,12 @@
 /*
  * Theme tokens. The names are fixed by shared/theme.ts (THEME_TOKENS); a test
- * fails if one is missing here. Nothing outside this file hard-codes a colour,
- * font, radius or duration.
+ * fails if one is missing here or in a theme file. Nothing outside these files
+ * hard-codes a colour, font, radius or duration.
  *
- * Adding a theme: copy the block below, change its selector to
- * [data-theme='<id>'] alone, and give every token a value. The root element
- * carries data-theme; Cute doubles as the fallback when it is absent.
+ * Cute lives here and doubles as the fallback when data-theme is absent. Every
+ * other theme has its own file in themes/, loaded after this one by
+ * design/index.ts, with one block selected by [data-theme='<id>'] on the root
+ * element.
  */
 
 :root,
@@ -89,8 +90,10 @@
   --space-7: 48px;
 }
 
+/* Wins over every theme's motion tokens: [data-theme] raises the specificity. */
 @media (prefers-reduced-motion: reduce) {
-  :root {
+  :root,
+  :root[data-theme] {
     --dur-fast: 0ms;
     --dur: 0ms;
     --dur-slow: 0ms;

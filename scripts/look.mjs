@@ -10,6 +10,7 @@
 //   --at <s,s,...>       seconds after Start to take a screenshot (default 3,10,20)
 //   --out <folder>       where screenshots go (default /var/tmp/$USER-pocketpad/look)
 //   --chrome-port <n>    Chrome's debugging port (default 9333); give each parallel run its own
+//   --theme <id>         switch the room to a theme first: cute, midnight, arcade or sketchbook
 //
 // Prints the runner's state and the score strip at each screenshot, then every
 // error the page reported. Exits with 1 if there was one.
@@ -36,7 +37,7 @@ const flag = (name, fallback) => {
 };
 const game = args.find((a, i) => !a.startsWith('--') && !(i > 0 && args[i - 1].startsWith('--')));
 if (!game) {
-  console.error('usage: node scripts/look.mjs <game-id> [--url u] [--bots n] [--phones n] [--at s,s] [--out dir] [--chrome-port n]');
+  console.error('usage: node scripts/look.mjs <game-id> [--url u] [--bots n] [--phones n] [--at s,s] [--out dir] [--chrome-port n] [--theme id]');
   process.exit(2);
 }
 const url = flag('url', 'http://localhost:5173').replace(/\/$/, '');
@@ -45,6 +46,7 @@ const phones = Number(flag('phones', 1));
 const at = flag('at', '3,10,20').split(',').map(Number).filter((n) => n >= 0);
 const out = resolve(flag('out', `/var/tmp/${userInfo().username}-pocketpad/look`));
 const port = Number(flag('chrome-port', 9333));
+const theme = flag('theme', null);
 mkdirSync(out, { recursive: true });
 
 // --- A small Chrome DevTools client ----------------------------------------------
@@ -163,6 +165,10 @@ try {
   await waitFor(`${HOST}.document.querySelector('button')`, 15_000, 'the host screen');
   await press('Start a game', `${HOST}.document`);
   await waitFor(`${HOST}.__pocketpad && ${HOST}.__pocketpad.client.code`, 15_000, 'a room');
+  if (theme) {
+    await evaluate(`${HOST}.__pocketpad.client.setTheme(${JSON.stringify(theme)})`);
+    await waitFor(`${HOST}.document.documentElement.dataset.theme === ${JSON.stringify(theme)}`, 10_000, `the ${theme} theme`);
+  }
   for (let i = 0; i < phones; i++) {
     await addOne(0);
     await sleep(400);
