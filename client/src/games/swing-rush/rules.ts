@@ -45,8 +45,12 @@ export const ABOVE_MIN = 20;
 export const AHEAD_SLACK = 30;
 /** Shortest rope; grabbing a ring closer than this leaves the rope slack until it is taut. */
 export const ROPE_MIN = 110;
-/** Grabbing from a pedestal, the rope pulls in at this speed until you leave it. */
-export const REEL_SPEED = 520;
+/**
+ * Grabbing from a pedestal you kick off: the rope is shortened so its arc
+ * clears the pedestal by this much, and you set off along the swing at this speed.
+ */
+export const PEDESTAL_CLEAR = 30;
+export const KICK_OFF_SPEED = 850;
 /** Each grab of a new ring adds this share of speed. */
 export const GRAB_KICK = 1.06;
 /** A great release adds this share. */
@@ -141,6 +145,25 @@ export function isGreatRelease(vx: number, vy: number, heldMs: number): boolean 
   if (Math.hypot(vx, vy) < GREAT_MIN_SPEED) return false;
   const angle = launchAngle(vx, vy);
   return angle >= GREAT_MIN_DEG && angle <= GREAT_MAX_DEG;
+}
+
+/**
+ * A grab from a pedestal: the rope's length, short enough that its arc clears
+ * the feet, and the velocity of the kick-off, forward along the swing.
+ */
+export function kickOff(body: Point, ring: Point): { length: number; vx: number; vy: number } {
+  const dx = body.x - ring.x;
+  const dy = body.y - ring.y;
+  const d = Math.hypot(dx, dy) || 1;
+  const length = Math.max(ROPE_MIN, Math.min(d, dy - PEDESTAL_CLEAR));
+  // The two ways along the swing are (-dy, dx) and (dy, -dx): take the one that goes forward.
+  let tx = -dy / d;
+  let ty = dx / d;
+  if (tx < 0 || (tx === 0 && ty > 0)) {
+    tx = -tx;
+    ty = -ty;
+  }
+  return { length, vx: tx * KICK_OFF_SPEED, vy: ty * KICK_OFF_SPEED };
 }
 
 /** A velocity scaled by `k`, never faster than TOP_SPEED (but never slowed by the cap either). */

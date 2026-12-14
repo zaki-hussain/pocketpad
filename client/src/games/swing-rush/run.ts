@@ -17,7 +17,6 @@ import {
   createCamera,
   createWorld,
   getBody,
-  getLink,
   getPlatform,
   holdInView,
   makeTileset,
@@ -49,7 +48,6 @@ import {
   NET_BOUNCE,
   NET_PUSH,
   NET_Y,
-  REEL_SPEED,
   REGRAB_MS,
   ROPE_MIN,
   RUN_EASE,
@@ -58,6 +56,7 @@ import {
   STAR_SIZE,
   TOP_SPEED,
   chooseRing,
+  kickOff,
   isGreatRelease,
   speedUp,
 } from './rules.ts';
@@ -248,10 +247,6 @@ export function stepRun(run: Run, holding: (id: PlayerId) => boolean, dtMs = STE
     if (hold) a.started = true;
     if (a.ring && !hold) letGo(run, a, body, events);
     else if (!a.ring && hold) grab(run, a, body, events);
-    if (a.ring && body.ground) {
-      const rope = getLink(world, ropeId(a.id));
-      if (rope) rope.length = Math.max(ROPE_MIN, rope.length - REEL_SPEED * dt);
-    }
     if (!a.ring && body.ground) {
       a.letGo = null;
       body.vx = a.started || run.cameraGoing ? approach(body.vx, RUN_SPEED, RUN_EASE * dt) : 0;
@@ -316,14 +311,19 @@ function grab(run: Run, a: Acrobat, body: Body, events: RunEvent[]): void {
   const skip = a.letGo && run.time - a.letGo.at < REGRAB_MS ? a.letGo.ring : null;
   const ring = chooseRing(body, run.rings, skip);
   if (!ring) return;
-  const length = Math.max(ROPE_MIN, Math.hypot(ring.x - body.x, ring.y - body.y));
+  // From a pedestal you kick off along the swing; in the air you keep your speed.
+  const kick = body.ground ? kickOff(body, ring) : null;
+  const length = kick ? kick.length : Math.max(ROPE_MIN, Math.hypot(ring.x - body.x, ring.y - body.y));
   if (ring.mover) {
     const p = getPlatform(run.world, ring.mover)!;
     addLink(run.world, { id: ropeId(a.id), a: a.id, on: p.id, x: p.w / 2, y: p.h / 2, length });
   } else {
     addLink(run.world, { id: ropeId(a.id), a: a.id, x: ring.x, y: ring.y, length });
   }
-  if (ring.id !== a.lastRing && !body.ground) {
+  if (kick) {
+    body.vx = kick.vx;
+    body.vy = kick.vy;
+  } else if (ring.id !== a.lastRing) {
     const v = speedUp(body.vx, body.vy, GRAB_KICK);
     body.vx = v.vx;
     body.vy = v.vy;

@@ -9,7 +9,7 @@ A circus big top at show time. Acrobats swing from ring to ring under the tent r
 
 ## Rules
 - Three rounds, each on a fresh course. Everyone starts on the start pedestal in a row, in an order drawn per round (so nobody always leads).
-- **On a pedestal** you run forward by yourself. Run off the end without grabbing and you fall.
+- **On a pedestal** you run forward by yourself. Run off the end without grabbing and you fall. Grabbing from a pedestal kicks you off into the swing.
 - **Hold**: a rope in your colour shoots to the best ring in reach above you (nearest one ahead) and you swing. Held with no ring in reach, the rope flicks out and grabs the moment one comes in reach. Each grab adds a little speed.
 - **Let go**: you fly off along the swing. Let go on the forward upswing (moving forward, 20°–65° above level) and it is a **great** release: a sparkle, a speed boost, and a buzz on your phone. Too early is a flat skim; too late sends you up or backwards.
 - **Stars** float along the arcs that great releases make. Each star counts once for each player who flies through it: 1 point.
@@ -44,8 +44,8 @@ A circus big top at show time. Acrobats swing from ring to ring under the tent r
 - Tap zone, status panel. Manifest parts `['tap', 'status']` (the planned card said `button`). How to play: "Hold to grab, let go to fly", "Fly through stars", "Last one swinging wins". Music: `action`. No host options.
 
 ## Tuning (stage px and seconds)
-- Gravity 2400, top fall speed 1400, run speed on pedestals 320.
-- Reach 400 (rings above you only); grab adds 6% speed; a great release adds 10%; top speed 1500. The ring just let go of can't be grabbed again for 0.25 s.
+- Tiles of 60, 18 rows: the course fills the stage at zoom 1. Gravity 2400, top fall speed 1400, run speed on pedestals 320.
+- Reach 400 (rings above you only); grab adds 6% speed; a great release adds 10%; top speed 1500. The ring just let go of can't be grabbed again for 0.25 s. Kick-off from a pedestal: 850 along the swing, the rope's arc clearing the pedestal by 30.
 - Great window: forward, 20°–65° above level, at least 500 px/s.
 - Camera: still for 1.5 s, then 170 px/s, +5 px/s each second, up to 560.
 - Net bounce up at 1350; curtain flick forward at camera speed + 500. Safe for 1.6 s.
