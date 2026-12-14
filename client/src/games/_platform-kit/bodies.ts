@@ -31,6 +31,8 @@
 // turns sideways).
 
 import type { Rect, Vec2 } from '../../sdk/helpers.ts';
+import { AIR_LONG, gravityAngle, opposite } from './physics.ts';
+import { BODY_SIZE } from './tuning.ts';
 import type { Tuning } from './tuning.ts';
 import type { World } from './world.ts';
 
@@ -142,7 +144,7 @@ export interface Body {
   jumpHeld: boolean;
   /** Drop down through one-way tiles and platforms while true. */
   drop: boolean;
-  /** Ms a pressed jump keeps waiting for the ground. Set by requestJump. */
+  /** Ms a pressed jump keeps waiting for the ground; -1 just after requestJump, until the next step. */
   jumpBuffer: number;
 
   // --- Contact: the step writes these --------------------------------------
@@ -197,17 +199,79 @@ export interface Body {
 
 /** Adds a body to the world and returns it. Ids are unique across bodies. */
 export function addBody(world: World, def: BodyDef): Body {
-  throw new Error('platform-kit: not built yet');
+  if (world.state.bodies.some((b) => b.id === def.id)) throw new Error(`platform-kit: a body '${def.id}' already exists`);
+  const kind = def.kind ?? 'player';
+  const size = kind === 'box' ? world.level.tile : BODY_SIZE;
+  const gravity = def.gravity ?? 'down';
+  const b: Body = {
+    id: def.id,
+    kind,
+    tag: def.tag ?? '',
+    x: def.x,
+    y: def.y,
+    w: def.w ?? size,
+    h: def.h ?? size,
+    vx: 0,
+    vy: 0,
+    px: def.x,
+    py: def.y,
+    control: def.control ?? 'run',
+    gravity,
+    mass: def.mass ?? 1,
+    pushable: def.pushable ?? kind === 'box',
+    pinned: false,
+    attachedTo: null,
+    active: true,
+    tune: def.tune ? { ...def.tune } : null,
+    move: 0,
+    jumpHeld: false,
+    drop: false,
+    jumpBuffer: 0,
+    ground: false,
+    ceiling: false,
+    wall: 0,
+    support: null,
+    supportId: null,
+    airMs: AIR_LONG,
+    wallMs: AIR_LONG,
+    wallSide: 0,
+    rising: false,
+    lockMs: 0,
+    touches: [],
+    contacts: [],
+    zones: [],
+    submerged: 0,
+    hazard: false,
+    outside: false,
+    facing: def.facing ?? 1,
+    landedAt: -1e9,
+    landSpeed: 0,
+    jumpedAt: -1e9,
+    angle: gravityAngle(gravity),
+    ax: 0,
+    ay: 0,
+  };
+  world.state.bodies.push(b);
+  return b;
 }
 
 /** A pushable box: addBody with kind 'box', one tile square unless sized. */
 export function addBox(world: World, def: Omit<BodyDef, 'kind'>): Body {
-  throw new Error('platform-kit: not built yet');
+  return addBody(world, { ...def, kind: 'box' });
 }
 
 /** Removes a body (a kicked player) and every link to it. */
 export function removeBody(world: World, id: string): void {
-  throw new Error('platform-kit: not built yet');
+  const state = world.state;
+  state.bodies = state.bodies.filter((b) => b.id !== id);
+  state.links = state.links.filter((l) => l.a !== id && l.b !== id);
+  for (const b of state.bodies) {
+    if (b.supportId === id) {
+      b.support = null;
+      b.supportId = null;
+    }
+    b.contacts = b.contacts.filter((c) => c !== id);
+  }
 }
 
 export function getBody(world: World, id: string): Body | undefined {
@@ -216,7 +280,7 @@ export function getBody(world: World, id: string): Body | undefined {
 
 /** A jump press: jumps now if it can (ground, coyote time, a wall with wall jumps on), or as soon as it can within the buffer. */
 export function requestJump(body: Body): void {
-  throw new Error('platform-kit: not built yet');
+  body.jumpBuffer = -1;
 }
 
 /**
@@ -225,17 +289,37 @@ export function requestJump(body: Body): void {
  * cut it. A charged jump, a spring, a fling off a rope.
  */
 export function launch(body: Body, up: number, along = 0): void {
-  throw new Error('platform-kit: not built yet');
+  const g = gravityVector(body.gravity);
+  // Up is -g; along is +x for up or down gravity, +y for left or right.
+  if (g.x === 0) {
+    body.vy = -g.y * up;
+    body.vx = along;
+  } else {
+    body.vx = -g.x * up;
+    body.vy = along;
+  }
+  body.ground = false;
+  body.support = null;
+  body.supportId = null;
+  body.rising = false;
+  body.airMs = AIR_LONG;
+  body.jumpBuffer = 0;
 }
 
 /** Points the body's gravity one way. It keeps its speed and leaves the ground. */
 export function setGravity(body: Body, dir: Dir): void {
-  throw new Error('platform-kit: not built yet');
+  if (body.gravity === dir) return;
+  body.gravity = dir;
+  body.ground = false;
+  body.support = null;
+  body.supportId = null;
+  body.rising = false;
+  body.airMs = AIR_LONG;
 }
 
 /** Turns the body's gravity around: down <-> up, left <-> right. */
 export function flipGravity(body: Body): void {
-  throw new Error('platform-kit: not built yet');
+  setGravity(body, opposite(body.gravity));
 }
 
 /** Adds an acceleration (units/s², world axes) for the next step only: magnets, thrust, a game's own wind. */
@@ -246,7 +330,17 @@ export function addForce(body: Body, ax: number, ay: number): void {
 
 /** Moves a body at once, stopped, with nothing to interpolate from (a respawn). */
 export function teleport(body: Body, x: number, y: number): void {
-  throw new Error('platform-kit: not built yet');
+  body.x = x;
+  body.y = y;
+  body.px = x;
+  body.py = y;
+  body.vx = 0;
+  body.vy = 0;
+  body.ground = false;
+  body.support = null;
+  body.supportId = null;
+  body.rising = false;
+  body.airMs = AIR_LONG;
 }
 
 /** The body's box, top-left based. */

@@ -74,11 +74,29 @@ export interface Link {
 }
 
 export function addLink(world: World, def: LinkDef): Link {
-  throw new Error('platform-kit: not built yet');
+  if (world.state.links.some((l) => l.id === def.id)) throw new Error(`platform-kit: a link '${def.id}' already exists`);
+  const mode = def.mode ?? 'rope';
+  const link: Link = {
+    id: def.id,
+    a: def.a,
+    b: def.b ?? null,
+    x: def.x ?? 0,
+    y: def.y ?? 0,
+    on: def.on ?? null,
+    length: 0,
+    mode,
+    stiffness: def.stiffness ?? (mode === 'spring' ? 0.15 : 1),
+    limit: def.limit ?? 0,
+    breakAt: def.breakAt ?? 0,
+    tag: def.tag ?? '',
+  };
+  link.length = def.length ?? linkDistance(world, link);
+  world.state.links.push(link);
+  return link;
 }
 
 export function removeLink(world: World, id: string): void {
-  throw new Error('platform-kit: not built yet');
+  world.state.links = world.state.links.filter((l) => l.id !== id);
 }
 
 export function getLink(world: World, id: string): Link | undefined {
@@ -87,5 +105,21 @@ export function getLink(world: World, id: string): Link | undefined {
 
 /** The distance between a link's two ends now (0 if a body is missing). */
 export function linkDistance(world: World, link: Link): number {
-  throw new Error('platform-kit: not built yet');
+  const a = world.state.bodies.find((b) => b.id === link.a);
+  const end = linkEnd(world, link);
+  if (!a || !end) return 0;
+  return Math.hypot(a.x - end.x, a.y - end.y);
+}
+
+/** The far end of a link now: the other body's centre, or the point (riding its mover if `on`). Null if a body is missing. */
+export function linkEnd(world: World, link: Link): { x: number; y: number } | null {
+  if (link.b !== null) {
+    const b = world.state.bodies.find((o) => o.id === link.b);
+    return b ? { x: b.x, y: b.y } : null;
+  }
+  if (link.on !== null) {
+    const p = world.state.platforms.find((pl) => pl.id === link.on);
+    if (p) return { x: p.x + link.x, y: p.y + link.y };
+  }
+  return { x: link.x, y: link.y };
 }

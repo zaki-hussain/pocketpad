@@ -23,6 +23,7 @@
 // Stops are in world units; `path` in a PlatformDef is offsets from the start.
 
 import type { Vec2 } from '../../sdk/helpers.ts';
+import { PLATFORM_SPEED, PLATFORM_WAIT_MS } from './tuning.ts';
 import type { World } from './world.ts';
 
 export type PlatformKind = 'solid' | 'oneway' | 'none';
@@ -93,11 +94,49 @@ export interface Platform {
 }
 
 export function addPlatform(world: World, def: PlatformDef): Platform {
-  throw new Error('platform-kit: not built yet');
+  if (world.state.platforms.some((p) => p.id === def.id)) throw new Error(`platform-kit: a platform '${def.id}' already exists`);
+  const stops: Vec2[] = [{ x: def.x, y: def.y }, ...(def.path ?? []).map((o) => ({ x: def.x + o.x, y: def.y + o.y }))];
+  const p: Platform = {
+    id: def.id,
+    x: def.x,
+    y: def.y,
+    w: def.w,
+    h: def.h,
+    px: def.x,
+    py: def.y,
+    vx: 0,
+    vy: 0,
+    stops,
+    speed: def.speed ?? PLATFORM_SPEED,
+    waitMs: def.waitMs ?? PLATFORM_WAIT_MS,
+    loop: def.loop ?? false,
+    running: def.running ?? true,
+    kind: def.kind ?? 'solid',
+    hazard: def.hazard ?? false,
+    onBlock: def.onBlock ?? 'stop',
+    look: def.look ?? 'platform',
+    tag: def.tag ?? '',
+    next: stops.length > 1 ? 1 : 0,
+    dir: 1,
+    wait: 0,
+    target: null,
+    blocked: false,
+  };
+  world.state.platforms.push(p);
+  return p;
 }
 
 export function removePlatform(world: World, id: string): void {
-  throw new Error('platform-kit: not built yet');
+  const state = world.state;
+  state.platforms = state.platforms.filter((p) => p.id !== id);
+  for (const b of state.bodies) {
+    if (b.support === 'platform' && b.supportId === id) {
+      b.support = null;
+      b.supportId = null;
+    }
+    if (b.attachedTo === id) b.attachedTo = null;
+  }
+  for (const l of state.links) if (l.on === id) l.on = null;
 }
 
 export function getPlatform(world: World, id: string): Platform | undefined {
@@ -106,7 +145,12 @@ export function getPlatform(world: World, id: string): Platform | undefined {
 
 /** Sends a platform to one of its stops, where it stays (a lift); null sets it going round its stops again. */
 export function sendPlatform(platform: Platform, stop: number | null): void {
-  throw new Error('platform-kit: not built yet');
+  if (stop === null) {
+    platform.target = null;
+    return;
+  }
+  const at = platform.stops[Math.max(0, Math.min(platform.stops.length - 1, Math.floor(stop)))]!;
+  platform.target = { x: at.x, y: at.y };
 }
 
 /** Sends a platform towards any point (its top-left) at its speed, where it stays. Fine to call every step. */
