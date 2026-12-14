@@ -3,7 +3,7 @@
 
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { boardSize, makeFloor } from '../../client/src/games/crumble-floor/floors.ts';
+import { makeFloor } from '../../client/src/games/crumble-floor/floors.ts';
 import type { FloorKind } from '../../client/src/games/crumble-floor/floors.ts';
 import game, { FIRST_RING_S, LIFT, RING_EVERY_S, viewFor } from '../../client/src/games/crumble-floor/host.ts';
 import type { Saved } from '../../client/src/games/crumble-floor/host.ts';
@@ -46,8 +46,7 @@ const status = (t: Play, id: string): StatusPanelPart => {
 function where(t: Play, id: string): { x: number; y: number } | null {
   const a = t.avatarOf(id);
   if (!a || a.options.expression === 'hit' && a.options.rotation !== undefined) return null;
-  const { cols, rows } = boardSize(t.saved()!.size);
-  const v = viewFor(cols, rows, safeArea());
+  const v = viewFor(t.saved()!.size, safeArea());
   return { x: (a.x - v.x) / v.px, y: (a.y - v.y) / v.px + LIFT };
 }
 

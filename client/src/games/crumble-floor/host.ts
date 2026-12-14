@@ -16,7 +16,7 @@ import type { Rect } from '../../sdk/helpers.ts';
 import type { Player } from '../../sdk/types.ts';
 import { boardView, drawOwnTile, drawPit, drawPointer, drawPuff, drawTiles, toStage } from './art.ts';
 import type { View } from './art.ts';
-import { FLOOR_KINDS, makeFloor, ringCount } from './floors.ts';
+import { FLOOR_KINDS, boardSize, makeFloor, ringCount } from './floors.ts';
 import type { FloorKind } from './floors.ts';
 import { manifest } from './manifest.ts';
 import { SHOVE_COOLDOWN_MS, World } from './world.ts';
@@ -53,16 +53,23 @@ export const WARN_S = 2;
 const BREAK_MS = 2600;
 /** How long a falling player takes to vanish. */
 const FALL_MS = 700;
-/** The board's place on the stage: under the score strip, with room for name tags below. */
+/**
+ * The board's place on the stage: under the score strip, with room for name
+ * tags below. With eleven or more, two-digit scores wrap the strip onto a
+ * second row, so the board starts lower.
+ */
 const TOP = 172;
+const TOP_TWO_ROWS = 214;
 const BOTTOM_ROOM = 26;
 /** Avatars are drawn this wide, and this far up from where they stand, in tiles. */
-export const AVATAR_TILES = 0.76;
+export const AVATAR_TILES = 0.84;
 export const LIFT = 0.08;
 
-/** Where a board of this size sits on the stage. */
-export function viewFor(cols: number, rows: number, safe: Rect): View {
-  return boardView(cols, rows, { x: safe.x, y: TOP, w: safe.w, h: safe.y + safe.h - TOP - BOTTOM_ROOM });
+/** Where the board for this many players sits on the stage. */
+export function viewFor(players: number, safe: Rect): View {
+  const { cols, rows } = boardSize(players);
+  const top = players >= 11 ? TOP_TWO_ROWS : TOP;
+  return boardView(cols, rows, { x: safe.x, y: top, w: safe.w, h: safe.y + safe.h - top - BOTTOM_ROOM });
 }
 
 interface Seat {
@@ -202,7 +209,7 @@ export default defineGame<Saved>({
       const floor = makeFloor(order[(round - 1) % order.length]!, size);
       world = new World(floor, events);
       rings = ringCount(floor.cols, floor.rows);
-      view = viewFor(floor.cols, floor.rows, ctx.stage.safe);
+      view = viewFor(size, ctx.stage.safe);
       const mid = { x: floor.cols / 2, y: floor.rows / 2 };
       createRandom(seed)
         .shuffle(sorted())
