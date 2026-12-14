@@ -88,6 +88,8 @@ export const CHOICE_FIT = {
   lineHeight: 1.1,
   /** A list that scrolls shows this much of a row at its foot, so it reads as more below. */
   peek: 0.45,
+  /** ...and keeps this much room at its top, inside the scroll, for badges on the first row's corners. */
+  scrollPad: 0.5,
 } as const;
 
 /**
@@ -308,7 +310,8 @@ function fitList(count: number, width: number, height: number, em: number, faces
   if (best) return best;
   // Scrolls: as many columns as keep the labels whole, and part of a row showing at the foot.
   const colW = (width - (scrollCols - 1) * gap) / scrollCols;
-  return sized({ cols: scrollCols, cellW: colW, cellH: Math.min(peekRows(height, gap, minRow), F.listGoodRow * em) }, true, em, 'list', faces, labels);
+  const cellH = Math.min(peekRows(height - F.scrollPad * em, gap, minRow), F.listGoodRow * em);
+  return sized({ cols: scrollCols, cellW: colW, cellH }, true, em, 'list', faces, labels);
 }
 
 function fitGrid(count: number, width: number, height: number, em: number, faces: boolean, labels: readonly LabelMetrics[]): ChoiceFit {
@@ -341,7 +344,7 @@ function fitGrid(count: number, width: number, height: number, em: number, faces
   let fit: ChoiceFit;
   for (;;) {
     const cellW = (width - (cols - 1) * gap) / cols;
-    const cellH = clamp(peekRows(height, gap, min), min, Math.max(min, cellW * 1.5));
+    const cellH = clamp(peekRows(height - F.scrollPad * em, gap, min), min, Math.max(min, cellW * 1.5));
     fit = sized({ cols, cellW, cellH }, true, em, 'grid', faces, labels);
     if (fit.labelsFit || cols === 1) return fit;
     cols--;

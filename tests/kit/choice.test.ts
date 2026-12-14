@@ -804,12 +804,12 @@ describe('choice list: fitting', () => {
     expect(fit.cols).toBe(3);
     expect(fit.cellH).toBeGreaterThanOrEqual(CHOICE_FIT.listMinRow * EM);
     // The rows are sized so part of one shows at the foot: it reads as more below.
-    const rows = H / (fit.cellH + CHOICE_FIT.listGap * EM);
+    const rows = (H - CHOICE_FIT.scrollPad * EM) / (fit.cellH + CHOICE_FIT.listGap * EM);
     expect(rows % 1).toBeCloseTo(CHOICE_FIT.peek, 2);
     // A grid that scrolls does the same.
     const grid = fitChoices(40, W, H, EM, 'grid', false, words(WORDS40))!;
     expect([grid.layout, grid.scroll]).toEqual(['grid', true]);
-    expect((H / (grid.cellH + CHOICE_FIT.gridGap * EM)) % 1).toBeCloseTo(CHOICE_FIT.peek, 2);
+    expect(((H - CHOICE_FIT.scrollPad * EM) / (grid.cellH + CHOICE_FIT.gridGap * EM)) % 1).toBeCloseTo(CHOICE_FIT.peek, 2);
     expect(fitChoices(12, 0, 0, EM, 'list')).toBeNull();
   });
 

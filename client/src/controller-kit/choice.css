@@ -51,6 +51,8 @@
   overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-width: none;
+  /* Room for the first row's corner badges, as CHOICE_FIT.scrollPad. */
+  padding-top: 0.5em;
   padding-bottom: 1.6em;
   -webkit-mask-image: linear-gradient(to bottom, var(--ink) calc(100% - min(1.8em, 20%)), transparent);
   mask-image: linear-gradient(to bottom, var(--ink) calc(100% - min(1.8em, 20%)), transparent);
@@ -372,10 +374,13 @@
   line-clamp: 3;
 }
 
+/* A text cell's words can run its full width: the tick sits on its corner, clear of them. */
 .ppk-choice[data-layout='grid'] .ppk-choice__opt[data-kind='text'] > .ppk-choice__mark {
   position: absolute;
-  top: 0.4em;
-  left: 0.4em;
+  z-index: 1;
+  top: -0.45em;
+  left: -0.45em;
+  border: calc(var(--ow) * 0.8) solid var(--player);
 }
 
 /* ---- Confirm: the form's footer button, inside the part ---- */
