@@ -8,8 +8,9 @@
 
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { GAP_YARD } from '../../client/src/games/gravity-grab/arenas.ts';
-import game from '../../client/src/games/gravity-grab/host.ts';
+import { addBody, createWorld, makeTileset, parseLevel, stepWorld } from '../../client/src/games/_platform-kit/index.ts';
+import { ARENA_TILES, DRIFT_DECK, GAP_YARD, MOVER_TILES } from '../../client/src/games/gravity-grab/arenas.ts';
+import game, { BODY, WORLD_TUNING } from '../../client/src/games/gravity-grab/host.ts';
 import type { Saved } from '../../client/src/games/gravity-grab/host.ts';
 import { BACK_MS, DIZZY_MS, FLIP_REST_MS, HEARTS, ROUNDS, WIN_POINTS } from '../../client/src/games/gravity-grab/rules.ts';
 import type { ButtonPart, GamepadScreen, MessageScreen, StatusPanelPart } from '../../shared/controller.ts';
@@ -276,4 +277,39 @@ describe('Gravity Grab', () => {
     t.run(100);
     expect(t.avatarOf('p2')!.options.expression).not.toBe('asleep');
   });
+});
+
+describe('Gravity Grab on Drift Deck', () => {
+  for (const size of ['small', 'large'] as const) {
+    it(`slides the ${size} decks to and fro, their spiked caps in step, and the caps hit whoever is in the way`, () => {
+      const world = createWorld(parseLevel(DRIFT_DECK[size], makeTileset(ARENA_TILES)), { seed: 1, tuning: WORLD_TUNING });
+      const isCap = (tag?: string): boolean => !!tag?.startsWith('cap');
+      const caps = world.state.platforms.filter((p) => isCap(p.tag));
+      const pairs = caps.map((cap) => ({ cap, deck: world.state.platforms.find((d) => !isCap(d.tag) && d.y === cap.y)! }));
+      expect(pairs).toHaveLength(2);
+      const gaps = pairs.map(({ cap, deck }) => cap.x - deck.x);
+      const starts = pairs.map(({ cap }) => ({ x: cap.x + cap.w / 2, y: cap.y + cap.h / 2 }));
+      const reach = pairs.map(({ deck }) => ({ min: deck.x, max: deck.x }));
+      const hits = new Set<string>();
+      for (let ms = 0; ms < 12_000; ms += 1000 / 60) {
+        // Once the caps have moved off, someone hangs where each one started (the spot only a cap sweeps).
+        if (ms >= 1500 && world.state.bodies.length === 0) {
+          starts.forEach((s, i) => {
+            expect(Math.abs(pairs[i]!.cap.x + pairs[i]!.cap.w / 2 - s.x)).toBeGreaterThan(TILE);
+            addBody(world, { id: `in-the-way-${i}`, x: s.x, y: s.y, w: BODY, h: BODY }).pinned = true;
+          });
+        }
+        for (const e of stepWorld(world, 1000 / 60)) {
+          if (e.type === 'hazard' && e.platform !== null) hits.add(`${e.body} by ${e.platform}`);
+        }
+        pairs.forEach(({ cap, deck }, i) => {
+          expect(cap.x - deck.x).toBeCloseTo(gaps[i]!, 6);
+          reach[i]!.min = Math.min(reach[i]!.min, deck.x);
+          reach[i]!.max = Math.max(reach[i]!.max, deck.x);
+        });
+      }
+      for (const r of reach) expect(r.max - r.min).toBeCloseTo(MOVER_TILES * TILE, 0);
+      expect([...hits].sort()).toEqual(pairs.map(({ cap }, i) => `in-the-way-${i} by ${cap.id}`).sort());
+    });
+  }
 });
