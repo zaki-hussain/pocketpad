@@ -2,7 +2,22 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { CHUNKS, COURSE_MIN_COLS, EASY, HARD, LEGEND, MEDIUM, START, courseChunks, startOrder } from '../../client/src/games/swing-rush/course.ts';
+import { makeTileset, parseLevel, thingsOf, validateLevel } from '../../client/src/games/_platform-kit/index.ts';
+import {
+  CHUNKS,
+  COURSE_MIN_COLS,
+  EASY,
+  HARD,
+  LEGEND,
+  MEDIUM,
+  RING_TAG,
+  START,
+  SWING_TILES,
+  THING_TYPES,
+  courseChunks,
+  courseSource,
+  startOrder,
+} from '../../client/src/games/swing-rush/course.ts';
 import {
   ABOVE_MIN,
   CAMERA_MAX,
@@ -248,6 +263,26 @@ describe('Swing Rush course', () => {
   it('is far longer than the camera can scroll in a round', () => {
     const camera = CAMERA_MAX * (ROUND_LIMIT_MS / 1000);
     expect(COURSE_MIN_COLS * TILE_SIZE).toBeGreaterThan(camera * 1.5);
+  });
+
+  it('passes the kit level checks, chunk by chunk and stitched', () => {
+    const tiles = makeTileset(SWING_TILES);
+    for (const c of CHUNKS) {
+      expect(validateLevel(c, { tiles, types: THING_TYPES, spawns: c === START ? 12 : 0 }), c.name).toEqual([]);
+    }
+    for (const seed of [1, 2, 3]) {
+      const source = courseSource(seed);
+      expect(validateLevel(source, { tiles, types: THING_TYPES, spawns: 12 })).toEqual([]);
+      const level = parseLevel(source, tiles);
+      expect(level.tile).toBe(TILE_SIZE);
+      expect(level.height).toBe(1080);
+      expect(thingsOf(level, 'ring').length).toBeGreaterThan(150);
+      expect(thingsOf(level, 'platform').filter((p) => p.props.tag === RING_TAG).length).toBeGreaterThan(10);
+      // Rings and stars hang in open air, never inside a tile.
+      for (const t of [...thingsOf(level, 'ring'), ...thingsOf(level, 'star')]) {
+        expect(level.tiles.types[level.cells[t.row * level.cols + t.col]!]!.kind, `${t.id}`).toBe('empty');
+      }
+    }
   });
 
   it('lines players up in an order drawn from the seed', () => {
