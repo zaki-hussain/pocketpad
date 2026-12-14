@@ -377,7 +377,8 @@ export default defineGame<Saved>({
     const checkAllLiked = (): void => {
       const l = liking;
       if (!l) return;
-      for (const id of l.voters) if (!l.done.has(id)) return;
+      // A phone that has dropped cannot press Done: nobody waits for it.
+      for (const id of l.voters) if (!l.done.has(id) && ctx.player(id)?.connected) return;
       l.cancel();
       l.cancel = ctx.time.after(LIKES_DONE_MS, () => closeLikes(l.chain));
     };
@@ -493,6 +494,8 @@ export default defineGame<Saved>({
       }
       if (mode === 'album') showScores();
     });
+
+    ctx.on('playerDisconnected', () => checkAllLiked());
 
     ctx.on('playerReconnected', (player) => {
       // The like screen comes back as it was first sent: put this player's likes back on it.
