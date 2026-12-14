@@ -51,6 +51,8 @@ const TENSE_SPEED = 250;
 const GEM_SIZE = 40;
 /** Climbers who went in sink for this long. */
 const SINK_MS = 600;
+/** The lava's surge sounds at most this often. */
+const WHOOSH_GAP_MS = 4000;
 
 /** The shaft's seed for a round: fixed by the game's seed, so a refresh rebuilds the same shaft. */
 export function roundSeed(seed: number, round: number): number {
@@ -82,6 +84,7 @@ export default defineGame<Saved>({
     let started = false;
     let tense = false;
     let topMarker = 0;
+    let lastWhoosh = -1e9;
     let dead = false;
 
     const seated = (): Player[] => ctx.players.filter((p) => tallies.has(p.id));
@@ -236,7 +239,10 @@ export default defineGame<Saved>({
       let scored = false;
       for (const e of events) {
         if (e.type === 'surge') {
-          if (e.on) ctx.audio.sfx('whoosh', { gain: 0.5 });
+          if (e.on && ctx.time.now() - lastWhoosh > WHOOSH_GAP_MS) {
+            lastWhoosh = ctx.time.now();
+            ctx.audio.sfx('whoosh', { gain: 0.5 });
+          }
           continue;
         }
         const p = ctx.player(e.id);
@@ -356,7 +362,8 @@ export default defineGame<Saved>({
       const now = climb!.world.state.time;
       if (now < c.dazedUntil || now - c.hurtAt < 500) return 'hit' as const;
       if (stage !== 'climbing' && !c.out) return 'cheer' as const;
-      if (climb && lavaTop(climb) - (body.y + body.h / 2) < LAVA_REACH / 3) return 'hit' as const;
+      // Worried within a hop of the lava.
+      if (climb && lavaTop(climb) - (body.y + body.h / 2) < LAVA_REACH / 4) return 'hit' as const;
       return undefined;
     };
 

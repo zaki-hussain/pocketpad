@@ -64,6 +64,8 @@ export const LAVA_MAX = 380;
 export const LAVA_REACH = 520;
 /** ...closing any extra gap at this many times the gap per second. */
 export const SURGE_RATE = 3;
+/** The surge is shown (glow, sound) once the gap is this much past the reach. */
+export const SURGE_SHOWS = 60;
 /** Out once the feet are this far into the lava. */
 export const LAVA_GRACE = 14;
 /** A gem's pick-up square, half its side. */
@@ -338,7 +340,8 @@ export function stepClimb(climb: Climb, dtMs: number): ClimbEvent[] {
     }));
     const gap = lava.y - leaderFeet;
     lava.rise = lavaRise(now, gap);
-    const surging = gap > LAVA_REACH;
+    // A little hysteresis, so a leader hovering at the reach does not flicker it on and off.
+    const surging = climb.surging ? gap > LAVA_REACH : gap > LAVA_REACH + SURGE_SHOWS;
     if (surging !== climb.surging) {
       climb.surging = surging;
       events.push({ type: 'surge', on: surging });
