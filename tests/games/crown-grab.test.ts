@@ -522,7 +522,7 @@ describe('Crown Grab', () => {
     const outcome = t.ended[0]!;
     if (outcome.type !== 'finished') throw new Error('not finished');
     expect(outcome.result.placements).toEqual([['p2'], ['p1', 'p3']]);
-    expect(outcome.result.awards[0]).toEqual({ playerId: 'p2', title: 'Most steals', value: '3' });
+    expect((outcome.result.awards ?? [])[0]).toEqual({ playerId: 'p2', title: 'Most steals', value: '3' });
   });
 
   it('takes a kicked player out at once and drops their crown', async () => {
@@ -598,7 +598,7 @@ describe('Crown Grab', () => {
     if (outcome.type !== 'finished') throw new Error('not finished');
     const placed = outcome.result.placements.flat();
     expect(placed.sort()).toEqual(Array.from({ length: 12 }, (_, i) => `p${i + 1}`).sort());
-    expect(outcome.result.awards.map((a) => a.title)).toContain('Most steals');
+    expect((outcome.result.awards ?? []).map((a) => a.title)).toContain('Most steals');
     expect(t.sfx).toContain('pickup');
     expect(t.sfx).toContain('push');
   });
