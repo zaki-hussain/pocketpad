@@ -1,11 +1,13 @@
 // Words and prompts for the drawing games (PLAN 6.7). Plain data, no logic.
 //
-// Every entry is family-friendly, drawable, and one to three words, written as
-// it is shown on screen: lowercase, except names. Games compare guesses
+// Every entry is family-friendly and drawable, written as it is shown on
+// screen: lowercase. Sketch & Guess words are one to three words; prompts are up
+// to five words (Copycat) or six (Doodle Telephone). Games compare guesses
 // without case, spaces or punctuation, so spelling variants are not needed.
-// No duplicates within a list.
+// No duplicates within a list, nor across the Sketch & Guess levels.
 //
-// Filled in by the content writer; the seed values below show the shape.
+// Written by the content writer; tests/games/doodle-words.test.ts checks the
+// rules above. Nothing tied to a brand, book, film or character.
 
 /**
  * Sketch & Guess: the artist privately picks one of three words, one from each
