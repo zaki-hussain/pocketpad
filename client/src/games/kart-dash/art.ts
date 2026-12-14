@@ -440,12 +440,17 @@ export function drawMissedGate(g: G, t: ThemeTokens, track: Track, gate: Gate, c
   g.moveTo(ax, ay);
   g.lineTo(bx, by);
   g.strokeStyle = t.outline;
-  g.lineWidth = 26;
+  g.lineWidth = 34;
   g.stroke();
-  g.globalAlpha = 0.65 + 0.35 * Math.sin(now / 160);
-  g.setLineDash([34, 22]);
   g.strokeStyle = color.base;
-  g.lineWidth = 16;
+  g.lineWidth = 24;
+  g.stroke();
+  // A light dash running along it, pulsing.
+  g.globalAlpha = 0.5 + 0.5 * Math.sin(now / 160);
+  g.setLineDash([26, 30]);
+  g.lineDashOffset = -now / 20;
+  g.strokeStyle = color.on;
+  g.lineWidth = 8;
   g.stroke();
   g.restore();
 }

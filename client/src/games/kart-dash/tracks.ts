@@ -411,9 +411,9 @@ function gateReach(track: Track, s: number, at: { x: number; y: number; tx: numb
 /** Parking bays for finished karts: how many, where the first is past the line, and the gap between them along the road. */
 export const PARK_SPOTS = 8;
 const PARK_FIRST = 240;
-const PARK_GAP = 150;
+const PARK_GAP = 185;
 /** How far beyond the road's edge the bays stand: near and far in turn, so neighbours' name tags do not meet. */
-const PARK_OUT = [70, 160] as const;
+const PARK_OUT = [60, 175] as const;
 /** Room a parked kart needs round it (a kart's radius and a little). */
 const PARK_ROOM = 46;
 

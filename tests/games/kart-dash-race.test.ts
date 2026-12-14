@@ -514,7 +514,7 @@ describe.each(TRACK_IDS)('Kart Dash race on %s', (id) => {
       // Just past the line, round the lap.
       const along = deltaS(track, 0, nearest(track, bay.x, bay.y).s);
       expect(along).toBeGreaterThan(0);
-      expect(along).toBeLessThan(1800);
+      expect(along).toBeLessThan(2200);
       for (const other of track.parking.slice(i + 1)) expect(Math.hypot(other.x - bay.x, other.y - bay.y)).toBeGreaterThan(100);
       for (const tyre of track.tyres) expect(Math.hypot(tyre.x - bay.x, tyre.y - bay.y)).toBeGreaterThan(tyre.r + KART_RADIUS);
     }

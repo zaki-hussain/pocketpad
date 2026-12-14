@@ -492,17 +492,26 @@ export default defineGame<Saved>({
           drawPlaceBadge(g, t, x - half - r + 2, tagY, seat.kart.finished ? seat.kart.place : (places.get(seat.player.id) ?? 1), r);
         }
       }
-      // An arrow from a kart that missed a gate, pointing back to it.
+      // A kart that missed a gate: "Missed" on the gate in its colour, and an arrow from the kart back to it.
       for (const { seat, x, y } of placed) {
         const k = seat.kart;
         if (!k.missed || k.finished || stage !== 'racing' || (o.focus && o.focus !== seat)) continue;
         const gate = race.nextGate(k);
         const at = worldToStage(cam, viewport, { x: gate.x, y: gate.y });
+        const color = seat.player.color;
+        // "Missed" just off the end of the gate (whichever end is nearer the middle of the view), clear of the mark.
+        const out = track.halfWidth + 120;
+        const ends = [1, -1].map((d) => worldToStage(cam, viewport, { x: gate.x + gate.ty * out * d, y: gate.y - gate.tx * out * d }));
+        const mid = { x: viewport.x + viewport.w / 2, y: viewport.y + viewport.h / 2 };
+        const label = ends.sort((a, b) => Math.hypot(a.x - mid.x, a.y - mid.y) - Math.hypot(b.x - mid.x, b.y - mid.y))[0]!;
+        if (label.x > viewport.x + 80 && label.x < viewport.x + viewport.w - 80 && label.y > viewport.y + 30 && label.y < viewport.y + viewport.h - 30) {
+          drawPill(g, t, 'Missed', label.x, label.y - 22, { size: 40, fill: color.base, ink: color.on, edge: color.dark, align: 'center' });
+        }
         const angle = Math.atan2(at.y - y, at.x - x);
-        const reach = o.focus ? 104 : size * 1.25;
+        const reach = o.focus ? 110 : size * 1.3;
         const ax = clamp(x + Math.cos(angle) * reach, viewport.x + 50, viewport.x + viewport.w - 50);
         const ay = clamp(y + Math.sin(angle) * reach, viewport.y + 50, viewport.y + viewport.h - 50);
-        drawArrow(g, t, ax, ay, angle, o.focus ? 46 : Math.max(30, size * 0.6), seat.player.color.base, now);
+        drawArrow(g, t, ax, ay, angle, o.focus ? 60 : Math.max(48, size * 0.95), color.base, now);
       }
       // A view's own driver is never hidden behind someone else's name.
       const own = placed.find((p) => p.seat === o.focus);
