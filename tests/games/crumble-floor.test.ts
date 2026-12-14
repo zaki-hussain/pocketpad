@@ -255,7 +255,7 @@ describe('Crumble Floor', () => {
     expect(outcome.type).toBe('finished');
     if (outcome.type !== 'finished') return;
     expect(outcome.result.placements.flat()).toHaveLength(12);
-    expect(outcome.result.awards.map((a) => a.title)).toContain('Floor eater');
+    expect((outcome.result.awards ?? []).map((a) => a.title)).toContain('Floor eater');
     expect(t.sfx).toContain('fall');
   });
 
