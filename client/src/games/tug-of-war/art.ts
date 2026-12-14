@@ -430,14 +430,15 @@ export function drawSplash(g: CanvasRenderingContext2D, t: ThemeTokens, x: numbe
 /** The library card (776×184, cropped to its middle on the card): two against two over the mud, the drum above. */
 export function drawCard(g: CanvasRenderingContext2D, width: number, height: number, t: ThemeTokens): void {
   g.save();
-  const k = height / 360;
+  // A close-up: the library shows the whole card small, so the players fill its height.
+  const k = height / 260;
   g.scale(k, k);
   const W = width / k;
   const cx = W / 2;
-  // The ground lands at 280 of 360.
-  g.translate(0, 280 - GROUND_Y);
+  // The ground lands at 225 of 260.
+  g.translate(0, 225 - GROUND_Y);
   drawField(g, t, W, GROUND_Y + 200, cx);
-  const size = 170;
+  const size = 190;
   const ropeY = GROUND_Y - size * 0.33;
   const players = [
     { color: 'tangerine', body: 'round', face: 'beam', extra: 'cap', side: -1, i: 0 },
@@ -445,20 +446,20 @@ export function drawCard(g: CanvasRenderingContext2D, width: number, height: num
     { color: 'sky', body: 'drop', face: 'wide', extra: 'propeller', side: 1, i: 0 },
     { color: 'lime', body: 'round', face: 'beam', extra: 'none', side: 1, i: 1 },
   ] as const;
-  const shift = -50;
-  const xOf = (p: (typeof players)[number]): number => cx + shift + p.side * (PIT_HALF + size * 0.3 + p.i * 190);
-  drawRope(g, t, xOf(players[1]) - size * 0.5, xOf(players[3]) + size * 0.5, ropeY, 0, 18);
+  const shift = -30;
+  const xOf = (p: (typeof players)[number]): number => cx + shift + p.side * (PIT_HALF + size * 0.3 + p.i * 165);
+  drawRope(g, t, 0, W, ropeY, 0, 18);
   for (const p of players) {
-    const x = xOf(p);
-    drawAvatar(g, { color: p.color, body: p.body, face: p.face, extra: p.extra }, x, ropeY, size, { expression: p.side < 0 ? 'happy' : 'hit', rotation: p.side * (p.side < 0 ? 0.36 : 0.12) });
+    drawAvatar(g, { color: p.color, body: p.body, face: p.face, extra: p.extra }, xOf(p), ropeY, size, {
+      expression: p.side < 0 ? 'happy' : 'hit',
+      rotation: p.side * (p.side < 0 ? 0.36 : 0.12),
+    });
   }
   for (const p of players) {
     const ramp = playerColor(p.color);
     drawHands(g, t, xOf(p) - p.side * size * 0.36, ropeY, ramp.base, ramp.dark, size);
   }
   drawMarker(g, t, cx + shift, ropeY, 0.4);
-  const beatY = GROUND_Y - 214;
-  drawBeatTrack(g, t, cx, beatY, 400, 600, true);
-  drawDrum(g, t, cx, beatY, DRUM_R, 0.55);
+  drawDrum(g, t, cx + shift, GROUND_Y - 186, DRUM_R * 0.72, 0.5);
   g.restore();
 }
