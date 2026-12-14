@@ -240,8 +240,12 @@ export default defineGame<Saved>({
       const leftMs = Math.min(drawSaved?.leftMs ?? durationMs, textSaved?.leftMs ?? durationMs);
       panel.timer({ endsAt: ctx.time.now() + leftMs, totalMs: durationMs });
 
-      const answered = (player: Player): void => {
+      // When some draw and some write in one step, two phases run on one clock: only
+      // the drawing one ticks, so the countdown is not heard twice.
+      const both = drawers.length > 0 && writers.length > 0;
+      const answered = (player: Player, quiet = false): void => {
         panel.finish(player.id);
+        if (quiet) ctx.audio.sfx('ready', { color: colorIndex(player.color.id) });
         save();
       };
       const partEnded = (): void => {
@@ -281,8 +285,9 @@ export default defineGame<Saved>({
           title,
           maxLength: PROMPT_LENGTH,
           resume: textSaved,
+          sounds: !both,
           screen: (player, timer) => formFor(byPlayer.get(player.id)!, timer),
-          onAnswer: (player) => answered(player),
+          onAnswer: (player) => answered(player, both),
           onEnd: (answers) => {
             r.written = answers;
             partEnded();
