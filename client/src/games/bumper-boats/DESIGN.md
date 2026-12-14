@@ -6,7 +6,7 @@ the rim is a ring of tyres that can't knock you out, only spring you back in.
 
 ## Players
 
-- 2 to 12. The pool grows with the count (radius 330 px for 2, 430 px for 9+). Boats
+- 2 to 12. The pool grows with the count (radius 320 px for 2, 400 px for 9+). Boats
   start evenly round a circle at 0.72 of the radius; seats rotate one place a round.
 
 ## Rules
@@ -15,12 +15,14 @@ the rim is a ring of tyres that can't knock you out, only spring you back in.
   weakly at the rim, very hard near the eye. A foam ring marks where the pull beats
   your engine; inside it only a boost gets you out. At GO the pull builds over 2 s.
 - Boats bounce off each other with a little extra energy. A boosting boat is heavy for
-  a moment: its ram hits hard and it barely recoils.
+  a moment: its ram hits hard and it barely recoils. Boats that only lean on each other
+  don't bounce, and nothing ever goes faster than a boost, so a pile-up settles.
 - The tyres spring a boat back in, so a ram into the rim throws you towards the middle.
   Sitting still at the rim is safe until someone rams you.
 - A boat whose centre reaches the eye spins down the drain and is out for the round.
-- From 40 s the whirlpool grows (banner "Whirlpool grows"): the foam ring widens to
-  0.7 of the pool by 90 s. At 100 s the boats still afloat share the round.
+- From 30 s the whirlpool grows (banner "Whirlpool grows"): the foam ring widens out
+  to the tyres by 75 s, so in the end nowhere is safe, hugging the rim included. At
+  100 s (a backstop) the boats still afloat share the round.
 - Points: each boat that goes in gives 1 to every boat still afloat, plus 1 to the
   rival who rammed it within the last 3 s (a dunk; it counts even if they are out).
 - A round ends when one boat or none is afloat. Boats going in on the same step share
@@ -43,7 +45,8 @@ the rim is a ring of tyres that can't knock you out, only spring you back in.
 - The pool fills the stage below the score strip: water (`world-ground`), spiral current
   lines (`world-line`) turning faster near the middle, the eye a dark spiral
   (`world-void`), the foam ring dashed and pulsing, and tyres (`world-wall`,
-  `world-wall-edge`) that squash when hit, on a `world-bg` deck.
+  `world-wall-edge`) that squash when hit, on a `world-ground-2` deck.
+- The foam ring is a ring of bobbing bubbles, ringed in `warn` while it grows.
 - Boats: an inflatable ring in the player's colour with their avatar inside facing the
   way it moves, a small motor and a wake. Boost: spray and a streak. Rammed: a wobble.
 - Sucked in: the boat spirals into the eye over 0.8 s, shrinking, avatar `hit`, splash,
@@ -61,24 +64,30 @@ the rim is a ring of tyres that can't knock you out, only spring you back in.
 
 ## Tuning
 
-- Boat radius 30, avatar 46. Engine 1100 px/s², drag 3/s (top speed ~370 px/s).
+- Boat radius 34, avatar 56. Engine 1100 px/s², drag 3/s (top speed ~360 px/s).
 - Pull 1100 × (foam / distance)² px/s², equal to the engine at the foam ring. Foam
-  ring 105 px at the start; the eye is half the foam ring.
+  ring 105 px at the start, growing to the pool's radius; the eye 52 px, widening by a
+  quarter of the foam ring's growth.
 - Current 150 × (foam / distance) px/s, at most 220.
-- Boost +520 px/s, mass 3 for 0.4 s, cooldown 2.5 s.
-- Boat restitution 1.15, smallest bump 120 px/s; tyre restitution 0.85.
-- Dunk window 3 s. Close call: 0.3 s inside the foam ring, then 20 px clear.
-- Growth 40–90 s, cap 100 s, break 2.6 s, 3 rounds.
+- Boost lifts the speed along the stick to 640 px/s; mass 3 for 0.4 s; cooldown 2.5 s.
+- Speed cap 640 px/s, after a bump too. Boat restitution 1.15 and smallest bump
+  120 px/s, only for contacts closing faster than 60 px/s; slower ones just rest.
+  Tyre restitution 0.85, likewise.
+- Dunk window 3 s (shoving into a boat you touch keeps the ram yours). Close call:
+  0.3 s inside the foam ring, then 20 px clear.
+- Growth 30–75 s, cap 100 s, break 2.6 s, 3 rounds.
 
 ## Joining
 
 - Late joiners wait for the next game (the platform's default).
 - Kicked: the boat vanishes in a ripple at once, nobody scores, the round end is checked.
-- Disconnected: the boat drops anchor, drawn asleep. Pull and current stop acting on
-  it and it drags heavily, but rams still shove it and the eye can still take it.
-  Back: the anchor lifts and the controller returns.
+- Disconnected: the boat drops anchor, drawn asleep with an anchor beside it. The
+  current leaves it alone and it drags heavily, but rams still shove it, and once the
+  foam ring reaches it the pull takes it like anyone. Back: the anchor lifts and the
+  controller returns.
 - Host refresh: the round replays from its start, with points, dunks and close calls
-  from the checkpoint taken at every round start.
+  from the checkpoint taken at every round start and end (a refresh in the break goes
+  on with the next round, or after the last one straight to the results).
 
 ## Secrets
 
