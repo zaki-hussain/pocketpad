@@ -4,7 +4,8 @@
 //
 // The crown scores for whoever holds it. A shove that lands on the holder takes
 // it, unless the holder is still in their grace. The holder runs slower the
-// longer they keep it, and the overall leader carries it at its heaviest.
+// longer they keep it, and the overall leader carries it at its heaviest. In
+// the final stretch a holder far behind gets a longer grace.
 
 import type { SfxName } from '../../audio/index.ts';
 import { TAU, circleCircleHit, circleRectHit, clamp } from '../../sdk/helpers.ts';
@@ -63,13 +64,22 @@ export const LEADER_GRACE = 0.5;
 /** In the final stretch the leader's crown is heavier still. */
 export const FINAL_PACE = 0.7;
 export const FINAL_GRACE = 0.25;
+/** In the final stretch, a holder behind the top score gets more grace: up to this many times as much... */
+export const TRAIL_GRACE_MAX = 2.5;
+/** ...when this far behind, and in proportion below that. */
+export const TRAIL_GRACE_FULL_MS = 5000;
 
 /** A loose crown is taken by touching it. */
 export const CROWN_RADIUS = 22;
 /** A sleeper's crown drops this far away, so a sleeper never scores. */
 export const DROP_PX = 70;
-/** How high above a runner's centre the crown floats. */
-export const CROWN_LIFT = 68;
+/** The crown sits on its holder's head, its centre this far above the holder's centre. */
+export const CROWN_LIFT = 42;
+/**
+ * The crown is solid: nobody stands in this circle round it, so it never sits
+ * over another face, and a shove that reaches it reaches the holder.
+ */
+export const CROWN_ZONE_R = 30;
 /** How long a burst is drawn for. */
 export const BURST_MS = 700;
 
@@ -124,6 +134,8 @@ export interface Crown {
   graceUntil: number;
   /** The grace it was given, for the draining ring. */
   graceMs: number;
+  /** How many times the usual grace that was, for a holder far behind (1 for none). */
+  boost: number;
   /** Where it last flew from, and when, for drawing the arc. */
   from: { x: number; y: number; at: number } | null;
 }
@@ -157,7 +169,7 @@ export interface Totals {
 
 export class World {
   readonly runners: Runner[] = [];
-  readonly crown: Crown = { holder: null, x: CENTRE.x, y: CENTRE.y, since: 0, graceUntil: 0, graceMs: 1, from: null };
+  readonly crown: Crown = { holder: null, x: CENTRE.x, y: CENTRE.y, since: 0, graceUntil: 0, graceMs: 1, boost: 1, from: null };
   readonly bursts: Burst[] = [];
   court: Court;
   /** The last stretch of the last round: the leader's crown is heavier still. */
@@ -278,8 +290,16 @@ export class World {
   /** The grace a runner gets on taking the crown now. */
   graceFor(runner: Runner): number {
     const base = GRACE_BASE_MS + GRACE_PER_PLAYER_MS * Math.max(0, this.runners.length - 2);
-    if (this.leader() !== runner) return base;
-    return base * (this.finalStretch ? FINAL_GRACE : LEADER_GRACE);
+    if (this.leader() === runner) return base * (this.finalStretch ? FINAL_GRACE : LEADER_GRACE);
+    return base * this.trailBoost(runner);
+  }
+
+  /** In the final stretch: how many times the usual grace a runner gets, by how far it trails the top score. */
+  trailBoost(runner: Runner): number {
+    if (!this.finalStretch) return 1;
+    let top = 0;
+    for (const r of this.runners) top = Math.max(top, r.points);
+    return 1 + (TRAIL_GRACE_MAX - 1) * clamp((top - runner.points) / TRAIL_GRACE_FULL_MS, 0, 1);
   }
 
   /** The holder's speed as a share of normal, before the grace burst. 1 with no holder. */
@@ -424,28 +444,52 @@ export class World {
         b.y -= (hit.ny * hit.depth) / 2;
       }
     }
+    // Nobody stands under the crown: the holder and the other push apart there too.
+    const holder = this.crown.holder;
+    if (holder) {
+      for (const r of list) {
+        if (r === holder) continue;
+        const hit = circleCircleHit(this.crownZone(holder), { x: r.x, y: r.y, r: RUNNER_RADIUS });
+        if (!hit) continue;
+        holder.x += (hit.nx * hit.depth) / 2;
+        holder.y += (hit.ny * hit.depth) / 2;
+        r.x -= (hit.nx * hit.depth) / 2;
+        r.y -= (hit.ny * hit.depth) / 2;
+      }
+    }
     for (const r of list) this.collide(r);
   }
 
+  /** The solid circle round the holder's crown. */
+  crownZone(holder: Runner): { x: number; y: number; r: number } {
+    return { x: holder.x, y: holder.y - CROWN_LIFT, r: CROWN_ZONE_R };
+  }
+
   /**
-   * Lunges that reach a body this step. Each lunge lands on the nearest body in
-   * front of it. The closest contacts land first, so of two shoves on the holder
-   * in one step the closer one takes the crown, and the other meets the grace.
+   * Lunges that reach a body (or the holder's crown) this step. Each lunge
+   * lands on the nearest one in front of it. The closest contacts land first,
+   * so of two shoves on the holder in one step the closer one takes the crown,
+   * and the other meets the grace.
    */
   private contacts(now: number): void {
-    const reach = RUNNER_RADIUS * 2 + SHOVE_REACH;
     const found: { a: Runner; b: Runner; d: number }[] = [];
+    // The gap left between a lunging body and a circle in front of it, or Infinity.
+    const gapTo = (a: Runner, c: { x: number; y: number; r: number }): number => {
+      const dx = c.x - a.x;
+      const dy = c.y - a.y;
+      if (dx * a.lungeX + dy * a.lungeY <= 0) return Infinity; // behind it
+      return Math.hypot(dx, dy) - RUNNER_RADIUS - c.r;
+    };
+    const holder = this.crown.holder;
     for (const a of this.runners) {
       if (!this.lunging(a, now)) continue;
       let best: Runner | null = null;
       let bestD = Infinity;
       for (const b of this.runners) {
         if (b === a) continue;
-        const dx = b.x - a.x;
-        const dy = b.y - a.y;
-        const d = Math.hypot(dx, dy);
-        if (d >= reach || d >= bestD) continue;
-        if (dx * a.lungeX + dy * a.lungeY <= 0) continue; // behind it
+        let d = gapTo(a, { x: b.x, y: b.y, r: RUNNER_RADIUS });
+        if (b === holder) d = Math.min(d, gapTo(a, this.crownZone(b)));
+        if (d >= SHOVE_REACH || d >= bestD) continue;
         best = b;
         bestD = d;
       }
@@ -534,6 +578,7 @@ export class World {
     const crown = this.crown;
     crown.from = from ? { x: from.x, y: from.y - CROWN_LIFT, at: now } : { x: crown.x, y: crown.y, at: now };
     crown.graceMs = this.graceFor(runner);
+    crown.boost = this.leader() === runner ? 1 : this.trailBoost(runner);
     crown.holder = runner;
     crown.since = now;
     crown.graceUntil = now + crown.graceMs;
