@@ -366,6 +366,7 @@ function buildThing(world: World, thing: Thing): void {
       running: p.running !== false,
       kind,
       hazard: p.hazard === true,
+      onBlock: p.onBlock === 'crush' ? 'crush' : 'stop',
       look,
       ...(tag ? { tag } : {}),
     });
