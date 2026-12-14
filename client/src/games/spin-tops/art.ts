@@ -333,13 +333,13 @@ export function drawCard(g: G, width: number, height: number, t: ThemeTokens): v
     g.restore();
     drawAvatar(g, avatar, x, y - 6 * size, 52 * size, { expression: avatar.color === 'sky' ? 'hit' : 'happy' });
   };
-  top(cx - 175, 340, 3, 'cherry', { color: 'cherry', body: 'bean', face: 'cheeky', extra: 'cap' }, 92, 0.4, { x: 1, y: -0.1 });
-  top(cx + 175, 300, 3, 'sky', { color: 'sky', body: 'round', face: 'wide', extra: 'none' }, 48, 2.1);
-  top(W * 0.2, 330, 2.4, 'lime', { color: 'lime', body: 'drop', face: 'dots', extra: 'none' }, 75, 1.2);
-  top(W * 0.8, 340, 2.4, 'honey', { color: 'honey', body: 'star', face: 'dots', extra: 'none' }, 22, 3.0);
+  top(cx - 205, 340, 3.5, 'cherry', { color: 'cherry', body: 'bean', face: 'cheeky', extra: 'cap' }, 92, 0.4, { x: 1, y: -0.1 });
+  top(cx + 205, 300, 3.5, 'sky', { color: 'sky', body: 'round', face: 'wide', extra: 'none' }, 48, 2.1);
+  top(W * 0.2, 330, 2.8, 'lime', { color: 'lime', body: 'drop', face: 'dots', extra: 'none' }, 75, 1.2);
+  top(W * 0.8, 340, 2.8, 'honey', { color: 'honey', body: 'star', face: 'dots', extra: 'none' }, 22, 3.0);
   g.save();
   g.translate(cx, 322);
-  g.scale(2.6, 2.6);
+  g.scale(3, 3);
   drawSpark(g, t, { x: 0, y: 0, at: -120, power: 1, colors: [playerColor('cherry').base, playerColor('sky').base] }, 0);
   g.restore();
   g.restore();
