@@ -2,7 +2,7 @@
 
 Pocketpad is a party-game platform. One big screen (laptop or TV) hosts a room; everyone else joins from their phone's browser and the phone becomes their controller. No accounts, no installs.
 
-This document is the plan only. No code has been written yet.
+This document is the plan and the handover: section 0 holds the decisions, section 0.1 says what has been built and what comes next, and section 9.8 tells a new session how to pick the work up.
 
 ---
 
@@ -12,7 +12,7 @@ Nothing is blocking. These were open and are now settled.
 
 | Topic | Decision |
 |-------|----------|
-| **Hosting** | Free: Render's free web service, on a subdomain, over HTTPS (section 2.2). The address is not built in anywhere: the QR code is made from whatever address the host's browser is on, so the subdomain does not need to be known in advance and can change later with no rebuild. |
+| **Hosting** | Cheap or free: either a small AWS Lightsail instance (recommended), or Render's free web service. On a subdomain, over HTTPS, chosen at the first deployment (section 2.2). The address is not built in anywhere: the QR code is made from whatever address the host's browser is on, so the subdomain does not need to be known in advance and can change later with no rebuild. |
 | **Where game logic runs** | In the browser tab that is showing on the TV (section 2.1). The host does not play; this is only about where the rules and physics are calculated. |
 | **Host drops out** | A running game survives a host connection drop or page refresh. The room waits up to 30 minutes for its host (section 3.5). |
 | **Players per room** | Up to 12. |
@@ -21,6 +21,39 @@ Nothing is blocking. These were open and are now settled.
 | **Themes** | The host can pick a theme. Built through design tokens so it never touches game rules or physics. Four themes: Cute first, then Midnight, Arcade and Sketchbook (section 7.6). |
 | **Tooling** | `pnpm` through `corepack`; installing dependencies is approved. |
 | **Out of scope** | Accounts, saved profiles, online play between households, more than one server. |
+
+---
+
+## 0.1 Status
+
+Last updated 2026-12-14. All work is on the branch `phase-1-platform`; `main` holds only the first version of this plan.
+
+**Phase 1 (platform): built, in its final pass.** Type-check is clean, 486 tests pass, and the production build succeeds.
+
+| Piece | Where | State |
+|-------|-------|-------|
+| Shared contracts | `shared/` | Done |
+| Server | `server/` | Done; 56 tests, plus 35 integration tests with the real client |
+| Network layer | `client/src/net/` | Done |
+| Design system, UI parts, avatars | `client/src/design/`, `ui/`, `avatar/` | Done, Cute theme only |
+| Sound engine | `client/src/audio/` | Done; levels measured, not yet heard by a person |
+| Game SDK | `client/src/sdk/` | Done |
+| Controller kit | `client/src/controller-kit/` | Tap zone, big button, joystick, status panel, timer bar. Choice, text, draw and card are placeholders; tilt falls back to a joystick |
+| Phone app | `client/src/phone/` | Done |
+| Host lobby and game runner | `client/src/host/` | Done |
+| Playground | `client/src/games/playground/` | A temporary test game (joystick, one button, stars) that proves the whole chain. Not part of the library; remove or hide it once real games exist |
+| Dev wall | `client/wall.html` | Host view plus simulated phones, bots and keyboard control |
+
+**Final pass, in progress:** a full run against the production build, the small fixes builders reported, and deployment scripts.
+
+**Not yet done for Phase 1:** nothing has been tried on a real phone or a real TV, and nothing has been deployed. The "done when" in 9.1 needs the user's test.
+
+**Next, in order:**
+
+1. The user picks a host, deploys, and tests Phase 1 on real phones (checklist in the README once the final pass lands).
+2. Phase 2 (9.2): Timer, Flutter Rush, Tank Tussle, then freeze the SDK and write the game-builder guide.
+3. Phase 3 (9.3): the other eight games.
+4. Phase 4 (9.4): consistency review, the three extra themes, deployment polish.
 
 ---
 
@@ -100,7 +133,11 @@ What it costs:
 
 **Deployment:** one Node process listening on a port, behind whatever provides HTTPS on your server (a reverse proxy such as Caddy or nginx). The proxy must pass WebSocket connections through. The site address is read from the browser, with an optional `PUBLIC_URL` setting to override it.
 
-**Chosen host: Render, free web service.** It runs the Node server exactly as planned and costs nothing. What the free tier means in practice:
+**Two acceptable hosts; the choice is made at the first deployment.** Nothing in the code is tied to either.
+
+*AWS Lightsail, smallest Linux instance (recommended).* About $5 a month. Always on, so no wake-up wait, and it has a real disk, so rooms survive a restart. The cost is upkeep: a Linux box to set up once and update occasionally, using the scripts in `deploy/`.
+
+*Render, free web service.* Costs nothing and needs no upkeep. What the free tier means in practice:
 
 - The service goes to sleep after 15 minutes with no traffic at all. WebSocket messages count as traffic, so a room with anyone in it stays awake.
 - The first visit after a sleep takes about a minute to wake, and the browser simply waits: the sleeping server is what serves the page, so it cannot show its own "waking up" screen. Serving the site from Cloudflare Pages with only the server on Render would fix that, at the cost of a second thing to deploy; the server address is a build setting so this stays possible.
@@ -111,9 +148,10 @@ What it costs:
 
 - Cloudflare Pages: static files only, cannot run the server.
 - Cloudflare Workers with Durable Objects: free, never sleeps, but has a hard daily cap that would cut a long joystick-heavy session off mid-game, and needs the server written a different way. It stays a possible swap later, because the server is thin and holds no game code.
+- AWS App Runner and Lightsail's container service: App Runner has no documented WebSocket support and is closed to new customers; the container service is only reported, not documented, to carry WebSockets.
 - Running the server on the host's own laptop: needs Node installed on it, trips the laptop's firewall prompt, fails on wifi networks that keep devices apart, and has no HTTPS, so tilt and wake-lock would not work.
 
-**How a build gets there:** work is committed locally in this repository, then pushed to a public GitHub repository; Render deploys from that repository.
+**How a build gets there:** work is committed locally in this repository, then pushed to a public GitHub repository. Render deploys from that repository on its own; a Lightsail box runs the update script, which pulls from it.
 
 ### 2.3 Project layout
 
@@ -609,6 +647,8 @@ Games draw everything with shared helpers and take every non-player colour and l
 
 The coordinator builds any new kit parts **before** the wave that needs them. Each sub-agent works only inside its own game folder and reports any missing part or SDK gap back to the coordinator instead of working around it.
 
+Each game builder is a **fresh** sub-agent, not a copy of the coordinator's conversation. It works from the game-builder guide written at the end of Phase 2, this plan, and the code. That keeps each builder cheap, and it proves the guide is complete enough for anyone to build a game from. Builders can run on a different model from the coordinator (the user's Fable allowance is limited, so Opus is the intended choice); the coordinator checks every game against the checklist in 6.10 by running it.
+
 | Wave | Kit work first | Games built in parallel |
 |------|----------------|-------------------------|
 | A | none (joystick and buttons exist) | Kickabout, Plank Panic, Boom Toss |
@@ -639,7 +679,7 @@ The coordinator builds any new kit parts **before** the wave that needs them. Ea
 
 ### 9.6 How you test
 
-- **On a computer:** the dev page shows the host view with a wall of simulated phones in one browser window, with bots to fill a room. Good for rules, flow and looks.
+- **On a computer:** the dev wall (`/wall.html`) shows the host view with a wall of simulated phones in one browser window, with bots to fill a room and keyboard control for one phone. Good for rules, flow and looks.
 - **On real phones:** a test deployment on a subdomain, set up once at the end of Phase 1. It is the real setup, with HTTPS, so tilt and wake-lock work.
 - **Checkpoints for you:** end of Phase 1 (join, customise, lock and refresh, kick), after each game in Phase 2, after each wave in Phase 3, then the full pass in Phase 4.
 
@@ -649,6 +689,19 @@ The coordinator builds any new kit parts **before** the wave that needs them. Ea
 - One branch per phase (`phase-1-platform`, …). In Phase 3 each sub-agent works on its own branch and working copy, one per game.
 - A branch is merged into `main` when its "done when" is met and you have tried it.
 - Commits are made locally as work goes, without waiting for a go-ahead on each one. Pushing to GitHub is done by you, when you want to test or use a build.
+
+### 9.8 Picking this up in a new session
+
+Everything a new session needs is in the repository; nothing depends on an earlier conversation.
+
+1. Read this plan (sections 0, 0.1, 3, 4 and 6.10 first), then `README.md` for commands and conventions.
+2. The contracts are in `shared/`. Read `shared/controller.ts` and `shared/protocol.ts` before touching anything that crosses the network.
+3. A game is written against `client/src/sdk/` (start at `index.ts` and `types.ts`). `client/src/games/playground/` is a complete small example.
+4. Run `corepack pnpm typecheck`, `test` and `build` before and after any change. Drive real pages with headless Chrome for anything visual; the dev wall is the quickest way to see a game with several players.
+5. Work on a branch, commit locally, never push (9.7).
+6. After each finished piece, update section 0.1.
+
+**Still to be written:** the game-builder guide (end of Phase 2). Until it exists, Phase 3 builders would have to work from this plan and the Playground example alone.
 
 ---
 
