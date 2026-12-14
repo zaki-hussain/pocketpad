@@ -2,7 +2,7 @@
 // player's pole now: + filled in their colour, − plain, so a glance at the
 // phone says which they are. Reset is a hold that casts a vote.
 
-import type { ButtonPart, ControllerScreen, GamepadScreen, MessageScreen } from '../../../../shared/controller.ts';
+import type { ButtonPart, GamepadScreen, MessageScreen } from '../../../../shared/controller.ts';
 import { LEVEL_COUNT } from './levels.ts';
 import type { Pole } from './levels.ts';
 import { FLIP_COOLDOWN_MS, RESET_HOLD_MS } from './tuning.ts';
@@ -74,9 +74,4 @@ export function doneScreen(cleared: number, place: number | null): MessageScreen
       ...(place !== null ? { place } : {}),
     },
   };
-}
-
-/** The level's name card is showing on the TV: the phone waits a moment. */
-export function readyScreen(cleared: number): ControllerScreen {
-  return { template: 'message', status: { type: 'status', id: 'state', icon: 'go', title: 'Ready', busy: true, pips: { filled: cleared, total: LEVEL_COUNT } } };
 }

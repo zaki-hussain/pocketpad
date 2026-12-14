@@ -143,19 +143,13 @@ export function leaveTeam(teams: TeamProgress[], id: PlayerId): LeaveOutcome {
   const team = teams[from]!;
   team.members = team.members.filter((m) => m !== id);
   let moved: LeaveOutcome['moved'] = null;
-  if (team.members.length === 1 && teams.length > 1) {
-    const lone = team.members[0]!;
-    team.members = [];
-    let to = -1;
-    teams.forEach((t, i) => {
-      if (i === from || t.members.length === 0) return;
-      if (to < 0 || t.members.length < teams[to]!.members.length) to = i;
-    });
+  if (team.members.length === 1) {
+    const to = smallestOther(teams, from);
     if (to >= 0) {
+      const lone = team.members[0]!;
+      team.members = [];
       teams[to]!.members.push(lone);
       moved = { id: lone, to };
-    } else {
-      team.members = [lone];
     }
   }
   let closed: number | null = null;
@@ -165,4 +159,31 @@ export function leaveTeam(teams: TeamProgress[], id: PlayerId): LeaveOutcome {
     if (moved && moved.to > from) moved.to -= 1;
   }
   return { from, moved, closed };
+}
+
+/** The index of the team with fewest members other than `except`; -1 if there is none. */
+function smallestOther(teams: readonly TeamProgress[], except: number): number {
+  let to = -1;
+  teams.forEach((t, i) => {
+    if (i === except || t.members.length === 0) return;
+    if (to < 0 || t.members.length < teams[to]!.members.length) to = i;
+  });
+  return to;
+}
+
+/**
+ * After a refresh, players who left while the host was away are gone from the
+ * saved teams: a team down to one joins the smallest other, and empty teams
+ * close. Mutates `teams`.
+ */
+export function mergeLoners(teams: TeamProgress[]): void {
+  for (let i = 0; i < teams.length; i++) {
+    const team = teams[i]!;
+    if (team.members.length !== 1) continue;
+    const to = smallestOther(teams, i);
+    if (to < 0) continue;
+    teams[to]!.members.push(team.members[0]!);
+    team.members = [];
+  }
+  for (let i = teams.length - 1; i >= 0; i--) if (teams[i]!.members.length === 0) teams.splice(i, 1);
 }
