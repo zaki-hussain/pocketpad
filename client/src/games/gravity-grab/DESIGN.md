@@ -9,7 +9,7 @@ A side-view arena on one screen. Everyone walks the floor or the ceiling under t
   - Hazards: gaps in the floor and ceiling open onto the void, and spike strips line some surfaces. Leaving the arena through a gap, or landing on spikes, is a drop: a heart lost, back in 1.5 s on solid ground farthest from rivals, safe from grabs for 1.5 s.
   - A drop is credited to whoever last flipped you, if you have not landed since. Falling on your own costs the heart and scores nobody. A grabbed player who flips back and lands safely makes a save.
   - Three hearts each per round. No hearts left: out for the round. Last one standing wins it.
-  - From 40 s the floor and ceiling crumble from both ends inwards, one tile at each end every 6 s, each flashing first. At 100 s the round ends and everyone still standing shares the win.
+  - From 40 s the floor and ceiling crumble from both ends inwards, one tile at each end every 6 s (4.5 s in the big arena, so both end with four columns left), each flashing first. At 100 s the round ends and everyone still standing shares the win.
   - Points: 1 per drop, 3 for a round win (each, when shared). If the last players drop in the same step, the round is a draw: no win points.
   - Three rounds, one arena each; most points wins. Arenas are point-symmetric (the same turned 180°), so floor and ceiling spawns are equally fair:
     1. **Gap Yard:** two offset gaps in floor and ceiling, one long floating slab in the middle, safe on both faces.
@@ -32,9 +32,9 @@ A side-view arena on one screen. Everyone walks the floor or the ceiling under t
 **Tuning** (in tiles, so both arena sizes feel alike)
 
 - Gravity 45 tiles/s², top fall speed 18 tiles/s (a full flip takes about 0.7 s in the small arena, 0.9 s in the big one).
-- Walk 6 tiles/s, with 70% control in the air. Body 0.8 × 0.9 tiles, avatar drawn at 1.2 tiles, soft push-apart between bodies.
+- Walk 6 tiles/s, with 70% control in the air. Body 0.8 tiles square, as the kit advises for bodies whose gravity turns, avatar drawn at about 1.15 tiles, soft push-apart between bodies.
 - Flip rest 1.0 s, dizzy 0.4 s, grab reach: bodies within 0.3 tiles of touching.
-- Hearts 3, back after 1.5 s, safe for 1.5 s. Crumble from 40 s, every 6 s; round cap 100 s. Drop 1 point, round win 3, three rounds.
+- Hearts 3, back after 1.5 s, safe for 1.5 s. Crumble from 40 s, every 6 s (big arena 4.5 s), stopping at four middle columns; round cap 100 s. Drop 1 point, round win 3, three rounds.
 
 **Joining**
 
