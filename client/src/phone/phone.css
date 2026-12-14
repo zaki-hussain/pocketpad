@@ -1,0 +1,784 @@
+/*
+ * The phone's own screens. Every colour, radius and duration is a theme token.
+ * The page is neutral; only the parts that read the player variables (set on
+ * .ph-app once the phone is in a room) take the player's colour.
+ */
+
+.ph-app {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  font-size: 16px;
+  color: var(--ink);
+  background: var(--surface);
+}
+
+.ph-main,
+.ph-over {
+  position: absolute;
+  inset: 0;
+}
+
+.ph-over {
+  z-index: 40;
+  pointer-events: none;
+}
+
+.ph-view {
+  gap: var(--space-4);
+  animation: ph-in var(--dur) var(--ease-out) both;
+}
+
+@keyframes ph-in {
+  from {
+    opacity: 0;
+    transform: translateY(1.5%);
+  }
+}
+
+/* ---- Small shared pieces ---- */
+
+.ph-wordmark {
+  margin-top: 5vh;
+  font-size: 2.25em;
+  text-align: center;
+}
+
+.ph-top {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 2.75rem;
+  flex: none;
+}
+
+.ph-top > .pp-btn {
+  margin: 0;
+}
+
+.ph-top__gap {
+  flex: 1;
+  min-width: 2.75rem;
+}
+
+.ph-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45em;
+  padding: 0.4em 1em;
+  font-family: var(--font-display);
+  font-weight: var(--weight-display);
+  font-size: 1.125em;
+  letter-spacing: 0.04em;
+  line-height: 1;
+  color: var(--ink);
+  background: var(--surface-2);
+  border: var(--ow) solid var(--surface-edge);
+  border-radius: var(--radius-pill);
+}
+
+.ph-pill[hidden] {
+  display: none;
+}
+
+.ph-dots {
+  display: inline-flex;
+  gap: 0.35em;
+  align-items: center;
+  justify-content: center;
+}
+
+.ph-dots > i {
+  width: 0.6em;
+  height: 0.6em;
+  border-radius: 50%;
+  background: currentColor;
+  opacity: 0.35;
+  animation: ph-dot 1s var(--ease-out) infinite;
+}
+
+.ph-dots > i:nth-child(2) {
+  animation-delay: 0.15s;
+}
+
+.ph-dots > i:nth-child(3) {
+  animation-delay: 0.3s;
+}
+
+@keyframes ph-dot {
+  0%,
+  60%,
+  100% {
+    transform: none;
+    opacity: 0.35;
+  }
+  30% {
+    transform: translateY(-55%);
+    opacity: 1;
+  }
+}
+
+.is-shaking {
+  animation: ph-shake 360ms var(--ease-out);
+}
+
+@keyframes ph-shake {
+  20% {
+    transform: translateX(-5%);
+  }
+  40% {
+    transform: translateX(4%);
+  }
+  60% {
+    transform: translateX(-3%);
+  }
+  80% {
+    transform: translateX(2%);
+  }
+}
+
+.ph-foot {
+  flex: none;
+  width: 100%;
+  max-width: 26rem;
+  align-self: center;
+}
+
+.ph-foot--row {
+  display: flex;
+  gap: var(--space-3);
+}
+
+/* ---- Splash ---- */
+
+.ph-splash {
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-5);
+  color: var(--ink);
+}
+
+.ph-splash .ph-wordmark {
+  margin: 0;
+}
+
+/* ---- Join ---- */
+
+/* Fields sit in the top half, clear of the keyboard. */
+.ph-join__body {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--space-4);
+  width: 100%;
+  max-width: 26rem;
+  margin-top: 7vh;
+  align-self: center;
+  text-align: center;
+}
+
+.ph-code {
+  position: relative;
+}
+
+.ph-code__boxes,
+.ph-code__group {
+  display: flex;
+  justify-content: center;
+  gap: var(--space-2);
+}
+
+.ph-code__boxes {
+  gap: var(--space-4);
+}
+
+.ph-code__group {
+  flex: 1;
+}
+
+.ph-code__box {
+  flex: 1;
+  display: grid;
+  place-items: center;
+  max-width: 3.4rem;
+  aspect-ratio: 3 / 4;
+  font-family: var(--font-display);
+  font-weight: var(--weight-display);
+  font-size: clamp(1.6rem, 8vw, 2.4rem);
+  color: var(--ink);
+  background: var(--surface);
+  border: var(--ow) solid var(--outline);
+  border-radius: var(--r-m);
+  box-shadow: inset 0 0.16em 0 var(--surface-2);
+  transition:
+    transform var(--dur-fast) var(--ease-spring),
+    box-shadow var(--dur-fast) var(--ease-out);
+}
+
+.ph-code__box.is-filled {
+  background: var(--surface-2);
+  box-shadow: none;
+}
+
+.ph-code:focus-within .ph-code__box.is-next {
+  transform: translateY(-6%);
+  box-shadow:
+    inset 0 0.16em 0 var(--surface-2),
+    0 0 0 var(--ow) var(--accent);
+}
+
+/* The real field, invisible, over the boxes. 16px stops iOS zooming in. */
+.ph-code__input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  outline: none;
+  background: none;
+  color: transparent;
+  caret-color: transparent;
+  font-size: 16px;
+  opacity: 0;
+}
+
+.ph-join .pp-btn .ph-dots {
+  display: none;
+}
+
+.ph-join .pp-btn.is-busy > span:not(.ph-dots) {
+  display: none;
+}
+
+.ph-join .pp-btn.is-busy .ph-dots {
+  display: inline-flex;
+}
+
+/* ---- Hold to confirm, and the round icon button ---- */
+
+.ph-hold,
+.ph-iconbtn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4em;
+  min-height: 2.75rem;
+  min-width: 2.75rem;
+  padding: 0 1em;
+  overflow: hidden;
+  font-family: var(--font-display);
+  font-weight: var(--weight-display);
+  font-size: 1rem;
+  line-height: 1;
+  color: var(--ink);
+  background: var(--surface-2);
+  border: var(--ow) solid var(--surface-edge);
+  border-radius: var(--radius-pill);
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.ph-iconbtn {
+  padding: 0;
+}
+
+.ph-iconbtn:active {
+  transform: scale(0.92);
+}
+
+.ph-hold > * {
+  position: relative;
+}
+
+.ph-hold > .ph-hold__fill {
+  position: absolute;
+  inset: 0;
+  background: var(--bad);
+  opacity: 0.45;
+  transform: scaleX(0);
+  transform-origin: left center;
+  transition: transform 140ms var(--ease-out);
+}
+
+.ph-hold.is-holding > .ph-hold__fill {
+  transform: scaleX(1);
+  transition: transform var(--hold-ms, 900ms) linear;
+}
+
+/* ---- Room screens ---- */
+
+.ph-stage {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+/* The controller's box. Always laid out, so the kit can measure it; just not seen or touched until there is a controller. */
+.ph-mount {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.ph-stage.has-controller .ph-mount {
+  visibility: visible;
+  pointer-events: auto;
+}
+
+.ph-own {
+  position: absolute;
+  inset: 0;
+}
+
+.ph-own[hidden] {
+  display: none;
+}
+
+.ph-room__body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-3);
+  text-align: center;
+}
+
+.ph-room__face {
+  flex: 0 1 auto;
+  min-height: 0;
+}
+
+.ph-room__face .pp-avatar {
+  width: min(62vw, 36vh);
+  height: min(62vw, 36vh);
+  animation: pp-bob 2.6s ease-in-out infinite;
+}
+
+.ph-room__title {
+  margin-top: var(--space-2);
+  font-size: 2em;
+}
+
+.ph-room--results .ph-room__title {
+  font-size: 3.5em;
+}
+
+/* Ready, pressed: it stays down and turns to the good colour. */
+.ph-ready.is-on {
+  --_fill: var(--good);
+  --_edge: color-mix(in srgb, var(--good) 68%, var(--ink));
+  --_ink: var(--surface);
+  transform: translateY(var(--lp));
+  box-shadow: 0 0 0 var(--_edge);
+}
+
+.ph-ready:not(.is-on) .pp-icon {
+  display: none;
+}
+
+/* ---- Ready bar above a practice controller ---- */
+
+.ph-bar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: max(var(--space-2), env(safe-area-inset-top)) max(var(--space-3), env(safe-area-inset-right)) var(--space-2)
+    max(var(--space-3), env(safe-area-inset-left));
+  background: var(--surface-2);
+  border-bottom: var(--ow) solid var(--surface-edge);
+}
+
+.ph-bar[hidden] {
+  display: none;
+}
+
+.ph-bar__game {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ph-bar .pp-btn {
+  margin: 0 0 var(--lp);
+}
+
+/*
+ * A sideways controller is drawn a quarter turn clockwise, so its top runs down
+ * the screen's right edge. The bar goes there and is turned the same way.
+ */
+.ph-stage.is-sideways {
+  flex-direction: row-reverse;
+}
+
+.ph-bar.is-sideways {
+  writing-mode: vertical-rl;
+  padding: max(var(--space-3), env(safe-area-inset-top)) max(var(--space-2), env(safe-area-inset-right))
+    max(var(--space-3), env(safe-area-inset-bottom)) var(--space-2);
+  border-bottom: 0;
+  border-left: var(--ow) solid var(--surface-edge);
+}
+
+.ph-bar.is-sideways .pp-btn {
+  margin: 0 0 0 var(--lp);
+  padding: 1em 0;
+  box-shadow:
+    calc(var(--lp) * -1) 0 0 var(--_edge),
+    inset -0.16em 0 0 color-mix(in srgb, var(--surface) 28%, transparent);
+}
+
+.ph-bar.is-sideways .pp-btn:active,
+.ph-bar.is-sideways .ph-ready.is-on {
+  transform: translateX(calc(var(--lp) * -1));
+  box-shadow:
+    0 0 0 var(--_edge),
+    inset -0.16em 0 0 color-mix(in srgb, var(--surface) 28%, transparent);
+}
+
+.ph-bar.is-sideways .pp-icon {
+  rotate: 90deg;
+}
+
+/* ---- Customiser ---- */
+
+.ph-custom {
+  gap: var(--space-3);
+  align-items: center;
+}
+
+.ph-custom__preview {
+  flex: 1 1 0;
+  min-height: 5rem;
+  display: grid;
+  place-items: center;
+  width: 100%;
+}
+
+.ph-custom__preview .pp-avatar {
+  width: min(52vw, 26vh);
+  height: min(52vw, 26vh);
+}
+
+.ph-custom__preview.is-popping .pp-avatar {
+  animation: ph-pop var(--dur-slow) var(--ease-spring);
+}
+
+@keyframes ph-pop {
+  0% {
+    transform: scale(0.86, 1.1);
+  }
+  55% {
+    transform: scale(1.06, 0.95);
+  }
+}
+
+.ph-custom__name {
+  flex: none;
+  max-width: 16rem;
+  min-height: 2.6em;
+  text-align: center;
+}
+
+.ph-tabs {
+  flex: none;
+  display: flex;
+  width: 100%;
+  max-width: 26rem;
+  padding: var(--space-1);
+  gap: var(--space-1);
+  background: var(--surface-2);
+  border: var(--ow) solid var(--surface-edge);
+  border-radius: var(--radius-pill);
+}
+
+.ph-tab {
+  flex: 1;
+  min-height: 2.5rem;
+  padding: 0 0.4em;
+  font-family: var(--font-display);
+  font-weight: var(--weight-display);
+  font-size: 1rem;
+  color: var(--ink-soft);
+  background: none;
+  border: 0;
+  border-radius: var(--radius-pill);
+  cursor: pointer;
+  touch-action: manipulation;
+  transition:
+    background var(--dur-fast) var(--ease-out),
+    color var(--dur-fast) var(--ease-out);
+}
+
+.ph-tab.is-on {
+  color: var(--on-player);
+  background: var(--player);
+  box-shadow: inset 0 0 0 var(--ow) var(--player-dark);
+}
+
+.ph-grid {
+  flex: none;
+  display: grid;
+  width: 100%;
+  max-width: 26rem;
+  gap: var(--space-2);
+  grid-template-columns: repeat(4, 1fr);
+}
+
+.ph-grid[data-tab='color'] {
+  grid-template-columns: repeat(7, 1fr);
+}
+
+.ph-grid[data-tab='body'] {
+  grid-template-columns: repeat(3, 1fr);
+}
+
+.ph-grid[data-tab='accessory'] {
+  grid-template-columns: repeat(5, 1fr);
+}
+
+.ph-tile,
+.ph-swatch {
+  position: relative;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: transform var(--dur-fast) var(--ease-spring);
+}
+
+.ph-tile:active,
+.ph-swatch:active {
+  transform: scale(0.92);
+}
+
+.ph-tile {
+  aspect-ratio: 1;
+  max-height: 5.4rem;
+  width: 100%;
+  background: var(--surface-2);
+  border: var(--ow) solid var(--surface-edge);
+  border-radius: var(--r-m);
+}
+
+.ph-grid[data-tab='body'] .ph-tile {
+  aspect-ratio: 4 / 3;
+}
+
+.ph-tile .pp-avatar {
+  width: 86%;
+  height: 86%;
+}
+
+.ph-tile.is-on {
+  background: var(--player-light);
+  border-color: var(--player-dark);
+  box-shadow: 0 0 0 var(--ow) var(--player);
+}
+
+.ph-swatch {
+  aspect-ratio: 1;
+  width: 100%;
+  color: var(--sw-on);
+  background: var(--sw);
+  border: var(--ow) solid var(--sw-dark);
+  border-radius: 50%;
+  box-shadow: 0 calc(var(--lp) * 0.5) 0 var(--sw-dark);
+}
+
+.ph-swatch .pp-icon {
+  width: 60%;
+  height: 60%;
+}
+
+.ph-swatch.is-on {
+  box-shadow:
+    0 0 0 var(--ow) var(--surface),
+    0 0 0 calc(var(--ow) * 2.2) var(--outline);
+}
+
+.ph-swatch.is-claiming {
+  animation: ph-claim 700ms var(--ease-out) infinite;
+}
+
+@keyframes ph-claim {
+  50% {
+    transform: scale(0.86);
+  }
+}
+
+/* Taken: paler, with the owner looking out and a lock on the corner. */
+.ph-swatch.is-taken {
+  cursor: default;
+  background: color-mix(in srgb, var(--sw) 38%, var(--surface));
+  border-color: color-mix(in srgb, var(--sw-dark) 45%, var(--surface));
+  box-shadow: none;
+}
+
+.ph-swatch.is-taken .pp-avatar {
+  width: 104%;
+  height: 104%;
+}
+
+.ph-swatch__lock {
+  position: absolute;
+  right: -18%;
+  bottom: -14%;
+  display: grid;
+  place-items: center;
+  width: 52%;
+  height: 52%;
+  color: var(--ink);
+  background: var(--surface);
+  border: calc(var(--ow) * 0.66) solid var(--outline);
+  border-radius: 50%;
+}
+
+.ph-swatch__lock .pp-icon {
+  width: 72%;
+  height: 72%;
+}
+
+.ph-custom .ph-foot .pp-btn--icon {
+  flex: none;
+}
+
+/* ---- Countdown ---- */
+
+.ph-count {
+  position: absolute;
+  inset: 0;
+  z-index: 30;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+}
+
+.ph-count[hidden] {
+  display: none;
+}
+
+.ph-count__num {
+  font-size: min(46vw, 40vh);
+  line-height: 1;
+  color: var(--surface);
+  -webkit-text-stroke: calc(var(--ow) * 2.4) var(--outline);
+  paint-order: stroke fill;
+  text-shadow: 0 0.06em 0 var(--outline);
+}
+
+.ph-count__num.is-go {
+  font-size: min(34vw, 30vh);
+  color: var(--player);
+}
+
+.ph-count.is-sideways .ph-count__num {
+  rotate: 90deg;
+}
+
+.ph-count__num.is-popping {
+  animation: ph-count var(--dur-slow) var(--ease-spring) both;
+}
+
+@keyframes ph-count {
+  0% {
+    opacity: 0;
+    transform: scale(2.2, 1.7);
+  }
+  45% {
+    opacity: 1;
+    transform: scale(0.86, 1.12);
+  }
+  70% {
+    transform: scale(1.06, 0.94);
+  }
+}
+
+/* ---- Overlays ---- */
+
+.ph-overlay {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: var(--space-5);
+  background: var(--overlay);
+  pointer-events: auto;
+  animation: pp-fade var(--dur) var(--ease-out) both;
+}
+
+.ph-overlay__card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-4);
+  width: min(100%, 20rem);
+  padding: var(--space-5);
+  text-align: center;
+  animation: pp-rise var(--dur-slow) var(--ease-spring) both;
+}
+
+/* Over a controller drawn on its side, the card turns with it. */
+.ph-over.is-sideways .ph-overlay__card {
+  width: min(20rem, 80vh);
+  rotate: 90deg;
+}
+
+.ph-overlay__icon {
+  display: grid;
+  place-items: center;
+  width: 4.5rem;
+  height: 4.5rem;
+  color: var(--ink);
+  background: var(--surface-2);
+  border: var(--ow) solid var(--surface-edge);
+  border-radius: 50%;
+}
+
+.ph-overlay__icon .pp-icon {
+  width: 2.4rem;
+  height: 2.4rem;
+}
+
+.ph-overlay__card .ph-dots {
+  font-size: 1.25rem;
+  color: var(--ink-soft);
+}
+
+.ph-overlay__card .pp-btn {
+  margin-top: var(--space-2);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ph-room__face .pp-avatar,
+  .ph-dots > i,
+  .ph-swatch.is-claiming {
+    animation: none;
+  }
+}
+
+/* Short screens (small phones, or the keyboard open on Android). */
+@media (max-height: 560px) {
+  .ph-wordmark {
+    margin-top: 1vh;
+    font-size: 1.75em;
+  }
+
+  .ph-join__body {
+    margin-top: 3vh;
+  }
+
+  .ph-custom__preview .pp-avatar {
+    width: min(40vw, 22vh);
+    height: min(40vw, 22vh);
+  }
+}
