@@ -8,7 +8,7 @@ import type { SoundSet } from '../engine.ts';
 
 export const soft: SoundSet = {
   id: 'soft',
-  tone: { wave: 'sine', attack: 0.016, decay: 1.5, cutoff: 0, cutoffTrack: 0, gain: 0.85 },
+  tone: { wave: 'sine', attack: 0.016, decay: 1.5, cutoff: 0, cutoffTrack: 0, gain: 0.8 },
   pluck: { wave: 'sine', partial: { ratio: 2, gain: 0.06, decay: 0.35 }, attack: 0.02, decay: 1.8, cutoff: 0, cutoffTrack: 0, gain: 0.7 },
   // A faint octave so the bass still carries on small TV speakers.
   bass: { wave: 'sine', partial: { ratio: 2, gain: 0.16, decay: 0.5 }, attack: 0.02, decay: 1.2, cutoff: 0, cutoffTrack: 0, gain: 1 },
