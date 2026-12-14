@@ -89,6 +89,12 @@ export interface PartHandle<P extends ControllerPart = ControllerPart> {
   update(part: P): void;
   /** Let go of anything held: the page was hidden or the screen is going away. */
   release?(): void;
+  /**
+   * The same screen came again as a new revision: the host may have lost track
+   * of what is held in a drop. Say again what is still pressed, as
+   * `{ n: 'down', again: true }`, never as a new press.
+   */
+  resync?(): void;
   /** The stage changed size or orientation. */
   resize?(): void;
   /** The room changed (names, avatars, scores), for parts that show people. */
@@ -486,12 +492,14 @@ export function createControllerRuntime(options: ControllerRuntimeOptions): Cont
     // its screen): keep the parts, so a held stick or button is not dropped.
     const placed = slotsOf(screen);
     if (currentSignature !== '' && signature(screen, placed) === currentSignature) {
+      const again = nextRev !== rev;
       rev = nextRev;
       for (const [part] of placed) {
         const entry = mounted.get(part.id);
         if (!entry) continue;
         entry.part = part;
         entry.handle.update(part);
+        if (again) entry.handle.resync?.();
       }
       if (screen.template === 'form') renderPrompt(screen.prompt);
       screenStore.set(screen);

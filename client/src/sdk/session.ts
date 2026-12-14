@@ -581,6 +581,11 @@ export class GameSession<C = unknown> {
       if (!this.deck.accepts(from, rev)) return; // from a screen that has been replaced
       const event = cleanEvent(part, rawEvent);
       if (!event) return;
+      // A phone saying a press is still held: held again, but no new press for the game.
+      if (event.n === 'down' && event.again) {
+        this.input.hold(from, partId);
+        return;
+      }
       if (event.n === 'down') this.input.press(from, partId);
       else if (event.n === 'up') this.input.release(from, partId);
       if (!this.started) return; // practising before GO: the phone reacts, the game does not
