@@ -100,6 +100,10 @@ What it costs:
 
 **Deployment:** one Node process listening on a port, behind whatever provides HTTPS on your server (a reverse proxy such as Caddy or nginx). The proxy must pass WebSocket connections through. The site address is read from the browser, with an optional `PUBLIC_URL` setting to override it.
 
+**What kind of host:** anything that keeps one Node process running and allows WebSockets: a container platform (Fly.io, Railway, Render) or a small VPS. The subdomain points at it with one DNS record. Static-only hosting such as Cloudflare Pages cannot run it. Cloudflare Workers could, but only with the server rewritten around Durable Objects; since the server is thin and holds no game code, that swap stays possible later without touching the host, the phones or the games.
+
+**How a build gets there:** the repository is pushed to a git remote and the host deploys from it, so every merge to `main` goes live and a test build can be deployed from a branch.
+
 ### 2.3 Project layout
 
 ```
@@ -624,7 +628,7 @@ The coordinator builds any new kit parts **before** the wave that needs them. Ea
 ### 9.6 How you test
 
 - **On a computer:** the dev page shows the host view with a wall of simulated phones in one browser window, with bots to fill a room. Good for rules, flow and looks.
-- **On real phones:** needs an HTTPS address the phones can reach. Either a temporary tunnel (a throwaway link), or a test deployment on a subdomain. The test deployment is the better check because it is the real setup.
+- **On real phones:** a test deployment on a subdomain, set up once at the end of Phase 1. It is the real setup, with HTTPS, so tilt and wake-lock work.
 - **Checkpoints for you:** end of Phase 1 (join, customise, lock and refresh, kick), after each game in Phase 2, after each wave in Phase 3, then the full pass in Phase 4.
 
 ### 9.7 Git
