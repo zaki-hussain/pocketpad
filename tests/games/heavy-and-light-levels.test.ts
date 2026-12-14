@@ -1,0 +1,368 @@
+// Heavy & Light's rooms: every version (crews of 2, 3 and 4) is valid level
+// data, and can be solved, shown by a scripted run through the real rules.
+// Each crew member follows a short script (walk to a column, jump towards
+// one, wait for something to be pressed); the room must clear in time.
+
+import { describe, expect, it } from 'vitest';
+
+import { TILE, getBody, requestJump, validateLevel } from '../../client/src/games/_platform-kit/index.ts';
+import type { Body } from '../../client/src/games/_platform-kit/index.ts';
+import { HL_THING_TYPES, ROOMS, ROOM_COLS, ROOM_ROWS, levelFor } from '../../client/src/games/heavy-and-light/levels.ts';
+import { TILESET, buildRoom, stepRoom } from '../../client/src/games/heavy-and-light/room.ts';
+import type { CrewRoom, Member } from '../../client/src/games/heavy-and-light/room.ts';
+import { STEP_MS } from '../../client/src/sdk/helpers.ts';
+
+// ---------------------------------------------------------------------------
+// The script runner
+// ---------------------------------------------------------------------------
+
+type Check = (room: CrewRoom) => boolean;
+type Step =
+  /** Walk to the centre of a column (a number) or of the door. */
+  | { go: number | 'door' }
+  /** Jump, holding it, steering towards a column; done once landed and there. */
+  | { jump: number }
+  /** Stand still until something is true. */
+  | { until: Check }
+  /** Stand still this long. */
+  | { wait: number };
+
+const go = (col: number | 'door'): Step => ({ go: col });
+const jump = (col: number): Step => ({ jump: col });
+const until = (check: Check): Step => ({ until: check });
+const wait = (ms: number): Step => ({ wait: ms });
+const pressed = (...ids: string[]): Step => until((r) => ids.every((id) => r.pressed.has(id)));
+const open = (...ids: string[]): Step => until((r) => ids.every((id) => r.on.has(id)));
+const inDoor = (...ids: string[]): Step => until((r) => ids.every((id) => r.inside.has(id)));
+const door: Step = go('door');
+
+interface Runner {
+  steps: Step[];
+  at: number;
+  started: boolean;
+  left: number;
+  airborne: boolean;
+}
+
+const centre = (col: number): number => (col + 0.5) * TILE;
+
+/** Plays one step of a member's script. True when the step is done. */
+function drive(room: CrewRoom, body: Body, r: Runner, dtMs: number): boolean {
+  const step = r.steps[r.at];
+  body.move = 0;
+  body.jumpHeld = false;
+  if (!step) return false;
+  if ('wait' in step) {
+    if (!r.started) r.left = step.wait;
+    r.started = true;
+    r.left -= dtMs;
+    return r.left <= 0;
+  }
+  if ('until' in step) return step.until(room);
+  if ('go' in step) {
+    const x = step.go === 'door' ? room.door.x : centre(step.go);
+    const dx = x - body.x;
+    if (Math.abs(dx) < 6 && body.ground) return true;
+    body.move = Math.max(-1, Math.min(1, dx / 24));
+    return false;
+  }
+  // A jump: press once, hold, steer; done once it has been in the air, landed, and walked to the column.
+  const x = centre(step.jump);
+  const dx = x - body.x;
+  if (!r.started) {
+    r.started = true;
+    r.airborne = false;
+    requestJump(body);
+  }
+  body.jumpHeld = !r.airborne || !body.ground;
+  body.move = Math.abs(dx) < 6 ? 0 : Math.max(-1, Math.min(1, dx / 24));
+  if (!body.ground) r.airborne = true;
+  return r.airborne && body.ground && Math.abs(dx) < 6;
+}
+
+/**
+ * Runs the scripts (by member, in crew order) until the room clears or
+ * `limitMs` passes. Returns how long it took, or throws with where each
+ * member's script got stuck.
+ */
+function solve(room: CrewRoom, scripts: Step[][], limitMs = 90_000): number {
+  const runners: Runner[] = scripts.map((steps) => ({ steps, at: 0, started: false, left: 0, airborne: false }));
+  let t = 0;
+  while (t < limitMs) {
+    room.members.forEach((m, i) => {
+      const body = getBody(room.world, m.id);
+      const r = runners[i];
+      if (!body || !r) return;
+      if (!body.active) {
+        body.move = 0;
+        return;
+      }
+      if (drive(room, body, r, STEP_MS)) {
+        r.at += 1;
+        r.started = false;
+      }
+    });
+    stepRoom(room, STEP_MS, () => true);
+    t += STEP_MS;
+    if (room.cleared) return t;
+  }
+  const where = room.members
+    .map((m, i) => {
+      const b = getBody(room.world, m.id)!;
+      return `${m.id} at step ${runners[i]!.at} (${(b.x / TILE).toFixed(2)}, ${(b.y / TILE).toFixed(2)}) ground ${b.ground}`;
+    })
+    .join('; ');
+  throw new Error(`${room.name} (${room.members.length}) not cleared: ${where}; pressed ${[...room.pressed].join(',')}; on ${[...room.on].join(',')}`);
+}
+
+/** Members in crew order: H1, H2 for Heavies and L1, L2 for Lights, in the order given. */
+function crew(...roles: ('H' | 'L')[]): Member[] {
+  let h = 0;
+  let l = 0;
+  return roles.map((r) => (r === 'H' ? { id: `H${++h}`, role: 'heavy' } : { id: `L${++l}`, role: 'light' }));
+}
+
+// ---------------------------------------------------------------------------
+// The level data
+// ---------------------------------------------------------------------------
+
+describe('Heavy & Light rooms', () => {
+  it('has six rooms, each 20 by 10', () => {
+    expect(ROOMS).toHaveLength(6);
+    for (const room of ROOMS) {
+      expect(room.source.grid).toHaveLength(ROOM_ROWS);
+      for (const row of room.source.grid) expect(row).toHaveLength(ROOM_COLS);
+    }
+  });
+
+  for (const [i, room] of ROOMS.entries()) {
+    for (const size of [2, 3, 4]) {
+      it(`${i + 1}. ${room.name}, crew of ${size}: valid, with a door and four spawns`, () => {
+        const source = levelFor(room.source, size);
+        expect(validateLevel(source, { tiles: TILESET, spawns: 4, require: ['exit', 'plate', 'switch', 'lamp'], types: HL_THING_TYPES })).toEqual([]);
+      });
+    }
+  }
+
+  it('adds pieces for bigger crews, and drops their links for smaller ones', () => {
+    const two = levelFor(ROOMS[0]!.source, 2);
+    const four = levelFor(ROOMS[0]!.source, 4);
+    expect(two.grid.join('')).not.toContain('m');
+    expect(four.grid.join('')).toContain('m');
+    expect(two.links!.some(([from]) => from === 'b')).toBe(false);
+    expect(four.links!.some(([from]) => from === 'b')).toBe(true);
+    // The other characters stay put.
+    expect(two.grid[8]!.indexOf('a')).toBe(four.grid[8]!.indexOf('a'));
+  });
+
+  it('keeps plates at least two cells apart, so one Heavy never presses two', () => {
+    for (const room of ROOMS) {
+      const level = buildRoom(ROOMS.indexOf(room), crew('H', 'H', 'L', 'L'), 1).level;
+      const plates = level.things.filter((t) => t.type === 'plate');
+      for (const a of plates) for (const b of plates) if (a !== b && a.row === b.row) expect(Math.abs(a.col - b.col)).toBeGreaterThanOrEqual(2);
+    }
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Scripted runs, one per room and crew size
+// ---------------------------------------------------------------------------
+
+/** The kit pieces a room needs that are still to come: flip each when it lands. */
+const KIT = { movers: false, stand: false, push: false };
+
+const bodyOf = (r: CrewRoom, id: string): Body => getBody(r.world, id)!;
+/** The member stands near a column's centre. */
+const near = (id: string, col: number): Check => (r) => Math.abs(bodyOf(r, id).x - centre(col)) < 10 && bodyOf(r, id).ground;
+/** The member stands on a mover (a lift) or another body. */
+const riding = (id: string, on: string): Check => (r) => bodyOf(r, id).supportId === on;
+/** A lift is still at its stop (0: where it starts, 1: where power sends it). */
+const liftAt = (id: string, stop: 0 | 1): Check => (r) => {
+  const p = r.world.state.platforms.find((q) => q.id === id);
+  const at = p?.stops[stop];
+  return !!p && !!at && Math.abs(p.x - at.x) < 1 && Math.abs(p.y - at.y) < 1;
+};
+const lifted = (id: string): Check => liftAt(id, 1);
+
+interface Run {
+  room: number;
+  roles: ('H' | 'L')[];
+  scripts: Step[][];
+  needs?: keyof typeof KIT;
+}
+
+const RUNS: Run[] = [
+  // 1. Hold Open
+  {
+    room: 0,
+    roles: ['H', 'L'],
+    scripts: [
+      [go(5), pressed('k'), door],
+      [pressed('a'), go(10), jump(12), inDoor('H1'), door],
+    ],
+  },
+  {
+    room: 0,
+    roles: ['H', 'L', 'L'],
+    scripts: [
+      [go(5), pressed('k', 'n'), door],
+      [go(6), jump(3), pressed('n'), go(10), jump(12), inDoor('H1'), door],
+      [open('g1'), go(14), jump(16), inDoor('H1'), go(18), door],
+    ],
+  },
+  {
+    room: 0,
+    roles: ['H', 'H', 'L', 'L'],
+    scripts: [
+      [go(5), pressed('k', 'n'), go(13), inDoor('H2'), door],
+      [go(8), pressed('c'), door],
+      [go(6), jump(3), pressed('n'), go(10), jump(12), inDoor('H1', 'H2'), door],
+      [open('g1'), go(14), jump(16), inDoor('H1', 'H2'), go(18), door],
+    ],
+  },
+  // 2. Crack Down
+  {
+    room: 1,
+    roles: ['H', 'L'],
+    scripts: [
+      [pressed('k'), go(5.5), open('g1'), go(14), inDoor('L1'), door],
+      [go(13), pressed('a'), go(17), door],
+    ],
+  },
+  {
+    room: 1,
+    roles: ['H', 'L', 'L'],
+    scripts: [
+      [pressed('k', 'n'), go(5.5), open('g1'), go(14), inDoor('L1', 'L2'), door],
+      [go(13), pressed('a'), go(17), door],
+      [go(16), pressed('a'), wait(400), go(17), door],
+    ],
+  },
+  {
+    room: 1,
+    roles: ['H', 'H', 'L', 'L'],
+    scripts: [
+      [pressed('k', 'n'), go(5.5), open('g1'), go(14), inDoor('L1', 'L2'), door],
+      [pressed('k', 'n'), wait(1500), go(5.5), open('g1'), go(16), inDoor('L1', 'L2'), door],
+      [go(13), pressed('a', 'b'), go(17), door],
+      [go(16), pressed('a', 'b'), wait(400), go(17), door],
+    ],
+  },
+  // 3. Lift Off: the Lights get on the lift before a Heavy sends it up.
+  {
+    room: 2,
+    roles: ['H', 'L'],
+    needs: 'movers',
+    scripts: [
+      [until(riding('L1', 'lift')), go(5), pressed('k'), door],
+      [jump(7), until(lifted('lift')), go(9), inDoor('H1'), go(12), jump(17), door],
+    ],
+  },
+  {
+    room: 2,
+    roles: ['H', 'L', 'L'],
+    needs: 'movers',
+    scripts: [
+      [until((r) => riding('L1', 'lift')(r) && riding('L2', 'lift')(r)), go(5), pressed('k', 'n'), door],
+      [jump(7), until(lifted('lift')), go(9), inDoor('H1'), go(12), jump(17), door],
+      [jump(6), until(lifted('lift')), go(11), inDoor('H1'), wait(300), go(12), jump(17), door],
+    ],
+  },
+  {
+    room: 2,
+    roles: ['H', 'H', 'L', 'L'],
+    needs: 'movers',
+    scripts: [
+      [until((r) => riding('L1', 'lift')(r) && riding('L2', 'lift')(r)), go(5), pressed('k', 'n'), door],
+      [until((r) => riding('L1', 'lift')(r) && riding('L2', 'lift')(r)), go(8), pressed('k', 'n'), wait(800), door],
+      [jump(7), until(lifted('lift')), go(9), inDoor('H1', 'H2'), go(12), jump(17), door],
+      [jump(6), until(lifted('lift')), go(11), inDoor('H1', 'H2'), wait(300), go(12), jump(17), door],
+    ],
+  },
+  // 4. Vent Run
+  {
+    room: 3,
+    roles: ['H', 'L'],
+    scripts: [
+      [go(5), pressed('k'), go(11), inDoor('L1'), door],
+      [pressed('a'), go(5), jump(7), go(10), pressed('b'), go(15), door],
+    ],
+  },
+  {
+    room: 3,
+    roles: ['H', 'L', 'L'],
+    scripts: [
+      [go(5), pressed('k', 'n'), go(11), inDoor('L1', 'L2'), door],
+      [pressed('a'), go(5), jump(7), go(10), pressed('b'), go(15), door],
+      [pressed('a'), wait(300), go(5), jump(7), go(13), pressed('b'), wait(400), go(15), door],
+    ],
+  },
+  {
+    room: 3,
+    roles: ['H', 'H', 'L', 'L'],
+    scripts: [
+      [go(5), pressed('k', 'n'), go(11), inDoor('L1', 'L2'), door],
+      [go(7), pressed('k', 'n'), go(14), inDoor('L1', 'L2'), door],
+      [pressed('a', 'c'), go(5), jump(7), go(10), pressed('b', 'd'), go(15), door],
+      [pressed('a', 'c'), wait(300), go(5), jump(7), go(13), pressed('b', 'd'), wait(400), go(15), door],
+    ],
+  },
+  // 5. Piggyback: H stands by the ledge, each Light jumps on H's head and up; H pushes the crate onto the plate.
+  {
+    room: 4,
+    roles: ['H', 'L'],
+    needs: 'push',
+    scripts: [
+      [go(3), pressed('k'), go(6.81), pressed('p'), jump(9), door],
+      [until(near('H1', 3)), jump(3), jump(6), go(11), inDoor('H1'), go(15), door],
+    ],
+  },
+  {
+    room: 4,
+    roles: ['H', 'L', 'L'],
+    needs: 'push',
+    scripts: [
+      [go(3), pressed('k', 'n'), go(6.81), pressed('p'), jump(9), door],
+      [until(near('H1', 3)), jump(3), jump(6), go(11), inDoor('H1'), go(15), door],
+      [until((r) => near('H1', 3)(r) && bodyOf(r, 'L1').y < 5 * TILE), wait(300), jump(3), jump(6), go(14), inDoor('H1'), wait(500), go(15), door],
+    ],
+  },
+  {
+    room: 4,
+    roles: ['H', 'H', 'L', 'L'],
+    needs: 'push',
+    scripts: [
+      [go(3), pressed('k', 'n'), go(6.81), pressed('p'), jump(9), door],
+      [pressed('k', 'n'), go(14), inDoor('H1', 'L1', 'L2'), door],
+      [until(near('H1', 3)), jump(3), jump(6), go(11), inDoor('H1'), go(15), door],
+      [until((r) => near('H1', 3)(r) && bodyOf(r, 'L1').y < 5 * TILE), wait(300), jump(3), jump(6), go(14), inDoor('H1'), wait(500), go(15), door],
+    ],
+  },
+  // 6. Top Floor: the fan carries the Lights up; the lift carries the Heavies.
+  {
+    room: 5,
+    roles: ['H', 'L'],
+    needs: 'movers',
+    scripts: [
+      [go(7), until((r) => bodyOf(r, 'L1').y < 3 * TILE && bodyOf(r, 'L1').ground), until(lifted('lift')), go(10.5), until((r) => !r.on.has('lift')), until(liftAt('lift', 0)), go(15), door],
+      [pressed('a'), go(5.5), until((r) => bodyOf(r, 'L1').y < 2.5 * TILE), go(8), until((r) => riding('H1', 'lift')(r)), go(9), wait(2500), go(15), door],
+    ],
+  },
+];
+
+describe('Heavy & Light scripted runs', () => {
+  for (const [i, room] of ROOMS.entries()) {
+    for (const size of [2, 3, 4]) {
+      if (!RUNS.some((r) => r.room === i && r.roles.length === size)) it.todo(`${i + 1}. ${room.name}, crew of ${size}`);
+    }
+  }
+  for (const run of RUNS) {
+    const name = `${run.room + 1}. ${ROOMS[run.room]!.name}, crew of ${run.roles.length}`;
+    const pending = run.needs !== undefined && !KIT[run.needs];
+    it.skipIf(pending)(name, () => {
+      const room = buildRoom(run.room, crew(...run.roles), 1);
+      const ms = solve(room, run.scripts);
+      expect(ms).toBeLessThan(90_000);
+    });
+  }
+});

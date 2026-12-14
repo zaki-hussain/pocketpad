@@ -12,8 +12,8 @@
 import { colorIndex } from '../../../../shared/palette.ts';
 import type { PlayerId } from '../../../../shared/protocol.ts';
 import { defineGame } from '../../sdk/game.ts';
-import { STEP_MS, lerp, withCamera, worldToStage } from '../../sdk/helpers.ts';
-import { createCamera, drawBodies, drawNameTags, drawScene, formTeams, getBody, readPad, removeBody, shakeCamera, updateCamera, viewOf } from '../_platform-kit/index.ts';
+import { STEP_MS, lerp, worldToStage } from '../../sdk/helpers.ts';
+import { createCamera, drawScene, formTeams, getBody, readPad, removeBody, shakeCamera, updateCamera, viewOf } from '../_platform-kit/index.ts';
 import type { Body, CameraState, View } from '../_platform-kit/index.ts';
 import { drawBoard, drawCrewPanel, drawFurniture, drawPieceTile, drawRoleWord, drawRoomFrame, font } from './art.ts';
 import type { CrewCard } from './art.ts';
@@ -24,7 +24,7 @@ import { layoutFor } from './layout.ts';
 import type { Layout } from './layout.ts';
 import { ROOMS } from './levels.ts';
 import { manifest } from './manifest.ts';
-import { HEAVY_H, LIGHT_H, buildRoom, resetRoom, stepRoom } from './room.ts';
+import { buildRoom, resetRoom, stepRoom } from './room.ts';
 import type { CrewRoom, RoomEvent } from './room.ts';
 import { awardsFrom, emptyStats, placementsFor, pointsForClear } from './scoring.ts';
 import type { Stats } from './scoring.ts';
@@ -57,9 +57,8 @@ export const INTRO_MS = 2000;
 const BREAK_MS = 2600;
 /** Avatars are never drawn smaller than this on the TV, in stage pixels. */
 export const MIN_AVATAR_PX = 56;
-/** Avatar sizes as a multiple of their body's box. */
-export const HEAVY_SCALE = 1.15;
-export const LIGHT_SCALE = 1.3;
+/** Avatars are drawn this many times their body's box (its longer side). */
+export const AVATAR_SCALE = 1.1;
 /** Role badges on the TV, stage pixels across. */
 export const BADGE_PX = 34;
 
@@ -421,39 +420,38 @@ export default defineGame<Saved>({
       return crew?.room?.cleared ? 'happy' : undefined;
     };
 
-    const lightScale = (view: View): number => Math.max(LIGHT_SCALE, MIN_AVATAR_PX / (LIGHT_H * view.camera.zoom));
-    const heavyScale = (view: View): number => Math.max(HEAVY_SCALE, MIN_AVATAR_PX / (HEAVY_H * view.camera.zoom));
+    /** The avatar's size on screen, as the kit draws it: a multiple of the box, never under the floor. */
+    const avatarPx = (body: Body, view: View): number => Math.max(Math.max(body.w, body.h) * AVATAR_SCALE * view.camera.zoom, MIN_AVATAR_PX);
 
     const drawRoom = (g: CanvasRenderingContext2D, crew: Crew, alpha: number, now: number): void => {
       const room = crew.room!;
       const t = ctx.theme;
       const view = viewOf(crew.cam!, alpha);
       const colorOf = (id: string): string | undefined => ctx.player(id)?.color.base;
-      // Heavies (and crates) with the scene; Lights on their own pass, so they can be drawn bigger.
       drawScene(g, ctx, room.world, view, alpha, {
         backdrop: 'plain',
         drawTile: (gg, tile, col, row, r) => drawPieceTile(gg, t, room, tile, col, row, r),
         under: (gg) => drawFurniture(gg, t, room, colorOf, now),
-        bodies: { size: heavyScale(view), alpha: (b) => (b.tag === 'light' ? 0 : 1), expression },
-        tags: false,
+        bodies: { size: AVATAR_SCALE, minPx: MIN_AVATAR_PX, expression },
+        tags: { scale: 0.8 },
       });
-      withCamera(g, view.camera, view.viewport, () =>
-        drawBodies(g, ctx, room.world, view, alpha, { size: lightScale(view), alpha: (b) => (b.tag === 'light' ? 1 : 0), expression }),
-      );
-      drawNameTags(g, ctx, room.world, view, alpha, { scale: racing() ? 0.62 : 0.8 });
       // Role badges at each avatar's shoulder, and the role words for the first moments of a room.
       const intro = Math.max(0, Math.min(1, (introUntil - now) / 400));
+      g.save();
+      g.beginPath();
+      g.rect(view.viewport.x, view.viewport.y, view.viewport.w, view.viewport.h);
+      g.clip();
       for (const m of room.members) {
         const body = getBody(room.world, m.id);
         if (!body || !body.active) continue;
-        const scale = m.role === 'heavy' ? heavyScale(view) : lightScale(view);
-        const px = body.h * scale * view.camera.zoom;
+        const px = avatarPx(body, view);
         const x = lerp(body.px, body.x, alpha);
         const y = lerp(body.py, body.y, alpha);
         const feet = worldToStage(view.camera, view.viewport, { x, y: y + body.h / 2 });
-        drawBadge(g, t, m.role, feet.x - px * 0.42, feet.y - px * 0.92, BADGE_PX);
-        if (intro > 0) drawRoleWord(g, t, m.role, feet.x, feet.y + 30, racing() ? 24 : 30, intro);
+        drawBadge(g, t, m.role, feet.x - px * 0.42, feet.y - px * 0.9, BADGE_PX);
+        if (intro > 0) drawRoleWord(g, t, m.role, feet.x, feet.y + 28, racing() ? 24 : 30, intro);
       }
+      g.restore();
     };
 
     const cardOf = (crew: Crew, i: number): CrewCard => {
