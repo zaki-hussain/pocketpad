@@ -716,6 +716,12 @@
   animation: pp-fade var(--dur) var(--ease-out) both;
 }
 
+/* The same notice gaining a button: no second entrance. */
+.ph-overlay--swap,
+.ph-overlay--swap .ph-overlay__card {
+  animation: none;
+}
+
 .ph-overlay__card {
   display: flex;
   flex-direction: column;
@@ -780,5 +786,94 @@
   .ph-custom__preview .pp-avatar {
     width: min(40vw, 22vh);
     height: min(40vw, 22vh);
+  }
+}
+
+/* A phone held sideways on a waiting screen: the avatar goes beside the name, not above it. */
+@media (orientation: landscape) and (max-height: 520px) {
+  .ph-room__body {
+    display: grid;
+    grid-template-columns: auto auto;
+    grid-auto-rows: auto;
+    align-content: center;
+    justify-content: center;
+    justify-items: center;
+    align-items: center;
+    column-gap: var(--space-5, 1.5rem);
+    row-gap: var(--space-2);
+  }
+
+  .ph-room__face {
+    grid-column: 1;
+    grid-row: 1 / span 3;
+  }
+
+  .ph-room__face .pp-avatar {
+    width: min(30vw, 44vh);
+    height: min(30vw, 44vh);
+  }
+
+  .ph-room__body > :not(.ph-room__face) {
+    grid-column: 2;
+  }
+
+  .ph-room__title {
+    margin-top: 0;
+    font-size: 1.6em;
+  }
+
+  .ph-room--results .ph-room__title {
+    font-size: 2.4em;
+  }
+
+  /* The customiser, sideways: the avatar, name and Done on the left; the choices on the right. */
+  .ph-custom {
+    display: grid;
+    grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr);
+    grid-template-rows: auto minmax(0, 1fr) auto auto;
+    column-gap: var(--space-5);
+    row-gap: var(--space-2);
+    justify-items: center;
+    align-items: center;
+  }
+
+  .ph-custom__preview {
+    grid-column: 1;
+    grid-row: 1 / span 2;
+    min-height: 0;
+    height: 100%;
+  }
+
+  .ph-custom__preview .pp-avatar {
+    width: min(24vw, 38vh);
+    height: min(24vw, 38vh);
+  }
+
+  .ph-custom__name {
+    grid-column: 1;
+    grid-row: 3;
+  }
+
+  .ph-custom .ph-foot {
+    grid-column: 1;
+    grid-row: 4;
+  }
+
+  .ph-tabs {
+    grid-column: 2;
+    grid-row: 1;
+  }
+
+  .ph-grid {
+    grid-column: 2;
+    grid-row: 2 / span 3;
+  }
+
+  .ph-grid[data-tab='face'] {
+    grid-template-columns: repeat(4, 1fr);
+  }
+
+  .ph-tile {
+    max-height: 4.6rem;
   }
 }

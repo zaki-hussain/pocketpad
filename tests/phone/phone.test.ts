@@ -9,7 +9,7 @@ import type { ColorId } from '../../shared/palette.ts';
 import type { ErrorMessage, PlayerPublic, RoomSnapshot, SavedPlayerSession } from '../../shared/protocol.ts';
 import { Store } from '../../client/src/net/clients.ts';
 import type { ConnectionState, JoinResult } from '../../client/src/net/clients.ts';
-import { LEAVE_WAIT_MS, PhoneApp, RECONNECT_NOTICE_MS, roomKind } from '../../client/src/phone/app.ts';
+import { GIVE_UP_OFFER_MS, LEAVE_WAIT_MS, PhoneApp, RECONNECT_NOTICE_MS, roomKind } from '../../client/src/phone/app.ts';
 import type { ControllerRuntime, PhoneClientLike } from '../../client/src/phone/app.ts';
 import { browserDevice, isSideways } from '../../client/src/phone/device.ts';
 import type { Device } from '../../client/src/phone/device.ts';
@@ -696,6 +696,33 @@ describe('connection and room states', () => {
 
     rig.client.connection.set({ status: 'open' });
     expect(overlay(rig)).toBeNull();
+  });
+
+  it('offers Leave once the link has been down a long while, and a late reconnect still wins', async () => {
+    const rig = await inRoom();
+    rig.client.connection.set({ status: 'reconnecting', attempt: 0 });
+    await vi.advanceTimersByTimeAsync(GIVE_UP_OFFER_MS - 100);
+    // Retries along the way do not restart the wait.
+    rig.client.connection.set({ status: 'connecting' });
+    rig.client.connection.set({ status: 'reconnecting', attempt: 3 });
+    expect($(rig, '.ph-overlay .pp-btn')).toBeNull();
+    await vi.advanceTimersByTimeAsync(200);
+    expect(byText(rig, '.ph-overlay .pp-btn', 'Leave')).toBeTruthy();
+
+    // The server comes back before anyone presses it: straight back into the room.
+    rig.client.connection.set({ status: 'open' });
+    expect(overlay(rig)).toBeNull();
+    expect(rig.client.leave).not.toHaveBeenCalled();
+
+    // Down again for good: Leave stops the retries and returns to the join screen.
+    rig.client.connection.set({ status: 'reconnecting', attempt: 0 });
+    await vi.advanceTimersByTimeAsync(GIVE_UP_OFFER_MS + 50);
+    click(byText(rig, '.ph-overlay .pp-btn', 'Leave'));
+    expect(rig.client.leave).toHaveBeenCalledTimes(1);
+    expect(overlay(rig)).toBeNull();
+    // The join screen, with the room and the name already filled in.
+    expect($(rig, '.ph-code__input')).toBeNull();
+    expect($<HTMLInputElement>(rig, '.pp-field--big')?.value).toBe('Sam');
   });
 
   it('shows the big screen as reconnecting while the host is away and the phone is fine', async () => {

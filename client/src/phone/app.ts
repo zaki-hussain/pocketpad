@@ -67,6 +67,8 @@ export interface PhoneDeps {
 export const RECONNECT_NOTICE_MS = 500;
 /** How long a leave waits for a dropped link to come back, so the server hears it. */
 export const LEAVE_WAIT_MS = 4000;
+/** How long the phone waits on a link that is not coming back before it offers a way out. */
+export const GIVE_UP_OFFER_MS = 12_000;
 /** How long GO stays up. */
 const GO_MS = 900;
 /** A beat the phone reaches later than this (it joined or woke mid-count) is shown without its sound. */
@@ -134,6 +136,9 @@ export class PhoneApp {
   private overlay: View | null = null;
   private slowLink = false;
   private slowTimer: ReturnType<typeof setTimeout> | undefined;
+  /** The link has been down long enough to offer Leave beside the waiting dots. */
+  private stuck = false;
+  private stuckTimer: ReturnType<typeof setTimeout> | undefined;
   /** The player has pressed OK on "Removed" or "Room closed". */
   private acknowledged = false;
   private reusing = false;
@@ -175,6 +180,7 @@ export class PhoneApp {
     this.leaveRoom();
     this.dialog?.close();
     clearTimeout(this.slowTimer);
+    clearTimeout(this.stuckTimer);
     for (const cleanup of this.cleanups.splice(0)) cleanup();
     this.view?.dispose?.();
     this.main.remove();
@@ -615,6 +621,19 @@ export class PhoneApp {
     } else {
       this.slowLink = false;
     }
+    // One wait across every retry: a server that never answers must not hold the phone for ever.
+    const waiting = state.status === 'reconnecting' || (state.status === 'connecting' && (this.stage === 'room' || this.stage === 'boot'));
+    if (!waiting) {
+      clearTimeout(this.stuckTimer);
+      this.stuckTimer = undefined;
+      this.stuck = false;
+    } else if (this.stuckTimer === undefined && !this.stuck) {
+      this.stuckTimer = setTimeout(() => {
+        this.stuckTimer = undefined;
+        this.stuck = true;
+        this.renderOverlay();
+      }, GIVE_UP_OFFER_MS);
+    }
 
     if ((state.status === 'kicked' || state.status === 'closed') && this.stage !== 'over') {
       this.audio.sfx('leave');
@@ -635,6 +654,25 @@ export class PhoneApp {
     this.acknowledged = true;
     this.linkCode = null;
     this.showCode();
+  }
+
+  /**
+   * The way out of a link that is not coming back: stop trying and go to the
+   * join screen. The slot stays in the room, asleep, and can be taken back by
+   * joining again under the same name.
+   */
+  private giveUp(): void {
+    clearTimeout(this.stuckTimer);
+    this.stuckTimer = undefined;
+    this.stuck = false;
+    this.slowLink = false;
+    // Kept filled in, so getting back is one press once the room can be reached.
+    const code = this.client.room.get()?.code ?? this.client.savedSession()?.code ?? null;
+    const name = this.client.me()?.name ?? '';
+    this.client.leave();
+    this.leaveRoom();
+    if (code) this.showName(code, name);
+    else this.toJoin();
   }
 
   /** "Open elsewhere": take the slot back in this tab. */
@@ -676,8 +714,14 @@ export class PhoneApp {
       default:
         break;
     }
+    const leave = { label: 'Leave', onPress: () => this.giveUp() };
+    if (this.stage === 'boot' && this.stuck) return { key: 'link:stuck', icon: 'phone', title: 'Reconnecting', busy: true, action: leave };
     if (this.stage !== 'room') return null;
-    if (this.reusing || this.slowLink) return { key: 'link', icon: 'phone', title: 'Reconnecting', busy: true };
+    if (this.reusing || this.slowLink) {
+      return this.stuck
+        ? { key: 'link:stuck', icon: 'phone', title: 'Reconnecting', busy: true, action: leave }
+        : { key: 'link', icon: 'phone', title: 'Reconnecting', busy: true };
+    }
     const room = this.client.room.get();
     if (room && !room.hostConnected) return { key: 'host', icon: 'tv', title: 'Reconnecting', busy: true };
     if (room?.paused) return { key: 'paused', icon: 'clock', title: 'Paused' };
@@ -689,12 +733,14 @@ export class PhoneApp {
     const next = this.overlayFor();
     const key = next?.key ?? '';
     if (key === this.overlayKey) return;
+    const kindBefore = this.overlay?.el.dataset.kind;
     this.overlayKey = key;
     this.overlay?.el.remove();
     this.overlay = null;
     if (!next) return;
     this.overlay = overlayView(next);
     this.overlay.el.dataset.kind = next.key.split(':')[0]!;
+    if (this.overlay.el.dataset.kind === kindBefore) this.overlay.el.classList.add('ph-overlay--swap');
     this.over.append(this.overlay.el);
   }
 }
