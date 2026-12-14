@@ -265,6 +265,7 @@ export class World {
     soaker.held = true;
     soaker.burstUntil = now + MIN_BURST_MS;
     soaker.sputtered = false;
+    if (!soaker.squirting) soaker.nextDropAt = Math.max(soaker.nextDropAt, now);
   }
 
   /** Whether Squirt is held, read every step. */
@@ -311,6 +312,8 @@ export class World {
     }
     soaker.squirting = true;
     const before = pipsOf(soaker);
+    // Never a backlog of drops all at once, whatever the steps did meanwhile.
+    soaker.nextDropAt = Math.max(soaker.nextDropAt, now - 1000 / DROP_RATE);
     while (now >= soaker.nextDropAt && soaker.water >= 1) {
       const aim = this.aimOf(soaker) + this.random.float(-SPREAD, SPREAD);
       this.drops.push({
@@ -348,15 +351,19 @@ export class World {
   private wet(soaker: Soaker, amount: number, by: Soaker | null, now: number): void {
     if (soaker.out) return;
     soaker.soak = Math.min(SOAK_OUT, soaker.soak + amount);
-    if (by) {
-      soaker.lastHitAt = now;
-      this.events.hit(soaker, by);
-    }
-    if (soaker.soak >= SOAK_OUT - 1e-9) {
+    // Out before the hit is reported, so the last drop is counted but nothing more is shown for a dry player.
+    const through = soaker.soak >= SOAK_OUT - 1e-9;
+    if (through) {
       soaker.out = true;
       soaker.outAt = now;
       soaker.squirting = false;
       soaker.refilling = false;
+    }
+    if (by) {
+      soaker.lastHitAt = now;
+      this.events.hit(soaker, by);
+    }
+    if (through) {
       this.splashes.push({ kind: 'soaked', x: soaker.x, y: soaker.y, at: now });
       this.events.sound('eliminated', soaker);
       this.events.soaked(soaker, by, by ? 'drop' : 'rain');

@@ -17,6 +17,8 @@ export const TILE = 64;
 export const BASIN_R = 48;
 /** The wet paving round a basin, from its centre: stand on it to refill. */
 export const PAVING_R = 1.6 * TILE;
+/** Lawn kept clear round the paving, so players can walk all the way round. */
+export const WALK_ROOM = 56;
 
 export const OPEN = 0;
 export const HEDGE = 1;
@@ -198,12 +200,16 @@ export function makeGarden(random: Random, players: number): Garden {
     spawns: spawnSpots(size),
   };
 
-  // Lawn kept clear: round every fountain (the paving and a walk round it) and every start spot.
+  // Lawn kept clear: round every fountain (the paving, and room to walk round it) and every start spot.
   const keep = new Uint8Array(cols * rows);
   for (let r = 0; r < rows; r++) {
     for (let c = 0; c < cols; c++) {
       const p = centreOf(c, r);
-      const nearFountain = garden.fountains.some((f) => Math.hypot(f.x - p.x, f.y - p.y) < PAVING_R + TILE * 0.9);
+      const nearFountain = garden.fountains.some((f) => {
+        const nx = Math.max(c * TILE, Math.min(f.x, (c + 1) * TILE));
+        const ny = Math.max(r * TILE, Math.min(f.y, (r + 1) * TILE));
+        return Math.hypot(f.x - nx, f.y - ny) < PAVING_R + WALK_ROOM;
+      });
       const nearSpawn = garden.spawns.some((s) => Math.abs(s.x - p.x) < TILE * 1.2 && Math.abs(s.y - p.y) < TILE * 1.2);
       if (nearFountain || nearSpawn) keep[index(cols, c, r)] = 1;
     }
