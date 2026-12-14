@@ -232,7 +232,6 @@ export default defineGame<Saved>({
       rainSince = -1;
       stage = 'ready';
       for (const seat of seats.values()) ctx.controller.set(seat.player, playScreen(seat));
-      showScores();
     };
 
     const beginRound = (): void => {
