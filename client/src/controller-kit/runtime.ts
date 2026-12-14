@@ -58,8 +58,12 @@ export type PartSlot =
 /** Everything a part may use. It never touches the network or the page directly. */
 export interface PartContext {
   readonly slot: PartSlot;
-  /** Sends a discrete event from this part, tagged with the screen's revision. */
-  emit(event: PartEvent): void;
+  /**
+   * Sends a discrete event from this part, tagged with the screen's revision.
+   * False when it could not go out (the link is down; events are never queued),
+   * so a part need not show it as sent.
+   */
+  emit(event: PartEvent): boolean;
   /** Reports this part's stick value, each axis from -1 to 1. Rate limiting is handled for you. */
   axis(x: number, y: number): void;
   /** The thumb lifted: back to (0, 0). */
@@ -245,9 +249,7 @@ export function createControllerRuntime(options: ControllerRuntimeOptions): Cont
 
   const contextFor = (partId: PartId, slot: PartSlot): PartContext => ({
     slot,
-    emit: (event) => {
-      client.sendEvent(partId, event, rev);
-    },
+    emit: (event) => client.sendEvent(partId, event, rev),
     axis: (x, y) => client.inputs.set(partId, x, y),
     releaseAxis: () => client.inputs.release(partId),
     now: () => client.serverNow(),
