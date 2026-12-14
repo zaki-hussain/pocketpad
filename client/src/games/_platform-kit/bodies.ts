@@ -73,7 +73,7 @@ export type BodyKind = 'player' | 'box' | 'other';
  *   soft   overlap allowed, they drift apart sideways (the lobby bump)
  *   stand  soft from the side, but one can land on and ride the other
  *   solid  never overlap: block, carry, and push when pushable
- * A box always meets anything as `solid`.
+ * A box meets anything as `solid` unless the `contact` hook says otherwise.
  */
 export type ContactMode = 'none' | 'soft' | 'stand' | 'solid';
 
@@ -179,6 +179,11 @@ export interface Body {
   hazard: boolean;
   /** Wholly outside the level's grid. */
   outside: boolean;
+  /**
+   * A link holds it: a taut rope, a rod, a spring. In the air it then swings
+   * freely: plain gravity (no fallGravity) and no air braking.
+   */
+  tethered: boolean;
   /** Which way it last ran along the run axis, for drawing. */
   facing: 1 | -1;
 
@@ -243,6 +248,7 @@ export function addBody(world: World, def: BodyDef): Body {
     submerged: 0,
     hazard: false,
     outside: false,
+    tethered: false,
     facing: def.facing ?? 1,
     landedAt: -1e9,
     landSpeed: 0,
