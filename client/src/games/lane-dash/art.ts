@@ -109,6 +109,7 @@ export function drawTrack(g: G, t: ThemeTokens, track: Track, cam: number, width
   }
   for (const c of track.crates) {
     const x = c.x - cam;
+    if (c.broken) continue;
     if (x > width || x + CRATE_W < 0) continue;
     drawCrate(g, t, x, laneY(c.lane), c.w);
   }
@@ -438,19 +439,19 @@ export function drawBurst(g: G, t: ThemeTokens, kind: string, x: number, y: numb
     const s = age / 1000;
     g.save();
     g.globalAlpha = 1 - k * k;
-    for (let i = 0; i < 7; i++) {
-      const vx = (i - 3) * 90 + 40;
-      const vy = -320 - (i % 3) * 90;
+    for (let i = 0; i < 9; i++) {
+      const vx = (i - 4) * 80 + 60;
+      const vy = -360 - (i % 3) * 110;
       const px = x + vx * s;
       const py = y - 20 + vy * s + 900 * s * s;
       g.save();
       g.translate(px, py);
       g.rotate(s * (i % 2 === 0 ? 9 : -7));
       g.fillStyle = t['world-wall'];
-      g.fillRect(-12, -5, 24, 10);
+      g.fillRect(-20, -7, 40, 14);
       g.lineWidth = line;
       g.strokeStyle = t['world-wall-edge'];
-      g.strokeRect(-12, -5, 24, 10);
+      g.strokeRect(-20, -7, 40, 14);
       g.restore();
     }
     g.restore();
@@ -547,8 +548,8 @@ export function drawCard(g: G, width: number, height: number, t: ThemeTokens): v
   const track: Track = {
     finishX: 1e9,
     crates: [
-      { lane: 1, x: cam + W * 0.66, w: CRATE_W },
-      { lane: 2, x: cam + W * 0.92, w: CRATE_W },
+      { lane: 1, x: cam + W * 0.66, w: CRATE_W, broken: false },
+      { lane: 2, x: cam + W * 0.92, w: CRATE_W, broken: false },
     ],
     mud: [],
     boosts: [{ lane: 0, x: cam + W * 0.8, taken: false }],

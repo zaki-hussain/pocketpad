@@ -286,7 +286,7 @@ describe('Lane Dash: barging', () => {
 
   it('credits a knock-in when a barged runner hits a crate', () => {
     const track = emptyTrack();
-    track.crates.push({ lane: 2, x: 1100, w: CRATE_W });
+    track.crates.push({ lane: 2, x: 1100, w: CRATE_W, broken: false });
     const t = setUp(['a', 'b'], track);
     t.put('a', 0, 1000);
     t.put('b', 1, 1000);
@@ -300,7 +300,7 @@ describe('Lane Dash: barging', () => {
 describe('Lane Dash: crates, mud and boosts', () => {
   it('tumbles a runner who hits a crate, then lets them run on', () => {
     const track = emptyTrack();
-    track.crates.push({ lane: 1, x: 1200, w: CRATE_W });
+    track.crates.push({ lane: 1, x: 1200, w: CRATE_W, broken: false });
     const t = setUp(['a', 'b'], track);
     t.put('a', 1, 1000);
     t.put('b', 0, 1000);
@@ -313,9 +313,33 @@ describe('Lane Dash: crates, mud and boosts', () => {
     expect(t.r('b').x - t.r('a').x).toBeGreaterThan(RUN_SPEED * (TUMBLE_MS / 1000) * (1 - TUMBLE) * 0.8);
   });
 
+  it('smashes the crate, so the runner behind has a clear lane', () => {
+    const track = emptyTrack();
+    track.crates.push({ lane: 1, x: 1200, w: CRATE_W, broken: false });
+    const t = setUp(['a', 'b'], track);
+    t.put('a', 1, 1000);
+    t.put('b', 1, 1000 - BODY - 40);
+    t.run(2000);
+    expect(t.log.filter((l) => l.startsWith('crash'))).toEqual(['crash a']);
+    expect(track.crates[0]!.broken).toBe(true);
+  });
+
+  it('never puts two runners on top of each other, even when one goes down in front of the other', () => {
+    const track = emptyTrack();
+    track.crates.push({ lane: 1, x: 1200, w: CRATE_W, broken: false });
+    const t = setUp(['a', 'b'], track);
+    t.put('a', 1, 1000);
+    t.put('b', 1, 1000 - BODY);
+    for (let i = 0; i < 60 * 4; i++) {
+      t.step();
+      expect(Math.abs(t.r('a').x - t.r('b').x)).toBeGreaterThanOrEqual(BODY - 1e-6);
+    }
+    expect(Math.abs(t.r('a').x - t.r('b').x)).toBeGreaterThanOrEqual(BODY - 1e-6);
+  });
+
   it('dodges a crate with a hop in time', () => {
     const track = emptyTrack();
-    track.crates.push({ lane: 1, x: 1200, w: CRATE_W });
+    track.crates.push({ lane: 1, x: 1200, w: CRATE_W, broken: false });
     const t = setUp(['a'], track);
     t.put('a', 1, 1000);
     t.run(200);
@@ -360,7 +384,7 @@ describe('Lane Dash: crates, mud and boosts', () => {
 
   it('knocks a runner aside when boosting into their back, to the side with more clear track', () => {
     const track = emptyTrack();
-    track.crates.push({ lane: 0, x: 1500, w: CRATE_W });
+    track.crates.push({ lane: 0, x: 1500, w: CRATE_W, broken: false });
     const t = setUp(['a', 'b'], track);
     t.put('a', 1, 1000);
     t.put('b', 1, 1000 + BODY + 20);

@@ -105,8 +105,6 @@ export interface Runner {
   bargedAt: number;
   /** Passing straight through this runner after a boost knock that had nowhere to send them. */
   passing: string | null;
-  /** Back up from a tumble on top of someone: not solid until clear of them. */
-  ghost: boolean;
   drafting: boolean;
   inMud: boolean;
   // This heat's numbers
@@ -188,7 +186,6 @@ function newRunner(id: string, lane: number, x: number): Runner {
     bargedBy: null,
     bargedAt: 0,
     passing: null,
-    ghost: false,
     drafting: false,
     inMud: false,
     barges: 0,
@@ -259,11 +256,6 @@ export class Race {
 
   tumbling(r: Runner, now: number): boolean {
     return now < r.tumbleUntil;
-  }
-
-  /** Blocks and can be barged: racing, on its feet, and not passing through someone. */
-  solid(r: Runner, now: number): boolean {
-    return r.state === 'running' && now >= r.tumbleUntil && !r.ghost;
   }
 
   // --- Input ---------------------------------------------------------------
@@ -374,25 +366,19 @@ export class Race {
     const rest = movers.filter((m) => !clashed.has(m.r)).sort((a, b) => b.r.x - a.r.x);
     for (const m of rest) {
       const r = m.r;
-      const blockers = this.alongside(m.to, r.x, r, now);
+      const blockers = this.alongside(m.to, r.x, r);
       if (blockers.length === 0) {
         this.hop(r, m.to, now, false);
         continue;
       }
-      if (!this.solid(r, now)) {
-        // Passing through after a tumble: slip in and stay see-through until clear.
-        this.hop(r, m.to, now, false);
-        r.ghost = true;
-        continue;
-      }
       const victim = blockers[0]!;
-      if (blockers.length > 1 || now < victim.immuneUntil) {
-        // A wall of runners, or someone just knocked: no way in.
+      if (blockers.length > 1 || now < victim.immuneUntil || this.tumbling(victim, now)) {
+        // A wall of runners, someone just knocked, or someone down: no way in.
         this.bounce(r, m.dir, now);
         continue;
       }
       const further = m.to + m.dir;
-      const room = further >= 0 && further < LANES && this.alongside(further, victim.x, victim, now).length === 0;
+      const room = further >= 0 && further < LANES && this.alongside(further, victim.x, victim).length === 0;
       r.barges += 1;
       this.knocked(victim, r, now);
       if (room) {
@@ -411,21 +397,21 @@ export class Race {
     }
   }
 
-  /** Solid runners in a lane within a body length of `x`, nearest first. */
-  private alongside(lane: number, x: number, except: Runner, now: number): Runner[] {
+  /** Runners still racing in a lane within a body length of `x`, nearest first. */
+  private alongside(lane: number, x: number, except: Runner): Runner[] {
     const list: Runner[] = [];
     for (const o of this.runners.values()) {
-      if (o === except || o.lane !== lane || !this.solid(o, now)) continue;
+      if (o === except || o.lane !== lane || o.state !== 'running') continue;
       if (Math.abs(o.x - x) < BODY) list.push(o);
     }
     return list.sort((a, b) => Math.abs(a.x - x) - Math.abs(b.x - x));
   }
 
-  /** The nearest solid runner ahead in the same lane, leaving out the one being passed. */
-  private ahead(r: Runner, now: number): Runner | null {
+  /** The nearest runner ahead in the same lane, leaving out the one being passed. */
+  private ahead(r: Runner): Runner | null {
     let best: Runner | null = null;
     for (const o of this.runners.values()) {
-      if (o === r || o.lane !== r.lane || o.id === r.passing || !this.solid(o, now)) continue;
+      if (o === r || o.lane !== r.lane || o.id === r.passing || o.state !== 'running') continue;
       if (o.x > r.x && (!best || o.x < best.x)) best = o;
     }
     return best;
@@ -459,11 +445,12 @@ export class Race {
     r.drafting = false;
     if (this.tumbling(r, now)) return RUN_SPEED * TUMBLE;
     let k = 1;
-    if (this.boosting(r, now)) {
+    // Boosting, or carried on through someone after a boost: either way at boost speed.
+    if (this.boosting(r, now) || r.passing) {
       k *= BOOST;
     } else {
       if (r.easing) k *= EASE;
-      const ahead = this.ahead(r, now);
+      const ahead = this.ahead(r);
       r.drafting = !r.easing && !!ahead && ahead.x - r.x < DRAFT_RANGE;
       if (r.drafting) k *= DRAFT;
     }
@@ -477,13 +464,13 @@ export class Race {
   /** How much clear track a lane has ahead of `x` before its next crate. */
   private clearAhead(lane: number, x: number): number {
     let best = Infinity;
-    for (const c of this.track.crates) if (c.lane === lane && c.x + c.w > x) best = Math.min(best, c.x - x);
+    for (const c of this.track.crates) if (!c.broken && c.lane === lane && c.x + c.w > x) best = Math.min(best, c.x - x);
     return best;
   }
 
   /** A boosting runner reaching someone's back knocks them aside, to the side with more clear track. */
   private ram(r: Runner, victim: Runner, now: number): void {
-    const sides = [victim.lane - 1, victim.lane + 1].filter((l) => l >= 0 && l < LANES && this.alongside(l, victim.x, victim, now).length === 0);
+    const sides = [victim.lane - 1, victim.lane + 1].filter((l) => l >= 0 && l < LANES && this.alongside(l, victim.x, victim).length === 0);
     r.barges += 1;
     this.knocked(victim, r, now);
     if (sides.length > 0) {
@@ -516,11 +503,11 @@ export class Race {
 
     // Boosts that reach someone's back knock them aside.
     const boosters = this.running()
-      .filter((r) => this.boosting(r, now) && this.solid(r, now))
+      .filter((r) => this.boosting(r, now))
       .sort((a, b) => b.x - a.x);
     for (const r of boosters) {
-      const victim = this.ahead(r, now);
-      if (!victim || now < victim.immuneUntil) continue;
+      const victim = this.ahead(r);
+      if (!victim || now < victim.immuneUntil || this.tumbling(victim, now)) continue;
       if (victim.x - r.x > BODY + Math.max(0, r.speed - victim.speed) * dt + 1) continue;
       this.ram(r, victim, now);
     }
@@ -533,15 +520,11 @@ export class Race {
       let frontFrom = 0;
       for (const r of list) {
         let nx = r.x + r.speed * dt;
-        if (!this.solid(r, now)) {
-          r.x = nx;
-          continue;
-        }
         if (front && front.id !== r.passing) {
           const limit = front.x - BODY;
           if (nx > limit) {
-            // Close behind: keep pace. Too close (someone landed here): drop back gently.
-            nx = r.x <= limit ? limit : Math.min(nx, r.x + (front.x - frontFrom) * 0.9);
+            // Close behind: keep pace. Too close (two landed in one spot): drop back until clear.
+            nx = r.x <= limit ? limit : Math.min(nx, r.x + (front.x - frontFrom) * 0.6);
           }
         }
         frontFrom = r.x;
@@ -555,7 +538,6 @@ export class Race {
         const p = this.runners.get(r.passing);
         if (!p || p.lane !== r.lane || r.x - p.x >= BODY) r.passing = null;
       }
-      if (r.ghost && this.alongside(r.lane, r.x, r, now).length === 0) r.ghost = false;
     }
   }
 
@@ -565,8 +547,9 @@ export class Race {
     for (const r of list) {
       if (this.tumbling(r, now)) continue;
       if (now >= r.crateSafeUntil) {
-        const crate = this.track.crates.find((c) => c.lane === r.lane && r.x + HALF > c.x && r.x - HALF < c.x + c.w);
+        const crate = this.track.crates.find((c) => !c.broken && c.lane === r.lane && r.x + HALF > c.x && r.x - HALF < c.x + c.w);
         if (crate) {
+          crate.broken = true;
           this.crash(r, now);
           continue;
         }
@@ -594,7 +577,7 @@ export class Race {
     const by = r.bargedBy !== null && now - r.bargedAt <= KNOCK_IN_MS ? (this.runners.get(r.bargedBy) ?? null) : null;
     if (by) by.knockIns += 1;
     r.bargedBy = null;
-    this.burst('crash', r.x + HALF, r.lane, now);
+    this.burst('crash', r.x + HALF + 20, r.lane, now);
     this.events.crash?.(r, by);
   }
 
@@ -606,7 +589,6 @@ export class Race {
       r.state = 'finished';
       r.place = place;
       r.doneAt = now;
-      r.ghost = false;
     }
     this.finishedCount += crossed.length;
     this.events.finish?.(crossed);

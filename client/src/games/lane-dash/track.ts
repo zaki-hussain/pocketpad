@@ -25,6 +25,8 @@ export interface Crate {
   /** Front edge, the one runners reach first. */
   x: number;
   w: number;
+  /** Smashed by the first runner into it: the lane is open for the rest. */
+  broken: boolean;
 }
 
 export interface Mud {
@@ -73,7 +75,7 @@ export function makeTrack(random: Random, runners: number): Track {
     const lanes = random.shuffle([0, 1, 2]);
     const blocked = lanes.slice(0, double ? 2 : 1);
     const open = lanes.slice(double ? 2 : 1);
-    for (const lane of blocked) crates.push({ lane, x, w: CRATE_W });
+    for (const lane of blocked) crates.push({ lane, x, w: CRATE_W, broken: false });
     // Mud only where there is another open lane to choose, so it is a choice, not a toll.
     if (open.length === 2 && random.chance(0.3)) mud.push({ lane: random.pick(open), x: x - 140, w: MUD_W });
     rows.push({ x, open });

@@ -35,7 +35,7 @@ import {
   progressX,
 } from './art.ts';
 import { manifest } from './manifest.ts';
-import { FINISH_SCREEN_X, HOP_MS, MAX_BOOSTS, Race, TUMBLE_MS } from './race.ts';
+import { BODY, FINISH_SCREEN_X, HOP_MS, MAX_BOOSTS, Race, TUMBLE_MS } from './race.ts';
 import type { RaceEvents, Runner } from './race.ts';
 import { makeTrack } from './track.ts';
 import type { Track } from './track.ts';
@@ -381,7 +381,10 @@ export default defineGame<Saved>({
       const lift = h < 1 ? hopLift(h) : 0;
       const b = (now - r.bounceAt) / 220;
       if (b >= 0 && b < 1) lane += r.bounceDir * 0.16 * Math.sin(b * Math.PI);
-      return { x, lane, y: laneY(lane), lift };
+      // Boosting straight through someone: a leapfrog over their head.
+      const over = r.passing ? race?.runners.get(r.passing) : undefined;
+      const leap = over ? Math.max(0, Math.cos((Math.PI / 2) * Math.min(1, Math.abs(r.x - over.x) / BODY))) * 70 : 0;
+      return { x, lane, y: laneY(lane), lift: Math.max(lift, leap) };
     };
 
     const drawRunner = (g: CanvasRenderingContext2D, seat: Seat, r: Runner, x: number, y: number, lift: number, rollerAt: number, now: number): void => {
@@ -427,8 +430,7 @@ export default defineGame<Saved>({
             : boosting
               ? 'happy'
               : 'idle';
-      if (r.ghost) options.alpha = 0.55;
-      else if (!tumbling && now < r.crateSafeUntil && Math.floor(now / 90) % 2 === 0) options.alpha = 0.45;
+      if (!tumbling && now < r.crateSafeUntil && Math.floor(now / 90) % 2 === 0) options.alpha = 0.45;
       const hopUp = tumbling ? Math.sin((1 - (r.tumbleUntil - now) / TUMBLE_MS) * Math.PI) * 50 : 0;
       ctx.drawAvatar(g, seat.player, x, y - 6 - lift - stride * 7 - hopUp, RUNNER_SIZE, options);
     };
@@ -455,7 +457,7 @@ export default defineGame<Saved>({
       g.restore();
       for (const e of list) {
         const y = e.y + (e.row === 0 ? TAG_BELOW : TAG_ABOVE - e.lift);
-        ctx.hud.nameTag(g, e.seat.player, e.x, y, { scale: TAG_SCALE, alpha: e.r.ghost ? 0.6 : 1 });
+        ctx.hud.nameTag(g, e.seat.player, e.x, y, { scale: TAG_SCALE });
       }
     };
 
