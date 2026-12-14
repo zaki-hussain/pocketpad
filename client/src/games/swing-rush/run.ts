@@ -17,6 +17,7 @@ import {
   createCamera,
   createWorld,
   getBody,
+  getLink,
   getPlatform,
   holdInView,
   makeTileset,
@@ -37,6 +38,8 @@ import {
   CAMERA_MAX,
   CAMERA_START,
   CAMERA_WAIT_MS,
+  CLIMB_SPEED,
+  CURTAIN_DOWN_ABOVE,
   CURTAIN_FLICK,
   CURTAIN_LIFT,
   CURTAIN_WIDTH,
@@ -59,6 +62,7 @@ import {
   kickOff,
   isGreatRelease,
   speedUp,
+  swingFrom,
 } from './rules.ts';
 
 /** Players line up this far apart on the start line, or closer to fit. */
@@ -260,6 +264,8 @@ export function stepRun(run: Run, holding: (id: PlayerId) => boolean, dtMs = STE
     if (hold) a.started = true;
     if (a.ring && !hold) letGo(run, a, body, events);
     else if (!a.ring && hold) grab(run, a, body, events);
+    else if (a.ring && body.ground) kick(run, a, body);
+    else if (a.ring && body.wall !== 0) climb(run, a, dt);
     if (!a.ring && body.ground) {
       a.letGo = null;
       body.vx = a.started || run.cameraGoing ? approach(body.vx, RUN_SPEED, RUN_EASE * dt) : 0;
@@ -280,7 +286,8 @@ export function stepRun(run: Run, holding: (id: PlayerId) => boolean, dtMs = STE
     if (body.x - body.w / 2 < left) {
       dropRope(run, a);
       body.vx = Math.max(body.vx, camera.speed + CURTAIN_FLICK);
-      body.vy = -CURTAIN_LIFT;
+      // Up and over what blocks you, or under it if it hangs from the roof.
+      body.vy = body.wall === 1 && body.y < CURTAIN_DOWN_ABOVE ? CURTAIN_LIFT : -CURTAIN_LIFT;
       hurt(run, a, body, 'curtain', events, goingOut);
     } else if (body.y > NET_Y && body.vy > 0) {
       dropRope(run, a);
@@ -324,7 +331,7 @@ function grab(run: Run, a: Acrobat, body: Body, events: RunEvent[]): void {
   const skip = a.letGo && run.time - a.letGo.at < REGRAB_MS ? a.letGo.ring : null;
   const ring = chooseRing(body, run.rings, skip);
   if (!ring) return;
-  // From a pedestal you kick off along the swing; in the air you keep your speed.
+  // From a pedestal you kick off along the swing; in the air your speed turns along it.
   const kick = body.ground ? kickOff(body, ring) : null;
   const length = kick ? kick.length : Math.max(ROPE_MIN, Math.hypot(ring.x - body.x, ring.y - body.y));
   if (ring.mover) {
@@ -333,20 +340,32 @@ function grab(run: Run, a: Acrobat, body: Body, events: RunEvent[]): void {
   } else {
     addLink(run.world, { id: ropeId(a.id), a: a.id, x: ring.x, y: ring.y, length });
   }
-  if (kick) {
-    body.vx = kick.vx;
-    body.vy = kick.vy;
-  } else if (ring.id !== a.lastRing) {
-    const v = speedUp(body.vx, body.vy, GRAB_KICK);
-    body.vx = v.vx;
-    body.vy = v.vy;
-  }
+  const v = kick ?? swingFrom(body, ring, body.vx, body.vy, ring.id !== a.lastRing ? GRAB_KICK : 1);
+  body.vx = v.vx;
+  body.vy = v.vy;
   if (a.letGo) a.longest = Math.max(a.longest, body.x - a.letGo.x);
   a.letGo = null;
   a.ring = ring.id;
   a.lastRing = ring.id;
   a.heldSince = run.time;
   events.push({ type: 'grab', id: a.id, ring: ring.id });
+}
+
+/** Feet on a pedestal while holding on: kick off again, along the swing. */
+function kick(run: Run, a: Acrobat, body: Body): void {
+  const ring = ringById(run, a.ring!);
+  const rope = getLink(run.world, ropeId(a.id));
+  if (!ring || !rope) return;
+  const k = kickOff(body, ring);
+  rope.length = k.length;
+  body.vx = k.vx;
+  body.vy = k.vy;
+}
+
+/** Pressed against a wall on the rope: climb it, so the swing comes up over the edge. */
+function climb(run: Run, a: Acrobat, dt: number): void {
+  const rope = getLink(run.world, ropeId(a.id));
+  if (rope) rope.length = Math.max(ROPE_MIN, rope.length - CLIMB_SPEED * dt);
 }
 
 function letGo(run: Run, a: Acrobat, body: Body, events: RunEvent[]): void {

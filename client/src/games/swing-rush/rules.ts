@@ -45,6 +45,8 @@ export const ABOVE_MIN = 20;
 export const AHEAD_SLACK = 30;
 /** Shortest rope; grabbing a ring closer than this leaves the rope slack until it is taut. */
 export const ROPE_MIN = 110;
+/** Pressed against a wall on the rope, you climb it this fast, up and over. */
+export const CLIMB_SPEED = 360;
 /**
  * Grabbing from a pedestal you kick off: the rope is shortened so its arc
  * clears the pedestal by this much, and you set off along the swing at this speed.
@@ -52,6 +54,8 @@ export const ROPE_MIN = 110;
 export const PEDESTAL_CLEAR = 30;
 export const KICK_OFF_SPEED = 850;
 /** Each grab of a new ring adds this share of speed. */
+/** A grab swings you back only when this much of your speed (0..1) already went back along the swing. */
+export const BACK_SWING = 0.3;
 export const GRAB_KICK = 1.06;
 /** A great release adds this share. */
 export const GREAT_BOOST = 1.1;
@@ -76,6 +80,8 @@ export const CAMERA_LEAD = 0.7;
 export const CURTAIN_WIDTH = 70;
 export const CURTAIN_FLICK = 500;
 export const CURTAIN_LIFT = 700;
+/** Stuck against something above this height, the curtain pushes you down past it instead of up. */
+export const CURTAIN_DOWN_ABOVE = (ROOF_BOTTOM + NET_Y) / 2;
 /** The net bounces you up at this speed, and at least this much faster than the camera. */
 export const NET_BOUNCE = 1350;
 export const NET_PUSH = 150;
@@ -147,15 +153,11 @@ export function isGreatRelease(vx: number, vy: number, heldMs: number): boolean 
   return angle >= GREAT_MIN_DEG && angle <= GREAT_MAX_DEG;
 }
 
-/**
- * A grab from a pedestal: the rope's length, short enough that its arc clears
- * the feet, and the velocity of the kick-off, forward along the swing.
- */
-export function kickOff(body: Point, ring: Point): { length: number; vx: number; vy: number } {
+/** The way along a rope from `ring` to `body` that goes forward: a unit vector, square to the rope. */
+export function forwardAlong(body: Point, ring: Point): { tx: number; ty: number } {
   const dx = body.x - ring.x;
   const dy = body.y - ring.y;
   const d = Math.hypot(dx, dy) || 1;
-  const length = Math.max(ROPE_MIN, Math.min(d, dy - PEDESTAL_CLEAR));
   // The two ways along the swing are (-dy, dx) and (dy, -dx): take the one that goes forward.
   let tx = -dy / d;
   let ty = dx / d;
@@ -163,7 +165,32 @@ export function kickOff(body: Point, ring: Point): { length: number; vx: number;
     tx = -tx;
     ty = -ty;
   }
+  return { tx, ty };
+}
+
+/**
+ * A grab from a pedestal: the rope's length, short enough that its arc clears
+ * the feet, and the velocity of the kick-off, forward along the swing.
+ */
+export function kickOff(body: Point, ring: Point): { length: number; vx: number; vy: number } {
+  const d = Math.hypot(body.x - ring.x, body.y - ring.y);
+  const length = Math.max(ROPE_MIN, Math.min(d, body.y - ring.y - PEDESTAL_CLEAR));
+  const { tx, ty } = forwardAlong(body, ring);
   return { length, vx: tx * KICK_OFF_SPEED, vy: ty * KICK_OFF_SPEED };
+}
+
+/**
+ * A grab in the air: all of your speed (times `k`, within TOP_SPEED) turned
+ * along the swing, so a grab never stalls you. It goes the way you were
+ * already going along the swing, or forward when that is unclear (a drop
+ * straight down onto the rope).
+ */
+export function swingFrom(body: Point, ring: Point, vx: number, vy: number, k: number): { vx: number; vy: number } {
+  const v = speedUp(vx, vy, k);
+  const speed = Math.hypot(v.vx, v.vy);
+  const { tx, ty } = forwardAlong(body, ring);
+  const way = v.vx * tx + v.vy * ty < -BACK_SWING * speed ? -1 : 1;
+  return { vx: way * tx * speed, vy: way * ty * speed };
 }
 
 /** A velocity scaled by `k`, never faster than TOP_SPEED (but never slowed by the cap either). */
