@@ -20,6 +20,7 @@ import {
   overlaps,
   parseLevel,
   removeBody,
+  saveWorld,
   stepWorld,
   thingsOf,
 } from '../_platform-kit/index.ts';
@@ -214,6 +215,14 @@ export function createClimb(source: LevelSource, seats: readonly Seat[], options
   const gems = thingsOf(level, 'gem').map((t) => ({ id: t.id, x: t.x, y: t.y, takenBy: null, takenAt: 0 }));
   addZone(world, { id: LAVA_ID, x: 0, y: floorTop + LAVA_BELOW, w: level.width, h: 6 * TILE_PX, rise: 0, look: 'none' });
   return { world, level, climbers, gems, floorTop, surging: false, lavaOn: options.lava ?? true };
+}
+
+/** An independent copy of a climb as it is now: the tests' search tries several futures from one moment. */
+export function cloneClimb(climb: Climb): Climb {
+  const world = createWorld(climb.level, { state: saveWorld(climb.world) });
+  const climbers = new Map<PlayerId, Climber>();
+  for (const [id, c] of climb.climbers) climbers.set(id, { ...c });
+  return { ...climb, world, climbers, gems: climb.gems.map((g) => ({ ...g })) };
 }
 
 export function bodyOf(climb: Climb, id: PlayerId): Body | undefined {
