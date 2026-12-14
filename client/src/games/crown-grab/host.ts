@@ -172,7 +172,6 @@ export default defineGame<Saved>({
         ctx.controller.set(seat.player, playScreen(seat));
         remember(seat);
       }
-      showScores();
     };
 
     const beginRound = (): void => {
