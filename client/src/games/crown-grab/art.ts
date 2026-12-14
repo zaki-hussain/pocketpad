@@ -109,38 +109,42 @@ function drawObstacle(g: G, t: ThemeTokens, o: Obstacle): void {
   g.fillStyle = t['world-shadow'];
   g.fill();
   if (o.look === 'hedge') {
-    // A row of round bushes: outlines first, then fills over them, so the edge is scalloped.
-    const r = Math.min(o.w, o.h) / 2 + 6;
-    const long = Math.max(o.w, o.h);
+    // A bushy row: overlapping round clumps, set a little off the middle in turn.
+    // Outlines first, then fills over them, so only the outer edge shows.
     const across = o.w >= o.h;
-    const count = Math.max(2, Math.round((long - r * 2) / (r * 1.1)) + 1);
-    const at = (i: number): [number, number] => {
-      const k = count === 1 ? 0.5 : i / (count - 1);
-      const along = r - 6 + k * (long - (r - 6) * 2);
-      return across ? [o.x + along, o.y + o.h / 2] : [o.x + o.w / 2, o.y + along];
-    };
+    const long = across ? o.w : o.h;
+    const short = across ? o.h : o.w;
+    const r = short / 2 + 8;
+    const count = Math.max(3, Math.round(long / (r * 0.95)));
+    const clumps: [number, number, number][] = [];
+    for (let i = 0; i < count; i++) {
+      const along = r * 0.8 + (i / (count - 1)) * (long - r * 1.6);
+      const off = (i % 2 === 0 ? -1 : 1) * r * 0.22;
+      const size = r * (i % 2 === 0 ? 1 : 0.9);
+      clumps.push(across ? [o.x + along, o.y + o.h / 2 + off, size] : [o.x + o.w / 2 + off, o.y + along, size]);
+    }
     g.strokeStyle = t['world-wall-edge'];
     g.lineWidth = line * 2;
-    for (let i = 0; i < count; i++) {
-      const [x, y] = at(i);
+    for (const [x, y, cr] of clumps) {
       g.beginPath();
-      g.arc(x, y, r, 0, TAU);
+      g.arc(x, y, cr, 0, TAU);
       g.stroke();
     }
     g.fillStyle = t['world-wall'];
-    for (let i = 0; i < count; i++) {
-      const [x, y] = at(i);
+    for (const [x, y, cr] of clumps) {
       g.beginPath();
-      g.arc(x, y, r, 0, TAU);
+      g.arc(x, y, cr, 0, TAU);
       g.fill();
     }
-    g.fillStyle = t['world-ground-2'];
-    g.globalAlpha = 0.3;
-    for (let i = 0; i < count; i++) {
-      const [x, y] = at(i);
+    // A light edge on each clump, like leaves catching the light.
+    g.strokeStyle = t['world-ground-2'];
+    g.lineWidth = line * 0.7;
+    g.lineCap = 'round';
+    g.globalAlpha = 0.35;
+    for (const [x, y, cr] of clumps) {
       g.beginPath();
-      g.arc(x - r * 0.3, y - r * 0.35, r * 0.25, 0, TAU);
-      g.fill();
+      g.arc(x, y, cr * 0.62, Math.PI * 1.05, Math.PI * 1.45);
+      g.stroke();
     }
     g.globalAlpha = 1;
     return;
@@ -229,8 +233,13 @@ export function drawCrown(g: G, t: ThemeTokens, x: number, y: number, size: numb
     const pulse = look.pulse ?? 0;
     const grow = 1 + pulse * (0.25 + 0.25 * Math.sin(now / 110));
     const spin = now / 1600;
+    // A soft glow, then the rays.
+    g.beginPath();
+    g.arc(0, 0, s * 0.75 * grow, 0, TAU);
     g.fillStyle = t.warn;
-    g.globalAlpha = (look.alpha ?? 1) * rays * (0.45 + pulse * 0.25);
+    g.globalAlpha = (look.alpha ?? 1) * rays * (0.22 + pulse * 0.12);
+    g.fill();
+    g.globalAlpha = (look.alpha ?? 1) * rays * (0.75 + pulse * 0.2);
     const count = 10;
     for (let i = 0; i < count; i++) {
       const a = spin + (i / count) * TAU;
