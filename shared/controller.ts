@@ -253,6 +253,16 @@ export interface TextInputPart {
  * Emits: `drawing` when done. When `live` is set it also streams
  * `stroke-start`, `stroke-add`, `stroke-end`, `undo` and `clear` as they happen.
  */
+/**
+ * The draw pad's defaults, used when a `DrawPadPart` leaves out `colors`, `sizes`
+ * or `bg`. Here, not in the kit, so host code knows a picture's paper and inks
+ * before it is finished (a drawing's colours are the player's art, not the
+ * theme's). Added after the freeze.
+ */
+export const DRAW_PAD_INKS: readonly string[] = ['#2b2140', '#f0353d', '#ff8510', '#ffcb3d', '#12a446', '#2456ec', '#8b3ddb', '#8a5522'];
+export const DRAW_PAD_SIZES: readonly number[] = [8, 18, 40];
+export const DRAW_PAD_PAPER = '#ffffff';
+
 export interface DrawPadPart {
   type: 'draw';
   id: PartId;
@@ -387,8 +397,20 @@ export type AxisPart = JoystickPart | TiltPart;
 /** A controller never has more action buttons than this (PLAN 1.2). */
 export const MAX_ACTION_BUTTONS = 3;
 
+/** What every screen may also say, whatever its template. */
+export interface ScreenOptions {
+  /**
+   * No sound and no vibration from this phone while the screen is up: not from
+   * taps, not from the kit's parts, not from `buzz`. For moments when a sound
+   * would give a secret away, such as Mafia's night, where neighbours must not
+   * hear who is choosing. Give every player the same, so silence says nothing.
+   * Added after the freeze.
+   */
+  quiet?: boolean;
+}
+
 /** Landscape: stick or tilt on the left, one to three buttons on the right. */
-export interface GamepadScreen {
+export interface GamepadScreen extends ScreenOptions {
   template: 'gamepad';
   left: AxisPart;
   /** 1 to MAX_ACTION_BUTTONS buttons, most important first. */
@@ -397,7 +419,7 @@ export interface GamepadScreen {
 }
 
 /** Either orientation: the whole screen is one tap zone. */
-export interface TapScreen {
+export interface TapScreen extends ScreenOptions {
   template: 'tap';
   zone: TapZonePart;
   status?: StatusPanelPart;
@@ -412,7 +434,7 @@ export interface FormPrompt {
 }
 
 /** Portrait: a prompt, one content part, and an optional action at the bottom. */
-export interface FormScreen {
+export interface FormScreen extends ScreenOptions {
   template: 'form';
   prompt?: FormPrompt;
   timer?: TimerBarPart;
@@ -422,7 +444,7 @@ export interface FormScreen {
 }
 
 /** Either orientation: nothing to do but read. */
-export interface MessageScreen {
+export interface MessageScreen extends ScreenOptions {
   template: 'message';
   status: StatusPanelPart;
   timer?: TimerBarPart;
