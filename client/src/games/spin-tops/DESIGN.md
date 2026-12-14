@@ -9,12 +9,12 @@ Not Bumper Boats: here the middle is the safe place. The bowl slopes gently down
 
 ### Rules
 - **Steer** pushes your top around. Tops drift like on ice; the slope pulls every top back toward the middle.
-- **Spin** runs from 100 to 0 and drains slowly all the time. A clash costs both tops spin: each loses 2 plus a share of how fast the other came at it, so the one who rams loses little and the one rammed loses a lot.
+- **Spin** runs from 100 to 0 and drains slowly all the time. A clash costs both tops spin: each loses 1 plus a share of how fast the other came at it, so the one who rams loses little and the one rammed loses a lot.
 - **Fuller spin is heavier:** you knock others further, get knocked less, and steer better. Under 30 your top wobbles and grips badly.
 - **Boost** (tap): +15 spin and a dash along the stick, on a cooldown. A dash hits hard. With the stick at rest it only spins you up.
 - **The rim** bounces back a top that meets it slowly (scraping off a little spin). Faster than steering alone can go, and you fly over. So only a hit, or your own dash aimed at the rim from close by, takes you out.
 - **Out:** spin reaches 0 ("Stopped"), or over the rim ("Fell out"). The last top to hit you in the 3 s before gets the knock-out ("by Sam").
-- **Wind down** at 60 s: drain jumps (1.5 → 7 a second), so spin runs out even with boosts. At 90 s the tops still going are placed by spin left, and the most spin takes the round (equal whole-number spin shares).
+- **Wind down** at 60 s: drain jumps (1.5 → 5 a second), so spin runs out unless you keep boosting. At 90 s the tops still going are placed by spin left, and the most spin takes the round (equal whole-number spin shares).
 - **Points** each round: 1 for every top you outlast, 2 more for the last one spinning. Tops out in the same step share the better place and the same points; the last two out together is a draw (no bonus).
 - Three rounds (host option **Rounds**, 1–5). Most points wins; ties go to more knock-outs, then share the place.
 
@@ -22,7 +22,7 @@ Not Bumper Boats: here the middle is the safe place. The bowl slopes gently down
 - Playing, `gamepad`: joystick `steer`; button **Boost** (`boost` icon, cooldown ring); status strip with the `rotate` icon and 5 pips for spin (one per 20), points as the score, tone `warn` under 30.
 - Out, `message`: **Out**, the round place, "Stopped" / "Fell out" / "by Sam", tone bad.
 - Round over, `message`: **Round win** with the crown (tone good), **Time up** with the place for the others still spinning at 90 s, or **Draw**.
-- Buzz: `hit` when a clash costs 10+ spin, `lose` when out, `win` for the round.
+- Buzz: `hit` when a clash costs 6+ spin, or for the knock-out, `lose` when out, `win` for the round.
 
 ### TV
 - One round bowl centred under the score strip: concentric bands of `world-ground` / `world-ground-2`, faint rings and radial ticks in `world-line` (no spiral, so it never reads as a whirlpool), a thick rim in `world-wall` / `world-wall-edge` that flashes `warn` where a top scrapes, `world-void` beyond.
@@ -41,13 +41,14 @@ Not Bumper Boats: here the middle is the safe place. The bowl slopes gently down
 - How-to: "Steer to ram", "Boost to spin up", "Last top spinning wins".
 
 ### Tuning (stage px and seconds; all to try on real phones)
-- Top radius 36, rider 46, spin ring at 50 px, 8 wide.
-- Steer accel 900 px/s² × grip (0.6 + 0.4 × spin/100); steering alone tops out at 420 px/s. Drag 1.2/s.
-- Slope pull 0 at the centre to 600 px/s² at the rim. Over the rim when moving out faster than 520 px/s; slower bounces back at 0.5 and costs 5 spin.
-- Clash restitution 0.9, plus a 120 px/s sideways spin-off kick. Mass 0.6 + 0.4 × spin/100, ×1.6 while dashing (0.3 s).
-- Clash cost: 2 + 0.025 × closing speed (a ram ≈ 12, a dash ≈ 25).
-- Boost +15 spin, dash 900 px/s, cooldown 4.5 s. Wobble under 30.
-- Drain 1.5/s; 7/s from 60 s; round ends at 90 s at the latest. Knock-out credit window 3 s.
+Set from simulated rounds (scripted bots), then by eye; numbers in `world.ts` and `host.ts`.
+- Top radius 46, rider 52, spin ring at 60 px, 10 wide, with a notch at 12 o'clock.
+- Steer accel 700 px/s² × grip (0.6 + 0.4 × spin/100); steering alone tops out at 420 px/s. Drag 1.2/s.
+- Slope pull grows with the square of the distance out, to 1300 px/s² at the rim: the middle is nearly flat, and steering outward stalls short of the rim. Over the rim when moving out faster than 650 px/s; slower bounces back at 0.5 and costs 5 spin.
+- Clash restitution 1.2 (0.3 for nudges under 80 px/s, which cost nothing), plus a 120 px/s sideways spin-off kick. Mass 0.5 + 0.5 × spin/100, ×2.2 while dashing (0.3 s).
+- Clash cost: 1 + 0.007 × how fast the other came at you (a ram ≈ 4, a dash ≈ 6).
+- Boost +15 spin, dash 750 px/s (replacing the speed along it), cooldown 4.5 s. Wobble under 30.
+- Drain 1.5/s; 5/s from 60 s; round ends at 90 s at the latest. Knock-out credit window 3 s.
 
 ### Joining
 - Late joiners watch and join the next game (the platform's rule).
