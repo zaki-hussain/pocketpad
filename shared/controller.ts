@@ -350,9 +350,14 @@ export const PART_TYPES = [
 /** The part interface for a given `type`. */
 export type PartOf<T extends PartType> = Extract<ControllerPart, { type: T }>;
 
-/** New values for some of a part's props. `type` and `id` cannot change. */
+/**
+ * New values for some of a part's props. `type` and `id` cannot change.
+ * A patch travels as JSON, where a missing key means "unchanged", so an
+ * optional prop is removed by sending `null` for it (for example
+ * `{ pausedLeftMs: null }` when a timer runs again). Apply with `applyPartPatch`.
+ */
 export type PartPatch<P extends ControllerPart = ControllerPart> = P extends ControllerPart
-  ? Partial<Omit<P, 'type' | 'id'>>
+  ? { [K in Exclude<keyof P, 'type' | 'id'>]?: P[K] | null }
   : never;
 
 /** Parts whose state is read continuously with `input.axis()`. */
@@ -485,6 +490,21 @@ export function partsOf(screen: ControllerScreen): ControllerPart[] {
 
 export function findPart(screen: ControllerScreen, id: PartId): ControllerPart | undefined {
   return partsOf(screen).find((p) => p.id === id);
+}
+
+/**
+ * Applies a patch to a part in place, the same way on the host (which remembers
+ * the screen it sent) and on the phone (which is showing it): a value replaces
+ * the prop, `null` removes it, and `type` and `id` are never touched.
+ */
+export function applyPartPatch<P extends ControllerPart>(part: P, patch: PartPatch): P {
+  const target = part as unknown as Record<string, unknown>;
+  for (const [key, value] of Object.entries(patch as Record<string, unknown>)) {
+    if (key === 'type' || key === 'id' || value === undefined) continue;
+    if (value === null) delete target[key];
+    else target[key] = value;
+  }
+  return part;
 }
 
 /**
