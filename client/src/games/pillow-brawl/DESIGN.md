@@ -67,7 +67,7 @@ knock-back that grows with hits taken; no lives, timed rounds scored by splashes
 - Bop: under 180 ms held; reach 115 px, ±65°, knock 440 px/s. Wallop: full at 900 ms;
   reach 140 px, ±80°, knock 520 to 1000 px/s; 55% walk while winding; lunge 180 px/s.
 - Knock × (1 + 0.3 per star). Dash +900 px/s for 0.16 s, bump 340, paddle +400.
-- Tilt up to 140 px/s², weight shared by max(players, 4). Swell 320 px/s² for 1.1 s,
+- Tilt up to 140 px/s², weight shared by max(players, 4). Swell 420 px/s² for 1.1 s,
   first at 8 s; storm × 1.3.
 - Fall at 8 px past the edge; splash 450 ms; swim 170 px/s; climb 400 ms; safe 1.5 s
   (ends at your own swing). Round break 2.6 s.
