@@ -226,6 +226,25 @@ describe('Bubble Dive: a cave', () => {
     expect(body.active).toBe(true);
   });
 
+  it('bumps divers softly apart, and a sleeping one passes through the rest', () => {
+    const dive = new Dive(1, SEED, starts(3));
+    run(dive, 500);
+    const a = dive.body('p1')!;
+    const b = dive.body('p2')!;
+    const left = cameraBounds(dive.camera).x;
+    teleport(a, left + 700, 600);
+    teleport(b, left + 704, 600);
+    run(dive, 300, () => true);
+    expect(Math.abs(a.x - b.x)).toBeGreaterThan(a.w * 0.9);
+
+    dive.setAsleep('p3', true);
+    const c = dive.body('p3')!;
+    teleport(c, a.x, a.y);
+    const ax = a.x - cameraBounds(dive.camera).x;
+    run(dive, 100, () => true);
+    expect(Math.abs(a.x - cameraBounds(dive.camera).x - ax)).toBeLessThan(10);
+  });
+
   it('removes a kicked diver at once', () => {
     const dive = new Dive(1, SEED, starts(3));
     dive.remove('p2');
