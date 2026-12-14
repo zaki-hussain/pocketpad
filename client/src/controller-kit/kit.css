@@ -470,6 +470,52 @@
   }
 }
 
+/* A team game draws the zone in the team's colour; the avatar keeps its own. */
+.ppk-tap[data-team='1'] {
+  --player: var(--team-1);
+  --player-light: color-mix(in srgb, var(--team-1) 32%, var(--surface));
+  --player-dark: color-mix(in srgb, var(--team-1) 70%, var(--ink));
+}
+
+.ppk-tap[data-team='2'] {
+  --player: var(--team-2);
+  --player-light: color-mix(in srgb, var(--team-2) 32%, var(--surface));
+  --player-dark: color-mix(in srgb, var(--team-2) 70%, var(--ink));
+}
+
+/* The beat: a ring behind the face that swells and fades on every beat. */
+.ppk-tap__beat {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: min(84vmin, 24em);
+  aspect-ratio: 1;
+  transform: translate(-50%, -50%) scale(0.7);
+  border-radius: 50%;
+  border: calc(var(--ow) * 2.4) solid var(--player);
+  opacity: 0;
+  pointer-events: none;
+}
+
+.ppk-tap__beat[hidden] {
+  display: none;
+}
+
+.ppk-tap__beat.is-on {
+  animation: ppk-beat var(--ppk-beat-ms, 360ms) var(--ease-out);
+}
+
+@keyframes ppk-beat {
+  0% {
+    opacity: 0.85;
+    transform: translate(-50%, -50%) scale(0.72);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(1.08);
+  }
+}
+
 .ppk-tap__label {
   position: relative;
   display: flex;
@@ -805,5 +851,21 @@
   .ppk-busy > i,
   .ppk-btn.is-charged .ppk-btn__charge > i {
     animation: none;
+  }
+
+  /* The beat carries the rhythm, so it still shows: a fade with no swell. */
+  .ppk-tap__beat.is-on {
+    animation-name: ppk-beat-still;
+  }
+}
+
+@keyframes ppk-beat-still {
+  0% {
+    opacity: 0.85;
+    transform: translate(-50%, -50%) scale(0.9);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(0.9);
   }
 }
