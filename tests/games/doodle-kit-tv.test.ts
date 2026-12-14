@@ -503,4 +503,26 @@ describe('sheets and cards', () => {
     expect(lines.length).toBeGreaterThan(0);
     expect(lines.at(-1)!.endsWith('…')).toBe(true);
   });
+
+  it('shrinks a long word rather than split it', () => {
+    // Text half as wide as the font is tall, per letter.
+    const texts: { text: string; font: string }[] = [];
+    const state: Record<string, unknown> = {};
+    const g = new Proxy(state, {
+      get(target, key) {
+        if (key in target) return target[key];
+        if (key === 'measureText') return (text: string) => ({ width: String(text).length * 0.5 * Number(/(\d+)px/.exec(String(target.font))?.[1] ?? 10) });
+        if (key === 'fillText') return (text: string) => texts.push({ text, font: String(target.font) });
+        return () => {};
+      },
+      set(target, key, value) {
+        target[key] = value;
+        return true;
+      },
+    }) as unknown as CanvasRenderingContext2D;
+    // 120 wide, inner 96: "penguin" is 7 letters, so it fits on one line at 26px or less, under minFont 28.
+    drawTextCard(g, TEST_THEME, 'penguin', { x: 0, y: 0, w: 120, h: 120 }, { maxFont: 40, minFont: 28 });
+    expect(texts.map((t) => t.text)).toEqual(['penguin']);
+    expect(Number(/(\d+)px/.exec(texts[0]!.font)![1])).toBeLessThan(28);
+  });
 });

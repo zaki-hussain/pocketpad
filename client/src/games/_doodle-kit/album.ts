@@ -187,7 +187,7 @@ export function drawEntry(ctx: KitContext, g: CanvasRenderingContext2D, entry: C
   }
   if (style.marks && style.marks.length > 0 && alpha > 0.01) {
     const [mx, my] = at(rect.x + rect.w, rect.y);
-    drawBadge(g, t, mx - 8, my + 8, clamp(rect.w * 0.07, 26, 44) * scale, style.marks.length, 'heart', alpha);
+    drawBadge(g, t, mx - 8, my + 8, clamp(rect.w * 0.12, 36, 64) * scale, style.marks.length, 'heart', alpha);
   }
   return rect;
 }
@@ -580,7 +580,8 @@ export class Album {
       author: this.author(entry),
       progress: this.progressOf(entry, k, since),
       marks: this.marks(this.chain, k),
-      alpha: Math.min(1, flip * 1.6),
+      // Solid almost at once: a page landing on the pile, not a see-through one.
+      alpha: Math.min(1, 0.35 + flip * 2.6),
       tilt: 0.12 * (1 - ease.outCubic(flip)),
       seed: this.chain * 100 + k,
     });
