@@ -3,8 +3,9 @@
 //
 // How a tap behaves:
 //   - `max` 1 and no `submitLabel`: the tap chooses at once (`choose`), and a tap
-//     on another option chooses again. A tap on the chosen option sends it again
-//     (the host may have missed it), or clears it when `min` is 0.
+//     on another option chooses again. A tap on the chosen option does nothing
+//     more once it was sent (it is sent again only if it never went out), or
+//     clears it when `min` is 0.
 //   - With a `submitLabel`, taps select up to `max` and the confirm button under
 //     the options sends `choose`. It is enabled only with `min`..`max` selected,
 //     and rests, ticked, once that selection is sent.
@@ -17,7 +18,10 @@
 // What survives update(): the player's selection. The same screen sent again (a
 // reconnect, a patch) keeps it, unless the game changed `selected`, which then
 // wins. A part that goes from locked to open starts again from `selected`: the
-// choice was made, so this is a new question.
+// choice was made, so this is a new question. Either way a new question has
+// nothing sent yet, so the same answer as last time goes out again.
+// An answer shows as sent only if emit() says it went out, and never with a
+// disabled option in it (the host drops those).
 //
 // Fitting: the options are laid out from the space the part is given, so twelve
 // players fit a 360 x 640 phone without scrolling: list rows flow into two or
@@ -241,6 +245,9 @@ export const choiceList: PartFactory<ChoiceListPart> = (initial, ctx) => {
   };
   const selection = (): string[] => ordered(chosen);
   const valid = (count: number): boolean => count >= minOf() && count <= maxOf();
+  const isOff = (id: string): boolean => optionById(id)?.disabled === true;
+  /** A selection that can be sent: min..max of them, none disabled (the host would drop it). */
+  const sendable = (ids: readonly string[]): boolean => valid(ids.length) && !ids.some(isOff);
   /** The selection shown is the one made: locked, or sent as it stands. */
   const settled = (): boolean => part.locked === true || (chosen.size > 0 && sentKey === keyOf(selection()));
 
@@ -254,8 +261,12 @@ export const choiceList: PartFactory<ChoiceListPart> = (initial, ctx) => {
     if (key !== selectedKey) {
       selectedKey = key;
       chosen = new Set(ordered(fromGame).slice(0, maxOf()));
-      // Tap-to-choose: whatever the game shows was chosen.
-      if (auto() && chosen.size > 0 && valid(chosen.size)) sentKey = keyOf(selection());
+      const now = keyOf(selection());
+      // Tap-to-choose: whatever the game shows was chosen. Otherwise what was
+      // sent before still counts only if it is what the game now shows: any
+      // other `selected` is a new question, and the same answer must go again.
+      if (auto() && chosen.size > 0 && sendable(selection())) sentKey = now;
+      else if (sentKey !== now) sentKey = null;
       return;
     }
     const keep = part.options.filter((o) => chosen.has(o.id) && (!o.disabled || fromGame.has(o.id))).map((o) => o.id);
@@ -375,7 +386,7 @@ export const choiceList: PartFactory<ChoiceListPart> = (initial, ctx) => {
     submitLabel.textContent = part.submitLabel ?? '';
     const done = chosen.size > 0 && made;
     submit.classList.toggle('is-done', done);
-    submit.disabled = done || part.locked === true || !valid(chosen.size);
+    submit.disabled = done || part.locked === true || !sendable(selection());
     submit.classList.toggle('is-pressed', press?.state === 'press' && press.target.kind === 'submit' && !submit.disabled);
 
     fit();
@@ -447,15 +458,20 @@ export const choiceList: PartFactory<ChoiceListPart> = (initial, ctx) => {
     ctx.vibrate([8, 30, 14]);
   };
 
-  /** Sends what the player's change calls for. `again`: the same choice, sent once more. */
+  /**
+   * Sends what the player's change calls for. `again`: the same choice, sent
+   * once more. A choice only shows as sent if it went out.
+   */
   const changed = (again: boolean): void => {
     const ids = selection();
     if (part.live && !again) ctx.emit({ n: 'pick', ids });
-    if (auto() && valid(ids.length)) {
-      ctx.emit({ n: 'choose', ids });
-      sentKey = keyOf(ids);
-      confirmed();
-      return;
+    if (auto() && sendable(ids)) {
+      if (ctx.emit({ n: 'choose', ids })) {
+        sentKey = keyOf(ids);
+        confirmed();
+        return;
+      }
+      sentKey = null;
     }
     ctx.sfx(chosen.size > 0 ? 'select' : 'tap');
     ctx.vibrate(8);
@@ -470,8 +486,10 @@ export const choiceList: PartFactory<ChoiceListPart> = (initial, ctx) => {
     const pickable = (ids: Iterable<string>): Set<string> => new Set([...ids].filter((x) => optionById(x)?.disabled !== true));
     if (chosen.has(id)) {
       if (auto() && max === 1 && minOf() > 0) {
-        // Tap-to-choose: the same option again is the same choice again.
-        changed(true);
+        // Tap-to-choose: the same option again is the same choice. Sent once
+        // already, a second tap (or a double tap) only nods; if it never went
+        // out, it goes now.
+        if (!settled()) changed(true);
         flash(view.el, 'is-pop', 260);
         render();
         return;
@@ -503,8 +521,13 @@ export const choiceList: PartFactory<ChoiceListPart> = (initial, ctx) => {
   const confirm = (): void => {
     if (!part.submitLabel || submit.disabled) return;
     const ids = selection();
-    if (part.locked || !valid(ids.length)) return;
-    ctx.emit({ n: 'choose', ids });
+    if (part.locked || !sendable(ids)) return;
+    if (!ctx.emit({ n: 'choose', ids })) {
+      // The link is down: the button stays up, to press again.
+      ctx.sfx('error');
+      ctx.vibrate(30);
+      return;
+    }
     sentKey = keyOf(ids);
     confirmed();
     render();
@@ -604,8 +627,12 @@ export const choiceList: PartFactory<ChoiceListPart> = (initial, ctx) => {
     update(next) {
       part = next;
       const locked = part.locked === true;
-      // Opened again after the choice was made: a new question, from what the game shows.
-      if (wasLocked && !locked) selectedKey = STALE;
+      // Opened again after the choice was made: a new question, from what the
+      // game shows, and nothing in it sent yet.
+      if (wasLocked && !locked) {
+        selectedKey = STALE;
+        sentKey = null;
+      }
       wasLocked = locked;
       adopt();
       if (locked) cancelPress();

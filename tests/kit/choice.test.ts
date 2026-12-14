@@ -54,6 +54,8 @@ interface Harness {
   room: Store<RoomSnapshot | null>;
   sounds: string[];
   boxes: Map<string, Box>;
+  /** The link is down: events do not go out, and sendEvent says so. */
+  down: boolean;
 }
 
 let open: Harness[] = [];
@@ -73,6 +75,7 @@ function start(options: { players?: number; room?: Store<RoomSnapshot | null>; a
     room,
     sounds: [],
     boxes: new Map(),
+    down: false,
   };
   const client: ControllerClient = {
     onHostMessage(listener) {
@@ -80,6 +83,7 @@ function start(options: { players?: number; room?: Store<RoomSnapshot | null>; a
       return () => listeners.delete(listener);
     },
     sendEvent(partId, event, rev) {
+      if (out.down) return false;
       out.events.push([partId, event, rev]);
       return true;
     },
@@ -266,16 +270,14 @@ describe('choice list: picking', () => {
     expect(selectedIds(h)).toEqual(['d']);
   });
 
-  it('sends the same choice again on a second tap, and clears it when min is 0', () => {
+  it('sends one choice for a double tap, and clears it on a second tap when min is 0', () => {
     const h = start();
     h.host(['s', form({ options: WORDS }), 1]);
     tap(opt(h, 'a'));
     tap(opt(h, 'a'));
-    expect(sent(h)).toEqual([
-      { n: 'choose', ids: ['a'] },
-      { n: 'choose', ids: ['a'] },
-    ]);
-    expect(selectedIds(h)).toEqual(['a']);
+    expect(sent(h)).toEqual([{ n: 'choose', ids: ['a'] }]);
+    expect(h.sounds.filter((s) => s === 'confirm')).toHaveLength(1);
+    expect(chosenIds(h)).toEqual(['a']);
 
     const g = start();
     g.host(['s', form({ options: WORDS, min: 0 }), 1]);
@@ -286,6 +288,64 @@ describe('choice list: picking', () => {
       { n: 'choose', ids: [] },
     ]);
     expect(selectedIds(g)).toEqual([]);
+  });
+
+  it('shows a choice as sent only if it went out, and sends it on the next tap', () => {
+    const h = start();
+    h.host(['s', form({ options: WORDS }), 1]);
+    h.down = true;
+    tap(opt(h, 'a'));
+    expect(h.events).toEqual([]);
+    expect(selectedIds(h)).toEqual(['a']);
+    expect(chosenIds(h)).toEqual([]);
+    expect(h.sounds).not.toContain('confirm');
+    h.down = false;
+    tap(opt(h, 'a'));
+    expect(sent(h)).toEqual([{ n: 'choose', ids: ['a'] }]);
+    expect(chosenIds(h)).toEqual(['a']);
+
+    // With a confirm button it stays up, to press again.
+    const g = start();
+    g.host(['s', form({ options: PEOPLE, submitLabel: 'Vote' }), 1]);
+    tap(opt(g, 'p2'));
+    g.down = true;
+    tap(submit(g));
+    expect(g.events).toEqual([]);
+    expect(g.sounds).toContain('error');
+    expect(submit(g).disabled).toBe(false);
+    expect(submit(g).classList.contains('is-done')).toBe(false);
+    expect(chosenIds(g)).toEqual([]);
+    g.down = false;
+    tap(submit(g));
+    expect(sent(g)).toEqual([{ n: 'choose', ids: ['p2'] }]);
+    expect(submit(g).classList.contains('is-done')).toBe(true);
+  });
+
+  it('never offers a selection with a disabled option in it, even one the game sent', () => {
+    const options = [{ id: 'p1', playerId: 'p1' }, { id: 'p2', playerId: 'p2', disabled: true }, { id: 'p3', playerId: 'p3' }];
+    const h = start();
+    h.host(['s', form({ options, selected: ['p2'], submitLabel: 'Vote' }), 1]);
+    expect(selectedIds(h)).toEqual(['p2']);
+    expect(submit(h).disabled).toBe(true);
+    tap(submit(h));
+    expect(h.events).toEqual([]);
+    tap(opt(h, 'p3'));
+    expect(selectedIds(h)).toEqual(['p3']);
+    expect(submit(h).disabled).toBe(false);
+
+    // Several: the disabled one drops out as soon as the player adds another.
+    const g = start();
+    g.host(['s', form({ options, max: 2, selected: ['p1', 'p2'], submitLabel: 'Vote' }), 1]);
+    expect(submit(g).disabled).toBe(true);
+    tap(opt(g, 'p3'));
+    expect(selectedIds(g)).toEqual(['p1', 'p3']);
+    expect(submit(g).disabled).toBe(false);
+
+    // Tap-to-choose: the game's pick is shown but not ticked as made.
+    const t = start();
+    t.host(['s', form({ options, selected: ['p2'] }), 1]);
+    expect(selectedIds(t)).toEqual(['p2']);
+    expect(chosenIds(t)).toEqual([]);
   });
 
   it('reports every change as `pick` when live, before any `choose`', () => {
@@ -557,6 +617,51 @@ describe('choice list: reconnecting', () => {
     patch(h, { locked: true, selected: ['p3'] });
     patch(h, { locked: null });
     expect(selectedIds(h)).toEqual(['p3']);
+  });
+
+  it('sends the same answer again in a new round after a lock', () => {
+    const h = start();
+    const vote = form({ options: PEOPLE, submitLabel: 'Vote' });
+    h.host(['s', vote, 1]);
+    tap(opt(h, 'p3'));
+    tap(submit(h));
+    patch(h, { locked: true });
+    // The next round: the same layout, open again.
+    h.host(['s', vote, 2]);
+    expect(selectedIds(h)).toEqual([]);
+    tap(opt(h, 'p2'));
+    tap(opt(h, 'p3'));
+    expect(chosenIds(h)).toEqual([]);
+    expect(submit(h).disabled).toBe(false);
+    expect(submit(h).classList.contains('is-done')).toBe(false);
+    tap(submit(h));
+    expect(h.events).toEqual([
+      ['c', { n: 'choose', ids: ['p3'] }, 1],
+      ['c', { n: 'choose', ids: ['p3'] }, 2],
+    ]);
+    expect(chosenIds(h)).toEqual(['p3']);
+  });
+
+  it('sends the same answer again when the game clears `selected`, but keeps it sent when the game echoes it', () => {
+    const h = start();
+    h.host(['s', form({ options: PEOPLE, submitLabel: 'Vote' }), 1]);
+    tap(opt(h, 'p3'));
+    tap(submit(h));
+    // The game shows back what it got: still sent.
+    patch(h, { selected: ['p3'] });
+    expect(chosenIds(h)).toEqual(['p3']);
+    expect(submit(h).classList.contains('is-done')).toBe(true);
+    // A new round clears it.
+    patch(h, { selected: [] });
+    expect(selectedIds(h)).toEqual([]);
+    tap(opt(h, 'p3'));
+    expect(chosenIds(h)).toEqual([]);
+    expect(submit(h).disabled).toBe(false);
+    tap(submit(h));
+    expect(sent(h)).toEqual([
+      { n: 'choose', ids: ['p3'] },
+      { n: 'choose', ids: ['p3'] },
+    ]);
   });
 
   it('a fresh phone shows `selected` and `locked` from the props alone', () => {
