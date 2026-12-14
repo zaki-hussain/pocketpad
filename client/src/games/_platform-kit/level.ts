@@ -35,7 +35,7 @@
 //   box       a pushable box the size of its area.        props: mass, tag
 //   platform  a moving platform the size of its area.     props: dx, dy (tiles to its far stop) or
 //             path ("dx,dy dx,dy ..." in tiles, from the start), speed, wait (ms), loop, running,
-//             kind ('solid', 'oneway', 'none'), hazard, look, tag
+//             kind ('solid', 'oneway', 'none'), hazard, onBlock ('stop', 'crush'), look, tag
 //   zone      water, lava, current or wind over its area. props: look, flowX, flowY, pull, gravity,
 //             drag, liquid, hazard, rise, riseTo (row)
 // Every other type (spawn, exit, switch, plate, gate, pickup, anchor, lamp, ...) is the game's to use.
@@ -305,6 +305,7 @@ const KIT_PROPS: Readonly<Record<string, Readonly<Record<string, PropKind>>>> = 
     running: 'boolean',
     kind: ['solid', 'oneway', 'none'],
     hazard: 'boolean',
+    onBlock: ['stop', 'crush'],
     look: ['platform', 'block', 'none'],
     tag: 'string',
   },
