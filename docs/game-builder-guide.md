@@ -268,6 +268,10 @@ the game is paused or the big screen is away, as your game clock does.
 - `beat(everyMs, nextInMs?)`: a `beat` for a tap zone, the next beat `nextInMs` of game
   time from now. Phones count it on the server clock, which does not stop for a
   pause: send a fresh one when the game resumes. Added after the freeze.
+- `serverNow()`: the server's clock, the one phones count on, only for props set on
+  it: a button's `cooldownUntil` is `ctx.time.serverNow() + msLeft`. Phones hold a
+  cooldown still while the game is paused, so it ends when yours does. Never use it
+  for game logic. Added after the freeze.
 
 ### The HUD (`ctx.hud`)
 
