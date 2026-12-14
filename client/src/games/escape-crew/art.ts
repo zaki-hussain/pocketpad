@@ -684,10 +684,12 @@ export function drawPanel(g: G, t: ThemeTokens, rect: Rect, v: PanelView, now: n
     let alpha = 1;
     let expression: AvatarDrawOptions['expression'] = m.player.connected ? 'idle' : 'asleep';
     if (out) {
-      // Hop over to the open door and gather in front of it.
+      // Hop over to the open door, then out through it, one after another.
       const f = clamp((v.escapeAge - i * 120) / 900, 0, 1);
-      x = x + (690 + (i - (n - 1) / 2) * 60 - x) * f;
-      y = y - Math.abs(Math.sin(v.escapeAge / 160 + i)) * 26 * f;
+      const through = clamp((v.escapeAge - 900 - i * 180) / 450, 0, 1);
+      x = x + (865 + (i - (n - 1) / 2) * 34 - x) * f;
+      y = y - Math.abs(Math.sin(v.escapeAge / 160 + i)) * 26 * f * (1 - through) - 130 * through;
+      alpha = 1 - through;
       expression = 'happy';
     } else if (v.lockedIn) {
       expression = 'hit';
@@ -697,14 +699,16 @@ export function drawPanel(g: G, t: ThemeTokens, rect: Rect, v: PanelView, now: n
     } else if (v.flashAge >= 0 && v.flashAge < 900) {
       expression = 'hit';
     }
-    if (!m.player.connected) alpha = 0.75;
+    if (!m.player.connected) alpha = Math.min(alpha, 0.75);
     return { m, x: toX(x), y: toY(y), alpha, expression };
   });
   for (const p of placed) {
+    if (p.alpha <= 0) continue;
     draw.avatar(g, p.m.player, p.x, p.y, size, { expression: p.expression, alpha: p.alpha, shadow: t['world-shadow'] });
     if (p.m.key) drawKey(g, t, p.x + size * 0.42, p.y - size * 0.55, size * 0.42);
   }
-  for (const p of placed) draw.tag(g, p.m.player, p.x, p.y + size * 0.72, clamp(s.k * 1.15, 0.62, 1));
+  // Names stay in the room: a crew on its way out needs none.
+  if (!out) for (const p of placed) draw.tag(g, p.m.player, p.x, p.y + size * 0.72, clamp(s.k * 1.15, 0.62, 1));
 
   // The crew's label, and its time once out.
   if (v.label) {

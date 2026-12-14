@@ -50,6 +50,8 @@ export const HANDOVER_MS = 5000;
 export const OPEN_MS = 1500;
 /** The pause after a room, before the next room's card. */
 export const BREAK_MS = 3500;
+/** The room's name shows this long after GO, once the shell's countdown has gone. */
+export const START_NAME_MS = 1200;
 /** A checkpoint this often while a room runs, so a refresh loses little time. */
 export const SAVE_EVERY_MS = 10_000;
 /** The music turns tense for a room's last stretch. */
@@ -154,6 +156,8 @@ export default defineGame<Saved>({
     const rooms: number[] = resume?.rooms ?? ctx.random.shuffle(ROOMS.map((_, i) => i)).slice(0, roomCount).sort((a, b) => a - b);
     const seed = resume?.seed ?? ctx.random.int(1, 2 ** 31 - 1);
     let roomPos = resume?.room ?? 0;
+    /** The room the TV draws: the last one stays up through the break and the next room's card. */
+    let shownPos = roomPos;
 
     const formed: PlayerId[][] = resume
       ? resume.crews.map((c) => c.members)
@@ -547,6 +551,7 @@ export default defineGame<Saved>({
       tense = false;
       lastTick = -1;
       phase = 'play';
+      shownPos = roomPos;
       for (const crew of crews) {
         crew.map = crewMap(seed, roomPos, crew.index);
         crew.lockedIn = false;
@@ -707,7 +712,7 @@ export default defineGame<Saved>({
     // --- Drawing ---
 
     const viewOf = (crew: Crew, now: number): PanelView => ({
-      room: room(),
+      room: ROOMS[rooms[Math.min(shownPos, rooms.length - 1)]!]!,
       label: many ? `Crew ${crew.index + 1}` : null,
       lock: crew.current,
       keys: crew.keys,
@@ -737,9 +742,10 @@ export default defineGame<Saved>({
         ctx.time.every(SAVE_EVERY_MS, () => {
           if (!dead && phase === 'play') save();
         });
-        const resumed = resume !== undefined && resume.room === roomPos;
-        void ctx.hud.interstitial(`Room ${roomPos + 1}`, { subtitle: room().name }).then(() => {
-          if (!dead && phase === 'intro') beginRoom(resumed);
+        // Straight in at GO (the shell's countdown is the start); the room's name follows it.
+        beginRoom(resume !== undefined && resume.room === roomPos);
+        ctx.time.after(START_NAME_MS, () => {
+          if (!dead && phase === 'play') ctx.hud.banner(room().name);
         });
       },
 

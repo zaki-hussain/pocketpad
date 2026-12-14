@@ -319,7 +319,9 @@ describe('Escape Crew phones', () => {
     expect(t.sfx).toContain('timer-end');
     expect(t.saved()!.room).toBe(1);
     await t.runUntil(() => keyholderOf(t, 0) !== null, BREAK_MS + 5000);
-    expect(t.hud.interstitials).toHaveLength(2);
+    // Room 1 starts at GO and is named by a banner; later rooms get a card.
+    expect(t.hud.banners[0]).toBe(ROOMS[first]!.name);
+    expect(t.hud.interstitials).toEqual(['Room 2']);
   });
 });
 
@@ -373,7 +375,7 @@ describe('Escape Crew levels', () => {
     expect(result.type).toBe('finished');
     if (result.type !== 'finished') return;
     expect(result.result.placements).toEqual([['p1', 'p2']]);
-    expect(t.hud.interstitials).toHaveLength(6);
+    expect(t.hud.interstitials).toHaveLength(5);
     expect(result.result.awards?.map((a) => a.title)).toEqual(['Fastest lock', 'Clean run', 'Clean run']);
   });
 

@@ -22,7 +22,7 @@ A timed escape room on the TV. Every phone holds a different clue, so the code o
 - **Phone:** `form` template, upright.
   - Keyholder: prompt = their own clue (icon + few words), room-clock timer bar, content = choice grid of the keys (icon + name; `live`, min = max = slots, so taps arrive in order and a second tap takes a key back), action = **Hint** (hold, vote pips).
   - Everyone else: prompt = the lock's name (**Chest**, **Clock**), timer bar, content = private card with the clue (icon + few words; 2–3 clues joined by a dot for small crews), action = **Hint**.
-  - Between locks a short **Open!** buzz; after the room a `message`: **Escaped** with the time (good), or **Locked in** (bad); then **Next room** (busy).
+  - Between locks an **Open** screen for 1.5 s with a buzz; after the room a `message`: **Escaped** with the time (good), or **Locked in** (bad); then **Next room** (busy).
 - **TV:**
   - Each crew's copy in its own panel: one copy fills the stage; 2 side by side; 3 in thirds; 4 in a 2×2 grid. One scene size, scaled to fit.
   - A panel holds the room (wall, floor, door, the lock objects, and the active lock's prop: frames, a coded board or a wheel), the active lock lit with its slots filling as the keyholder taps and its keys shown small underneath, and three padlocks for progress. The crew stands in the room: keyholder at the lock, asleep avatars when away, name tags.
@@ -31,7 +31,7 @@ A timed escape room on the TV. Every phone holds a different clue, so the code o
 - **Results:** crews placed by the ranking; teammates share a place, so one crew takes first together. Awards: **Fastest lock** (the keyholder, its time) and **Clean run** (each member of a crew that escaped every room with no hint and no wrong code).
 - **Parts:** private card, choice list, button (Hint), timer bar, status panel (`message` screens).
 
-**Tuning** (starting values): room clocks 4 / 5 / 6 min by difficulty; Last call 60 s; jam 4 s; Hint hold 1 s, +30 s; keypad passes on after its keyholder is away 5 s; 3 s pause and a room card between rooms; checkpoint at every lock and every 10 s.
+**Tuning** (starting values): room clocks 4 / 5 / 6 min by difficulty; Last call 60 s; jam 4 s; Hint hold 1 s, +30 s; keypad passes on after its keyholder is away 5 s; 3.5 s pause and a room card between rooms; checkpoint at every lock and every 10 s.
 
 **Joining:**
 - Late joiners watch and join from the next game.
