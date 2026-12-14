@@ -3,8 +3,19 @@
   "compilerOptions": {
     "module": "NodeNext",
     "moduleResolution": "NodeNext",
-    "lib": ["ES2023"],
-    "types": ["node"]
+    "lib": [
+      "ES2023"
+    ],
+    "types": [
+      "node"
+    ]
   },
-  "include": ["shared", "server", "tests", "scripts", "vite.config.ts", "vite.server.config.ts", "vitest.config.ts"]
+  "include": [
+    "shared",
+    "server",
+    "scripts",
+    "vite.config.ts",
+    "vite.server.config.ts",
+    "vitest.config.ts"
+  ]
 }
