@@ -4,7 +4,7 @@ import { ARENA, COLS, CRATE, MAX_SPAWNS, OPEN, ROWS, TILE, VOID, WALL, index, is
 import type { Layout } from '../../client/src/games/tank-tussle/arena.ts';
 import game, { WIN_ROUNDS } from '../../client/src/games/tank-tussle/host.ts';
 import type { Saved } from '../../client/src/games/tank-tussle/host.ts';
-import { MAX_VOLLEYS, SPEED_MS, TANK_RADIUS, World } from '../../client/src/games/tank-tussle/world.ts';
+import { AMMO, FIRE_GAP_MS, RELOAD_MS, SPEED_MS, TANK_RADIUS, World } from '../../client/src/games/tank-tussle/world.ts';
 import type { KnockOut, WorldEvents } from '../../client/src/games/tank-tussle/world.ts';
 import { createRandom } from '../../client/src/sdk/helpers.ts';
 import type { GamepadScreen, MessageScreen, StatusPanelPart } from '../../shared/controller.ts';
@@ -138,25 +138,42 @@ describe('Tank Tussle world', () => {
     expect(a.y).toBeCloseTo(ARENA.y + TANK_RADIUS, 0);
   });
 
-  it('keeps three volleys in the air at most, with a short gap between shots', () => {
-    const { world, clock } = makeWorld();
+  it('holds four shots with a short gap between them, and one comes back each second', () => {
+    const { world, ammo, clock } = makeWorld();
     const a = world.addTank('a', ARENA.x + 100, midY, 0);
+    expect(world.ready(a)).toBe(AMMO);
+    const first = clock.now;
     expect(world.fire(a, clock.now)).toBe(true);
-    expect(world.fire(a, clock.now + 50)).toBe(false);
-    clock.wait(200);
-    expect(world.fire(a, clock.now)).toBe(true);
-    clock.wait(200);
-    expect(world.fire(a, clock.now)).toBe(true);
-    clock.wait(200);
-    expect(world.fire(a, clock.now)).toBe(false);
-    expect(world.shots).toHaveLength(MAX_VOLLEYS);
+    expect(world.fire(a, clock.now + FIRE_GAP_MS / 2)).toBe(false);
+    for (let i = 1; i < AMMO; i++) {
+      clock.run(FIRE_GAP_MS + 20);
+      expect(world.fire(a, clock.now)).toBe(true);
+    }
     expect(world.ready(a)).toBe(0);
+    clock.run(FIRE_GAP_MS + 20);
+    expect(world.fire(a, clock.now)).toBe(false);
+    // Even with every shot gone from the air, nothing comes back early.
+    world.shots = [];
+    ammo.length = 0;
+    clock.run(first + RELOAD_MS - 50 - clock.now);
+    expect(world.ready(a)).toBe(0);
+    clock.run(100);
+    expect(world.ready(a)).toBe(1);
+    expect(world.charge(a, clock.now)).toBeLessThan(0.2);
+    clock.run(RELOAD_MS * (AMMO - 1));
+    expect(world.ready(a)).toBe(AMMO);
+    expect(ammo).toEqual(Array(AMMO).fill('a'));
+    expect(world.charge(a, clock.now)).toBe(0);
+    clock.run(RELOAD_MS * 2);
+    expect(world.ready(a)).toBe(AMMO);
   });
 
   it('bounces a shot off a wall once, and the next wall ends it', () => {
     const { world, sounds, ammo, clock } = makeWorld();
     const a = world.addTank('a', ARENA.x + 200, ARENA.y + 300, 0);
     world.fire(a, clock.now);
+    // Out of the way of its own shot on the way back.
+    a.y = ARENA.y + 700;
     let end = { x: 0, y: 0 };
     clock.run(6000, () => {
       if (world.shots[0]) end = { x: world.shots[0].x, y: world.shots[0].y };
@@ -165,7 +182,7 @@ describe('Tank Tussle world', () => {
     expect(sounds.filter((s) => s === 'bounce')).toHaveLength(1);
     expect(end.x).toBeLessThan(ARENA.x + 40);
     expect(ammo).toEqual(['a', 'a']);
-    expect(world.ready(a)).toBe(MAX_VOLLEYS);
+    expect(world.ready(a)).toBe(AMMO);
   });
 
   it('knocks a tank out with one hit', () => {
@@ -180,7 +197,7 @@ describe('Tank Tussle world', () => {
     expect(world.shots).toHaveLength(0);
   });
 
-  it('counts a hit after a bounce as a trick shot', () => {
+  it('counts a hit after a bounce as a trick shot, and a tank can be hit by its own bounced shot', () => {
     const { world, outs, clock } = makeWorld();
     const x = ARENA.x + 600;
     const a = world.addTank('a', x, ARENA.y + 300, -Math.PI / 2);
@@ -190,17 +207,20 @@ describe('Tank Tussle world', () => {
     clock.run(2000);
     expect(outs).toEqual([{ id: 'b', by: 'a', how: 'bounce' }]);
     expect(b.out).toBe(true);
+
+    const own = makeWorld();
+    const c = own.world.addTank('c', x, ARENA.y + 300, -Math.PI / 2);
+    own.world.fire(c, own.clock.now);
+    own.clock.run(2000);
+    expect(own.outs).toEqual([{ id: 'c', by: null, how: 'own' }]);
   });
 
-  it('never hits a tank with its own shot, even straight back off a wall', () => {
+  it('lets a shot into a wall at point blank fly back over its own tank', () => {
     const { world, outs, clock } = makeWorld();
     const a = world.addTank('a', ARENA.x + TANK_RADIUS, midY, Math.PI);
     world.fire(a, clock.now);
-    const b = world.addTank('b', ARENA.x + 600, ARENA.y + 300, -Math.PI / 2);
-    world.fire(b, clock.now);
-    clock.run(3000);
+    clock.run(300);
     expect(outs).toEqual([]);
-    expect(world.shots).toHaveLength(0);
   });
 
   it('takes a hit on a shield instead', () => {
@@ -240,7 +260,7 @@ describe('Tank Tussle world', () => {
     clock.run(1500);
     expect(outs).toEqual([]);
     expect(world.shots).toHaveLength(0);
-    expect(world.ready(a)).toBe(MAX_VOLLEYS);
+    expect(world.ready(a)).toBe(AMMO);
   });
 
   it('gives powers from pickups: triple shot fires three as one volley; speed runs out', () => {
@@ -253,7 +273,9 @@ describe('Tank Tussle world', () => {
     expect(power).toEqual(['a', 'a']);
     world.fire(a, clock.now);
     expect(world.shots).toHaveLength(3);
-    expect(world.ready(a)).toBe(MAX_VOLLEYS - 1);
+    expect(world.ready(a)).toBe(AMMO - 1);
+    // Off the board, so they cannot bounce back into it.
+    world.shots = [];
 
     const start = a.x;
     clock.run(500, () => world.drive(a, 1, 0, DT, clock.now));
@@ -321,7 +343,7 @@ describe('Tank Tussle', () => {
       expect(screen.template).toBe('gamepad');
       expect(screen.left).toMatchObject({ type: 'joystick', id: 'drive' });
       expect(screen.right).toHaveLength(1);
-      expect(screen.right[0]).toMatchObject({ id: 'fire', label: 'Fire', pips: { filled: MAX_VOLLEYS, total: MAX_VOLLEYS } });
+      expect(screen.right[0]).toMatchObject({ id: 'fire', label: 'Fire', pips: { filled: AMMO, total: AMMO } });
       expect(screen.status).toMatchObject({ pips: { filled: 0, total: WIN_ROUNDS } });
     }
     expect(t.hud.scores.at(-1)).toEqual([
@@ -361,7 +383,7 @@ describe('Tank Tussle', () => {
     fire(t, 'p1');
     t.run(50);
     expect(t.sfx).toContain('shoot');
-    expect((t.screen('p1') as GamepadScreen).right[0]!.pips).toEqual({ filled: MAX_VOLLEYS - 1, total: MAX_VOLLEYS });
+    expect((t.screen('p1') as GamepadScreen).right[0]!.pips).toEqual({ filled: AMMO - 1, total: AMMO });
   });
 
   it('closes the arena after a minute: a tank caught is out, and the last one running wins the round', async () => {

@@ -239,6 +239,71 @@ export function drawShot(g: G, t: ThemeTokens, x: number, y: number, vx: number,
   g.stroke();
 }
 
+/** Width of the ammo dots drawn by drawAmmo, for lining things up beside them. */
+export function ammoWidth(total: number): number {
+  return (total - 1) * 16 + 12;
+}
+
+/** A power running out: its icon in a small badge, with a ring that drains and blinks for the last two seconds. */
+export function drawPowerBadge(g: G, t: ThemeTokens, kind: PickupKind, x: number, y: number, leftMs: number, totalMs: number): void {
+  if (leftMs < 2000 && Math.floor(leftMs / 150) % 2 === 0) return;
+  const r = 12;
+  g.save();
+  g.beginPath();
+  g.arc(x, y, r, 0, TAU);
+  g.fillStyle = t['world-item'];
+  g.fill();
+  g.fillStyle = t.outline;
+  if (kind === 'speed') boltIcon(g, x, y, r * 0.62);
+  if (kind === 'triple') tripleIcon(g, x, y, r * 0.62);
+  if (kind === 'shield') shieldIcon(g, x, y, r * 0.62);
+  // The ring: what is left, from the top, clockwise.
+  g.lineWidth = 4;
+  g.lineCap = 'round';
+  g.strokeStyle = t.outline;
+  g.globalAlpha = 0.2;
+  g.beginPath();
+  g.arc(x, y, r + 4, 0, TAU);
+  g.stroke();
+  g.globalAlpha = 1;
+  g.beginPath();
+  g.arc(x, y, r + 4, -Math.PI / 2, -Math.PI / 2 + TAU * Math.max(0, Math.min(1, leftMs / totalMs)));
+  g.stroke();
+  g.restore();
+}
+
+/** Shots in hand: a row of small dots under a tank. Loaded ones are filled; the next one fills as it comes back. */
+export function drawAmmo(g: G, t: ThemeTokens, x: number, y: number, ready: number, total: number, charge: number, color: Pick<PlayerColor, 'base' | 'dark'>): void {
+  const r = 6;
+  const gap = 16;
+  const left = x - ((total - 1) * gap) / 2;
+  g.save();
+  g.lineWidth = 2;
+  g.strokeStyle = t.outline;
+  g.fillStyle = color.base;
+  for (let i = 0; i < total; i++) {
+    const cx = left + i * gap;
+    g.beginPath();
+    g.arc(cx, y, r, 0, TAU);
+    if (i < ready) {
+      g.globalAlpha = 0.75;
+      g.fill();
+      g.globalAlpha = 0.45;
+      g.stroke();
+      continue;
+    }
+    g.globalAlpha = 0.25;
+    g.stroke();
+    if (i === ready && charge > 0) {
+      g.beginPath();
+      g.arc(cx, y, r * charge, 0, TAU);
+      g.globalAlpha = 0.45;
+      g.fill();
+    }
+  }
+  g.restore();
+}
+
 // ---------------------------------------------------------------------------
 // Pickups and bursts
 // ---------------------------------------------------------------------------

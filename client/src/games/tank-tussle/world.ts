@@ -19,9 +19,14 @@ export const TANK_SPEED = 290;
 export const TURN_RATE = 10;
 export const SHOT_RADIUS = 9;
 export const SHOT_SPEED = 700;
-/** Volleys a tank can have in the air at once. */
-export const MAX_VOLLEYS = 3;
-export const FIRE_GAP_MS = 160;
+/** Shots a tank holds when full. */
+export const AMMO = 4;
+/** One shot comes back this often, until the tank is full again. */
+export const RELOAD_MS = 1000;
+/** The quickest a tank can fire twice. */
+export const FIRE_GAP_MS = 200;
+/** A shot cannot hit its own tank this soon, so a shot into a wall at point blank flies back over it. */
+export const OWN_GRACE_MS = 260;
 export const SHOT_LIFE_MS = 5000;
 export const PICKUP_RADIUS = 24;
 export const PICKUP_LIFE_MS = 14_000;
@@ -35,12 +40,8 @@ export const MUZZLE = TANK_RADIUS + 16;
 export type PickupKind = 'shield' | 'triple' | 'speed';
 export const PICKUP_KINDS: readonly PickupKind[] = ['shield', 'triple', 'speed'];
 
-/**
- * How a tank went out: a straight shot, one that bounced first, or the closing
- * arena. A tank's own shots pass through it: a shot into a nearby wall comes
- * straight back faster than anyone can dodge, and losing to that is no fun.
- */
-export type KnockOut = 'shot' | 'bounce' | 'ring';
+/** How a tank went out: a straight shot, one that bounced first, its own shot, or the closing arena. */
+export type KnockOut = 'shot' | 'bounce' | 'own' | 'ring';
 
 export interface Tank {
   id: string;
@@ -53,16 +54,18 @@ export interface Tank {
   shield: boolean;
   speedUntil: number;
   tripleUntil: number;
-  /** Volleys in the air. */
-  volleys: number;
+  /** Shots it can fire now. */
+  ammo: number;
+  /** When the next shot comes back, while it is not full. */
+  reloadAt: number;
   lastShotAt: number;
   /** How far the treads have rolled, for drawing them. */
   rolled: number;
 }
 
+/** The shots fired together, which never knock each other out of the air. */
 interface Volley {
   owner: Tank;
-  alive: number;
 }
 
 export interface Shot {
@@ -94,7 +97,7 @@ export interface Burst {
 
 export interface WorldEvents {
   knockOut(tank: Tank, by: Tank | null, how: KnockOut): void;
-  /** Shots ready changed: one fired, or a volley ended. */
+  /** Shots ready changed: one fired, or one came back. */
   ammo(tank: Tank): void;
   /** A power started or ran out. */
   power(tank: Tank): void;
@@ -121,7 +124,7 @@ export class World {
   }
 
   addTank(id: string, x: number, y: number, heading: number): Tank {
-    const tank: Tank = { id, x, y, heading, out: false, outAt: 0, shield: false, speedUntil: 0, tripleUntil: 0, volleys: 0, lastShotAt: -1e9, rolled: 0 };
+    const tank: Tank = { id, x, y, heading, out: false, outAt: 0, shield: false, speedUntil: 0, tripleUntil: 0, ammo: AMMO, reloadAt: 0, lastShotAt: -1e9, rolled: 0 };
     this.tanks.set(id, tank);
     return tank;
   }
@@ -151,9 +154,15 @@ export class World {
     return out;
   }
 
-  /** Readiness: volleys the tank could fire now. */
+  /** Shots the tank could fire now. */
   ready(tank: Tank): number {
-    return Math.max(0, MAX_VOLLEYS - tank.volleys);
+    return tank.ammo;
+  }
+
+  /** How far the next shot is from coming back: 0 just fired, 1 back. 0 when full. */
+  charge(tank: Tank, now: number): number {
+    if (tank.ammo >= AMMO) return 0;
+    return Math.min(1, Math.max(0, 1 - (tank.reloadAt - now) / RELOAD_MS));
   }
 
   // --- Tanks ---------------------------------------------------------------
@@ -193,7 +202,7 @@ export class World {
 
   /** Fires a volley along the barrel: one shot, or three with the triple-shot power. */
   fire(tank: Tank, now: number): boolean {
-    if (tank.out || tank.volleys >= MAX_VOLLEYS || now - tank.lastShotAt < FIRE_GAP_MS) return false;
+    if (tank.out || tank.ammo < 1 || now - tank.lastShotAt < FIRE_GAP_MS) return false;
     // The shot leaves from the muzzle, or from as far along the barrel as is clear of walls.
     const dx = Math.cos(tank.heading);
     const dy = Math.sin(tank.heading);
@@ -202,12 +211,14 @@ export class World {
     const x = tank.x + dx * Math.max(0, reach);
     const y = tank.y + dy * Math.max(0, reach);
     const angles = now < tank.tripleUntil ? [-TRIPLE_SPREAD, 0, TRIPLE_SPREAD] : [0];
-    const volley: Volley = { owner: tank, alive: angles.length };
+    const volley: Volley = { owner: tank };
     for (const a of angles) {
       const h = tank.heading + a;
       this.shots.push({ owner: tank, x, y, vx: Math.cos(h) * SHOT_SPEED, vy: Math.sin(h) * SHOT_SPEED, bounces: 0, born: now, volley });
     }
-    tank.volleys += 1;
+    // A full tank starts reloading now; otherwise the reload already running carries on.
+    if (tank.ammo >= AMMO) tank.reloadAt = now + RELOAD_MS;
+    tank.ammo -= 1;
     tank.lastShotAt = now;
     this.events.sound('shoot', tank);
     this.events.ammo(tank);
@@ -231,11 +242,6 @@ export class World {
     if (i < 0) return;
     this.shots.splice(i, 1);
     if (puff) this.bursts.push({ kind: 'puff', x: shot.x, y: shot.y, at: now });
-    shot.volley.alive -= 1;
-    if (shot.volley.alive === 0) {
-      shot.owner.volleys = Math.max(0, shot.owner.volleys - 1);
-      if (this.tanks.get(shot.owner.id) === shot.owner) this.events.ammo(shot.owner);
-    }
   }
 
   /**
@@ -349,6 +355,17 @@ export class World {
   step(dt: number, now: number, live = true): void {
     const tanks = [...this.tanks.values()].filter((t) => !t.out);
 
+    // Shots come back one at a time, at a steady pace.
+    for (const tank of tanks) {
+      let back = false;
+      while (tank.ammo < AMMO && now >= tank.reloadAt) {
+        tank.ammo += 1;
+        tank.reloadAt += RELOAD_MS;
+        back = true;
+      }
+      if (back) this.events.ammo(tank);
+    }
+
     // Tanks shove each other apart, then out of the walls again.
     for (let i = 0; i < tanks.length; i++) {
       for (let j = i + 1; j < tanks.length; j++) {
@@ -385,7 +402,8 @@ export class World {
 
     for (const shot of [...this.shots]) {
       for (const tank of tanks) {
-        if (tank.out || tank === shot.owner || Math.hypot(tank.x - shot.x, tank.y - shot.y) > TANK_RADIUS + SHOT_RADIUS) continue;
+        if (tank.out || Math.hypot(tank.x - shot.x, tank.y - shot.y) > TANK_RADIUS + SHOT_RADIUS) continue;
+        if (tank === shot.owner && now - shot.born < OWN_GRACE_MS) continue;
         this.pop(shot, now, false);
         if (!live) break;
         if (tank.shield) {
@@ -394,7 +412,8 @@ export class World {
           this.events.sound('hit', tank);
           this.events.power(tank);
         } else {
-          this.knockOut(tank, shot.owner, shot.bounces > 0 ? 'bounce' : 'shot', now);
+          const own = tank === shot.owner;
+          this.knockOut(tank, own ? null : shot.owner, own ? 'own' : shot.bounces > 0 ? 'bounce' : 'shot', now);
         }
         break;
       }

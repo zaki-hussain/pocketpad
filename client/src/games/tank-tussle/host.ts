@@ -15,9 +15,9 @@ import { defineGame } from '../../sdk/game.ts';
 import { createRandom } from '../../sdk/helpers.ts';
 import type { Player } from '../../sdk/types.ts';
 import { ARENA, makeLayout } from './arena.ts';
-import { drawArena, drawBurst, drawPickup, drawShield, drawShot, drawTank } from './art.ts';
+import { ammoWidth, drawAmmo, drawArena, drawBurst, drawPickup, drawPowerBadge, drawShield, drawShot, drawTank } from './art.ts';
 import { manifest } from './manifest.ts';
-import { MAX_VOLLEYS, PICKUP_KINDS, PICKUP_LIFE_MS, World } from './world.ts';
+import { AMMO, PICKUP_KINDS, PICKUP_LIFE_MS, SPEED_MS, TRIPLE_MS, World } from './world.ts';
 import type { KnockOut, Tank, WorldEvents } from './world.ts';
 
 export interface Saved {
@@ -109,7 +109,7 @@ export default defineGame<Saved>({
     const driveScreen = (seat: Seat): ControllerScreen => ({
       template: 'gamepad',
       left: { type: 'joystick', id: 'drive' },
-      right: [{ type: 'button', id: 'fire', label: 'Fire', icon: 'fire', pips: { filled: MAX_VOLLEYS, total: MAX_VOLLEYS } }],
+      right: [{ type: 'button', id: 'fire', label: 'Fire', icon: 'fire', pips: { filled: AMMO, total: AMMO } }],
       status: { type: 'status', id: 'state', pips: winsMeter(seat) },
     });
     const outScreen = (seat: Seat, text: string | undefined): MessageScreen => ({
@@ -146,7 +146,7 @@ export default defineGame<Saved>({
         if (how === 'bounce') shooter.tricks += 1;
         ctx.controller.buzz(shooter.player, 'hit');
       }
-      const text = how === 'ring' ? 'Caught' : shooter ? `by ${shooter.player.name}` : undefined;
+      const text = how === 'own' ? 'Own shot' : how === 'ring' ? 'Caught' : shooter ? `by ${shooter.player.name}` : undefined;
       ctx.controller.set(seat.player, outScreen(seat, text));
       ctx.controller.buzz(seat.player, 'lose');
       if (left >= 2) ctx.hud.banner(`${seat.player.name} is out`, { player: seat.player, tone: 'bad', ms: 1500 });
@@ -158,7 +158,7 @@ export default defineGame<Saved>({
       ammo(tank) {
         const seat = seats.get(tank.id);
         if (!seat || tank.out || stage !== 'fighting' || !world) return;
-        ctx.controller.patch(seat.player, 'fire', { pips: { filled: world.ready(tank), total: MAX_VOLLEYS } });
+        ctx.controller.patch(seat.player, 'fire', { pips: { filled: world.ready(tank), total: AMMO } });
       },
       power(tank) {
         const seat = seats.get(tank.id);
@@ -384,6 +384,15 @@ export default defineGame<Saved>({
             expression: !s.player.connected ? 'asleep' : winner ? 'happy' : now - tank.lastShotAt < 300 ? 'happy' : 'idle',
           });
           if (tank.shield) drawShield(g, t, tank.x, tank.y, now);
+          // Under the tank: its shots, then a badge for each power that runs out.
+          const powers = [
+            ...(now < tank.tripleUntil ? [{ kind: 'triple' as const, left: tank.tripleUntil - now, total: TRIPLE_MS }] : []),
+            ...(now < tank.speedUntil ? [{ kind: 'speed' as const, left: tank.speedUntil - now, total: SPEED_MS }] : []),
+          ];
+          const row = ammoWidth(AMMO) + powers.length * 44;
+          const rowX = tank.x - row / 2;
+          drawAmmo(g, t, rowX + ammoWidth(AMMO) / 2, tank.y + 50, world.ready(tank), AMMO, world.charge(tank, now), s.player.color);
+          powers.forEach((p, i) => drawPowerBadge(g, t, p.kind, rowX + ammoWidth(AMMO) + 28 + i * 44, tank.y + 50, p.left, p.total));
         }
         for (const s of alive) ctx.hud.nameTag(g, s.player, s.tank!.x, s.tank!.y - 52, { scale: 0.72 });
 
