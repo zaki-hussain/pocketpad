@@ -362,17 +362,20 @@ export function drawThorns(g: CanvasRenderingContext2D, t: ThemeTokens, x0: numb
   g.stroke();
 }
 
-/** A dashed line across the shaft between two sections. World coordinates. */
+/** A dotted line across the shaft between two sections. World coordinates. */
 export function drawSectionLine(g: CanvasRenderingContext2D, t: ThemeTokens, x0: number, x1: number, y: number): void {
+  // A row of dots, so it never reads as the kit's wind streaks.
   g.save();
-  g.setLineDash([26, 22]);
-  g.lineWidth = line(t, 1);
-  g.strokeStyle = t['world-line'];
-  g.globalAlpha = 0.55;
-  g.beginPath();
-  g.moveTo(x0, y);
-  g.lineTo(x1, y);
-  g.stroke();
+  g.fillStyle = t['world-line'];
+  g.globalAlpha = 0.6;
+  const gap = 34;
+  const n = Math.floor((x1 - x0) / gap);
+  const start = x0 + (x1 - x0 - n * gap) / 2;
+  for (let i = 0; i <= n; i++) {
+    g.beginPath();
+    g.arc(start + i * gap, y, 4.5, 0, TAU);
+    g.fill();
+  }
   g.restore();
 }
 

@@ -21,7 +21,7 @@ Hot-air balloons float up a tall rocky shaft that scrolls up by itself. Each bal
   - The shaft fills the screen between two rock walls (x 192 to 1728), under the score strip, with the kit's sky backdrop behind.
   - Each player: an envelope in their colour with light and dark stripes, ropes, and a basket with their avatar in it; a burst of flame under the envelope on a Puff; the name tag under the basket. Asleep face while disconnected.
   - Ledges, walls and spikes from the kit's tiles; sliding blocks from its movers; gusts from its wind zones. Spike balls in `world-void` with the theme outline; birds in `world-wall-edge` with `world-void` beaks; stars in `world-item`.
-  - At a glance: the score strip (popped players dimmed), a progress rail on the right wall that climbs to a flag at the top, and dashed lines across the shaft between sections.
+  - At a glance: the score strip (popped players dimmed), a progress rail on the right wall that climbs to a flag at the top, and dotted lines across the shaft between sections (dots, so they never read as the kit's wind streaks).
   - Pop: the envelope bursts into scraps of the player's colour and the basket drops out of view with the hit face; banner "Sam popped". Sky: balloons float up out of view; banner "Made it" or "Sam made it". Between rounds: the card "Round 2".
   - Sounds: `boost` for a Puff (quiet, the player's note), `pickup` for a star (the player's note), `hit` then `eliminated` for a pop, `score` for a section, `goal` for the sky, `bounce` for hard bumps, `round-end`.
 - **Results:** placed by total points, ties shared. Awards: "Most stars" and "Most summits" (rounds that reached the sky), to the leader, only when above zero.
