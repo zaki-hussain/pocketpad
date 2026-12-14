@@ -313,13 +313,14 @@ export function drawLinks(g: CanvasRenderingContext2D, theme: ThemeTokens, world
   for (const l of world.state.links) {
     const a = world.state.bodies.find((b) => b.id === l.a);
     const end = linkEnd(world, l);
-    if (!a || !end) continue;
+    if (!a || !end || !a.active) continue;
     const ax = lerp(a.px, a.x, alpha);
     const ay = lerp(a.py, a.y, alpha);
     let bx = end.x;
     let by = end.y;
     if (l.b !== null) {
       const b = world.state.bodies.find((o) => o.id === l.b);
+      if (b && !b.active) continue;
       if (b) {
         bx = lerp(b.px, b.x, alpha);
         by = lerp(b.py, b.y, alpha);
