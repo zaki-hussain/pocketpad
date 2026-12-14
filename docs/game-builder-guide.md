@@ -223,6 +223,8 @@ check `held` in `update` and in `paused(false)`, and drop a hold whose button is
 longer down, or it stays charging after the resume (Boom Toss found this). After a
 drop, a phone still holding a button says so when its screen comes again, and `held`
 turns true again without a new `down` reaching your handlers (added after the freeze).
+A button's cooldown ring on the phone (`cooldownMs`, `cooldownUntil`) stands still while
+the game is paused or the big screen is away, as your game clock does.
 
 ### Time (`ctx.time`)
 

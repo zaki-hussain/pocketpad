@@ -69,6 +69,11 @@ export interface PartContext {
   releaseAxis(): void;
   /** The server's clock in ms, for anything timed. */
   now(): number;
+  /**
+   * How long, in ms, the game has stood still so far (paused, or the big screen
+   * away). The game's own clock stops then, so a cooldown counts only the rest.
+   */
+  stoppedMs?(): number;
   /** The current stage frame. It changes on resize and rotation, so read it when needed, never keep it. */
   frame(): Frame;
   /** An element's box in stage coordinates, correct whether or not the stage is drawn rotated. */
@@ -252,12 +257,30 @@ export function createControllerRuntime(options: ControllerRuntimeOptions): Cont
     }
   };
 
+  // The game's clock stands still while the room is paused or the big screen is
+  // away; cooldowns on the phone stand still with it, so they end when the
+  // game's do.
+  const pageNow = (): number => (typeof performance !== 'undefined' ? performance.now() : Date.now());
+  let stoppedSince: number | null = null;
+  let stoppedTotal = 0;
+  const stoppedMs = (): number => stoppedTotal + (stoppedSince === null ? 0 : pageNow() - stoppedSince);
+  const noteStopped = (snapshot: RoomSnapshot | null): void => {
+    const stopped = snapshot !== null && snapshot.phase !== 'lobby' && (snapshot.paused || !snapshot.hostConnected);
+    if (stopped && stoppedSince === null) stoppedSince = pageNow();
+    if (!stopped && stoppedSince !== null) {
+      stoppedTotal += pageNow() - stoppedSince;
+      stoppedSince = null;
+    }
+  };
+  noteStopped(client.room.get());
+
   const contextFor = (partId: PartId, slot: PartSlot): PartContext => ({
     slot,
     emit: (event) => client.sendEvent(partId, event, rev),
     axis: (x, y) => client.inputs.set(partId, x, y),
     releaseAxis: () => client.inputs.release(partId),
     now: () => client.serverNow(),
+    stoppedMs,
     frame: () => frame,
     boxOf: (el) => frame.boxToLocal(clientBox(el)),
     point: (event) => frame.toLocal(event.clientX, event.clientY),
@@ -550,6 +573,7 @@ export function createControllerRuntime(options: ControllerRuntimeOptions): Cont
   let hostWasConnected = client.room.get()?.hostConnected ?? true;
   const offRoom = client.room.subscribe((snapshot) => {
     if (disposed) return;
+    noteStopped(snapshot);
     if (snapshot) {
       if (snapshot.hostConnected && !hostWasConnected) client.inputs.resync();
       hostWasConnected = snapshot.hostConnected;
