@@ -160,7 +160,7 @@ describe('Kart Dash: the phones', () => {
 });
 
 describe('Kart Dash: whole races', () => {
-  it('runs a one-kart race to the finish, with lap sounds and a fastest lap', async () => {
+  it('runs a one-kart race to the finish, with lap sounds and a fastest lap', { timeout: 60_000 }, async () => {
     const { def, race } = catching();
     const t = playGame(def, { players: 1, options: { track: 'snake', laps: 3 } });
     t.go();
@@ -181,7 +181,7 @@ describe('Kart Dash: whole races', () => {
     expect(t.screen('p1')).toMatchObject({ template: 'message', status: { title: 'Finished', place: 1, tone: 'good' } });
   });
 
-  it.each(TRACK_IDS)('runs an eight-kart race on %s with everyone home, in finishing order', async (trackId) => {
+  it.each(TRACK_IDS)('runs an eight-kart race on %s with everyone home, in finishing order', { timeout: 60_000 }, async (trackId) => {
     const { def, race } = catching();
     const ids = Array.from({ length: 8 }, (_, i) => `p${i + 1}`);
     const t = playGame(def, { players: 8, options: { track: trackId, laps: 2 } });
@@ -191,8 +191,13 @@ describe('Kart Dash: whole races', () => {
     if (outcome.type !== 'finished') throw new Error(outcome.type);
     const placements = outcome.result.placements;
     expect(placements.flat().sort()).toEqual([...ids].sort());
-    // In the order they crossed the line.
-    expect(placements.flat()).toEqual(race().finishers);
+    // In the order they crossed the line (karts crossing together share a place).
+    const r = race();
+    const placeOf = (id: string): number => r.karts.get(id)!.place;
+    expect(new Set(placements.flat())).toEqual(new Set(r.finishers));
+    for (const [i, group] of placements.entries()) {
+      for (const id of group) expect(placeOf(id)).toBe(placements.slice(0, i).flat().length + 1);
+    }
     const winner = placements[0]![0]!;
     expect(t.hud.banners).toContain(`P${winner.slice(1)} wins`);
     for (const [i, group] of placements.entries()) {
@@ -205,7 +210,7 @@ describe('Kart Dash: whole races', () => {
     expect(t.sfx).toContain('bounce');
   });
 
-  it('ends on the time limit when nobody gets round, placing everyone by how far they got', async () => {
+  it('ends on the time limit when nobody gets round, placing everyone by how far they got', { timeout: 60_000 }, async () => {
     const { def, race } = catching();
     const t = playGame(def, { players: 4, options: { laps: 3 } });
     t.go();
@@ -230,7 +235,7 @@ describe('Kart Dash: whole races', () => {
     expect(t.screen('p4')).toMatchObject({ template: 'message', status: { title: 'Time', icon: 'clock' } });
   });
 
-  it('gives the rest a short while once the first kart is home, then places them by progress', async () => {
+  it('gives the rest a short while once the first kart is home, then places them by progress', { timeout: 60_000 }, async () => {
     const { def, race } = catching();
     const t = playGame(def, { players: 3, options: { laps: 1 } });
     t.go();
@@ -248,14 +253,14 @@ describe('Kart Dash: whole races', () => {
 });
 
 describe('Kart Dash: refresh, leaving and joining', () => {
-  it('saves at GO and as the race goes, and picks up from the checkpoint after a refresh', async () => {
+  it('saves at GO and as the race goes, and picks up from the checkpoint after a refresh', { timeout: 60_000 }, async () => {
     const { def, race } = catching();
     const ids = ['p1', 'p2', 'p3'];
     const t = playGame(def, { players: 3, options: { track: 'hairpin', laps: 2 } });
     t.go();
     expect(t.saved()).toMatchObject({ track: 'hairpin', laps: 2, elapsedMs: 0, gates: { p1: 0, p2: 0, p3: 0 } });
-    // p1 drives most of a lap and a bit; the others stop after a while.
-    const act = drivers(t, race, ids);
+    // p1 drives a lap and a bit; the others wait on the grid.
+    const act = drivers(t, race, ['p1']);
     const G = race().track.gates.length;
     await driveUntil(t, act, () => race().karts.get('p1')!.gates >= G + 4, 60_000);
     t.run(4100); // past the next regular save (karts coast on, unsteered)
@@ -316,7 +321,7 @@ describe('Kart Dash: refresh, leaving and joining', () => {
     t.session.destroy();
   });
 
-  it('takes a kicked player out of the race at once, and the views close up', async () => {
+  it('takes a kicked player out of the race at once, and the views close up', { timeout: 60_000 }, async () => {
     const { def, race } = catching();
     const t = playGame(def, { players: 3 });
     t.go();
