@@ -32,11 +32,11 @@ import type { FieldLink, FieldOptions, Magnet, Strip } from './magnets.ts';
 import { votesNeeded } from './race.ts';
 import {
   CRATE_RESPAWN_MS,
-  CRATE_AIR_DRAG,
-  CRATE_GROUND_DRAG,
+  CRATE_TUNE,
   CREDIT_DISTANCE,
   EXIT_HOLD_MS,
   FLIP_COOLDOWN_MS,
+  HELD_CRATE_TUNE,
   HELD_TUNE,
   HOP_STICK,
   MAGNET_FORCE,
@@ -162,8 +162,8 @@ export class Room {
     for (const b of world.state.bodies) {
       if (b.kind !== 'box') continue;
       this.crateStart.set(b.id, { x: b.x, y: b.y });
-      // Magnets move crates: no running brake, just drag (set each step in forces).
-      b.control = 'free';
+      // Magnets slide crates: a sliding block's brake, not a runner's.
+      b.tune = { ...CRATE_TUNE };
     }
     this.members.forEach((id, i) => {
       const at = this.startSpot(i);
@@ -313,7 +313,8 @@ export class Room {
       } else if (b.kind === 'box') {
         const pole = poleOfTag(b.tag);
         if (pole === 0) continue;
-        magnets.push({ id: b.id, x: b.x, y: b.y, pole, mass: b.mass, free: true });
+        // A crate clamped on a pad is fixed: an anchor, like a plate.
+        magnets.push({ id: b.id, x: b.x, y: b.y, pole, mass: b.mass, free: !b.pinned });
       }
     }
     const field = computeField(magnets, this.strips, this.field);
@@ -323,18 +324,12 @@ export class Room {
       const body = world.state.bodies.find((b) => b.id === id);
       if (body) addForce(body, a.x, a.y);
     }
-    // Held players glide: no gravity, some drag, until they land or let go.
-    // Crates drag hard on the ground and hardly at all in the air.
+    // Held bodies glide: no gravity, some drag, until they land or let go.
     for (const b of world.state.bodies) {
-      if (b.kind === 'box') {
-        const drag = b.ground ? CRATE_GROUND_DRAG : CRATE_AIR_DRAG;
-        if (b.tune?.drag !== drag) b.tune = { drag };
-        continue;
-      }
-      if (b.kind !== 'player') continue;
       const held = b.active && !b.ground && field.held.has(b.id);
-      if (!held) b.tune = null;
-      else if (!b.tune) b.tune = { ...HELD_TUNE };
+      const want = b.kind === 'box' ? (held ? HELD_CRATE_TUNE : CRATE_TUNE) : held ? HELD_TUNE : null;
+      if (want === null) b.tune = null;
+      else if (b.tune?.gravity !== want.gravity) b.tune = { ...want };
     }
     // For the awards: what each airborne mate felt, and from whom.
     for (const [id, list] of field.sources) {
@@ -422,7 +417,16 @@ export class Room {
   private padsAndGates(out: RoomEvent[]): void {
     for (const pad of this.pads) {
       const r = thingRect(pad);
-      const down = bodiesIn(this.world, { x: r.x + 4, y: r.y + r.h / 2, w: r.w - 8, h: r.h / 2 }).length > 0;
+      const on = bodiesIn(this.world, { x: r.x + 4, y: r.y + r.h / 2, w: r.w - 8, h: r.h / 2 });
+      const down = on.length > 0;
+      // A pad clamps a crate that lands on it: it stays, and holds the gate open for good.
+      for (const b of on) {
+        if (b.kind !== 'box' || b.pinned || !b.ground) continue;
+        b.pinned = true;
+        b.vx = 0;
+        b.vy = 0;
+        out.push({ type: 'sound', name: 'push' });
+      }
       if (down !== (this.padDown.get(pad.id) ?? false)) {
         this.padDown.set(pad.id, down);
         if (down) out.push({ type: 'sound', name: 'tick' });

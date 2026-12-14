@@ -31,6 +31,8 @@ export const WORLD_TUNING: Partial<Tuning> = {
   maxFall: 1150,
   maxSpeed: 1050,
   wallJump: false,
+  // Ledge mercy: a glide that ends a hair under a lip steps up onto it.
+  stepUp: 16,
   // Mates stand on heads and ride them, and slide apart from the side, so a
   // tow that glides into its anchor ends beside them, never stuck mid-air.
   bodyContact: 'stand',
@@ -51,9 +53,13 @@ export const CRATE_MASS = 2;
  */
 export const HOLD_DRAG = 8;
 export const HELD_TUNE: Partial<Tuning> = { gravity: 0, drag: HOLD_DRAG };
-/** Crates slide where magnets send them ('free' control): this drag on the ground stops them, little in the air. */
-export const CRATE_GROUND_DRAG = 6;
-export const CRATE_AIR_DRAG = 0.5;
+/**
+ * Crates brake like a sliding block: this much on the ground (one magnet,
+ * 0.75 g = 1950, still slides one; it stops within a step or two once let
+ * go), a little in the air. A held crate also glides like a held player.
+ */
+export const CRATE_TUNE: Partial<Tuning> = { runDecel: 1000, airDecel: 100 };
+export const HELD_CRATE_TUNE: Partial<Tuning> = { ...CRATE_TUNE, ...HELD_TUNE };
 
 /** Stick travel that still counts as at rest. */
 export const STICK_DEAD_ZONE = 0.2;

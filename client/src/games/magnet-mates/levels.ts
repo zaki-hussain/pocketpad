@@ -41,7 +41,7 @@ export const LEGEND: LevelSource['legend'] = {
   '-': 'plate-minus',
   p: { thing: 'box', props: { mass: CRATE_MASS, tag: PLUS } },
   m: { thing: 'box', props: { mass: CRATE_MASS, tag: MINUS } },
-  _: { thing: 'pad' },
+  _: { thing: 'pad', merge: true },
   G: { tile: 'gate', thing: 'gate', merge: true },
   E: { thing: 'exit', merge: true },
   F: { thing: 'flag' },
@@ -106,41 +106,49 @@ export const MONKEY_BARS = level('Monkey Bars', [
   '#####........###########',
 ]);
 
-/** The exit gate's pad is across a wide pit, lower down: fling a mate over, then pass the + crate across. */
-export const CRATE_PASS = level(
-  'Crate Pass',
+/**
+ * The exit gate's pad is up on a shelf, the + crate on the floor below: a
+ * crate weighs two, so it takes two mates pulling from up top (both -) to lift
+ * it onto the pad, which clamps it there.
+ */
+export const CRATE_LIFT = level(
+  'Crate Lift',
   [
     '########################',
-    '#.................H....#',
-    '#.................H....#',
-    '#.................H....#',
-    '#.................H....#',
-    '#.................H....#',
-    '#.................H....#',
-    '#.................H....#',
-    '#SSSS..p..........H....#',
-    '#########.........G.EEE#',
-    '#########......._.G.EEE#',
-    '#########.....##########',
+    '#..................H...#',
+    '#..................H...#',
+    '#..................H...#',
+    '#..................H...#',
+    '#..................H...#',
+    '#..................H...#',
+    '#..................GEEE#',
+    '#..........__......GEEE#',
+    '#..........#############',
+    '#SSSS..p...#############',
+    '########################',
   ],
   [['pad1', 'gate1']],
 );
 
-/** The gate's pad is up on a shelf and the - crate is on the floor: it takes two pulls to lift it. */
+/**
+ * The shelf's face is + plates and the - crate waits at its foot: the wall
+ * and one mate up top pull together, which is enough to lift it onto the pad.
+ * Be - to ride the wall up; be + to keep off it.
+ */
 export const HEAVY_LIFT = level(
   'Heavy Lift',
   [
     '########################',
-    '#...............H......#',
-    '#...............H......#',
-    '#...............H......#',
-    '#...............H......#',
-    '#...............H......#',
-    '#...............G..EEE.#',
-    '#..........._...G..EEE.#',
-    '#.........##############',
-    '#.........##############',
-    '#.SSSS...m##############',
+    '#..................H...#',
+    '#..................H...#',
+    '#..................H...#',
+    '#..................H...#',
+    '#..................H...#',
+    '#..................GEEE#',
+    '#..........__......GEEE#',
+    '#..........+############',
+    '#..........+############',
+    '#SSSS....m.+############',
     '########################',
   ],
   [['pad1', 'gate1']],
@@ -162,5 +170,5 @@ export const TOWER = level('Tower', [
   '############....########',
 ]);
 
-export const LEVELS: readonly LevelSource[] = [STEP_UP, WIDE_GAP, MONKEY_BARS, CRATE_PASS, HEAVY_LIFT, TOWER];
+export const LEVELS: readonly LevelSource[] = [STEP_UP, WIDE_GAP, MONKEY_BARS, CRATE_LIFT, HEAVY_LIFT, TOWER];
 export const LEVEL_COUNT = LEVELS.length;

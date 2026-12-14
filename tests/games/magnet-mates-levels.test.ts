@@ -40,16 +40,26 @@ interface Act {
 
 const REST: Stick = { x: 0, y: 0 };
 
-/** Walk until the body's centre is within `tol` tiles of column `x` (in tiles, from the left), standing. */
+/**
+ * Walk until the body's centre is within `tol` tiles of column `x` (in tiles,
+ * from the left), standing. Hops when blocked for a moment (a dip, a crate).
+ */
 function walkTo(x: number, tol = 0.2): Act {
   return {
     name: `walkTo(${x})`,
-    step: ({ body }) => {
+    step: ({ body, memo }) => {
       if (!body) return { stick: REST, done: false };
       const dx = x * TILE - body.x;
       if (Math.abs(dx) < tol * TILE && body.ground) return { stick: REST, done: true };
       const k = Math.max(0.35, Math.min(1, Math.abs(dx) / TILE));
-      return { stick: { x: Math.sign(dx) * k, y: 0 }, done: false };
+      const stick = { x: Math.sign(dx) * k, y: 0 };
+      const blocked = body.ground && Math.abs(body.vx) < 5;
+      memo.blocked = blocked ? ((memo.blocked as number | undefined) ?? 0) + 1 : 0;
+      if ((memo.blocked as number) > 15) {
+        memo.blocked = 0;
+        return { stick: { x: stick.x, y: -1 }, done: false };
+      }
+      return { stick, done: false };
     },
   };
 }
@@ -154,13 +164,14 @@ function pilot(room: Room, options: { beatLimitMs?: number; log?: boolean; falls
   let time = 0;
   const trace: string[] = [];
   const where = (): string =>
-    room.members
-      .map((id) => {
+    [
+      ...room.members.map((id) => {
         const b = room.body(id);
-        const at = b ? `${(b.x / TILE).toFixed(1)},${(b.y / TILE).toFixed(1)}${b.ground ? 'g' : 'a'}${b.active ? '' : '-out'}` : 'gone';
+        const at = b ? `${(b.x / TILE).toFixed(1)},${(b.y / TILE).toFixed(1)}${b.ground ? 'g' : 'a'}` : 'gone';
         return `${id}@${at}(${room.poles[id]})`;
-      })
-      .join(' ');
+      }),
+      ...room.crates().map(({ body: b }) => `${b.id}@${(b.x / TILE).toFixed(1)},${(b.y / TILE).toFixed(1)}${b.ground ? 'g' : 'a'}`),
+    ].join(' ');
   let label = '';
   const step = (): void => {
     const got = room.update(reader, STEP_MS);
@@ -246,7 +257,8 @@ function allHome(run: Run, n: number, exitX: number): void {
   const byX = range(0, n).sort((a, b) => run.room.body(run.room.members[a]!)!.x - run.room.body(run.room.members[b]!)!.x);
   const acts: Record<number, Act[]> = {};
   byX.forEach((i, k) => {
-    acts[i] = [walkTo(exitX + (k - (n - 1) / 2) * 0.85, 0.3), stand(200)];
+    const x = Math.min(exitX + 1.1, Math.max(exitX - 1.1, exitX + (k - (n - 1) / 2) * 0.8));
+    acts[i] = [walkTo(x, 0.25), stand(200)];
   });
   run.beat(acts, 'home');
   run.wait(1500);
@@ -296,6 +308,21 @@ function fling(run: Run, team: number[], flinger: number, who: number, edgeX: nu
   run.beat({ [who]: [hop(dir * 0.5), walkTo(landX), stand()] }, `fling ${who}`);
 }
 
+/**
+ * The lifters (taking `pull`) stand back from the lip at `atX` and on, and
+ * lift the crate up onto the pad at the lip, which clamps it and opens the gate.
+ */
+function lift(run: Run, room: Room, lifters: number[], pull: Pole, atX: number): void {
+  poles(run, lifters, pull);
+  const acts: Record<number, Act[]> = {};
+  const x = (i: number): number => room.body(room.members[i]!)!.x;
+  [...lifters].sort((a, b) => x(a) - x(b)).forEach((i, k) => {
+    acts[i] = [walkTo(atX + k * 0.8, 0.1), stand()];
+  });
+  run.beat(acts, 'lifters');
+  run.beat({ [lifters[0]!]: [until('crate clamped', () => room.crates()[0]!.body.pinned)] }, 'lift');
+}
+
 /** Member indexes from the right-most spawn to the left-most. */
 const fromRight = (n: number): number[] => range(0, n).reverse();
 
@@ -335,6 +362,52 @@ const SOLVES: Solve[] = [
     const up = [order[0]!];
     order.slice(1).forEach((i, k) => tow(run, up, order.filter((j) => !up.includes(j)), i, 18.6, 1, 22.4 - k * 0.8));
     allHome(run, n, 21.5);
+  },
+  // 4 Crate Lift: be + and the + crate slides to the foot of the shelf and boosts each one up
+  // (those up top -, pulling them in); then two up top lift the crate onto the pad.
+  (run, room, n) => {
+    const order = fromRight(n);
+    const crate = (): Body => room.crates()[0]!.body;
+    poles(run, order, 1);
+    run.beat({ [order[0]!]: [walkTo(9, 0.3), stand(), until('crate at the wall', () => crate().x > 10.3 * TILE)] }, 'crate to the wall');
+    const up: number[] = [];
+    order.forEach((i) => {
+      poles(run, up, -1, order.filter((j) => !up.includes(j)));
+      if (up.length > 0) run.beat({ [up[0]!]: [walkTo(14.8 + (up.length - 1) * 0.8, 0.15), stand()] }, 'step along');
+      run.beat({ [i]: [walkTo(9.5, 0.15), stand()] }, `${i} to the crate`);
+      run.beat({ [i]: [hop(1), walkTo(13.2, 0.15), stand()] }, `${i} boosted up`);
+      up.unshift(i);
+    });
+    lift(run, room, up.slice(0, 2), -1, 12);
+    allHome(run, n, 21.5);
+  },
+  // 5 Heavy Lift: the shelf's + face and one mate up top lift the - crate. Be - to ride the
+  // wall up off the crate; the rest are towed (be -, the anchor +); then lift and lead.
+  (run, room, n) => {
+    const order = fromRight(n);
+    const crate = (): Body => room.crates()[0]!.body;
+    poles(run, order, -1);
+    run.beat({ [order[0]!]: [walkTo(crate().x / TILE, 0.3), stand()] }, 'onto the crate');
+    run.beat({ [order[1]!]: [walkTo(crate().x / TILE - 1, 0.15), stand()] }, 'booster');
+    run.beat({ [order[0]!]: [hop(1), walkTo(12.6, 0.1), stand()] }, 'ride the wall up');
+    const up = [order[0]!];
+    for (const i of order.slice(1)) {
+      poles(run, up, 1, order.filter((j) => !up.includes(j)));
+      run.beat({ [up[0]!]: [walkTo(12.4, 0.1), stand()], [i]: [walkTo(crate().x / TILE, 0.3), stand()] }, `tow ${i} lines up`);
+      run.beat({ [i]: [hop(1), walkTo(13.4, 0.1), stand()] }, `tow ${i}`);
+      up.unshift(i);
+    }
+    poles(run, up, 1);
+    run.beat({ [up[0]!]: [walkTo(12.6, 0.1), stand()] }, 'lifter');
+    run.beat({ [up[0]!]: [until('crate up', () => crate().y < 8 * TILE && crate().ground)] }, 'lift');
+    const lead: Record<number, Act[]> = {};
+    up.forEach((i, k) => {
+      lead[i] = [walkTo(18 - k * 0.7, 0.2), stand()];
+    });
+    run.beat(lead, 'lead it to the notch');
+    run.beat({ [up[0]!]: [until('pad down', (r) => r.isPadDown('pad1'))] }, 'pad down');
+    poles(run, up, -1);
+    allHome(run, n, 21);
   },
 ];
 

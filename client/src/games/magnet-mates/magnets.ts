@@ -9,16 +9,17 @@
 //            plates of one pole counts as one magnet, measured to its nearest
 //            point, so a long ceiling of plates pulls like one plate.
 //
-// Held: a free magnet pulled by an anchor (a standing player or a plate) is held.
-// The room turns a held player's gravity off and slows them, so a tow glides
-// straight in to the anchor instead of dropping short of a ledge.
+// Held: a free magnet pulled by anchors (standing players and plates) at least
+// as hard as its weight is held: one anchor holds a player, a crate (twice the
+// weight) takes two. The room turns a held body's gravity off and slows it, so
+// a tow glides straight in to the anchor instead of dropping short of a ledge.
 //
 // Pure: no ctx, no kit calls. The room (room.ts) feeds it the bodies each step
 // and adds the accelerations it returns with the kit's addForce.
 
 import type { Rect, Vec2 } from '../../sdk/helpers.ts';
 import type { Pole } from './levels.ts';
-import { MAGNET_FORCE, MAGNET_RANGE } from './tuning.ts';
+import { GRAVITY, MAGNET_FORCE, MAGNET_RANGE } from './tuning.ts';
 
 export interface Magnet {
   id: string;
@@ -66,13 +67,15 @@ export interface FieldResult {
   /** Per body, every source acting on it (players only need this, for the awards). */
   sources: Map<string, Contribution[]>;
   links: FieldLink[];
-  /** Free magnets pulled by an anchor: a standing player or a plate. */
+  /** Free magnets pulled by anchors (standing players, plates) at least as hard as their weight. */
   held: Set<string>;
 }
 
 export interface FieldOptions {
   range?: number;
   force?: number;
+  /** The pull from anchors that holds a body up: its weight, as an acceleration (gravity). */
+  weight?: number;
 }
 
 function nearestOnRect(p: Vec2, r: Rect): Vec2 {
@@ -97,15 +100,16 @@ export function nearestOnStrip(p: Vec2, strip: Strip): { x: number; y: number; d
 export function computeField(magnets: readonly Magnet[], strips: readonly Strip[], options: FieldOptions = {}): FieldResult {
   const range = options.range ?? MAGNET_RANGE;
   const force = options.force ?? MAGNET_FORCE;
+  const weight = options.weight ?? GRAVITY;
   const accel = new Map<string, Vec2>();
   const sources = new Map<string, Contribution[]>();
   const links: FieldLink[] = [];
-  const held = new Set<string>();
+  const anchored = new Map<string, number>();
 
   const give = (m: Magnet, from: string, kind: 'push' | 'pull', ux: number, uy: number, anchor: boolean): void => {
     if (!m.free) return;
-    if (kind === 'pull' && anchor) held.add(m.id);
     const k = force / Math.max(m.mass, 1e-6);
+    if (kind === 'pull' && anchor) anchored.set(m.id, (anchored.get(m.id) ?? 0) + k);
     const a = accel.get(m.id) ?? { x: 0, y: 0 };
     a.x += ux * k;
     a.y += uy * k;
@@ -147,6 +151,8 @@ export function computeField(magnets: readonly Magnet[], strips: readonly Strip[
     }
   }
 
+  const held = new Set<string>();
+  for (const [id, pull] of anchored) if (pull >= weight - 1e-6) held.add(id);
   return { accel, sources, links, held };
 }
 
