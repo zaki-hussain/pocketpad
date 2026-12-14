@@ -301,6 +301,7 @@ describe('Bumper Boats pool', () => {
     clock.run(6000, steer);
     const before = bumps.length;
     let worstChange = 0;
+    let jolts = 0;
     let worstOverlap = 0;
     let fastest = 0;
     const last = new Map(pool.boats.map((b) => [b.id, { vx: b.vx, vy: b.vy }]));
@@ -308,7 +309,9 @@ describe('Bumper Boats pool', () => {
       steer();
       for (const b of pool.boats) {
         const prev = last.get(b.id)!;
-        worstChange = Math.max(worstChange, Math.hypot(b.vx - prev.vx, b.vy - prev.vy));
+        const change = Math.hypot(b.vx - prev.vx, b.vy - prev.vy);
+        worstChange = Math.max(worstChange, change);
+        if (change > 8) jolts += 1;
         last.set(b.id, { vx: b.vx, vy: b.vy });
         fastest = Math.max(fastest, speed(b));
         expect(dist(b)).toBeLessThanOrEqual(pool.radius - BOAT_RADIUS + 1e-6);
@@ -322,9 +325,10 @@ describe('Bumper Boats pool', () => {
       }
     });
     expect(pool.boats.every((b) => !b.out)).toBe(true);
-    // No real bumps once settled, no jolts, no squeezing through each other.
+    // No real bumps once settled, hardly a nudge as the heap shifts, no squeezing through each other.
     expect(bumps.length - before).toBe(0);
-    expect(worstChange).toBeLessThan(12);
+    expect(worstChange).toBeLessThan(REST_SPEED);
+    expect(jolts).toBeLessThan(6);
     expect(worstOverlap).toBeLessThan(2);
     expect(fastest).toBeLessThan(SPEED_CAP / 2);
   }

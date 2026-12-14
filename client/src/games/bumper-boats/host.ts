@@ -37,7 +37,7 @@ export const ROUNDS = 3;
 /** Boats still afloat after this long share the round. */
 export const ROUND_LIMIT_S = 100;
 const BREAK_MS = 2600;
-const RIDER_SIZE = 46;
+const RIDER_SIZE = 56;
 /** A boat's phone buzzes for a hard ram at most this often. */
 const BUZZ_GAP_MS = 400;
 /** The pool's middle: centred across, halfway down the room under the score strip. */
@@ -195,7 +195,6 @@ export default defineGame<Saved>({
       warned = false;
       roundSize = seats.size;
       for (const seat of seats.values()) ctx.controller.set(seat.player, playScreen(seat));
-      showScores();
     };
 
     /** GO for the round: the drain opens and the round is saved. */
@@ -206,6 +205,7 @@ export default defineGame<Saved>({
       }
       roundStart = ctx.time.now();
       pool.begin(roundStart);
+      showScores();
       ctx.checkpoint({
         round,
         points: Object.fromEntries(sorted().map((s) => [s.player.id, s.points])),

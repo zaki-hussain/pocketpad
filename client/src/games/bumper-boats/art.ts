@@ -89,15 +89,23 @@ export function drawPool(g: G, t: ThemeTokens, pool: Pool, now: number, growing:
     g.globalAlpha = 0.45 + 0.4 * beat;
     g.stroke();
   }
-  g.beginPath();
-  g.arc(cx, cy, pool.foam, 0, TAU);
-  g.setLineDash([20, 14]);
-  g.lineDashOffset = (pool.swirl[0]?.turned ?? 0) * 60;
-  g.strokeStyle = t['world-item'];
-  g.lineWidth = 8;
-  g.globalAlpha = (0.55 + 0.3 * beat) * (0.3 + 0.7 * pool.strength);
-  g.stroke();
-  g.setLineDash([]);
+  // Froth: a ring of bubbles that bob and turn with the water.
+  const froth = 0.3 + 0.7 * pool.strength;
+  const turn = (pool.swirl[0]?.turned ?? 0) * 0.5;
+  const bubbles = Math.max(16, Math.round((TAU * pool.foam) / 24));
+  g.lineWidth = 2.5;
+  g.strokeStyle = t['world-line'];
+  g.fillStyle = t['world-item'];
+  for (let k = 0; k < bubbles; k++) {
+    const a = turn + (k / bubbles) * TAU;
+    const r = pool.foam + Math.sin(k * 1.7 + now / 240) * 3;
+    const size = 6 + 3 * (0.5 + 0.5 * Math.sin(k * 2.3 + now / 200));
+    g.globalAlpha = froth * (0.75 + 0.25 * beat);
+    g.beginPath();
+    g.arc(cx + Math.cos(a) * r, cy + Math.sin(a) * r, size, 0, TAU);
+    g.fill();
+    g.stroke();
+  }
   g.globalAlpha = 1;
 
   drawEye(g, t, cx, cy, pool.eye * (0.25 + 0.75 * pool.strength), pool.eyeTurn);

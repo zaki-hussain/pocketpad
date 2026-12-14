@@ -9,7 +9,7 @@ import { TAU, approachAngle, clamp } from '../../sdk/helpers.ts';
 // Tuning. Stage pixels, seconds and milliseconds.
 // ---------------------------------------------------------------------------
 
-export const BOAT_RADIUS = 30;
+export const BOAT_RADIUS = 34;
 /** Acceleration at full stick, px/s². Top speed is ENGINE / DRAG relative to the water. */
 export const ENGINE = 1100;
 /** Water drag, per second, on the speed relative to the water. */
