@@ -29,7 +29,7 @@ import { icon, setPlayerColor } from '../design/index.ts';
 import { Store } from '../net/clients.ts';
 import { h, playerChip } from '../ui/index.ts';
 import type { PlayerChipHandle } from '../ui/index.ts';
-import { Frame, keyboardCut, needsRotation } from './geometry.ts';
+import { Frame, keyboardCut, keyboardSqueezed, needsRotation } from './geometry.ts';
 import type { Box } from './geometry.ts';
 
 // ---------------------------------------------------------------------------
@@ -462,6 +462,10 @@ export function createControllerRuntime(options: ControllerRuntimeOptions): Cont
   const viewport =
     options.viewport !== undefined ? options.viewport : typeof window !== 'undefined' ? (window.visualViewport ?? null) : null;
   let cut = { top: 0, bottom: 0 };
+  /** The page itself got shorter for the keyboard (Android's resize mode): nothing to cut, still up. */
+  let squeezed = false;
+  /** The controller's box while nothing is being typed, to tell when the keyboard shrinks the page. */
+  let rest: Box | null = null;
 
   const typing = (): boolean => {
     const active = document.activeElement;
@@ -470,13 +474,18 @@ export function createControllerRuntime(options: ControllerRuntimeOptions): Cont
 
   /** True when the fit changed. */
   const fitKeyboard = (): boolean => {
-    const next = viewport && typing() ? keyboardCut(clientBox(mount), { y: viewport.offsetTop, height: viewport.height }) : { top: 0, bottom: 0 };
-    if (next.top === cut.top && next.bottom === cut.bottom) return false;
+    const box = clientBox(mount);
+    const isTyping = typing();
+    if (!isTyping || !rest || Math.abs(box.width - rest.width) >= 1) rest = box;
+    const next = viewport && isTyping ? keyboardCut(box, { y: viewport.offsetTop, height: viewport.height }) : { top: 0, bottom: 0 };
+    const nextSqueezed = isTyping && keyboardSqueezed(rest, box);
+    if (next.top === cut.top && next.bottom === cut.bottom && nextSqueezed === squeezed) return false;
     cut = next;
-    const up = next.top > 0 || next.bottom > 0;
-    root.style.top = up ? `${next.top}px` : '';
-    root.style.bottom = up ? `${next.bottom}px` : '';
-    if (up) root.dataset.keyboard = 'up';
+    squeezed = nextSqueezed;
+    const isCut = next.top > 0 || next.bottom > 0;
+    root.style.top = isCut ? `${next.top}px` : '';
+    root.style.bottom = isCut ? `${next.bottom}px` : '';
+    if (isCut || squeezed) root.dataset.keyboard = 'up';
     else delete root.dataset.keyboard;
     return true;
   };
