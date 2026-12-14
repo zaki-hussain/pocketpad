@@ -1,0 +1,93 @@
+/*
+ * The lobby screen's little stick (PLAN 5.4): the controller kit's joystick,
+ * under the avatar, the name and the button, which keep their places. On a
+ * short screen the avatar and the gaps give up a little height for it.
+ */
+
+.ph-stickpad {
+  position: relative;
+  flex: none;
+  width: 100%;
+  max-width: 26rem;
+  height: clamp(8rem, 22vh, 14rem);
+  align-self: center;
+}
+
+.ph-room--lobby.has-stick .ph-room__face .pp-avatar {
+  width: min(56vw, 26vh);
+  height: min(56vw, 26vh);
+}
+
+@media (max-height: 740px) {
+  .ph-room--lobby.has-stick {
+    gap: var(--space-3);
+  }
+
+  .ph-room--lobby.has-stick .ph-room__body {
+    gap: var(--space-2);
+  }
+
+  .ph-room--lobby.has-stick .ph-room__title {
+    margin-top: 0;
+    font-size: 1.6em;
+  }
+
+  .ph-room--lobby.has-stick .ph-room__face .pp-avatar {
+    width: min(46vw, 21vh);
+    height: min(46vw, 21vh);
+  }
+
+  .ph-stickpad {
+    height: clamp(7.5rem, 21vh, 14rem);
+  }
+}
+
+@media (max-height: 600px) {
+  .ph-room--lobby.has-stick .ph-room__face .pp-avatar {
+    width: min(40vw, 17vh);
+    height: min(40vw, 17vh);
+  }
+
+  .ph-stickpad {
+    height: clamp(6.5rem, 20vh, 14rem);
+  }
+}
+
+/* Sideways: the avatar, name and button on the left, the stick on the right. */
+@media (orientation: landscape) and (max-height: 520px) {
+  .ph-room--lobby.has-stick {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 0.72fr);
+    grid-template-rows: auto minmax(0, 1fr) auto;
+    column-gap: var(--space-4);
+    row-gap: var(--space-2);
+  }
+
+  .ph-room--lobby.has-stick > .ph-top {
+    grid-column: 1 / -1;
+  }
+
+  .ph-room--lobby.has-stick > .ph-room__body {
+    grid-column: 1;
+    grid-row: 2;
+  }
+
+  .ph-room--lobby.has-stick > .ph-foot {
+    grid-column: 1;
+    grid-row: 3;
+  }
+
+  .ph-room--lobby.has-stick > .ph-stickpad {
+    grid-column: 2;
+    grid-row: 2 / 4;
+    align-self: stretch;
+    width: auto;
+    height: auto;
+    max-width: none;
+  }
+
+  .ph-room--lobby.has-stick .ph-room__face .pp-avatar {
+    width: min(22vw, 40vh);
+    height: min(22vw, 40vh);
+  }
+}
