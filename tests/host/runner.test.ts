@@ -579,6 +579,28 @@ describe('after a host refresh', () => {
     expect(s.views().querySelector('[data-option="turbo"] [role="switch"]')?.getAttribute('aria-checked')).toBe('true');
   });
 
+  it('keeps an option changed on how-to-play across a refresh, and it can still be changed after', async () => {
+    const first = setup();
+    startGame(first.manifest, first.shell);
+    await loaded();
+    first.views().querySelector<HTMLElement>('[data-option="turbo"] [role="switch"]')!.click();
+    expect(first.store.load(CODE)?.options.turbo).toBe(true);
+    const kept = first.store.load(CODE)!;
+
+    // The page is refreshed: a new runner, the same saved record.
+    stopGame();
+    const s = setup({ room: { phase: 'intro', game: ref } });
+    s.store.save(kept);
+    expect(resumeGame(ref, s.shell)).toBe(true);
+    await loaded();
+    const turbo = s.views().querySelector<HTMLElement>('[data-option="turbo"] [role="switch"]')!;
+    expect(turbo.getAttribute('aria-checked')).toBe('true');
+    turbo.click();
+    buttonNamed(s.views(), 'Start').click();
+    expect(currentRunner()?.state).toBe('countdown');
+    expect(s.probe.ctx.options.turbo).toBe(false);
+  });
+
   it('gives the room back to the lobby without a checkpoint, for another game, or with too few left', () => {
     const none = setup({ room: { phase: 'playing', game: ref } });
     expect(resumeGame(ref, none.shell)).toBe(false);

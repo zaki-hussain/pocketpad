@@ -9,7 +9,7 @@ export const manifest: GameManifest = {
   name: 'Playground',
   pitch: 'Grab the most stars',
   category: 'arcade',
-  minPlayers: 2,
+  minPlayers: 1,
   maxPlayers: 12,
   minutes: 1,
   parts: ['joystick', 'button', 'status'],

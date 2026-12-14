@@ -5,6 +5,7 @@
 import { TEMPLATE_ORIENTATION } from '../../../shared/controller.ts';
 import type { TemplateId } from '../../../shared/controller.ts';
 import { lockPhone } from '../design/index.ts';
+import { pageStorage } from '../net/index.ts';
 
 export interface Device {
   /** Stops the page behaving like a document. Returns the undo. */
@@ -95,15 +96,16 @@ export function browserDevice(): Device {
     },
     getMuted() {
       try {
-        return localStorage.getItem(MUTE_KEY) === '1';
+        return pageStorage()?.getItem(MUTE_KEY) === '1';
       } catch {
         return false;
       }
     },
     setMuted(muted) {
       try {
-        if (muted) localStorage.setItem(MUTE_KEY, '1');
-        else localStorage.removeItem(MUTE_KEY);
+        const storage = pageStorage();
+        if (muted) storage?.setItem(MUTE_KEY, '1');
+        else storage?.removeItem(MUTE_KEY);
       } catch {
         // storage blocked: the setting lasts for this visit only
       }

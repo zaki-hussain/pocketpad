@@ -133,7 +133,13 @@ export function slotStorage(storage: StorageLike, slot: string): StorageLike {
   };
 }
 
-function defaultStorage(): StorageLike | null {
+/**
+ * This page's local storage, kept under its slot when it has one. Everything
+ * the app saves on a device (sessions, mute, host settings, the game
+ * checkpoint) goes through here, so simulated devices on the dev wall never
+ * share it. Null where the browser blocks storage.
+ */
+export function pageStorage(): StorageLike | null {
   try {
     const storage = (globalThis as { localStorage?: StorageLike }).localStorage ?? null;
     const slot = storage ? storageSlot() : null;
@@ -155,7 +161,7 @@ export class SavedSession<T> {
   private memory: T | null = null;
   private memoryOnly: boolean;
 
-  constructor(key: string, isValid: (value: unknown) => value is T, storage: StorageLike | null | undefined = defaultStorage()) {
+  constructor(key: string, isValid: (value: unknown) => value is T, storage: StorageLike | null | undefined = pageStorage()) {
     this.key = key;
     this.isValid = isValid;
     this.storage = storage ?? null;

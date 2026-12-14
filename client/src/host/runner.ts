@@ -20,6 +20,7 @@ import { isMusicMood, isSfxName } from '../audio/index.ts';
 import { drawAvatar } from '../avatar/index.ts';
 import { themeTokens } from '../design/index.ts';
 import { games } from '../games/index.ts';
+import { pageStorage } from '../net/index.ts';
 import { CheckpointStore, availability, resolveOptions } from '../sdk/game.ts';
 import { GameSession } from '../sdk/session.ts';
 import { browserFrames, createStage } from '../sdk/stage.ts';
@@ -80,7 +81,7 @@ export interface RunnerDeps {
 const browserDeps: RunnerDeps = {
   createStage: (mount) => createStage(mount),
   frames: () => browserFrames(),
-  checkpoints: () => new CheckpointStore(),
+  checkpoints: () => new CheckpointStore(pageStorage()),
 };
 let deps: RunnerDeps = browserDeps;
 
@@ -306,6 +307,13 @@ export class Runner {
 
   private setOption(id: string, value: OptionValue): void {
     this.chosen = { ...this.chosen, [id]: value };
+    // Kept with the game's saved record, so a host refresh on this screen keeps the choice.
+    const code = this.shell.client.room.get()?.code;
+    const manifest = this.manifest;
+    if (!code || !manifest) return;
+    const store = deps.checkpoints();
+    const saved = store.load(code);
+    if (saved && saved.gameId === manifest.id) store.save({ ...saved, options: { ...saved.options, [id]: value } });
   }
 
   private drawIntro(): void {
@@ -790,7 +798,10 @@ export function resumeGame(game: GameRef, shell: HostShell): boolean {
     store.clear();
     return false;
   }
-  void runner.begin(manifest, { chosen: saved.options, resume: saved, into: room.phase === 'intro' ? 'intro' : 'countdown' });
+  // On how-to-play nothing has been played yet: start it afresh with the saved
+  // options, so the host can still change them. Later than that, resume the game.
+  if (room.phase === 'intro') void runner.begin(manifest, { chosen: saved.options, into: 'intro' });
+  else void runner.begin(manifest, { chosen: saved.options, resume: saved, into: 'countdown' });
   return true;
 }
 

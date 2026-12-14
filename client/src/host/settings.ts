@@ -4,6 +4,7 @@
 
 import { THEMES, THEME_IDS } from '../../../shared/theme.ts';
 import type { ThemeId } from '../../../shared/theme.ts';
+import { pageStorage } from '../net/index.ts';
 import type { StorageLike } from '../net/index.ts';
 import { button, h, modal, toggle } from '../ui/index.ts';
 import type { ModalHandle } from '../ui/index.ts';
@@ -27,15 +28,7 @@ function volume(value: unknown, fallback: number): number {
   return typeof value === 'number' && Number.isFinite(value) ? Math.min(1, Math.max(0, value)) : fallback;
 }
 
-function defaultStorage(): StorageLike | null {
-  try {
-    return globalThis.localStorage ?? null;
-  } catch {
-    return null;
-  }
-}
-
-export function loadPrefs(storage: StorageLike | null = defaultStorage()): HostPrefs {
+export function loadPrefs(storage: StorageLike | null = pageStorage()): HostPrefs {
   try {
     const raw = storage?.getItem(PREFS_KEY);
     if (!raw) return { ...DEFAULT_PREFS };
@@ -46,7 +39,7 @@ export function loadPrefs(storage: StorageLike | null = defaultStorage()): HostP
   }
 }
 
-export function savePrefs(prefs: HostPrefs, storage: StorageLike | null = defaultStorage()): void {
+export function savePrefs(prefs: HostPrefs, storage: StorageLike | null = pageStorage()): void {
   try {
     storage?.setItem(PREFS_KEY, JSON.stringify(prefs));
   } catch {

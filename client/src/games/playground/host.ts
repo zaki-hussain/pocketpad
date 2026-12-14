@@ -198,8 +198,9 @@ export default defineGame<Saved>({
             scaleY: 1 + air * 0.12,
             scaleX: 1 - air * 0.08,
           });
-          ctx.hud.nameTag(g, r.player, r.x, r.y + SIZE * 0.78);
         }
+        // Names go on last, so a crowd never hides whose avatar is whose.
+        for (const r of order) ctx.hud.nameTag(g, r.player, r.x, r.y + SIZE * 0.7);
       },
 
       destroy() {

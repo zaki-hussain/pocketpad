@@ -316,6 +316,11 @@
   padding-right: 0.6em;
 }
 
+/* The sleeping face above already says it; the mark in the plate only squeezes the name out. */
+.host-seat .pp-chip--stack[data-state='asleep'] .pp-chip__tail .pp-icon {
+  display: none;
+}
+
 .host-seat--empty {
   justify-self: center;
   align-self: end;
