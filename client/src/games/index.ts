@@ -8,6 +8,7 @@ import { manifest as flutterRush } from './flutter-rush/manifest.ts';
 import { manifest as playground } from './playground/manifest.ts';
 import { manifest as tankTussle } from './tank-tussle/manifest.ts';
 import { manifest as timer } from './timer/manifest.ts';
+import { manifest as crownGrab } from './crown-grab/manifest.ts';
 
 export const games = createRegistry([
   { manifest: timer, load: () => import('./timer/host.ts') },
@@ -16,4 +17,5 @@ export const games = createRegistry([
   // The SDK's worked example (docs/game-builder-guide.md): kept for development,
   // left out of the library in a real build.
   ...(import.meta.env?.DEV ? [{ manifest: playground, load: () => import('./playground/host.ts') }] : []),
+  { manifest: crownGrab, load: () => import('./crown-grab/host.ts') },
 ]);
