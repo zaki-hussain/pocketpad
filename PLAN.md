@@ -20,15 +20,16 @@ Nothing is blocking. These were open and are now settled.
 | **Who manages the room** | The host screen only, with mouse and keyboard. Phones carry no management UI. |
 | **Themes** | The host can pick a theme. Built through design tokens so it never touches game rules or physics. Four themes: Cute first, then Midnight, Arcade and Sketchbook (section 7.6). |
 | **Tooling** | `pnpm` through `corepack`; installing dependencies is approved. |
+| **Networking** | Nothing changes in how phones, server and host talk until Phase 4, where it is talked through with the user first: one relay server as now, a server on the host's own computer for local play, or direct phone-to-host links. Games are written against the SDK, so the choice does not touch them. |
 | **Out of scope** | Accounts, saved profiles, online play between households, more than one server. |
 
 ---
 
 ## 0.1 Status
 
-Last updated 2026-12-14. Phase 1 is on the branch `phase-1-platform`, and Phase 2 on `phase-2-games`, taken from it. `main` holds only the first version of this plan.
+Last updated 2026-12-14. Phases 1 and 2 are merged into `main`, after the user's first play test; their branches, `phase-1-platform` and `phase-2-games`, are kept. Phase 3 has not started.
 
-**Phase 1 (platform): built and checked; not yet tried on real devices.** Type-check is clean, 488 tests pass, the production build succeeds, a clean clone builds and starts from the documented commands, and the full loop (join by QR link, customise, a Playground round, results, refreshes on both sides, a server restart) was driven in headless Chrome against the production build.
+**Phase 1 (platform): built, checked, and used by the user in the Phase 2 play test.** Type-check is clean, 488 tests pass, the production build succeeds, a clean clone builds and starts from the documented commands, and the full loop (join by QR link, customise, a Playground round, results, refreshes on both sides, a server restart) was driven in headless Chrome against the production build.
 
 | Piece | Where | State |
 |-------|-------|-------|
@@ -45,19 +46,27 @@ Last updated 2026-12-14. Phase 1 is on the branch `phase-1-platform`, and Phase 
 | Dev wall | `client/wall.html` | Host view plus simulated phones, bots and keyboard control. Included in the production build at `/wall.html`, not linked from the app |
 | Deployment | `deploy/`, README "Deploying" | Commands for any host, Render settings, and setup and update scripts for a Linux box. The scripts have only been syntax-checked |
 
-**Phase 2 (first games, SDK freeze): built and checked; not yet tried on real devices.** Type-check is clean, 551 tests pass, the production build succeeds, and each game was played on the dev wall in headless Chrome with bots and simulated phones, from the library card to the results and back to the lobby.
+**Phase 2 (first games, SDK freeze): built, checked, and played by the user on their laptop and phone.** Type-check is clean, 556 tests pass, the production build succeeds, and each game was played on the dev wall in headless Chrome with bots and simulated phones, from the library card to the results and back to the lobby. The user then played both games with their laptop as the TV and their own phone as the controller, and asked for the changes under "First play test" below.
 
 | Piece | Where | State |
 |-------|-------|-------|
 | Timer | `client/src/games/timer/` | Done. Presets and a typed time, ring and digits on the TV, the same countdown as a clock on every phone, controls on the host screen (mouse and Space), late joiners get the countdown, survives a host refresh on the wall clock |
 | Flutter Rush | `client/src/games/flutter-rush/` | Done. 1–12 players, three rounds |
 | Tank Tussle | `client/src/games/tank-tussle/` | Done. 2–8 players, first to three round wins. Rules in `world.ts`, arena generation in `arena.ts` |
-| SDK version 1 | `client/src/sdk/` | Frozen. `SDK_VERSION = 1`; `tests/sdk/surface.test.ts` lists the frozen surface and fails on any change |
+| SDK version 1 | `client/src/sdk/` | Frozen. `SDK_VERSION = 1`; `tests/sdk/surface.test.ts` lists the frozen surface and fails on any change. Two optional additions since, both from the first play test: the `triple` icon (on the end of `ICON_IDS`) and the status part's `icons` list |
 | Game-builder guide | `docs/game-builder-guide.md` | Written: the interface, the 6.10 checklist, patterns from the first games, an annotated example, testing |
 | Game test harness | `tests/games/harness.ts` | `playGame()` runs a game on the real session with a fake room |
 | Headless look | `scripts/look.mjs` | Plays a game on the dev wall in headless Chrome and saves screenshots |
 
-Platform changes made for Phase 2: the timer part has a `clock` look; a utility takes in everyone in the room, late joiners too (the `playerJoined` event); `corepack pnpm dev` takes `PORT` and `VITE_PORT` so copies can run side by side. After the first try on a laptop and phone: the host has a sound button in the bottom-right corner (mute, remembered; it shows off until the page is clicked, since browsers keep sound off until then and a refresh of `/host` comes up silent), and the avatar editor's wide Body tiles fit their avatars.
+Platform changes made for Phase 2: the timer part has a `clock` look; a utility takes in everyone in the room, late joiners too (the `playerJoined` event); `corepack pnpm dev` takes `PORT` and `VITE_PORT` so copies can run side by side.
+
+**First play test (2026-12-14), the user's laptop and phone.** What changed as a result:
+
+- Host: a sound button in the bottom-right corner (mute, remembered). It shows sound off until the page is clicked: browsers keep sound off until then, so a refresh of `/host` comes up silent. Coming in through the front page's Start button, music plays at once.
+- Avatar editor: the wide Body tiles fit their avatars, and the last tab is called Extras, not Hat (it holds glasses and headphones too).
+- Flutter Rush: the trail is one smooth streak; dots, even gliding ones, read as clunky.
+- Tank Tussle: three shots that refill after a pause, own shots always count, shots bounce off three walls, a triple's outer shots stop at the first wall, ammo dots and power badges on the TV, and every power held shown on the phone. Details below.
+- The user found the input lag fine and does not want the networking changed before it has been talked through in Phase 4 (section 0).
 
 **Game details decided while building, worth knowing when testing:**
 
@@ -67,12 +76,12 @@ Platform changes made for Phase 2: the timer part has a `clock` look; a utility 
 
 **Never verified, because it needs real devices or a real host:**
 
-- Anything on a real iPhone or Android phone: touch feel of the joystick and buttons, full screen, the screen staying awake, vibration, the numeric keypad, safe areas, sound starting after the Join tap.
-- How the sounds and music actually sound. Levels were measured in a headless browser; nobody has listened.
+- Phones beyond the one play test on the user's own phone, over plain HTTP, with no complaints about the joystick or buttons: iPhone and Android differences, full screen, vibration, the numeric keypad, safe areas, sound starting after the Join tap. The screen staying awake and tilt need HTTPS; the first is minor, and only Kart Dash uses tilt.
+- How the sounds and music balance. The user has heard the host's music; nobody has judged the mix.
 - Readability on a real TV from across a room, and how well the 14 colours separate there.
 - Entering full screen on the host, and the narration voice outside Chrome.
 - HTTPS, WebSockets through a real proxy, the `TRUSTED_PROXIES` values, the deploy scripts on a real server, the Render settings, and whether Render's free tier accepts a custom subdomain.
-- Input lag over the internet. If action games feel soft, tune the games' tolerances first; a direct phone-to-host link is the larger fix and lives in the network layer.
+- Input lag over the internet. In the first play test it felt fine. If action games feel soft once deployed, tune the games' tolerances first; anything in the network layer waits for the Phase 4 talk (section 0).
 
 **Known rough edges and choices worth knowing:**
 
@@ -86,14 +95,15 @@ Platform changes made for Phase 2: the timer part has a `clock` look; a utility 
 - A first join lands in the avatar customiser; a rejoin lands on the waiting screen. The customiser is available in the lobby only.
 - Mute and Leave are on the phone's own screens, not over a live controller.
 - Midnight, Arcade and Sketchbook have token names and sound-set ids but no values yet; their sound sets are simple variants of Cute.
-- Host volume and theme are saved in the browser; a player's mute is saved on the phone.
+- Host volume, mute and theme are saved in the browser; a player's mute is saved on the phone.
 - In development builds the host exposes `window.__pocketpad` and `window.__pocketpadRunner()` for driving a live room from the console or from a script.
 
 **Next, in order:**
 
-1. Whenever the user chooses: try Phases 1 and 2 on the dev wall, or pick a host, deploy and test on real phones (9.6). Phase 2 was built **without waiting** for this (agreed with the user): every likely finding is fixed in one shared piece (controller kit, phone app, sound engine, design tokens or network layer), not in the games.
-2. Phase 3 (9.3): the other eight games, each built by a fresh builder from `docs/game-builder-guide.md`. Wave A first (Kickabout, Plank Panic, Boom Toss), which needs no new kit parts.
-3. Phase 4 (9.4): consistency review, the three extra themes, deployment polish.
+1. Phase 3 (9.3): the other eight games, each built by a fresh builder from `docs/game-builder-guide.md`. Wave A first (Kickabout, Plank Panic, Boom Toss), which needs no new kit parts. The kit parts for each later wave are built before its games: tilt (Kart Dash); choice list, private card and narration voice (Mafia); draw pad, text input and doodle kit (Copycat, Doodle Telephone, Sketch & Guess).
+2. Phase 4 (9.4): consistency review, the three extra themes, the networking talk with the user, then deployment and the real-device pass.
+
+Trying a build on a real phone before Phase 4 works over plain HTTP on the same wifi (9.6), as in the first play test.
 
 ---
 
@@ -466,7 +476,7 @@ Not a game: a countdown for the room to look at while playing something off-scre
 
 - **Players:** 2–8.
 - **Rules:** top-down arena, generated fresh each round (mirrored for fairness, guaranteed to be fully connected, with some breakable crates). The tank drives and aims in the direction of the joystick. Shots bounce off three walls (first built as one; changed after play testing); a tank holds three shots. One hit knocks a tank out. After 60 seconds the arena shrinks to force an ending. Occasional pickups: shield, triple shot, speed. First to three round wins.
-- **Phone:** `gamepad` template: joystick, **Fire** button with ammo pips (4 shots; one comes back each second).
+- **Phone:** `gamepad` template: joystick, **Fire** button with ammo pips (3 shots, refilled after a pause; see 0.1), and the powers held in the status strip.
 - **TV:** the whole map on one screen; round score along the top.
 - **Parts:** joystick, big button.
 
@@ -678,7 +688,7 @@ Games draw everything with shared helpers and take every non-player colour and l
 
 ### 9.2 Phase 2: prove the plug-in path (coordinator)
 
-Phase 2 is built in a new session on Opus, on a branch `phase-2-games` taken from `phase-1-platform` (Phase 1 is not merged to `main` until the user has tried it). Timer goes first on its own; Flutter Rush and Tank Tussle can then be built side by side, each in its own folder. Check each game by running it with the dev wall and headless Chrome, not only by its tests.
+Phase 2 is built in a new session on Opus, on a branch `phase-2-games` taken from `phase-1-platform` (Phase 1 is not merged to `main` until the user has tried it; both were merged on 2026-12-14, after the first play test). Timer goes first on its own; Flutter Rush and Tank Tussle can then be built side by side, each in its own folder. Check each game by running it with the dev wall and headless Chrome, not only by its tests.
 
 1. **Timer**: the smallest library entry.
 2. **Flutter Rush**: the simplest real game, end to end with scoring.
@@ -703,6 +713,7 @@ Each game builder is a **fresh** sub-agent, not a copy of the coordinator's conv
 - Review each game against the checklist in 6.10 and fix inconsistencies.
 - Add the Midnight, Arcade and Sketchbook themes and check every game under all four.
 - Automated checks: server room logic and protocol tests; bot-driven runs of join, reconnect, kick, host refresh, and a full round of each game.
+- Networking: talk it through with the user before deploying (section 0). Nothing in it changes before then.
 - Real-device pass on an iPhone and an Android phone with a TV: touch feel, orientation, tilt, sound balance, readability from the sofa.
 - Deployment to a subdomain.
 
@@ -726,11 +737,11 @@ Each game builder is a **fresh** sub-agent, not a copy of the coordinator's conv
 - **On real phones, fully:** a deployment on a subdomain. It is the real setup, with HTTPS, so tilt and wake-lock work.
 - **Phase 1 checklist**, on the deployed site with two or more phones (or `/wall.html` for a no-phones check):
   1. *Join:* press Start a game, scan the QR code, enter names. Each phone appears on the big screen in a different colour.
-  2. *Customise:* change colour, body, face and hat. The big screen updates, and a colour someone else holds shows a lock.
+  2. *Customise:* change colour, body, face and extras. The big screen updates, and a colour someone else holds shows a lock.
   3. *Phone lock and refresh:* lock a phone for ten seconds, then refresh its page. It returns as the same player without asking for a name.
   4. *Host refresh:* refresh the laptop page in the lobby. Same code, same players, same scores.
   5. *Lock room:* Settings, Lock room, then try to join from another phone. It sees "Locked". Unlock afterwards.
-  6. *Playground round:* pick Playground, press Ready on every phone, play. The countdown is in step on TV and phones, avatars follow the sticks, then podium, leaderboard, and scores in the lobby.
+  6. *A round:* pick Playground (on the dev wall; it is in development builds only, so on a deployed site pick Flutter Rush instead), press Ready on every phone, play. The countdown is in step on TV and phones, avatars follow the sticks, then podium, leaderboard, and scores in the lobby.
   7. *Refresh mid-game:* refresh a phone (same player and controller return), then the laptop (the round restarts after a new countdown).
   8. *Kick:* click a player on the big screen, press Kick. That phone shows "Removed" and the seat is gone.
 - **Checkpoints for you:** end of Phase 1 (the checklist above), after each game in Phase 2, after each wave in Phase 3, then the full pass in Phase 4. None of these blocks the build; they are the points where trying it is most useful.
