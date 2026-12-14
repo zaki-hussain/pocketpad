@@ -67,6 +67,29 @@ export class Frame {
   }
 }
 
+/** The least height worth fitting a controller into above the keyboard. */
+export const KEYBOARD_MIN_LEFT = 80;
+
+/**
+ * How far the on-screen keyboard cuts into a box, from its top and from its
+ * bottom, in whole pixels. A phone's keyboard covers the page without resizing
+ * it (iPhone, and Android by default): only the visual viewport shrinks, and the
+ * browser may pan it to show the focused field. `box` is in client coordinates
+ * and `visible` is the visual viewport's `offsetTop` and `height`, in the same
+ * coordinates. Nothing is cut when the box is all in view, or when so little
+ * would be left that the browser's own panning does better.
+ */
+export function keyboardCut(box: Box, visible: { y: number; height: number }): { top: number; bottom: number } {
+  const none = { top: 0, bottom: 0 };
+  if (!(box.height > 0) || !(visible.height > 0)) return none;
+  // Sub-pixel differences are rounding, not a keyboard.
+  const whole = (px: number): number => (px < 1 ? 0 : Math.ceil(px));
+  const top = whole(visible.y - box.y);
+  const bottom = whole(box.y + box.height - (visible.y + visible.height));
+  if (box.height - top - bottom < KEYBOARD_MIN_LEFT) return none;
+  return { top, bottom };
+}
+
 /** Whether a screen wanting `orientation` is drawn rotated in an area of this size. */
 export function needsRotation(orientation: Orientation, width: number, height: number): boolean {
   return orientation === 'landscape' && height > width;

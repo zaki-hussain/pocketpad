@@ -1,0 +1,313 @@
+/*
+ * Text input. Sized in em like the rest of the kit, coloured from tokens. The
+ * field is neutral; the send button is the kit's big button, in the player's
+ * colour, and the field's ring takes the player's colour while typing.
+ */
+
+.ppk-text {
+  display: flex;
+  flex-direction: column;
+  gap: 0.9em;
+  min-width: 0;
+}
+
+/* The field and Send, stacked; side by side when the screen is short (below). */
+.ppk-text__row {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0.75em;
+  min-width: 0;
+}
+
+/* ---- The field ---- */
+
+.ppk-text__box {
+  position: relative;
+  display: flex;
+  align-items: flex-end;
+  gap: 0.5em;
+  min-width: 0;
+  padding: 0 0.85em;
+  background: var(--surface);
+  border: var(--ow) solid var(--outline);
+  border-radius: var(--r-m);
+  box-shadow: inset 0 0.22em 0 var(--surface-2);
+  cursor: text;
+  transition: box-shadow var(--dur-fast) var(--ease-out);
+}
+
+.ppk-text__box:focus-within {
+  box-shadow:
+    inset 0 0.22em 0 var(--surface-2),
+    0 0 0 var(--ow) var(--player);
+}
+
+/* Two classes, to win over the phone lock-down's input rule. 16px at least, or iPhones zoom in. */
+.ppk .ppk-text__field {
+  flex: 1;
+  min-width: 0;
+  max-height: 6.4em;
+  margin: 0;
+  padding: 0.5em 0;
+  font-family: var(--font-display);
+  font-weight: var(--weight-display);
+  font-size: max(16px, 1.35em);
+  line-height: 1.25;
+  color: var(--ink);
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  outline: none;
+  box-shadow: none;
+  resize: none;
+  overflow: hidden auto;
+  overflow-wrap: anywhere;
+  -webkit-appearance: none;
+  appearance: none;
+  -webkit-user-select: text;
+  user-select: text;
+  -webkit-touch-callout: default;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.ppk .ppk-text__field::placeholder {
+  color: var(--ink-soft);
+  opacity: 0.7;
+}
+
+/* Characters left, shown only near the limit. */
+.ppk-text__left {
+  flex: none;
+  min-width: 1.6em;
+  padding-bottom: 0.75em;
+  font-family: var(--font-display);
+  font-weight: var(--weight-display);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  line-height: 1;
+  color: var(--ink-soft);
+}
+
+.ppk-text__left[hidden] {
+  display: none;
+}
+
+.ppk-text.is-full .ppk-text__left {
+  color: var(--warn);
+}
+
+.ppk-text__left.is-bumped {
+  animation: ppk-text-bump 260ms var(--ease-spring);
+}
+
+.ppk-text__box.is-shaking {
+  animation: ppk-text-shake 320ms var(--ease-out);
+}
+
+/* ---- Send: the kit's button, laid flat ---- */
+
+.ppk-text__send.ppk-btn {
+  flex: none;
+  flex-direction: row;
+  gap: 0.5em;
+  min-height: 3.9em;
+  padding: 0.4em 1.1em;
+}
+
+.ppk-text__send.is-off {
+  opacity: 0.4;
+  filter: saturate(0.3);
+}
+
+.ppk-text__send .ppk-btn__icon .pp-icon {
+  width: 1.75em;
+  height: 1.75em;
+}
+
+.ppk-text__send .ppk-btn__label {
+  font-size: 1.45em;
+}
+
+/* ---- Locked: the text as sent, no field ---- */
+
+.ppk-text__shown {
+  display: none;
+  align-items: center;
+  gap: 0.6em;
+  min-width: 0;
+  padding: 0.7em 0.9em;
+  font-family: var(--font-display);
+  font-weight: var(--weight-display);
+  font-size: 1.35em;
+  line-height: 1.25;
+  color: var(--text);
+  background: var(--well);
+  border: var(--ow) solid var(--soft-edge);
+  border-radius: var(--r-m);
+  overflow-wrap: anywhere;
+}
+
+.ppk-text.is-locked .ppk-text__shown {
+  display: flex;
+}
+
+.ppk-text.is-locked .ppk-text__box,
+.ppk-text.is-locked .ppk-text__send {
+  display: none;
+}
+
+.ppk-text__mark {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 1.5em;
+  height: 1.5em;
+  color: var(--text-soft);
+}
+
+.ppk-text__mark[data-mark='done'] {
+  color: var(--good);
+}
+
+.ppk-text__mark .pp-icon {
+  width: 100%;
+  height: 100%;
+}
+
+.ppk-text__shown-text {
+  min-width: 0;
+}
+
+.ppk-text.is-sent .ppk-text__shown {
+  animation: ppk-text-pop 280ms var(--ease-spring);
+}
+
+/* ---- A guessing box: the last few guesses, newest first ---- */
+
+.ppk-text__trail {
+  display: none;
+  flex: 1 1 0;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-content: flex-start;
+  gap: 0.45em;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.ppk-text.is-repeat:not(.is-locked) .ppk-text__trail {
+  display: flex;
+}
+
+.ppk-text__sent {
+  max-width: 100%;
+  padding: 0.35em 0.85em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--font-display);
+  font-weight: var(--weight-display);
+  font-size: 1.1em;
+  color: var(--text-soft);
+  background: var(--well);
+  border-radius: var(--radius-pill);
+}
+
+.ppk-text__sent:nth-child(2) {
+  opacity: 0.7;
+}
+
+.ppk-text__sent:nth-child(3) {
+  opacity: 0.45;
+}
+
+.ppk-text__sent.is-new {
+  animation: ppk-text-pop 260ms var(--ease-spring);
+}
+
+/* ---- Short on height (a sideways phone, or the keyboard up): side by side ---- */
+
+.ppk-stage[data-shape='wide'] .ppk-text__row {
+  flex-direction: row;
+  gap: 0.6em;
+}
+
+.ppk-stage[data-shape='wide'] .ppk-text__box,
+.ppk-stage[data-shape='wide'] .ppk-text__shown {
+  flex: 1 1 0;
+}
+
+.ppk-stage[data-shape='wide'] .ppk-text__send.ppk-btn {
+  min-height: 0;
+  padding: 0.3em 0.95em;
+}
+
+/* ---- The form around a text field: the field and its button always fit ----
+ * The content keeps its natural height and the prompt gives way, a drawing
+ * shrinking first. Matters on small phones and with the keyboard up. */
+
+.ppk-form:has(> .ppk-form__content > .ppk-text) > .ppk-form__content {
+  flex: 1 0 auto;
+}
+
+.ppk-form:has(> .ppk-form__content > .ppk-text) > .ppk-prompt {
+  flex: 0 1 auto;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.ppk-form:has(> .ppk-form__content > .ppk-text) > .ppk-prompt > .ppk-drawing {
+  flex: 0 1 auto;
+  min-height: 0;
+  width: auto;
+  max-width: min(100%, 11em);
+  object-fit: contain;
+}
+
+@keyframes ppk-text-shake {
+  0%,
+  100% {
+    transform: none;
+  }
+  25% {
+    transform: translateX(-0.35em);
+  }
+  50% {
+    transform: translateX(0.3em);
+  }
+  75% {
+    transform: translateX(-0.15em);
+  }
+}
+
+@keyframes ppk-text-bump {
+  0% {
+    transform: scale(1.45);
+  }
+  100% {
+    transform: none;
+  }
+}
+
+@keyframes ppk-text-pop {
+  0% {
+    transform: scale(0.88);
+    opacity: 0.4;
+  }
+  100% {
+    transform: none;
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ppk-text__box.is-shaking,
+  .ppk-text__left.is-bumped,
+  .ppk-text.is-sent .ppk-text__shown,
+  .ppk-text__sent.is-new {
+    animation: none;
+  }
+}
