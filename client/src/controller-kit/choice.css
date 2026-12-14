@@ -295,8 +295,8 @@
   font-size: calc(var(--ppk-peer) * 0.5);
 }
 
-/* In a grid cell, or a row split into columns, there is no room beside the name:
-   the picks sit on the top corner, like a badge. */
+/* A row split into columns has no room beside the name: the picks sit on its
+   top corner, like a badge. */
 .ppk-choice__list.is-narrow .ppk-choice__peers,
 .ppk-choice[data-layout='grid'] .ppk-choice__peers {
   --ppk-peer: clamp(1.4em, calc(var(--ppk-face, 2.4em) * 0.5), 2.2em);
@@ -304,6 +304,23 @@
   z-index: 1;
   top: -0.4em;
   right: -0.3em;
+}
+
+/* In a grid cell the face is in the middle: the picks stack down the right edge, beside it. */
+.ppk-choice[data-layout='grid'] .ppk-choice__peers {
+  --ppk-peer: clamp(1.25em, calc(var(--ppk-face, 2.4em) * 0.34), 2.2em);
+  flex-direction: column;
+  top: -0.35em;
+  right: -0.35em;
+}
+
+.ppk-choice[data-layout='grid'] .ppk-choice__peers > * {
+  margin-left: 0;
+  margin-top: calc(var(--ppk-peer) * -0.3);
+}
+
+.ppk-choice[data-layout='grid'] .ppk-choice__peers > :first-child {
+  margin-top: 0;
 }
 
 /* ---- Grid: a face over its name, in cells sized by choice.ts ---- */

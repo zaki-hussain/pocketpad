@@ -47,11 +47,18 @@ export const CHOICE_FIT = {
   /** Gap between list rows, and between grid cells. */
   listGap: 0.5,
   gridGap: 0.6,
-  /** A list row is never shorter than this (a comfortable thumb), nor taller. */
+  /** A list row is never shorter than this (a thumb still hits it)... */
   listMinRow: 2.9,
+  /** ...is happiest at this height or more... */
+  listGoodRow: 3.6,
+  /** ...and is never taller than this, or this when the rows are split into columns. */
   listMaxRow: 5.4,
-  /** A list column is never narrower than this: room for a face and a short name. */
+  listMaxRowSplit: 4.6,
+  /** A list column is never narrower than this. */
   listMinCol: 6.5,
+  /** A list column is happiest this wide: a face and an eight-letter name, or a word. */
+  listGoodCol: 9,
+  listGoodColText: 7,
   /** A grid cell is never smaller than this, nor bigger. */
   gridMinCell: 4.4,
   gridMaxCell: 12,
@@ -70,25 +77,44 @@ export interface ChoiceFit {
 
 /**
  * How `count` options share a `width` x `height` box (stage pixels) at a font
- * size of `em` pixels. Null while the box has no size.
+ * size of `em` pixels. `faces`: some options show an avatar or an icon, so
+ * list columns want more width. Null while the box has no size.
  */
-export function fitChoices(count: number, width: number, height: number, em: number, layout: 'list' | 'grid'): ChoiceFit | null {
+export function fitChoices(
+  count: number,
+  width: number,
+  height: number,
+  em: number,
+  layout: 'list' | 'grid',
+  faces = true,
+): ChoiceFit | null {
   if (!(width > 0 && height > 0 && em > 0) || count < 1) return null;
   const F = CHOICE_FIT;
   if (layout === 'list') {
+    // Rows a thumb can hit, then whichever split keeps both the rows and the
+    // columns nearest their happy size. A tie goes to fewer columns.
     const gap = F.listGap * em;
     const minRow = F.listMinRow * em;
+    const goodCol = (faces ? F.listGoodCol : F.listGoodColText) * em;
+    let best: ChoiceFit | null = null;
+    let bestScore = -1;
     let fallback: ChoiceFit = { cols: 1, cellW: width, cellH: minRow, scroll: true };
     for (let cols = 1; cols <= count; cols++) {
       const colW = (width - (cols - 1) * gap) / cols;
       if (cols > 1 && colW < F.listMinCol * em) break;
       const rows = Math.ceil(count / cols);
       const rowH = (height - (rows - 1) * gap) / rows;
-      if (rowH >= minRow) return { cols, cellW: colW, cellH: Math.min(rowH, F.listMaxRow * em), scroll: false };
       // The most columns the width allows scrolls the least.
       fallback = { cols, cellW: colW, cellH: minRow, scroll: true };
+      if (rowH < minRow) continue;
+      const score = Math.min(1, rowH / (F.listGoodRow * em), colW / goodCol);
+      if (score > bestScore) {
+        bestScore = score;
+        const cap = (cols > 1 ? F.listMaxRowSplit : F.listMaxRow) * em;
+        best = { cols, cellW: colW, cellH: Math.min(rowH, cap), scroll: false };
+      }
     }
-    return fallback;
+    return best ?? fallback;
   }
 
   const gap = F.gridGap * em;
@@ -119,10 +145,11 @@ export function fitChoices(count: number, width: number, height: number, em: num
 export function faceAndText(fit: ChoiceFit, em: number, layout: 'list' | 'grid', faces: boolean): { face: number; text: number } {
   const clamp = (v: number, lo: number, hi: number): number => Math.max(lo, Math.min(hi, v));
   if (layout === 'list') {
-    return {
-      face: clamp(fit.cellH - 1.0 * em, 1.6 * em, 3.8 * em),
-      text: clamp(fit.cellH * 0.3, 1.05 * em, 1.6 * em),
-    };
+    // In a narrow column the face gives the name some room, and the name
+    // shrinks a little so about eight letters fit beside it.
+    const face = clamp(Math.min(fit.cellH - 1.0 * em, fit.cols > 1 ? fit.cellW * 0.32 : Infinity), 1.6 * em, 3.8 * em);
+    const room = fit.cellW - (faces ? face + 1.7 * em : 1.9 * em);
+    return { face, text: clamp(Math.min(fit.cellH * 0.3, room / 4.8), 1.0 * em, 1.6 * em) };
   }
   const text = faces
     ? clamp(Math.min(fit.cellW / 6.6, fit.cellH / 4.6), 0.95 * em, 1.5 * em)
@@ -228,7 +255,7 @@ export const choiceList: PartFactory<ChoiceListPart> = (initial, ctx) => {
       selectedKey = key;
       chosen = new Set(ordered(fromGame).slice(0, maxOf()));
       // Tap-to-choose: whatever the game shows was chosen.
-      if (auto() && chosen.size > 0) sentKey = keyOf(selection());
+      if (auto() && chosen.size > 0 && valid(chosen.size)) sentKey = keyOf(selection());
       return;
     }
     const keep = part.options.filter((o) => chosen.has(o.id) && (!o.disabled || fromGame.has(o.id))).map((o) => o.id);
@@ -246,7 +273,8 @@ export const choiceList: PartFactory<ChoiceListPart> = (initial, ctx) => {
   const makeView = (id: string): OptionView => {
     const face = h('span', { class: 'ppk-choice__face' });
     const label = h('span', { class: 'ppk-choice__label' });
-    const peers = h('span', { class: 'ppk-choice__peers' });
+    // Others' picks are seen, not read out: the option's name stays its own.
+    const peers = h('span', { class: 'ppk-choice__peers', 'aria-hidden': 'true' });
     peers.hidden = true;
     const mark = h('span', { class: 'ppk-choice__mark', 'aria-hidden': 'true' }, icon('check'));
     const button = h('button', { class: 'ppk-choice__opt', type: 'button', 'data-id': id }, face, label, peers);
@@ -291,7 +319,7 @@ export const choiceList: PartFactory<ChoiceListPart> = (initial, ctx) => {
     const shown = players.length > PEERS_SHOWN ? players.slice(0, PEERS_SHOWN - 1) : players;
     for (const p of shown) {
       const peer = h('span', { class: 'ppk-choice__peer', 'data-player': p.id });
-      peer.append(avatarSvg(p.avatar, { size: '100%', ring: true, label: p.name }));
+      peer.append(avatarSvg(p.avatar, { size: '100%', ring: true }));
       view.peers.append(peer);
     }
     if (players.length > shown.length) {
@@ -367,8 +395,9 @@ export const choiceList: PartFactory<ChoiceListPart> = (initial, ctx) => {
     const box = ctx.boxOf(list);
     const em = fontSize();
     const lay = layout();
-    const result = fitChoices(part.options.length, box.width, box.height - CHOICE_FIT.lip * em, em, lay);
-    const sizes = result ? faceAndText(result, em, lay, el.dataset.faces === 'true') : null;
+    const faces = el.dataset.faces === 'true';
+    const result = fitChoices(part.options.length, box.width, box.height - CHOICE_FIT.lip * em, em, lay, faces);
+    const sizes = result ? faceAndText(result, em, lay, faces) : null;
     const key = result && sizes ? [lay, result.cols, result.cellW, result.cellH, result.scroll, sizes.face, sizes.text].join(',') : '';
     if (key === fitKey) return;
     fitKey = key;

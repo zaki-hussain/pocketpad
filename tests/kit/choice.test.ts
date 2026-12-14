@@ -639,6 +639,17 @@ describe('choice list: fitting', () => {
     expect(grid.cellW).toBeGreaterThan(grid.cellH);
   });
 
+  it('prefers two roomy columns to one column of thin rows, but keeps a few options in one', () => {
+    // Nine at night on a 430 x 932 phone.
+    const nine = fitChoices(9, 392, 540, 18.7, 'list')!;
+    expect(nine.cols).toBe(2);
+    expect(nine.cellH).toBeLessThanOrEqual(CHOICE_FIT.listMaxRowSplit * 18.7);
+    const sizes = faceAndText(nine, 18.7, 'list', true);
+    // The face leaves the name room for about eight letters.
+    expect(nine.cellW - sizes.face - 1.7 * 18.7).toBeGreaterThanOrEqual(sizes.text * 4.8 - 0.01);
+    expect(fitChoices(4, 392, 540, 18.7, 'list')!.cols).toBe(1);
+  });
+
   it('scrolls only when even the smallest rows cannot fit, using every column the width allows', () => {
     const fit = fitChoices(40, W, H, EM, 'list')!;
     expect(fit.scroll).toBe(true);
