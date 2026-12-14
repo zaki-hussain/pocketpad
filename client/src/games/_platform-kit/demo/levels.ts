@@ -146,7 +146,7 @@ const END = [
 
 /** The runner's course: chunks side by side. */
 export const RUN_LEVEL: LevelSource = stitchLevels(
-  [START, GAP, SPIKES, STEPS, ONEWAY, CRUMBLE, GAP, STEPS, SPIKES, ONEWAY, CRUMBLE, END].map((grid) => ({ grid, legend: { '%': 'slab' } })),
+  [START, START, GAP, SPIKES, STEPS, ONEWAY, CRUMBLE, GAP, STEPS, SPIKES, ONEWAY, CRUMBLE, END].map((grid) => ({ grid, legend: { '%': 'slab' } })),
   'x',
   'run',
 );
