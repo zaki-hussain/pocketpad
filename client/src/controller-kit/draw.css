@@ -1,0 +1,300 @@
+/*
+ * Draw pad. Sized in em like the rest of the kit. The paper and the ink
+ * swatches show the drawing's own colours (data, set inline); everything else
+ * comes from tokens, and only the Done button takes --player.
+ */
+
+.ppk-draw {
+  display: flex;
+  flex-direction: column;
+  gap: 0.7em;
+  min-height: 0;
+}
+
+/* ---- The paper ---- */
+
+.ppk-draw__well {
+  position: relative;
+  flex: 1;
+  min-height: 6em;
+  touch-action: none;
+}
+
+/* What the paper is fitted into: the well, less room for its ring and lip. */
+.ppk-draw__fit {
+  position: absolute;
+  inset: var(--ow) var(--ow) calc(var(--ow) + var(--lp) * 0.6);
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+}
+
+.ppk-draw__paper {
+  position: relative;
+  /* Until the runtime measures the well, the aspect alone shapes the paper. */
+  width: 100%;
+  max-height: 100%;
+  aspect-ratio: var(--ppk-draw-aspect, 1);
+  border-radius: var(--r-m);
+  overflow: hidden;
+  box-shadow:
+    0 0 0 var(--ow) var(--soft-edge),
+    0 calc(var(--ow) + var(--lp) * 0.6) 0 var(--soft-edge);
+}
+
+.ppk-draw__canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+}
+
+.ppk-draw__paper.is-full {
+  animation: ppk-draw-shake 320ms var(--ease-out);
+}
+
+@keyframes ppk-draw-shake {
+  20% {
+    transform: translateX(-0.45em);
+  }
+  45% {
+    transform: translateX(0.35em);
+  }
+  70% {
+    transform: translateX(-0.2em);
+  }
+  90% {
+    transform: translateX(0.08em);
+  }
+}
+
+/* Locked: the picture is finished. A tick in the corner, and no tools. */
+.ppk-draw__badge {
+  position: absolute;
+  top: 0.45em;
+  right: 0.45em;
+  display: none;
+  place-items: center;
+  width: 2.3em;
+  height: 2.3em;
+  border-radius: 50%;
+  color: var(--surface);
+  background: var(--good);
+  box-shadow: 0 0 0 var(--ow) var(--surface);
+  pointer-events: none;
+}
+
+.ppk-draw__badge .pp-icon {
+  width: 1.45em;
+  height: 1.45em;
+}
+
+.ppk-draw.is-locked .ppk-draw__badge {
+  display: grid;
+  animation: ppk-draw-pop var(--dur) var(--ease-spring) both;
+}
+
+@keyframes ppk-draw-pop {
+  from {
+    transform: scale(0.4);
+    opacity: 0;
+  }
+}
+
+.ppk-draw.is-locked .ppk-draw__tools {
+  display: none;
+}
+
+/* ---- Tools ---- */
+
+.ppk-draw__tools {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 0.6em;
+}
+
+.ppk-draw__inks {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.3em;
+  padding: 0.2em 0.15em;
+}
+
+.ppk-draw__ink {
+  flex: 0 1 2.35em;
+  min-width: 1.5em;
+  aspect-ratio: 1;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--ppk-draw-swatch);
+  /* A faint rim, so a pale ink still shows on the surface. */
+  box-shadow: inset 0 0 0 0.12em color-mix(in srgb, var(--text) 22%, transparent);
+  -webkit-tap-highlight-color: transparent;
+  transition: transform var(--dur-fast) var(--ease-spring);
+}
+
+.ppk-draw__ink[aria-pressed='true'] {
+  transform: scale(1.1);
+  box-shadow:
+    inset 0 0 0 0.12em color-mix(in srgb, var(--text) 22%, transparent),
+    0 0 0 0.16em var(--surface),
+    0 0 0 calc(0.16em + var(--ow)) var(--text);
+}
+
+.ppk-draw__row {
+  display: flex;
+  align-items: center;
+  gap: 0.55em;
+}
+
+.ppk-draw__gap {
+  flex: 1;
+}
+
+.ppk-draw__sizes {
+  display: flex;
+  gap: 0.25em;
+  padding: 0.22em;
+  border-radius: var(--radius-pill);
+  background: var(--soft-fill);
+  border: var(--ow) solid var(--soft-edge);
+}
+
+.ppk-draw__size {
+  display: grid;
+  place-items: center;
+  width: 2.45em;
+  height: 2.45em;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* The dot is the brush, in the ink picked. */
+.ppk-draw__size > i {
+  width: calc(var(--ppk-draw-dot, 0.6) * 1.55em);
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: var(--ppk-draw-ink);
+  box-shadow: inset 0 0 0 0.08em color-mix(in srgb, var(--text) 22%, transparent);
+}
+
+.ppk-draw__size[aria-pressed='true'] {
+  background: var(--surface);
+  box-shadow: 0 0 0 var(--ow) var(--text);
+}
+
+.ppk-draw__tool {
+  position: relative;
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 2.9em;
+  height: 2.9em;
+  margin-bottom: calc(var(--lp) * 0.6);
+  padding: 0;
+  overflow: hidden;
+  color: var(--soft-ink);
+  background: var(--soft-fill);
+  border: var(--ow) solid var(--soft-edge);
+  border-radius: 50%;
+  box-shadow: 0 calc(var(--lp) * 0.6) 0 var(--soft-edge);
+  -webkit-tap-highlight-color: transparent;
+  transition:
+    transform var(--dur-fast) var(--ease-spring),
+    box-shadow var(--dur-fast) var(--ease-spring),
+    color var(--dur-fast) var(--ease-out);
+}
+
+.ppk-draw__tool .pp-icon {
+  position: relative;
+  width: 1.55em;
+  height: 1.55em;
+}
+
+.ppk-draw__tool:active:not(:disabled),
+.ppk-draw__tool.is-holding {
+  transform: translateY(calc(var(--lp) * 0.6));
+  box-shadow: 0 0 0 var(--soft-edge);
+  transition-duration: 40ms;
+}
+
+.ppk-draw__tool:disabled {
+  opacity: 0.35;
+}
+
+/* Holding the bin fills it, then the page empties. */
+.ppk-draw__hold {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: var(--bad);
+  transform: scale(0);
+}
+
+.ppk-draw__tool.is-holding {
+  color: var(--surface);
+  transition: color var(--ppk-draw-hold) linear;
+}
+
+.ppk-draw__tool.is-holding .ppk-draw__hold {
+  transform: scale(1);
+  transition: transform var(--ppk-draw-hold) linear;
+}
+
+.ppk-draw__tool.is-nudged {
+  animation: ppk-draw-wiggle 300ms var(--ease-out);
+}
+
+@keyframes ppk-draw-wiggle {
+  25% {
+    transform: rotate(-14deg);
+  }
+  60% {
+    transform: rotate(10deg);
+  }
+}
+
+/* Done, once sent, sits pressed in until the drawing changes. */
+.ppk-draw__done.is-sent:disabled {
+  opacity: 1;
+  filter: none;
+  transform: translateY(var(--lp));
+  box-shadow: 0 0 0 var(--_edge);
+}
+
+/* ---- Sideways: the paper on the left, the tools in a column on the right ---- */
+
+.ppk-stage[data-shape='wide'] .ppk-draw {
+  flex-direction: row;
+  gap: 1em;
+}
+
+.ppk-stage[data-shape='wide'] .ppk-draw__tools {
+  width: 13.2em;
+  justify-content: flex-end;
+}
+
+.ppk-stage[data-shape='wide'] .ppk-draw__inks {
+  flex-wrap: wrap;
+  justify-content: flex-start;
+  gap: 0.5em;
+  padding: 0.25em;
+}
+
+.ppk-stage[data-shape='wide'] .ppk-draw__ink {
+  flex: 0 0 calc((100% - 1.5em) / 4);
+  max-width: 2.6em;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ppk-draw__paper.is-full,
+  .ppk-draw__tool.is-nudged,
+  .ppk-draw.is-locked .ppk-draw__badge {
+    animation: none;
+  }
+}
