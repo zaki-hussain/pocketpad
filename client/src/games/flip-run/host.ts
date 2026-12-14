@@ -19,16 +19,13 @@ import type { Camera, Rect } from '../../sdk/helpers.ts';
 import type { Player } from '../../sdk/types.ts';
 import {
   TILE,
-  addBody,
   cameraBounds,
   createCamera,
   createWorld,
   drawBackdrop,
   drawPlatforms,
   drawTiles,
-  flipGravity,
   gravityVector,
-  launch,
   removeBody,
   stepWorld,
   updateCamera,
@@ -39,19 +36,17 @@ import { drawEdge, drawGate, drawStreak, drawWarn } from './art.ts';
 import type { StreakPoint } from './art.ts';
 import { buildCourse } from './course.ts';
 import { manifest } from './manifest.ts';
+import { WORLD_TUNING, addRunner, flipRunner, knockRunner, paceRunner } from './runner.ts';
 import {
   AVATAR_SCALE,
   BREAK_MS,
   CEILING_Y,
   EDGE_X,
   FASTER_AT_S,
-  FLIP_KICK,
   FLOOR_Y,
   FRONT_X,
   GRAVITY,
-  KNOCK_HOP,
   KNOCK_MS,
-  MAX_FALL,
   ROUNDS,
   ROUND_LIMIT_S,
   ROWS,
@@ -229,24 +224,7 @@ export default defineGame<Saved>({
       const course = buildCourse(seed);
       gates = course.gates;
       gateLit = gates.map(() => false);
-      world = createWorld(course.level, {
-        seed,
-        tuning: {
-          gravity: GRAVITY,
-          fallGravity: 1,
-          maxFall: MAX_FALL,
-          jumpSpeed: 0,
-          coyoteMs: 0,
-          jumpBufferMs: 0,
-          runSpeed: START_SPEED,
-          runAccel: 6000,
-          runDecel: 6000,
-          airAccel: 6000,
-          airDecel: 6000,
-          stepUp: 16,
-          bodyContact: 'none',
-        },
-      });
+      world = createWorld(course.level, { seed, tuning: WORLD_TUNING });
       cam = createCamera(world, {
         mode: 'scroll',
         axis: 'x',
@@ -263,9 +241,7 @@ export default defineGame<Saved>({
       list.forEach((r, i) => {
         // The camera starts with the level's left end at the screen's left edge.
         const x = FRONT_X - VIEWPORT.x - offsets[i]!;
-        r.body = addBody(world, { id: r.player.id, x, y: FLOOR_Y - RUNNER_SIZE / 2, w: RUNNER_SIZE, h: RUNNER_SIZE, gravity: 'down', facing: 1 });
-        r.body.move = 1;
-        r.body.tune = { runSpeed: START_SPEED };
+        r.body = addRunner(world, r.player.id, x, 'floor');
         r.out = false;
         r.outAt = 0;
         r.why = null;
@@ -400,7 +376,7 @@ export default defineGame<Saved>({
       r.knockUntil = now + KNOCK_MS;
       r.hitAt = now;
       // A little hop off the spikes, going backwards against the screen.
-      launch(r.body, KNOCK_HOP, knockSpeed(cam.speed));
+      knockRunner(r.body, knockSpeed(cam.speed));
       ctx.audio.sfx('hit', { color: note(r) });
       ctx.controller.buzz(r.player, 'hit');
     };
@@ -410,9 +386,7 @@ export default defineGame<Saved>({
     ctx.input.on('flip', 'down', (player) => {
       const r = runners.get(player.id);
       if (!r || r.out || !r.body || stage !== 'running') return;
-      flipGravity(r.body);
-      // Off towards the new surface at once, whatever it was doing: a tap always answers.
-      r.body.vy = gravityVector(r.body.gravity).y * FLIP_KICK;
+      flipRunner(r.body);
       r.flips += 1;
       ctx.audio.sfx('jump', { color: note(r), gain: 0.5 });
     });
@@ -436,9 +410,7 @@ export default defineGame<Saved>({
       for (const r of runners.values()) {
         const b = r.body;
         if (r.out || !b) continue;
-        const target = now < r.knockUntil ? knockSpeed(cam.speed) : runSpeed(cam.speed, stageX(b.x));
-        b.move = target >= 0 ? 1 : -1;
-        b.tune = { ...(b.tune ?? {}), runSpeed: Math.abs(target) };
+        paceRunner(b, now < r.knockUntil ? knockSpeed(cam.speed) : runSpeed(cam.speed, stageX(b.x)));
       }
     };
 
