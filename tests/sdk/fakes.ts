@@ -16,7 +16,7 @@ import type {
   SessionOutcome,
   Stage,
 } from '../../client/src/sdk/types.ts';
-import type { ControllerScreen, PartEvent, PartId, PartPatch } from '../../shared/controller.ts';
+import type { ControllerScreen, GamepadScreen, PartEvent, PartId, PartPatch } from '../../shared/controller.ts';
 import { COLOR_IDS } from '../../shared/palette.ts';
 import { encodeAxis } from '../../shared/protocol.ts';
 import type { HostToPhone, PhoneToHost, PlayerId, PlayerPublic, RelayTarget, RoomSnapshot } from '../../shared/protocol.ts';
@@ -329,7 +329,7 @@ export const MANIFEST: GameManifest = {
   howTo: ['Move', 'Fire'],
 };
 
-export const GAMEPAD: ControllerScreen = {
+export const GAMEPAD: GamepadScreen = {
   template: 'gamepad',
   left: { type: 'joystick', id: 'move' },
   right: [{ type: 'button', id: 'fire', label: 'Fire' }],
