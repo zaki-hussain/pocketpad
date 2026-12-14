@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import game, { END_MS, GOAL_BREAK_MS, GOLDEN_MS, KICKOFF_MS, SAVE_EVERY_MS, TEAMS_EARLY_MS, TEAMS_MS } from '../../client/src/games/kickabout/host.ts';
 import type { Saved } from '../../client/src/games/kickabout/host.ts';
-import { CHARGE_MS, DASH_COOLDOWN_MS, PITCH } from '../../client/src/games/kickabout/world.ts';
+import { CHARGE_MS, DASH_COOLDOWN_MS, PITCH, PLAYER_SPEED } from '../../client/src/games/kickabout/world.ts';
 import type { ChoiceListPart, FormScreen, GamepadScreen, MessageScreen, StatusPanelPart } from '../../shared/controller.ts';
 import { playGame, settle } from './harness.ts';
 
@@ -251,6 +251,131 @@ describe('Kickabout', () => {
     const saved = t.saved()!;
     expect(saved).toMatchObject({ phase: 'play', score: { left: 1, right: 0 }, goals: { p1: 1, p2: 0 } });
     expect(saved.leftMs).toBeLessThan(180_000 - GOAL_BREAK_MS);
+  });
+
+  it('drops a charge whose Kick came up during a pause, and keeps one still held', () => {
+    const t = fromKickOff(['left', 'right']);
+    t.run(KICKOFF_MS + 100);
+    t.link.event('p1', 'kick', { n: 'down' });
+    t.run(300);
+    expect(ringOf(t, 'p1')).toBeGreaterThan(0.25);
+    t.session.setPaused(true);
+    t.link.event('p1', 'kick', { n: 'up', ms: 3000 });
+    t.run(500);
+    t.session.setPaused(false);
+    t.run(50);
+    expect(ringOf(t, 'p1')).toBe(0);
+    // No phantom slow run: full speed down the pitch.
+    t.link.axis('p1', 'move', 0, 1);
+    t.run(300);
+    const y0 = t.avatarOf('p1')!.y;
+    t.run(200);
+    expect(t.avatarOf('p1')!.y - y0).toBeGreaterThan(PLAYER_SPEED * 0.2 * 0.9);
+
+    // Held through the pause: the charge carries on from where it was.
+    const u = fromKickOff(['left', 'right']);
+    u.run(KICKOFF_MS + 100);
+    u.link.event('p1', 'kick', { n: 'down' });
+    u.run(300);
+    u.session.setPaused(true);
+    u.run(2000);
+    u.session.setPaused(false);
+    u.run(50);
+    expect(ringOf(u, 'p1')).toBeGreaterThan(0.3);
+    expect(ringOf(u, 'p1')).toBeLessThan(0.5);
+  });
+
+  it('starts a Kick held through a goal break charging from nothing at the kick-off', async () => {
+    const t = fromKickOff(['left', 'right']);
+    t.run(KICKOFF_MS + 50);
+    t.link.event('p2', 'kick', { n: 'down' });
+    await p1Scores(t);
+    t.run(GOAL_BREAK_MS);
+    expect(ringOf(t, 'p2')).toBe(0);
+    await t.runUntil(() => ringOf(t, 'p2') > 0, KICKOFF_MS + 500);
+    t.run(200);
+    expect(ringOf(t, 'p2')).toBeLessThan(0.4);
+  });
+
+  it('knocks the charge out of a shoved player, and starts it again from nothing if Kick stays down', async () => {
+    const t = fromKickOff(['left', 'right']);
+    t.run(KICKOFF_MS + 50);
+    // p1 goes up the pitch, away from the ball, and holds Kick.
+    t.link.axis('p1', 'move', 0, -1);
+    t.run(500);
+    t.link.axis('p1', 'move', 0, 0);
+    t.link.event('p1', 'kick', { n: 'down' });
+    // p2 runs at p1 and dashes into them.
+    await t.runUntil(() => {
+      const a = t.avatarOf('p1')!;
+      const b = t.avatarOf('p2')!;
+      const d = Math.hypot(a.x - b.x, a.y - b.y);
+      t.link.axis('p2', 'move', (a.x - b.x) / d, (a.y - b.y) / d);
+      return d < 150;
+    }, 3000);
+    const before = ringOf(t, 'p1');
+    expect(before).toBeGreaterThan(0.3);
+    t.link.event('p2', 'dash', { n: 'down' });
+    await t.runUntil(() => t.sfx.includes('push'), 500);
+    t.link.axis('p2', 'move', 0, 0);
+    t.run(50);
+    expect(ringOf(t, 'p1')).toBe(0);
+    t.run(600);
+    expect(ringOf(t, 'p1')).toBeGreaterThan(0);
+    expect(ringOf(t, 'p1')).toBeLessThan(0.7);
+  });
+
+  it('keeps a goal through a refresh straight after it, and the scorer keeps it in the awards', async () => {
+    const t = fromKickOff(['left', 'right'], { leftMs: 6000 });
+    t.run(KICKOFF_MS + 50);
+    await p1Scores(t);
+    t.run(600);
+    const saved = t.saved()!;
+    expect(saved).toMatchObject({ phase: 'play', score: { left: 1, right: 0 }, goals: { p1: 1 } });
+    const back = start({ players: 2, resume: saved });
+    expect(status(back, 'p1')).toMatchObject({ title: '1 – 0' });
+    await back.runUntil(() => back.session.state === 'ended', 20_000);
+    await settle();
+    const outcome = back.ended[0]!;
+    if (outcome.type !== 'finished') throw new Error('not finished');
+    expect(outcome.result.placements).toEqual([['p1'], ['p2']]);
+    expect(outcome.result.awards).toEqual([{ playerId: 'p1', title: 'Most goals', value: '1' }]);
+  });
+
+  it('keeps the result through a refresh after the final whistle', async () => {
+    const t = fromKickOff(['left', 'right', 'left'], { score: { left: 0, right: 2 }, leftMs: 1000, goals: { p2: 2 } });
+    await t.runUntil(() => t.saved()?.phase === 'over', 5000);
+    expect(t.saved()).toMatchObject({ phase: 'over', winner: 'right', score: { left: 0, right: 2 } });
+    const back = start({ players: 3, resume: t.saved()! });
+    expect((back.screen('p2') as MessageScreen).status).toMatchObject({ title: 'Win' });
+    await back.runUntil(() => back.session.state === 'ended', END_MS + 1000);
+    await settle();
+    const outcome = back.ended[0]!;
+    if (outcome.type !== 'finished') throw new Error('not finished');
+    expect(outcome.result.placements).toEqual([['p2'], ['p1', 'p3']]);
+    expect(outcome.result.awards).toEqual([{ playerId: 'p2', title: 'Most goals', value: '2' }]);
+    // A golden goal is the final whistle too.
+    const g = fromKickOff(['left', 'right'], { golden: true, leftMs: 30_000 });
+    g.run(KICKOFF_MS + 50);
+    await p1Scores(g);
+    expect(g.saved()).toMatchObject({ phase: 'over', winner: 'left', score: { left: 1, right: 0 } });
+  });
+
+  it('gives Dash back its true cooldown after a pause', () => {
+    const t = fromKickOff(['left', 'right']);
+    t.run(KICKOFF_MS + 100);
+    t.link.event('p1', 'dash', { n: 'down' });
+    t.run(500);
+    t.session.setPaused(true);
+    t.session.setPaused(false);
+    const pad = t.screen('p1') as GamepadScreen;
+    const dash = pad.right!.find((p) => p.id === 'dash')!;
+    // Still cooling in the game: the phone is told until when, on the server clock.
+    expect(dash).toMatchObject({ cooldownMs: DASH_COOLDOWN_MS });
+    expect((dash as { cooldownUntil?: number }).cooldownUntil! - t.link.now).toBeGreaterThan(DASH_COOLDOWN_MS - 600);
+    // p2 never dashed: no lock.
+    const other = (t.screen('p2') as GamepadScreen).right!.find((p) => p.id === 'dash')!;
+    expect((other as { cooldownUntil?: number }).cooldownUntil).toBeUndefined();
   });
 
   it('comes back from a refresh at the last kick-off, with the score and the clock as they were', () => {

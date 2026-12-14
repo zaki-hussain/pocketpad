@@ -540,6 +540,17 @@ describe('Kickabout goals and saves', () => {
 });
 
 describe('Kickabout sides', () => {
+  it('lines each side up with its nearest player the same distance from the ball, whatever the numbers', () => {
+    const nearest = (side: Side, n: number): number => Math.min(...lineUp(side, n).map((p) => Math.hypot(p.x - CENTRE.x, p.y - CENTRE.y)));
+    const d = nearest('left', 1);
+    for (let n = 1; n <= 6; n++) {
+      for (const side of ['left', 'right'] as const) {
+        expect(nearest(side, n)).toBeCloseTo(d, -1);
+        expect(nearest(side, n)).toBeGreaterThan(CENTRE_CIRCLE + PLAYER_R);
+      }
+    }
+  });
+
   it('deals players into even sides, the odd one on the left', () => {
     expect(sideCounts(dealSides(['a', 'b', 'c', 'd']))).toEqual({ left: 2, right: 2 });
     expect(sideCounts(dealSides(['a', 'b', 'c']))).toEqual({ left: 2, right: 1 });
