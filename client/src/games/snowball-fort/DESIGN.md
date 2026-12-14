@@ -12,7 +12,7 @@ Two sides, two snow forts, a frozen creek between them. Lob snowballs over the w
 
 - Each side stays in its own half; nobody crosses the creek. Walk with the stick.
 - Hold **Throw** to wind up: you plant your feet, the stick turns your aim, and the landing marker slides out from you. Let go to lob. A tap is a short lob, a full wind-up reaches deep into the other fort.
-- A snowball flies in an arc and is only low near its start and its end. While low it hits the first thing it meets: a wall block (which loses a layer) or an enemy (who loses a heart, gets a small shove and a moment of safety). Teammates are never hit. Where it lands it splats, hitting any enemy right there.
+- A snowball leaves the hand above every wall and flies in an arc, so it is only low as it comes down. Then it hits the first thing it meets: a wall block (which loses a layer) or an enemy (who loses a heart, gets a small shove and a moment of safety). Teammates are never hit. Where it lands it splats, hitting any enemy right there.
 - So a wall shields whoever hugs it, and shorter walls shield less. Blocks have three layers; the third hit knocks a block down.
 - No hearts left: you are out, buried in snow where you stood.
 - A side with nobody standing loses the round; both emptied in the same step is a draw.
@@ -49,7 +49,7 @@ Four, each mirrored so both sides match, one per round in a shuffled order: **Lo
 - Field 1680×820 px below the strip, creek 24 px; blocks 60 px, three layers of 26 px.
 - Walk 270 px/s; player radius 28, standing height 60.
 - Wind-up 1.3 s to full; reach 240 → 1000 px; reload 0.6 s.
-- Flight 0.40 → 0.85 s; peak height 0.3 × reach, from a 48 px hand; snowball radius 12, splat radius 30.
+- Flight 0.40 → 0.85 s; the arc rises 0.3 × reach above the line from an 80 px hand (walls are 78 px); snowball radius 12, splat radius 30.
 - 3 hearts; 0.6 s of safety and a 40 px shove after a hit.
 - Thaw at 60 s, a layer every 4 s; round limit 90 s; break 2.6 s.
 
