@@ -4,7 +4,11 @@
 // don't; crews that clear in the same step share the better points. A crew
 // playing alone scores 1 per room cleared. Most points wins; equal points go
 // to the lower total time (a room not cleared counts as its full time); equal
-// on both, the crews share the place.
+// on both, the place is shared.
+//
+// Points and time are kept per player, and every member of a crew gets the
+// same, so crewmates always share a place, and a crew re-formed after people
+// leave carries everyone's own score.
 
 import type { Award } from '../../../../shared/scoring.ts';
 
@@ -25,8 +29,8 @@ export interface Tally {
   ms: number;
 }
 
-/** Crew indices in groups, best first; a group shares its place. */
-export function rankCrews(tallies: readonly Tally[]): number[][] {
+/** Indices in groups, best first; a group shares its place. */
+export function rankTallies(tallies: readonly Tally[]): number[][] {
   const order = tallies.map((t, i) => ({ t, i })).sort((a, b) => b.t.points - a.t.points || a.t.ms - b.t.ms || a.i - b.i);
   const groups: number[][] = [];
   let last: Tally | null = null;
@@ -38,11 +42,9 @@ export function rankCrews(tallies: readonly Tally[]): number[][] {
   return groups;
 }
 
-/** Placements for the platform: every member shares their crew's place. */
-export function placementsFor(crews: readonly (readonly string[])[], tallies: readonly Tally[]): string[][] {
-  return rankCrews(tallies)
-    .map((group) => group.flatMap((i) => [...(crews[i] ?? [])]))
-    .filter((g) => g.length > 0);
+/** Placements for the platform, from each player's tally. */
+export function placementsFor(ids: readonly string[], tally: (id: string) => Tally): string[][] {
+  return rankTallies(ids.map(tally)).map((group) => group.map((i) => ids[i]!));
 }
 
 export interface Stats {
