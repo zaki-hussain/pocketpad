@@ -1,0 +1,235 @@
+/*
+ * Tilt part. Neutral like the rest of the kit: only the wheel (or the ball)
+ * takes the player's colour. The runtime sizes the stage in em; the dial's
+ * size comes from the zone's short side (--ppk-tilt-d, set when the part is
+ * measured).
+ */
+
+.ppk-tilt {
+  position: absolute;
+  inset: 0;
+  border-radius: var(--r-l);
+  background: var(--well);
+  touch-action: none;
+}
+
+.ppk-tilt__view {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+}
+
+.ppk-tilt__view[hidden],
+.ppk-tilt__ask[hidden],
+.ppk-tilt__tool[hidden] {
+  display: none;
+}
+
+/* ---- The dial: a wheel for steering, a ball in a well for two axes ---- */
+
+.ppk-tilt__dial {
+  position: relative;
+  width: var(--ppk-tilt-d, 11em);
+  height: var(--ppk-tilt-d, 11em);
+  /* On the still container, so the lip stays underneath however the wheel turns. */
+  filter: drop-shadow(0 calc(var(--lp) * 0.8) 0 var(--player-dark));
+  transition:
+    opacity var(--dur) var(--ease-out),
+    filter var(--dur) var(--ease-out);
+}
+
+.ppk-tilt__frame,
+.ppk-tilt__wheel {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.ppk-tilt__turn {
+  position: absolute;
+  inset: 0;
+}
+
+.ppk-tilt__dial.is-settling .ppk-tilt__turn,
+.ppk-tilt__dial.is-settling .ppk-tilt__ball {
+  transition: transform var(--dur) var(--ease-spring);
+}
+
+.ppk-tilt__rim-edge {
+  fill: none;
+  stroke: var(--player-dark);
+  stroke-width: 15;
+}
+
+.ppk-tilt__rim {
+  fill: none;
+  stroke: var(--player);
+  stroke-width: 8.5;
+}
+
+.ppk-tilt__spokes {
+  fill: none;
+  stroke: var(--player-dark);
+  stroke-width: 7;
+  stroke-linecap: round;
+}
+
+.ppk-tilt__hub {
+  fill: var(--player);
+  stroke: var(--player-dark);
+  stroke-width: 3.5;
+}
+
+/* The top of the wheel, so its turn reads at a glance against the pointer above. */
+.ppk-tilt__mark {
+  fill: none;
+  stroke: var(--on-player);
+  stroke-width: 8.5;
+}
+
+.ppk-tilt__pointer {
+  fill: var(--text-soft);
+}
+
+.ppk-tilt__well {
+  fill: var(--surface);
+  stroke: var(--soft-edge);
+  stroke-width: 3;
+}
+
+.ppk-tilt__cross {
+  fill: none;
+  stroke: var(--soft-edge);
+  stroke-width: 2;
+}
+
+.ppk-tilt__dial--xy {
+  filter: none;
+}
+
+.ppk-tilt__ball {
+  position: absolute;
+  left: 35%;
+  top: 35%;
+  width: 30%;
+  height: 30%;
+  border-radius: 50%;
+  background: var(--player);
+  border: var(--ow) solid var(--player-dark);
+  box-shadow:
+    0 calc(var(--lp) * 0.7) 0 var(--player-dark),
+    inset 0 0.3em 0 color-mix(in srgb, var(--surface) 30%, transparent);
+}
+
+/* Waiting for the first reading: the wheel is there, but asleep. */
+.ppk-tilt[data-mode='wait'] .ppk-tilt__dial {
+  opacity: 0.4;
+  filter: saturate(0.2);
+}
+
+/* ---- Asking (iPhone): one big "Tilt" ---- */
+
+.ppk-tilt__ask {
+  position: absolute;
+  inset: 0;
+  width: fit-content;
+  height: fit-content;
+  margin: auto;
+  gap: 0.45em;
+}
+
+.ppk-tilt__rock {
+  display: grid;
+  place-items: center;
+}
+
+.ppk-tilt__ask .ppk-tilt__rock .pp-icon {
+  width: 1.5em;
+  height: 1.5em;
+  margin: 0;
+  animation: ppk-tilt-rock 1600ms var(--ease-out) infinite;
+}
+
+@keyframes ppk-tilt-rock {
+  0%,
+  100% {
+    transform: rotate(0deg);
+  }
+  25% {
+    transform: rotate(-22deg);
+  }
+  75% {
+    transform: rotate(22deg);
+  }
+}
+
+/* ---- Corner buttons: switch (top left) and recentre (top right) ---- */
+
+.ppk-tilt__tool {
+  position: absolute;
+  top: 0.55em;
+  z-index: 2;
+  margin: 0;
+  font-size: 1em;
+  width: 2.7em;
+  min-width: 0;
+  min-height: 0;
+  height: 2.7em;
+  border-radius: 50%;
+}
+
+.ppk-tilt__switch {
+  left: 0.55em;
+}
+
+.ppk-tilt__centre {
+  right: 0.55em;
+}
+
+.ppk-tilt__tool .pp-icon {
+  width: 1.45em;
+  height: 1.45em;
+  margin: 0;
+}
+
+.ppk-tilt__switch[data-to='tilt'] .pp-icon {
+  transform: rotate(-24deg);
+}
+
+/* A small stick: where the switch takes you from tilt. */
+.ppk-tilt__mini {
+  position: relative;
+  display: block;
+  width: 1.4em;
+  height: 1.4em;
+  border-radius: 50%;
+  border: 0.16em solid currentColor;
+}
+
+.ppk-tilt__mini > i {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 0.62em;
+  height: 0.62em;
+  margin: -0.31em 0 0 -0.31em;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.ppk-tilt[data-axes='x'] .ppk-tilt__mini {
+  height: 0.95em;
+  margin: 0.225em 0;
+  border-radius: var(--radius-pill);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ppk-tilt__ask .ppk-tilt__rock .pp-icon {
+    animation: none;
+    transform: rotate(-18deg);
+  }
+}
