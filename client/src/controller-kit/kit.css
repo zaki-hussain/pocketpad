@@ -606,6 +606,33 @@
   color: var(--text-soft);
 }
 
+/* Held sideways a form is short: the prompt reads on one line and the footer sits lower. */
+.ppk-stage[data-shape='wide'] .ppk-form {
+  gap: 0.6em;
+}
+
+.ppk-stage[data-shape='wide'] .ppk-prompt {
+  flex-direction: row;
+  justify-content: center;
+  gap: 0.5em;
+  padding: 0;
+  font-size: 1.35em;
+}
+
+.ppk-stage[data-shape='wide'] .ppk-prompt > .pp-icon {
+  width: 1.25em;
+  height: 1.25em;
+}
+
+.ppk-stage[data-shape='wide'] .ppk-prompt > .ppk-drawing {
+  width: auto;
+  height: 4.5em;
+}
+
+.ppk-stage[data-shape='wide'] .ppk-form > .ppk-foot .ppk-btn {
+  min-height: 3.4em;
+}
+
 .ppk-drawing {
   display: block;
   width: min(100%, 11em);
