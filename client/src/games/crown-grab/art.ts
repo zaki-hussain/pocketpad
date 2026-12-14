@@ -1,0 +1,467 @@
+// Crown Grab's drawing: the courtyard, the crown, the little effects and the
+// library card. Every colour that is not a player's comes from the theme.
+
+import type { ThemeTokens } from '../../../../shared/theme.ts';
+import { drawAvatar } from '../../avatar/index.ts';
+import { TAU } from '../../sdk/helpers.ts';
+import { CENTRE, FLOOR } from './courts.ts';
+import type { Court, Obstacle } from './courts.ts';
+import type { Burst } from './world.ts';
+
+type G = CanvasRenderingContext2D;
+
+/** How wide the crown is drawn at rest. It grows with its weight. */
+export const CROWN_SIZE = 46;
+
+// ---------------------------------------------------------------------------
+// The courtyard
+// ---------------------------------------------------------------------------
+
+/** The floor, its low wall and the obstacles. `glow` (0 to 1) lights the wall in the final stretch. */
+export function drawCourt(g: G, t: ThemeTokens, court: Court, glow: number): void {
+  const line = t['outline-width'];
+  // The low wall round the floor.
+  g.beginPath();
+  g.roundRect(FLOOR.x - 20, FLOOR.y - 20, FLOOR.w + 40, FLOOR.h + 40, t['radius-l']);
+  g.fillStyle = t['world-wall-edge'];
+  g.fill();
+  if (glow > 0) {
+    g.lineWidth = 10;
+    g.strokeStyle = t.warn;
+    g.globalAlpha = glow;
+    g.stroke();
+    g.globalAlpha = 1;
+  }
+  g.fillStyle = t['world-ground'];
+  g.fillRect(FLOOR.x, FLOOR.y, FLOOR.w, FLOOR.h);
+
+  // Each courtyard has its own floor.
+  g.save();
+  g.beginPath();
+  g.rect(FLOOR.x, FLOOR.y, FLOOR.w, FLOOR.h);
+  g.clip();
+  g.fillStyle = t['world-ground-2'];
+  if (court.id === 'hall') {
+    const tile = 80;
+    for (let r = 0; r * tile < FLOOR.h; r++) for (let c = r % 2; c * tile < FLOOR.w; c += 2) g.fillRect(FLOOR.x + c * tile, FLOOR.y + r * tile, tile, tile);
+  } else if (court.id === 'garden') {
+    const band = 90;
+    for (let c = 0; c * band < FLOOR.w; c += 2) g.fillRect(FLOOR.x + c * band, FLOOR.y, band, FLOOR.h);
+  } else {
+    const tile = 160;
+    for (let r = 0; r * tile < FLOOR.h; r++) for (let c = r % 2; c * tile < FLOOR.w; c += 2) g.fillRect(FLOOR.x + c * tile, FLOOR.y + r * tile, tile, tile);
+    g.strokeStyle = t['world-line'];
+    g.lineWidth = line;
+    g.beginPath();
+    for (let x = FLOOR.x; x <= FLOOR.x + FLOOR.w; x += tile / 2) {
+      g.moveTo(x, FLOOR.y);
+      g.lineTo(x, FLOOR.y + FLOOR.h);
+    }
+    for (let y = FLOOR.y; y <= FLOOR.y + FLOOR.h; y += tile / 2) {
+      g.moveTo(FLOOR.x, y);
+      g.lineTo(FLOOR.x + FLOOR.w, y);
+    }
+    g.stroke();
+  }
+  g.restore();
+
+  // A ring on the floor round the cushion.
+  g.beginPath();
+  g.arc(CENTRE.x, CENTRE.y, 110, 0, TAU);
+  g.lineWidth = line * 2;
+  g.strokeStyle = t['world-line'];
+  g.stroke();
+
+  for (const o of court.obstacles) drawObstacle(g, t, o);
+}
+
+function drawObstacle(g: G, t: ThemeTokens, o: Obstacle): void {
+  const line = t['outline-width'] * 2;
+  if (o.shape === 'circle') {
+    g.beginPath();
+    g.ellipse(o.x + 6, o.y + 12, o.r, o.r * 0.85, 0, 0, TAU);
+    g.fillStyle = t['world-shadow'];
+    g.fill();
+    g.beginPath();
+    g.arc(o.x, o.y, o.r, 0, TAU);
+    g.fillStyle = t['world-wall'];
+    g.fill();
+    g.lineWidth = line;
+    g.strokeStyle = t['world-wall-edge'];
+    g.stroke();
+    // The top of the pillar: a ring and a shine.
+    g.beginPath();
+    g.arc(o.x, o.y, o.r * 0.62, 0, TAU);
+    g.lineWidth = line * 0.6;
+    g.globalAlpha = 0.6;
+    g.stroke();
+    g.beginPath();
+    g.arc(o.x - o.r * 0.3, o.y - o.r * 0.3, o.r * 0.18, 0, TAU);
+    g.fillStyle = t['world-ground-2'];
+    g.globalAlpha = 0.35;
+    g.fill();
+    g.globalAlpha = 1;
+    return;
+  }
+  // Rectangles: a shadow first.
+  g.beginPath();
+  g.roundRect(o.x + 6, o.y + 12, o.w, o.h, t['radius-s']);
+  g.fillStyle = t['world-shadow'];
+  g.fill();
+  if (o.look === 'hedge') {
+    // A row of round bushes: outlines first, then fills over them, so the edge is scalloped.
+    const r = Math.min(o.w, o.h) / 2 + 6;
+    const long = Math.max(o.w, o.h);
+    const across = o.w >= o.h;
+    const count = Math.max(2, Math.round((long - r * 2) / (r * 1.1)) + 1);
+    const at = (i: number): [number, number] => {
+      const k = count === 1 ? 0.5 : i / (count - 1);
+      const along = r - 6 + k * (long - (r - 6) * 2);
+      return across ? [o.x + along, o.y + o.h / 2] : [o.x + o.w / 2, o.y + along];
+    };
+    g.strokeStyle = t['world-wall-edge'];
+    g.lineWidth = line * 2;
+    for (let i = 0; i < count; i++) {
+      const [x, y] = at(i);
+      g.beginPath();
+      g.arc(x, y, r, 0, TAU);
+      g.stroke();
+    }
+    g.fillStyle = t['world-wall'];
+    for (let i = 0; i < count; i++) {
+      const [x, y] = at(i);
+      g.beginPath();
+      g.arc(x, y, r, 0, TAU);
+      g.fill();
+    }
+    g.fillStyle = t['world-ground-2'];
+    g.globalAlpha = 0.3;
+    for (let i = 0; i < count; i++) {
+      const [x, y] = at(i);
+      g.beginPath();
+      g.arc(x - r * 0.3, y - r * 0.35, r * 0.25, 0, TAU);
+      g.fill();
+    }
+    g.globalAlpha = 1;
+    return;
+  }
+  // A planter: a box with a bush in it.
+  g.beginPath();
+  g.roundRect(o.x, o.y, o.w, o.h, t['radius-s']);
+  g.fillStyle = t['world-wall-edge'];
+  g.fill();
+  g.beginPath();
+  g.roundRect(o.x + 12, o.y + 12, o.w - 24, o.h - 24, t['radius-s'] / 2);
+  g.fillStyle = t['world-line'];
+  g.fill();
+  const cx = o.x + o.w / 2;
+  const cy = o.y + o.h / 2;
+  const leaf = o.w * 0.2;
+  const leaves: [number, number][] = [
+    [-0.6, -0.4],
+    [0.6, -0.4],
+    [-0.5, 0.55],
+    [0.5, 0.55],
+    [0, 0],
+  ];
+  g.strokeStyle = t['world-wall-edge'];
+  g.lineWidth = line;
+  g.fillStyle = t['world-wall'];
+  for (const [dx, dy] of leaves) {
+    g.beginPath();
+    g.arc(cx + dx * leaf, cy + dy * leaf, leaf, 0, TAU);
+    g.fill();
+    g.stroke();
+  }
+}
+
+/** The cushion in the middle, where the crown starts each round. */
+export function drawCushion(g: G, t: ThemeTokens): void {
+  const s = 64;
+  g.beginPath();
+  g.ellipse(CENTRE.x + 4, CENTRE.y + 10, s * 0.62, s * 0.4, 0, 0, TAU);
+  g.fillStyle = t['world-shadow'];
+  g.fill();
+  g.beginPath();
+  g.roundRect(CENTRE.x - s / 2, CENTRE.y - s / 2 + 8, s, s - 16, 18);
+  g.fillStyle = t['world-line'];
+  g.fill();
+  g.lineWidth = t['outline-width'] * 1.4;
+  g.strokeStyle = t['world-wall-edge'];
+  g.stroke();
+  // A tuft in the middle and tassels at the corners.
+  g.fillStyle = t['world-wall-edge'];
+  for (const [dx, dy] of [
+    [0, 0],
+    [-s / 2, -s / 2 + 8],
+    [s / 2, -s / 2 + 8],
+    [-s / 2, s / 2 - 8],
+    [s / 2, s / 2 - 8],
+  ] as const) {
+    g.beginPath();
+    g.arc(CENTRE.x + dx, CENTRE.y + dy, dx === 0 ? 4 : 5, 0, TAU);
+    g.fill();
+  }
+}
+
+// ---------------------------------------------------------------------------
+// The crown
+// ---------------------------------------------------------------------------
+
+export interface CrownLook {
+  /** 0 to 1: rays behind the crown, for the leader. */
+  rays?: number;
+  /** 0 to 1: how strongly the rays pulse (the final stretch). */
+  pulse?: number;
+  /** Radians of tilt. */
+  tilt?: number;
+  alpha?: number;
+}
+
+/** A crown centred on (x, y), `size` px wide. */
+export function drawCrown(g: G, t: ThemeTokens, x: number, y: number, size: number, now: number, look: CrownLook = {}): void {
+  const s = size;
+  g.save();
+  g.globalAlpha = look.alpha ?? 1;
+  g.translate(x, y);
+  const rays = look.rays ?? 0;
+  if (rays > 0) {
+    const pulse = look.pulse ?? 0;
+    const grow = 1 + pulse * (0.25 + 0.25 * Math.sin(now / 110));
+    const spin = now / 1600;
+    g.fillStyle = t.warn;
+    g.globalAlpha = (look.alpha ?? 1) * rays * (0.45 + pulse * 0.25);
+    const count = 10;
+    for (let i = 0; i < count; i++) {
+      const a = spin + (i / count) * TAU;
+      const len = s * (i % 2 === 0 ? 1.15 : 0.85) * grow;
+      g.beginPath();
+      g.moveTo(Math.cos(a - 0.13) * s * 0.3, Math.sin(a - 0.13) * s * 0.3);
+      g.lineTo(Math.cos(a) * len, Math.sin(a) * len);
+      g.lineTo(Math.cos(a + 0.13) * s * 0.3, Math.sin(a + 0.13) * s * 0.3);
+      g.closePath();
+      g.fill();
+    }
+    g.globalAlpha = look.alpha ?? 1;
+  }
+  g.rotate(look.tilt ?? 0);
+  const w = s;
+  const h = s * 0.7;
+  const top = -h / 2;
+  const base = h / 2;
+  const band = h * 0.3;
+  // Three points on a band.
+  g.beginPath();
+  g.moveTo(-w / 2, base);
+  g.lineTo(-w / 2, top + h * 0.12);
+  g.lineTo(-w / 4, top + h * 0.48);
+  g.lineTo(0, top);
+  g.lineTo(w / 4, top + h * 0.48);
+  g.lineTo(w / 2, top + h * 0.12);
+  g.lineTo(w / 2, base);
+  g.closePath();
+  g.fillStyle = t.warn;
+  g.fill();
+  g.lineJoin = 'round';
+  g.lineWidth = Math.max(2, t['outline-width'] * (s / 46));
+  g.strokeStyle = t.outline;
+  g.stroke();
+  // The band, darker, and a shine.
+  g.beginPath();
+  g.rect(-w / 2, base - band, w, band);
+  g.fillStyle = t.outline;
+  g.globalAlpha = (look.alpha ?? 1) * 0.22;
+  g.fill();
+  g.globalAlpha = look.alpha ?? 1;
+  g.beginPath();
+  g.moveTo(-w / 2 + s * 0.1, top + h * 0.3);
+  g.lineTo(-w / 2 + s * 0.1, base - band - s * 0.06);
+  g.lineWidth = Math.max(2, s * 0.06);
+  g.lineCap = 'round';
+  g.strokeStyle = t['world-item'];
+  g.globalAlpha = (look.alpha ?? 1) * 0.7;
+  g.stroke();
+  g.globalAlpha = look.alpha ?? 1;
+  // Balls on the points and a jewel on the band.
+  for (const [px, py] of [
+    [-w / 2, top + h * 0.12],
+    [0, top],
+    [w / 2, top + h * 0.12],
+  ] as const) {
+    g.beginPath();
+    g.arc(px, py, s * 0.08, 0, TAU);
+    g.fillStyle = t['world-item'];
+    g.fill();
+    g.lineWidth = Math.max(1.5, s * 0.04);
+    g.strokeStyle = t.outline;
+    g.stroke();
+  }
+  g.beginPath();
+  g.arc(0, base - band / 2, s * 0.09, 0, TAU);
+  g.fillStyle = t['world-item'];
+  g.fill();
+  g.stroke();
+  g.restore();
+}
+
+/** A soft pool of light under the holder's feet. */
+export function drawSpotlight(g: G, t: ThemeTokens, x: number, y: number, size: number): void {
+  g.beginPath();
+  g.ellipse(x, y, size, size * 0.42, 0, 0, TAU);
+  g.fillStyle = t.warn;
+  g.globalAlpha = 0.28;
+  g.fill();
+  g.beginPath();
+  g.ellipse(x, y, size * 0.7, size * 0.3, 0, 0, TAU);
+  g.globalAlpha = 0.3;
+  g.fill();
+  g.globalAlpha = 1;
+}
+
+/** The grace: a ring round the holder that drains, with a sparkle running round it. */
+export function drawGrace(g: G, t: ThemeTokens, x: number, y: number, left: number, now: number): void {
+  const r = 50;
+  const end = -Math.PI / 2 + TAU * Math.max(0, Math.min(1, left));
+  g.save();
+  g.lineCap = 'round';
+  g.lineWidth = 7;
+  g.strokeStyle = t.warn;
+  g.globalAlpha = 0.25;
+  g.beginPath();
+  g.arc(x, y, r, 0, TAU);
+  g.stroke();
+  g.globalAlpha = 0.95;
+  g.beginPath();
+  g.arc(x, y, r, -Math.PI / 2, end);
+  g.stroke();
+  g.fillStyle = t['world-item'];
+  for (let i = 0; i < 3; i++) {
+    const a = now / 180 + (i * TAU) / 3;
+    g.globalAlpha = 0.8;
+    sparkle(g, x + Math.cos(a) * r, y + Math.sin(a) * r, 7);
+  }
+  g.restore();
+}
+
+/** Little stars circling over a dazed runner's head. */
+export function drawDaze(g: G, t: ThemeTokens, x: number, y: number, now: number): void {
+  g.save();
+  g.fillStyle = t['world-item'];
+  g.strokeStyle = t.outline;
+  g.lineWidth = 2;
+  for (let i = 0; i < 3; i++) {
+    const a = now / 140 + (i * TAU) / 3;
+    star(g, x + Math.cos(a) * 26, y + Math.sin(a) * 9, 8);
+    g.fill();
+    g.stroke();
+  }
+  g.restore();
+}
+
+/** Streaks behind a lunging runner, `dir` the way it lunges. */
+export function drawLunge(g: G, t: ThemeTokens, x: number, y: number, dir: number): void {
+  g.save();
+  g.strokeStyle = t['world-item'];
+  g.lineCap = 'round';
+  g.lineWidth = 6;
+  g.globalAlpha = 0.85;
+  const bx = -Math.cos(dir);
+  const by = -Math.sin(dir);
+  for (const side of [-18, 0, 18]) {
+    const sx = x + bx * 36 - by * side;
+    const sy = y + by * 36 + bx * side;
+    const len = side === 0 ? 40 : 26;
+    g.beginPath();
+    g.moveTo(sx, sy);
+    g.lineTo(sx + bx * len, sy + by * len);
+    g.stroke();
+  }
+  g.restore();
+}
+
+export function drawBurst(g: G, t: ThemeTokens, b: Burst, now: number, total: number): void {
+  const k = Math.min(1, (now - b.at) / total);
+  g.save();
+  if (b.kind === 'stars') {
+    g.fillStyle = t.warn;
+    g.strokeStyle = t.outline;
+    g.lineWidth = 2;
+    g.globalAlpha = 1 - k;
+    for (let i = 0; i < 7; i++) {
+      const a = (i / 7) * TAU + 0.4;
+      const d = 18 + 70 * k;
+      star(g, b.x + Math.cos(a) * d, b.y + Math.sin(a) * d * 0.8, 11 * (1 - k * 0.5));
+      g.fill();
+      g.stroke();
+    }
+  } else if (b.kind === 'spark') {
+    g.strokeStyle = t['world-item'];
+    g.lineWidth = 5 * (1 - k) + 1;
+    g.lineCap = 'round';
+    g.globalAlpha = 1 - k;
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * TAU;
+      g.beginPath();
+      g.moveTo(b.x + Math.cos(a) * (10 + 20 * k), b.y + Math.sin(a) * (10 + 20 * k));
+      g.lineTo(b.x + Math.cos(a) * (22 + 34 * k), b.y + Math.sin(a) * (22 + 34 * k));
+      g.stroke();
+    }
+  } else {
+    g.beginPath();
+    g.arc(b.x, b.y, 16 + 30 * k, 0, TAU);
+    g.fillStyle = t['world-item'];
+    g.globalAlpha = 0.7 * (1 - k);
+    g.fill();
+  }
+  g.restore();
+}
+
+function star(g: G, x: number, y: number, r: number): void {
+  g.beginPath();
+  for (let i = 0; i < 10; i++) {
+    const a = -Math.PI / 2 + (i * Math.PI) / 5;
+    const d = i % 2 === 0 ? r : r * 0.45;
+    if (i === 0) g.moveTo(x + Math.cos(a) * d, y + Math.sin(a) * d);
+    else g.lineTo(x + Math.cos(a) * d, y + Math.sin(a) * d);
+  }
+  g.closePath();
+}
+
+function sparkle(g: G, x: number, y: number, r: number): void {
+  g.beginPath();
+  g.moveTo(x, y - r);
+  g.quadraticCurveTo(x, y, x + r, y);
+  g.quadraticCurveTo(x, y, x, y + r);
+  g.quadraticCurveTo(x, y, x - r, y);
+  g.quadraticCurveTo(x, y, x, y - r);
+  g.fill();
+}
+
+// ---------------------------------------------------------------------------
+// The library card
+// ---------------------------------------------------------------------------
+
+export function drawCard(g: G, width: number, height: number, t: ThemeTokens): void {
+  g.fillStyle = t['world-ground'];
+  g.fillRect(0, 0, width, height);
+  const k = height / 640;
+  g.save();
+  g.scale(k, k);
+  const W = width / k;
+  const tile = 80;
+  g.fillStyle = t['world-ground-2'];
+  for (let r = 0; r < 9; r++) for (let c = r % 2; c * tile < W; c += 2) g.fillRect(c * tile, r * tile, tile, tile);
+  const now = 0;
+  // The holder, crowned and lit, with a chaser lunging in from the left.
+  const hx = W * 0.6;
+  const hy = 390;
+  drawSpotlight(g, t, hx, hy + 70, 130);
+  drawAvatar(g, { color: 'honey', body: 'round', face: 'beam', extra: 'none' }, hx, hy, 190, { expression: 'happy' });
+  drawCrown(g, t, hx, hy - 170, 120, now, { rays: 1, tilt: 0.12 });
+  const cx = W * 0.24;
+  const cy = 430;
+  drawLunge(g, t, cx, cy, 0);
+  drawAvatar(g, { color: 'sky', body: 'bean', face: 'cheeky', extra: 'cap' }, cx, cy, 160, { expression: 'idle', scaleX: 1.12, scaleY: 0.92 });
+  drawAvatar(g, { color: 'cherry', body: 'drop', face: 'wide', extra: 'none' }, W * 0.88, 520, 130, { expression: 'idle', flip: true });
+  g.restore();
+}
