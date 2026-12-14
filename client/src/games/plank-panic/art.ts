@@ -453,33 +453,32 @@ function cardPlanks(g: G, t: ThemeTokens, sections: Section[]): void {
 }
 
 export function drawCard(g: G, width: number, height: number, t: ThemeTokens): void {
+  // Drawn at the card's own size (776 by 184), so the two walkers read at a glance.
   g.fillStyle = t['world-void'];
   g.fillRect(0, 0, width, height);
-  const k = height / 640;
-  g.save();
-  g.scale(k, k);
-  const W = width / k;
   g.fillStyle = t['world-line'];
-  for (let i = 0; i < 40; i++) {
-    g.globalAlpha = 0.08 + 0.12 * hash(i + 3);
+  for (let i = 0; i < 30; i++) {
+    g.globalAlpha = 0.1 + 0.15 * hash(i + 3);
     g.beginPath();
-    g.arc(hash(i) * W, hash(i + 0.5) * 640, 2 + hash(i + 0.7) * 3, 0, TAU);
+    g.arc(hash(i) * width, hash(i + 0.5) * height, 1.5 + hash(i + 0.7) * 2, 0, TAU);
     g.fill();
   }
   g.globalAlpha = 1;
   const at = (id: number, kind: Section['kind'], x: number, y: number, w: number, h: number): Section => ({ id, kind, x, y, w, h, wave: 0 });
+  const w = width / 776;
   cardPlanks(g, t, [
-    at(0, 'beam', W * 0.2, 300, W * 0.62, 110),
-    at(1, 'beam', W * 0.56, 120, 110, 200),
-    at(2, 'pad', W * 0.06, 240, 260, 230),
-    at(3, 'pad', W * 0.5, 40, 230, 140),
+    at(0, 'pad', 20 * w, 26, 170 * w, 150),
+    at(1, 'beam', 190 * w, 46, 420 * w, 84),
+    at(2, 'pad', 610 * w, 16, 150 * w, 140),
   ]);
-  // One shoves, the other tips over the edge.
+  // One shoves; the other goes over the edge.
   const pusher = playerColor('tangerine');
-  const ax = W * 0.42;
-  const ay = 340;
-  drawMitts(g, t, ax, ay, 0, 0.3, pusher);
-  drawAvatar(g, { color: 'tangerine', body: 'round', face: 'beam', extra: 'cap' }, ax, ay, 130, { expression: 'happy' });
-  drawAvatar(g, { color: 'sky', body: 'bean', face: 'wide', extra: 'none' }, W * 0.8, 445, 120, { expression: 'hit', rotation: 0.6 });
-  g.restore();
+  const px = 320 * w;
+  const py = 74;
+  const angle = 0.55;
+  drawFootShadow(g, t, px, py, 132);
+  drawEffects(g, t, [{ kind: 'push', x: px, y: py, at: 0, angle, id: '' }], 90, { reach: 140, arc: 0.9 }, 0);
+  drawMitts(g, t, px, py, angle, 0.3, pusher);
+  drawAvatar(g, { color: 'tangerine', body: 'round', face: 'beam', extra: 'cap' }, px, py, 132, { expression: 'happy' });
+  drawAvatar(g, { color: 'sky', body: 'bean', face: 'wide', extra: 'none' }, 470 * w, 148, 120, { expression: 'hit', rotation: 0.7 });
 }
