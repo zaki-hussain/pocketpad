@@ -29,7 +29,7 @@ import { icon, setPlayerColor } from '../design/index.ts';
 import { Store } from '../net/clients.ts';
 import { h, playerChip } from '../ui/index.ts';
 import type { PlayerChipHandle } from '../ui/index.ts';
-import { Frame, needsRotation } from './geometry.ts';
+import { Frame, keyboardCut, needsRotation } from './geometry.ts';
 import type { Box } from './geometry.ts';
 
 // ---------------------------------------------------------------------------
@@ -163,6 +163,16 @@ export interface ControllerRuntimeOptions {
   boxOf?: (el: Element) => Box;
   /** For tests. Default: navigator.vibrate where it exists. */
   vibrate?: (pattern: number | number[]) => void;
+  /** For tests: the visual viewport, which the on-screen keyboard shrinks. Default: window.visualViewport. */
+  viewport?: KeyboardViewport | null;
+}
+
+/** The slice of `VisualViewport` the runtime watches for the on-screen keyboard. */
+export interface KeyboardViewport {
+  readonly offsetTop: number;
+  readonly height: number;
+  addEventListener(type: 'resize' | 'scroll', listener: () => void): void;
+  removeEventListener(type: 'resize' | 'scroll', listener: () => void): void;
 }
 
 export interface ControllerRuntime {
@@ -214,6 +224,8 @@ export function createControllerRuntime(options: ControllerRuntimeOptions): Cont
   let chipHolder: HTMLElement | null = null;
   let promptEl: HTMLElement | null = null;
   let disposed = false;
+  /** Parts are being destroyed: their focus changes are not worth a layout. */
+  let clearing = false;
 
   const clientBox = (el: Element): Box => {
     if (options.boxOf) return options.boxOf(el);
@@ -436,6 +448,37 @@ export function createControllerRuntime(options: ControllerRuntimeOptions): Cont
     if (changed || fresh) for (const { handle } of mounted.values()) handle.resize?.();
   };
 
+  // ---- The on-screen keyboard ----
+
+  // While a field in the controller has focus, the controller is fitted to the
+  // part of its box the keyboard leaves in view, so the field and its button
+  // never sit under the keys. `data-keyboard` on the root says it is up.
+  const viewport =
+    options.viewport !== undefined ? options.viewport : typeof window !== 'undefined' ? (window.visualViewport ?? null) : null;
+  let cut = { top: 0, bottom: 0 };
+
+  const typing = (): boolean => {
+    const active = document.activeElement;
+    return active instanceof HTMLElement && root.contains(active) && (active.isContentEditable || active.matches('input, textarea'));
+  };
+
+  /** True when the fit changed. */
+  const fitKeyboard = (): boolean => {
+    const next = viewport && typing() ? keyboardCut(clientBox(mount), { y: viewport.offsetTop, height: viewport.height }) : { top: 0, bottom: 0 };
+    if (next.top === cut.top && next.bottom === cut.bottom) return false;
+    cut = next;
+    const up = next.top > 0 || next.bottom > 0;
+    root.style.top = up ? `${next.top}px` : '';
+    root.style.bottom = up ? `${next.bottom}px` : '';
+    if (up) root.dataset.keyboard = 'up';
+    else delete root.dataset.keyboard;
+    return true;
+  };
+  const onKeyboard = (): void => {
+    // A field let go of while its screen is taken down: the next screen fits itself.
+    if (!clearing && fitKeyboard()) relayout(false);
+  };
+
   // ---- Screen changes ----
 
   const releaseHeld = (immediately: boolean): void => {
@@ -451,6 +494,7 @@ export function createControllerRuntime(options: ControllerRuntimeOptions): Cont
 
   const clear = (): void => {
     releaseHeld(false);
+    clearing = true;
     for (const { handle } of mounted.values()) {
       try {
         handle.destroy();
@@ -458,6 +502,7 @@ export function createControllerRuntime(options: ControllerRuntimeOptions): Cont
         console.error('[controller-kit] destroy failed', error);
       }
     }
+    clearing = false;
     mounted = new Map();
     currentSignature = '';
     chip = null;
@@ -496,6 +541,7 @@ export function createControllerRuntime(options: ControllerRuntimeOptions): Cont
     root.hidden = false;
     currentSignature = build(screen);
     screenStore.set(screen);
+    fitKeyboard();
     relayout(true);
   };
 
@@ -550,7 +596,10 @@ export function createControllerRuntime(options: ControllerRuntimeOptions): Cont
     releaseHeld(true);
   };
   const onLeave = (): void => releaseHeld(true);
-  const onResize = (): void => relayout(false);
+  const onResize = (): void => {
+    fitKeyboard();
+    relayout(false);
+  };
 
   const view = typeof window !== 'undefined' ? window : null;
   document.addEventListener('visibilitychange', onHidden);
@@ -558,6 +607,10 @@ export function createControllerRuntime(options: ControllerRuntimeOptions): Cont
   view?.addEventListener('blur', onLeave);
   view?.addEventListener('resize', onResize);
   view?.addEventListener('orientationchange', onResize);
+  viewport?.addEventListener('resize', onKeyboard);
+  viewport?.addEventListener('scroll', onKeyboard);
+  root.addEventListener('focusin', onKeyboard);
+  root.addEventListener('focusout', onKeyboard);
   const observer = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(onResize) : null;
   observer?.observe(area);
 
@@ -577,6 +630,8 @@ export function createControllerRuntime(options: ControllerRuntimeOptions): Cont
       view?.removeEventListener('blur', onLeave);
       view?.removeEventListener('resize', onResize);
       view?.removeEventListener('orientationchange', onResize);
+      viewport?.removeEventListener('resize', onKeyboard);
+      viewport?.removeEventListener('scroll', onKeyboard);
       observer?.disconnect();
       clear();
       root.remove();
