@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { describe, expect, it, vi } from 'vitest';
-import { AVATAR_ACCESSORIES, AVATAR_BODIES, AVATAR_EXPRESSIONS, AVATAR_FACES } from '../../../shared/avatar.ts';
+import { AVATAR_EXTRAS, AVATAR_BODIES, AVATAR_EXPRESSIONS, AVATAR_FACES } from '../../../shared/avatar.ts';
 import { ICON_IDS } from '../../../shared/controller.ts';
 import { COLOR_IDS, playerColor } from '../../../shared/palette.ts';
 import { PLAYER_VARS } from '../../../shared/theme.ts';
@@ -23,12 +23,12 @@ describe('icons', () => {
 });
 
 describe('avatars', () => {
-  it('builds layers for every body, face, accessory and expression', () => {
+  it('builds layers for every body, face, extra and expression', () => {
     for (const body of AVATAR_BODIES) {
       for (const face of AVATAR_FACES) {
-        for (const accessory of AVATAR_ACCESSORIES) {
+        for (const extra of AVATAR_EXTRAS) {
           for (const expression of AVATAR_EXPRESSIONS) {
-            const layers = avatarLayers({ color: 'teal', body, face, accessory }, expression);
+            const layers = avatarLayers({ color: 'teal', body, face, extra }, expression);
             expect(layers.length).toBeGreaterThan(5);
             for (const layer of layers) {
               // Absolute commands only, and no broken numbers: both renderers rely on it.
@@ -43,17 +43,17 @@ describe('avatars', () => {
 
   it('keeps faces readable on deep colours', () => {
     expect(COLOR_IDS.filter(isDeepColor)).toEqual(['cobalt', 'grape', 'cocoa']);
-    const deep = avatarLayers({ color: 'cobalt', body: 'round', face: 'dots', accessory: 'none' });
-    const pale = avatarLayers({ color: 'honey', body: 'round', face: 'dots', accessory: 'none' });
+    const deep = avatarLayers({ color: 'cobalt', body: 'round', face: 'dots', extra: 'none' });
+    const pale = avatarLayers({ color: 'honey', body: 'round', face: 'dots', extra: 'none' });
     expect(deep).not.toBe(pale);
   });
 
   it('renders SVG in the player colour with an outline', () => {
-    const markup = avatarMarkup({ color: 'cherry', body: 'star', face: 'fangs', accessory: 'tophat' }, { size: 48, label: 'Sam' });
+    const markup = avatarMarkup({ color: 'cherry', body: 'star', face: 'fangs', extra: 'tophat' }, { size: 48, label: 'Sam' });
     expect(markup).toContain(playerColor('cherry').base);
     expect(markup).toContain('var(--outline');
     expect(markup).toContain('aria-label="Sam"');
-    expect(avatarSvg({ color: 'snow', body: 'ghost', face: 'wink', accessory: 'none' }).getAttribute('viewBox')).toBe('0 0 100 100');
+    expect(avatarSvg({ color: 'snow', body: 'ghost', face: 'wink', extra: 'none' }).getAttribute('viewBox')).toBe('0 0 100 100');
   });
 });
 
@@ -69,12 +69,12 @@ describe('ui parts', () => {
   });
 
   it('player chip carries the player colour and updates', () => {
-    const chip = playerChip({ name: 'Sam', avatar: { color: 'teal', body: 'round', face: 'dots', accessory: 'none' } });
+    const chip = playerChip({ name: 'Sam', avatar: { color: 'teal', body: 'round', face: 'dots', extra: 'none' } });
     expect(chip.el.style.getPropertyValue(PLAYER_VARS.base)).toBe(playerColor('teal').base);
     chip.update({ state: 'asleep', score: 7 });
     expect(chip.el.dataset.state).toBe('asleep');
     expect(chip.el.textContent).toContain('7');
-    chip.update({ avatar: { color: 'honey', body: 'star', face: 'beam', accessory: 'cap' } });
+    chip.update({ avatar: { color: 'honey', body: 'star', face: 'beam', extra: 'cap' } });
     expect(chip.el.style.getPropertyValue(PLAYER_VARS.base)).toBe(playerColor('honey').base);
   });
 

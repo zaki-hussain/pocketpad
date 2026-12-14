@@ -10,8 +10,11 @@ import { NAME_MAX_LENGTH, ROOM_CODE_LENGTH } from './limits.ts';
 import type { ScoreDelta } from './scoring.ts';
 import type { ThemeId } from './theme.ts';
 
-/** Sent in the first message of a connection. A mismatch is answered with `bad-version`. */
-export const PROTOCOL_VERSION = 1;
+/**
+ * Sent in the first message of a connection. A mismatch is answered with
+ * `bad-version`, and the page offers a reload. 2: the avatar's `accessory` became `extra`.
+ */
+export const PROTOCOL_VERSION = 2;
 
 /** Opaque, short, unique within a room, stable for the life of the room. */
 export type PlayerId = string;

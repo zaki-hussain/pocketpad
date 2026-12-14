@@ -28,11 +28,11 @@ export function looksLikePhone(width: number, height: number): boolean {
 }
 
 const CREW: AvatarSpec[] = [
-  { color: 'cherry', body: 'bean', face: 'wide', accessory: 'cap' },
-  { color: 'tangerine', body: 'drop', face: 'beam', accessory: 'glasses' },
-  { color: 'honey', body: 'star', face: 'wink', accessory: 'none' },
-  { color: 'teal', body: 'square', face: 'fangs', accessory: 'horns' },
-  { color: 'sky', body: 'round', face: 'dots', accessory: 'propeller' },
+  { color: 'cherry', body: 'bean', face: 'wide', extra: 'cap' },
+  { color: 'tangerine', body: 'drop', face: 'beam', extra: 'glasses' },
+  { color: 'honey', body: 'star', face: 'wink', extra: 'none' },
+  { color: 'teal', body: 'square', face: 'fangs', extra: 'horns' },
+  { color: 'sky', body: 'round', face: 'dots', extra: 'propeller' },
 ];
 
 export function mountLanding(root: HTMLElement, options: LandingOptions): { dispose(): void } {

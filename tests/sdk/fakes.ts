@@ -52,7 +52,7 @@ export function player(id: PlayerId, changes: Partial<PlayerPublic> = {}): Playe
   return {
     id,
     name: `P${n}`,
-    avatar: { color: COLOR_IDS[n % COLOR_IDS.length]!, body: 'round', face: 'dots', accessory: 'none' },
+    avatar: { color: COLOR_IDS[n % COLOR_IDS.length]!, body: 'round', face: 'dots', extra: 'none' },
     connected: true,
     session: 1,
     score: 0,

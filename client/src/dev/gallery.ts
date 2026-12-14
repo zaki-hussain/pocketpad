@@ -7,7 +7,7 @@
 //   ?theme=<id>   switch theme
 //   ?still=1      no animation, for screenshots
 
-import { AVATAR_ACCESSORIES, AVATAR_BODIES, AVATAR_EXPRESSIONS, AVATAR_FACES } from '../../../shared/avatar.ts';
+import { AVATAR_EXTRAS, AVATAR_BODIES, AVATAR_EXPRESSIONS, AVATAR_FACES } from '../../../shared/avatar.ts';
 import type { AvatarSpec } from '../../../shared/avatar.ts';
 import { COLOR_IDS, PLAYER_COLORS } from '../../../shared/palette.ts';
 import type { ColorId } from '../../../shared/palette.ts';
@@ -79,7 +79,7 @@ const spec = (color: ColorId, i = 0): AvatarSpec => ({
   color,
   body: AVATAR_BODIES[i % AVATAR_BODIES.length]!,
   face: AVATAR_FACES[i % AVATAR_FACES.length]!,
-  accessory: AVATAR_ACCESSORIES[i % AVATAR_ACCESSORIES.length]!,
+  extra: AVATAR_EXTRAS[i % AVATAR_EXTRAS.length]!,
 });
 const NAMES = ['Sam', 'Priya', 'Jo', 'Mateo', 'Aiko', 'Lena', 'Omar', 'Zed', 'Nia', 'Bea', 'Kofi', 'Ines', 'Max', 'Tess'];
 
@@ -261,25 +261,25 @@ const NAMES = ['Sam', 'Priya', 'Jo', 'Mateo', 'Aiko', 'Lena', 'Omar', 'Zed', 'Ni
 
 // ---- Avatars ----
 {
-  const big = row(...AVATAR_BODIES.map((body, i) => avatarSvg({ color: COLOR_IDS[(i * 2 + 1) % 14]!, body, face: AVATAR_FACES[i]!, accessory: 'none' }, { size: 300 })));
-  const faces = row(...AVATAR_FACES.map((face, i) => avatarSvg({ color: COLOR_IDS[(i * 3) % 14]!, body: 'round', face, accessory: 'none' }, { size: '5em' })));
+  const big = row(...AVATAR_BODIES.map((body, i) => avatarSvg({ color: COLOR_IDS[(i * 2 + 1) % 14]!, body, face: AVATAR_FACES[i]!, extra: 'none' }, { size: 300 })));
+  const faces = row(...AVATAR_FACES.map((face, i) => avatarSvg({ color: COLOR_IDS[(i * 3) % 14]!, body: 'round', face, extra: 'none' }, { size: '5em' })));
   const hats = row(
-    ...AVATAR_ACCESSORIES.map((accessory, i) => avatarSvg({ color: COLOR_IDS[(i + 4) % 14]!, body: AVATAR_BODIES[i % 6]!, face: 'dots', accessory }, { size: '5em' })),
+    ...AVATAR_EXTRAS.map((extra, i) => avatarSvg({ color: COLOR_IDS[(i + 4) % 14]!, body: AVATAR_BODIES[i % 6]!, face: 'dots', extra }, { size: '5em' })),
   );
   const hatsOnAll = col(
     ...AVATAR_BODIES.map((body) =>
-      row(...AVATAR_ACCESSORIES.map((accessory, i) => avatarSvg({ color: COLOR_IDS[(i + 1) % 14]!, body, face: 'beam', accessory }, { size: '3.6em' }))),
+      row(...AVATAR_EXTRAS.map((extra, i) => avatarSvg({ color: COLOR_IDS[(i + 1) % 14]!, body, face: 'beam', extra }, { size: '3.6em' }))),
     ),
   );
   const moods = col(
     ...(['honey', 'cobalt'] as ColorId[]).map((color, k) =>
-      row(...AVATAR_EXPRESSIONS.map((expression, i) => avatarSvg({ color, body: AVATAR_BODIES[(i + k) % 6]!, face: 'dots', accessory: k ? 'cap' : 'none' }, { size: '5em', expression }))),
+      row(...AVATAR_EXPRESSIONS.map((expression, i) => avatarSvg({ color, body: AVATAR_BODIES[(i + k) % 6]!, face: 'dots', extra: k ? 'cap' : 'none' }, { size: '5em', expression }))),
     ),
   );
   const small = row(...COLOR_IDS.map((id, i) => avatarSvg(spec(id, i + 3), { size: 48 })));
   const sheet = col(
     ...AVATAR_BODIES.map((body, b) =>
-      row(...COLOR_IDS.map((id, i) => avatarSvg({ color: id, body, face: AVATAR_FACES[(i + b) % 8]!, accessory: AVATAR_ACCESSORIES[(i + b * 3) % 10]! }, { size: '3.4em', ring: true }))),
+      row(...COLOR_IDS.map((id, i) => avatarSvg({ color: id, body, face: AVATAR_FACES[(i + b) % 8]!, extra: AVATAR_EXTRAS[(i + b * 3) % 10]! }, { size: '3.4em', ring: true }))),
     ),
   );
 

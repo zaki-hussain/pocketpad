@@ -437,8 +437,8 @@ export class PhoneApp {
         onLook: (change) => this.changeLook(change),
         onName: (name) => this.client.update({ name }),
         onDice: () => {
-          const { body, face, accessory } = randomAvatar(look.color);
-          this.changeLook({ body, face, accessory });
+          const { body, face, extra } = randomAvatar(look.color);
+          this.changeLook({ body, face, extra });
         },
         onDone: () => {
           this.editing = false;

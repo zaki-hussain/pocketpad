@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { AVATAR_ACCESSORIES, AVATAR_BODIES, AVATAR_FACES, cleanAvatarPatch, isAvatarSpec, randomAvatar } from '../shared/avatar.ts';
+import { AVATAR_EXTRAS, AVATAR_BODIES, AVATAR_FACES, cleanAvatarPatch, isAvatarSpec, randomAvatar } from '../shared/avatar.ts';
 import { PART_TYPES, findPart, partsOf, screenProblems } from '../shared/controller.ts';
 import type { ControllerScreen } from '../shared/controller.ts';
 import { MAX_PLAYERS } from '../shared/limits.ts';
@@ -51,12 +51,12 @@ describe('palette and avatars', () => {
   });
 
   it('has the planned number of avatar parts', () => {
-    expect([AVATAR_BODIES.length, AVATAR_FACES.length, AVATAR_ACCESSORIES.length]).toEqual([6, 8, 10]);
+    expect([AVATAR_BODIES.length, AVATAR_FACES.length, AVATAR_EXTRAS.length]).toEqual([6, 8, 10]);
   });
 
   it('validates and cleans avatars', () => {
     expect(isAvatarSpec(randomAvatar('teal'))).toBe(true);
-    expect(isAvatarSpec({ color: 'teal', body: 'cube', face: 'dots', accessory: 'none' })).toBe(false);
+    expect(isAvatarSpec({ color: 'teal', body: 'cube', face: 'dots', extra: 'none' })).toBe(false);
     expect(cleanAvatarPatch({ color: 'nope', body: 'bean', extra: 1 })).toEqual({ body: 'bean' });
   });
 });

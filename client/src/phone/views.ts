@@ -3,7 +3,7 @@
 //
 // Copy rule: a label is a word or two and nothing has helper text under it.
 
-import { AVATAR_ACCESSORIES, AVATAR_BODIES, AVATAR_FACES } from '../../../shared/avatar.ts';
+import { AVATAR_EXTRAS, AVATAR_BODIES, AVATAR_FACES } from '../../../shared/avatar.ts';
 import type { AvatarExpression, AvatarSpec } from '../../../shared/avatar.ts';
 import type { IconId } from '../../../shared/controller.ts';
 import { NAME_MAX_LENGTH, ROOM_CODE_LENGTH } from '../../../shared/limits.ts';
@@ -364,12 +364,12 @@ export interface CustomiserView extends View {
   rejectName(name: string): void;
 }
 
-type Tab = 'color' | 'body' | 'face' | 'accessory';
+type Tab = 'color' | 'body' | 'face' | 'extra';
 const TABS: { id: Tab; label: string }[] = [
   { id: 'color', label: 'Colour' },
   { id: 'body', label: 'Body' },
   { id: 'face', label: 'Face' },
-  { id: 'accessory', label: 'Extras' },
+  { id: 'extra', label: 'Extras' },
 ];
 
 export function customiserView(options: {
@@ -439,8 +439,8 @@ export function customiserView(options: {
     } else if (tab === 'face') {
       for (const face of AVATAR_FACES) grid.append(tile({ ...look, face }, look.face === face, face, () => options.onLook({ face })));
     } else {
-      for (const accessory of AVATAR_ACCESSORIES) {
-        grid.append(tile({ ...look, accessory }, look.accessory === accessory, accessory, () => options.onLook({ accessory })));
+      for (const extra of AVATAR_EXTRAS) {
+        grid.append(tile({ ...look, extra }, look.extra === extra, extra, () => options.onLook({ extra })));
       }
     }
   };

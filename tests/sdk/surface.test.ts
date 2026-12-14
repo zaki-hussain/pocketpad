@@ -27,6 +27,7 @@ import type {
   Player,
   Stage,
 } from '../../client/src/sdk/types.ts';
+import type { AvatarSpec } from '../../shared/avatar.ts';
 import { BUZZ_PATTERNS, ICON_IDS, MAX_ACTION_BUTTONS, PART_TYPES, TEMPLATE_IDS } from '../../shared/controller.ts';
 import type { GameResult } from '../../shared/scoring.ts';
 
@@ -70,6 +71,8 @@ const surface = {
     thumbnail: true,
   } satisfies Keys<GameManifest>,
   player: { id: true, index: true, name: true, avatar: true, color: true, connected: true } satisfies Keys<Player>,
+  // Renamed `accessory` to `extra` before any Phase 3 game existed, to match the phone's Extras tab.
+  avatarSpec: { color: true, body: true, face: true, extra: true } satisfies Keys<AvatarSpec>,
   stage: { width: true, height: true, safe: true, canvas: true, overlay: true, begin: true, toStage: true, onResize: true, reset: true } satisfies Keys<Stage>,
   controller: { set: true, patch: true, buzz: true, get: true } satisfies Keys<GameController>,
   input: { axis: true, held: true, pressed: true, released: true, on: true } satisfies Keys<GameInput>,

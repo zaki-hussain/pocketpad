@@ -632,12 +632,12 @@ describe('phone client', () => {
     const { net, phone } = await joinPhone();
     const before = net.last.sent.length;
     phone.update({ name: ' Sammy ' });
-    phone.update({ avatar: { accessory: 'cap' } });
+    phone.update({ avatar: { extra: 'cap' } });
     phone.setReady(true);
     phone.leave();
     expect(net.sockets[0]!.sent.slice(before)).toEqual([
       { t: 'player:update', name: 'Sammy', n: 1 },
-      { t: 'player:update', avatar: { accessory: 'cap' }, n: 2 },
+      { t: 'player:update', avatar: { extra: 'cap' }, n: 2 },
       { t: 'player:ready', ready: true, n: 3 },
       { t: 'player:leave' },
     ]);

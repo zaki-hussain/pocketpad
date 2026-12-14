@@ -16,7 +16,7 @@
 // cut and restore a phone's connection, reload it. Click a phone to give it the
 // keyboard: arrows or WASD move the stick; Space (or J), K and L are the buttons.
 
-import { AVATAR_ACCESSORIES, AVATAR_BODIES, AVATAR_FACES } from '../../../shared/avatar.ts';
+import { AVATAR_EXTRAS, AVATAR_BODIES, AVATAR_FACES } from '../../../shared/avatar.ts';
 import type { AvatarSpec } from '../../../shared/avatar.ts';
 import { MAX_PLAYERS } from '../../../shared/limits.ts';
 import { STORAGE_KEYS } from '../../../shared/protocol.ts';
@@ -31,7 +31,7 @@ const app = document.querySelector<HTMLDivElement>('#app')!;
 
 function randomLook(): Partial<AvatarSpec> {
   const pick = <T>(list: readonly T[]): T => list[Math.floor(Math.random() * list.length)]!;
-  return { body: pick(AVATAR_BODIES), face: pick(AVATAR_FACES), accessory: pick(AVATAR_ACCESSORIES) };
+  return { body: pick(AVATAR_BODIES), face: pick(AVATAR_FACES), extra: pick(AVATAR_EXTRAS) };
 }
 
 /**

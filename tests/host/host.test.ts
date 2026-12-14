@@ -28,7 +28,7 @@ function player(id: string, name: string, color: ColorId, extra: Partial<PlayerP
   return {
     id,
     name,
-    avatar: { color, body: 'round', face: 'dots', accessory: 'none' },
+    avatar: { color, body: 'round', face: 'dots', extra: 'none' },
     connected: true,
     session: 1,
     score: 0,

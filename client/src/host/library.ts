@@ -9,7 +9,7 @@
 import type { IconId, PartType } from '../../../shared/controller.ts';
 import { COLOR_IDS } from '../../../shared/palette.ts';
 import type { ThemeTokens } from '../../../shared/theme.ts';
-import { AVATAR_ACCESSORIES, AVATAR_BODIES, AVATAR_FACES } from '../../../shared/avatar.ts';
+import { AVATAR_EXTRAS, AVATAR_BODIES, AVATAR_FACES } from '../../../shared/avatar.ts';
 import { drawAvatar } from '../avatar/index.ts';
 import { iconMarkup, themeTokens } from '../design/index.ts';
 import { availability, createRegistry } from '../sdk/game.ts';
@@ -130,7 +130,7 @@ export function drawDefaultArt(g: CanvasRenderingContext2D, width: number, heigh
     const color = COLOR_IDS[(first + i * 3) % COLOR_IDS.length]!;
     const x = width * (0.16 + (0.68 * i) / (count - 1)) + (next() - 0.5) * width * 0.04;
     const y = height * (0.56 + (next() - 0.5) * 0.1);
-    drawAvatar(g, { color, body: pick(AVATAR_BODIES), face: pick(AVATAR_FACES), accessory: pick(AVATAR_ACCESSORIES) }, x, y, size, {
+    drawAvatar(g, { color, body: pick(AVATAR_BODIES), face: pick(AVATAR_FACES), extra: pick(AVATAR_EXTRAS) }, x, y, size, {
       expression: i % 2 ? 'happy' : 'idle',
       rotation: (next() - 0.5) * 0.25,
     });

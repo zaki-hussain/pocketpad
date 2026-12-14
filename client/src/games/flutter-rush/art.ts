@@ -107,9 +107,9 @@ export function drawCard(g: CanvasRenderingContext2D, width: number, height: num
   drawTower(g, t, W * 0.6, -20, 150, 'bottom');
   drawTower(g, t, W * 0.6, 420, G, 'top');
   const flyers = [
-    { color: 'tangerine', body: 'round', face: 'beam', accessory: 'propeller', x: 0.42, y: 300 },
-    { color: 'sky', body: 'drop', face: 'wide', accessory: 'none', x: 0.27, y: 210 },
-    { color: 'lime', body: 'bean', face: 'cheeky', accessory: 'cap', x: 0.13, y: 380 },
+    { color: 'tangerine', body: 'round', face: 'beam', extra: 'propeller', x: 0.42, y: 300 },
+    { color: 'sky', body: 'drop', face: 'wide', extra: 'none', x: 0.27, y: 210 },
+    { color: 'lime', body: 'bean', face: 'cheeky', extra: 'cap', x: 0.13, y: 380 },
   ] as const;
   for (const f of flyers) {
     for (let i = 1; i <= 5; i++) {
@@ -118,7 +118,7 @@ export function drawCard(g: CanvasRenderingContext2D, width: number, height: num
       g.fillStyle = t['world-ground-2'];
       g.fill();
     }
-    drawAvatar(g, { color: f.color, body: f.body, face: f.face, accessory: f.accessory }, W * f.x, f.y, 190, { expression: 'happy', rotation: -0.15 });
+    drawAvatar(g, { color: f.color, body: f.body, face: f.face, extra: f.extra }, W * f.x, f.y, 190, { expression: 'happy', rotation: -0.15 });
   }
   g.restore();
   drawGround(g, t, width, ground, height, 140);

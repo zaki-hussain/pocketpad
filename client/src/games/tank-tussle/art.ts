@@ -465,7 +465,7 @@ export function drawCard(g: G, width: number, height: number, t: ThemeTokens): v
   g.restore();
   drawShot(g, t, W * 0.37, 270, 700, -250, red);
   drawShot(g, t, W * 0.62, 300, -700, 180, blue);
-  drawAvatar(g, { color: 'cherry', body: 'bean', face: 'cheeky', accessory: 'cap' }, W * 0.24, 318, 120, { expression: 'happy' });
-  drawAvatar(g, { color: 'sky', body: 'round', face: 'wide', accessory: 'none' }, W * 0.78, 238, 120, { expression: 'hit' });
+  drawAvatar(g, { color: 'cherry', body: 'bean', face: 'cheeky', extra: 'cap' }, W * 0.24, 318, 120, { expression: 'happy' });
+  drawAvatar(g, { color: 'sky', body: 'round', face: 'wide', extra: 'none' }, W * 0.78, 238, 120, { expression: 'hit' });
   g.restore();
 }

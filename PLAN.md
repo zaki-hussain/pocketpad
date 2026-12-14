@@ -27,7 +27,7 @@ Nothing is blocking. These were open and are now settled.
 
 ## 0.1 Status
 
-Last updated 2026-12-14. Phases 1 and 2 are merged into `main`, after the user's first play test; their branches, `phase-1-platform` and `phase-2-games`, are kept. Phase 3 has not started.
+Last updated 2026-12-14. Phases 1 and 2 are merged into `main`, after the user's first play test; their branches, `phase-1-platform` and `phase-2-games`, are kept. Phase 3 is on the branch `phase-3-games`, taken from `main`; so far it holds only the `accessory` to `extra` rename below.
 
 **Phase 1 (platform): built, checked, and used by the user in the Phase 2 play test.** Type-check is clean, 488 tests pass, the production build succeeds, a clean clone builds and starts from the documented commands, and the full loop (join by QR link, customise, a Playground round, results, refreshes on both sides, a server restart) was driven in headless Chrome against the production build.
 
@@ -53,7 +53,7 @@ Last updated 2026-12-14. Phases 1 and 2 are merged into `main`, after the user's
 | Timer | `client/src/games/timer/` | Done. Presets and a typed time, ring and digits on the TV, the same countdown as a clock on every phone, controls on the host screen (mouse and Space), late joiners get the countdown, survives a host refresh on the wall clock |
 | Flutter Rush | `client/src/games/flutter-rush/` | Done. 1–12 players, three rounds |
 | Tank Tussle | `client/src/games/tank-tussle/` | Done. 2–8 players, first to three round wins. Rules in `world.ts`, arena generation in `arena.ts` |
-| SDK version 1 | `client/src/sdk/` | Frozen. `SDK_VERSION = 1`; `tests/sdk/surface.test.ts` lists the frozen surface and fails on any change. Two optional additions since, both from the first play test: the `triple` icon (on the end of `ICON_IDS`) and the status part's `icons` list |
+| SDK version 1 | `client/src/sdk/` | Frozen. `SDK_VERSION = 1`; `tests/sdk/surface.test.ts` lists the frozen surface and fails on any change. Two optional additions since, both from the first play test: the `triple` icon (on the end of `ICON_IDS`) and the status part's `icons` list. One rename, asked for by the user before any Phase 3 game existed: the avatar's `accessory` is now `extra`, to match the phone's Extras tab (protocol and room file are at version 2, so an old page offers a reload and an old room file is ignored). The surface test now holds the avatar's fields too |
 | Game-builder guide | `docs/game-builder-guide.md` | Written: the interface, the 6.10 checklist, patterns from the first games, an annotated example, testing |
 | Game test harness | `tests/games/harness.ts` | `playGame()` runs a game on the real session with a fake room |
 | Headless look | `scripts/look.mjs` | Plays a game on the dev wall in headless Chrome and saves screenshots |
@@ -63,7 +63,7 @@ Platform changes made for Phase 2: the timer part has a `clock` look; a utility 
 **First play test (2026-12-14), the user's laptop and phone.** What changed as a result:
 
 - Host: a sound button in the bottom-right corner (mute, remembered). It shows sound off until the page is clicked: browsers keep sound off until then, so a refresh of `/host` comes up silent. Coming in through the front page's Start button, music plays at once.
-- Avatar editor: the wide Body tiles fit their avatars, and the last tab is called Extras, not Hat (it holds glasses and headphones too).
+- Avatar editor: the wide Body tiles fit their avatars, and the last tab is called Extras, not Hat (it holds glasses and headphones too); the code calls it `extra` as well.
 - Flutter Rush: the trail is one smooth streak; dots, even gliding ones, read as clunky.
 - Tank Tussle: three shots that refill after a pause, own shots always count, shots bounce off three walls, a triple's outer shots stop at the first wall, ammo dots and power badges on the TV, and every power held shown on the phone. Details below.
 - The user found the input lag fine and does not want the networking changed before it has been talked through in Phase 4 (section 0).
@@ -100,8 +100,8 @@ Platform changes made for Phase 2: the timer part has a `clock` look; a utility 
 
 **Next, in order:**
 
-1. Phase 3 (9.3): the other eight games, each built by a fresh builder from `docs/game-builder-guide.md`. Wave A first (Kickabout, Plank Panic, Boom Toss), which needs no new kit parts. The kit parts for each later wave are built before its games: tilt (Kart Dash); choice list, private card and narration voice (Mafia); draw pad, text input and doodle kit (Copycat, Doodle Telephone, Sketch & Guess).
-2. Phase 4 (9.4): consistency review, the three extra themes, the networking talk with the user, then deployment and the real-device pass.
+1. Phase 3 (9.3): the other eight games, each built by a fresh builder from `docs/game-builder-guide.md`. Wave A first (Kickabout, Plank Panic, Boom Toss), which needs no new kit parts, with the Midnight, Arcade and Sketchbook themes built alongside it (moved from Phase 4 by the user), so every game from then on is checked under all four themes as it is built. The kit parts for each later wave are built before its games: tilt (Kart Dash); choice list, private card and narration voice (Mafia); draw pad, text input and doodle kit (Copycat, Doodle Telephone, Sketch & Guess).
+2. Phase 4 (9.4): consistency review under all four themes, the networking talk with the user, then deployment and the real-device pass.
 
 Trying a build on a real phone before Phase 4 works over plain HTTP on the same wifi (9.6), as in the first play test.
 
@@ -235,7 +235,7 @@ pocketpad/
 
 - **Room code:** six random digits, checked for collisions. The QR code encodes `https://<site>/join?code=482913`, where `<site>` is the address the host's browser is on.
 - **Roles:** one host connection and up to 12 player slots.
-- **Player record (server):** id, secret token, name (max 12 characters), avatar (colour, body, face, accessory), connected flag, session score, wins, join order.
+- **Player record (server):** id, secret token, name (max 12 characters), avatar (colour, body, face, extra), connected flag, session score, wins, join order.
 - **Colour uniqueness** is decided by the server. A colour change is a claim; if two phones claim at once, one wins and the other is told the colour is taken. The customiser shows taken colours as locked, with the owner's avatar on them.
 - **Kick:** the host selects a player and removes them. Their token is cancelled, their colour is freed, and their phone shows a "removed" screen.
 - **Lock room:** a host toggle that stops new joins. With no accounts, a kicked person could otherwise rejoin with the code.
@@ -442,7 +442,7 @@ Buttons (chunky, with a pressed state), cards, avatar, player chip (avatar + nam
 
 - Code entry: six large digit boxes with the numeric keypad; skipped when arriving from the QR code.
 - Name entry.
-- Avatar customiser: colour swatches (taken ones locked), body, face, accessory, and a dice button for a random look.
+- Avatar customiser: colour swatches (taken ones locked), body, face, extra, and a dice button for a random look.
 - Waiting screen.
 - Controller templates (section 4.2).
 - Overlays: reconnecting, removed by host, room closed, tilt permission, hold-sideways hint.
@@ -617,7 +617,7 @@ Cherry `#FF4D5E`, Tangerine `#FF8A1F`, Honey `#FFC71F`, Lime `#A5DC2F`, Clover `
 
 ### 7.4 Avatars
 
-- Simple blob characters assembled from parts: 6 bodies, 8 faces, 10 accessories, in the player's colour.
+- Simple blob characters assembled from parts: 6 bodies, 8 faces, 10 extras, in the player's colour.
 - One spec, two renderers: SVG for menus and phones, canvas for games. Both support expressions (happy, hit, asleep, cheering).
 - Games dress the avatar for their world (in a kart, on a tank hatch, with wings) but the face and colour stay recognisable.
 
@@ -653,7 +653,7 @@ Games draw everything with shared helpers and take every non-player colour and l
 | **Arcade** | Loud and retro. | Black background, neon outlines with glow, a pixel display font, square-wave chip sounds. |
 | **Sketchbook** | Hand-drawn, like doodles on paper. | Off-white paper with a faint grid, wobbly pencil outlines, flat marker fills, a handwriting font, woody tapping sounds. |
 
-**Order of work.** Tokens are used from the first line of UI, so theming is never a retrofit. Cute ships first. Midnight, Arcade and Sketchbook are added in the polish phase as token sets, and each game is checked under all four. If a game cannot look right under a theme through tokens alone, that game keeps the nearest fit rather than getting custom art.
+**Order of work.** Tokens are used from the first line of UI, so theming is never a retrofit. Cute ships first. Midnight, Arcade and Sketchbook are added as token sets alongside Phase 3's Wave A (first planned for the polish phase; moved earlier by the user), and each game is checked under all four as it is built. If a game cannot look right under a theme through tokens alone, that game keeps the nearest fit rather than getting custom art.
 
 ---
 
@@ -703,7 +703,7 @@ Each game builder is a **fresh** sub-agent, not a copy of the coordinator's conv
 
 | Wave | Kit work first | Games built in parallel |
 |------|----------------|-------------------------|
-| A | none (joystick and buttons exist) | Kickabout, Plank Panic, Boom Toss |
+| A | none (joystick and buttons exist). The Midnight, Arcade and Sketchbook themes are built alongside | Kickabout, Plank Panic, Boom Toss |
 | B | Tilt | Kart Dash |
 | C | Choice list, private card, narration voice | Mafia |
 | D | Draw pad, text input, doodle kit | Copycat, Doodle Telephone, Sketch & Guess |
@@ -711,7 +711,7 @@ Each game builder is a **fresh** sub-agent, not a copy of the coordinator's conv
 ### 9.4 Phase 4: integration and polish
 
 - Review each game against the checklist in 6.10 and fix inconsistencies.
-- Add the Midnight, Arcade and Sketchbook themes and check every game under all four.
+- Check every game under all four themes (the three extra themes are built in Wave A).
 - Automated checks: server room logic and protocol tests; bot-driven runs of join, reconnect, kick, host refresh, and a full round of each game.
 - Networking: talk it through with the user before deploying (section 0). Nothing in it changes before then.
 - Real-device pass on an iPhone and an Android phone with a TV: touch feel, orientation, tilt, sound balance, readability from the sofa.

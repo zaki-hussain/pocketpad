@@ -541,7 +541,7 @@
   grid-template-columns: repeat(3, 1fr);
 }
 
-.ph-grid[data-tab='accessory'] {
+.ph-grid[data-tab='extra'] {
   grid-template-columns: repeat(5, 1fr);
 }
 

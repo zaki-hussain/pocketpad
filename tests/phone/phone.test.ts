@@ -18,7 +18,7 @@ import { HOLD_MS, formatCode, ordinal } from '../../client/src/phone/views.ts';
 const CODE = '482913';
 
 function avatar(color: ColorId, extra: Partial<AvatarSpec> = {}): AvatarSpec {
-  return { color, body: 'round', face: 'dots', accessory: 'none', ...extra };
+  return { color, body: 'round', face: 'dots', extra: 'none', ...extra };
 }
 
 function player(id: string, name: string, color: ColorId, extra: Partial<PlayerPublic> = {}): PlayerPublic {
@@ -443,14 +443,14 @@ describe('customiser', () => {
     click(byText(rig, '.ph-tab', 'Extras'));
     expect($$(rig, '.ph-tile')).toHaveLength(10);
     click($(rig, '.ph-tile[aria-label="tophat"]'));
-    expect(rig.client.update).toHaveBeenLastCalledWith({ avatar: { accessory: 'tophat' } });
+    expect(rig.client.update).toHaveBeenLastCalledWith({ avatar: { extra: 'tophat' } });
   });
 
   it('rolls a random look without touching the colour', async () => {
     const rig = await editing();
     click($(rig, '.pp-btn[aria-label="Random"]'));
     const change = rig.client.update.mock.lastCall?.[0] as { avatar: Partial<AvatarSpec> };
-    expect(Object.keys(change.avatar).sort()).toEqual(['accessory', 'body', 'face']);
+    expect(Object.keys(change.avatar).sort()).toEqual(['body', 'extra', 'face']);
     expect(rig.client.claimColor).not.toHaveBeenCalled();
   });
 
