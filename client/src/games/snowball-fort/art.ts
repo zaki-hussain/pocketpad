@@ -10,7 +10,7 @@ import { drawAvatar } from '../../avatar/index.ts';
 import { TAU, createRandom } from '../../sdk/helpers.ts';
 import { BLOCK, CREEK, FIELD, MID } from './field.ts';
 import type { Side } from './field.ts';
-import { HAND_HEIGHT, LAYERS, LAYER_HEIGHT, LIFT, SPLAT_RADIUS, heightAt } from './world.ts';
+import { LAYERS, LAYER_HEIGHT, LIFT, SPLAT_RADIUS, heightAt } from './world.ts';
 import type { Block, Landing, Puff } from './world.ts';
 
 type G = CanvasRenderingContext2D;
@@ -124,11 +124,14 @@ export function blockLift(layers: number): number {
   return layers * LAYER_HEIGHT * LIFT;
 }
 
-/** A snow block seen a little from the front: it gets shorter and more cracked with every layer lost. */
+/**
+ * A snow block seen a little from the front: a top and a front face of one
+ * brick per layer left. It gets shorter, smaller and more cracked with every
+ * layer lost, and a flat heap is left when the last one goes.
+ */
 export function drawBlock(g: G, t: ThemeTokens, b: Block, now: number): void {
   const line = t['outline-width'] * 1.4;
   if (b.layers <= 0) {
-    // A flat heap where the block stood.
     g.beginPath();
     g.ellipse(b.x + BLOCK / 2, b.y + BLOCK / 2 + 8, BLOCK * 0.46, BLOCK * 0.26, 0, 0, TAU);
     g.fillStyle = t['world-item'];
@@ -143,18 +146,21 @@ export function drawBlock(g: G, t: ThemeTokens, b: Block, now: number): void {
   }
   const since = now - b.hitAt;
   const shake = since < 220 ? Math.sin(since / 18) * 4 * (1 - since / 220) : 0;
-  const x = b.x + 2 + shake;
-  const w = BLOCK - 4;
+  const lost = LAYERS - b.layers;
+  const inset = 2 + lost * 3;
+  const x = b.x + inset + shake;
+  const w = BLOCK - inset * 2;
   const lift = blockLift(b.layers);
-  const top = b.y + 2 - lift;
-  const bottom = b.y + BLOCK - 2;
+  const top = b.y + inset - lift;
+  const face = top + w;
+  const bottom = face + lift;
   const r = Math.min(12, t['radius-s']);
   // Shadow on the snow behind it.
   g.fillStyle = t['world-shadow'];
   g.beginPath();
-  g.roundRect(x + 6, b.y + 10, w, BLOCK - 6, r);
+  g.roundRect(x + 8, b.y + inset + 6, w, w, r);
   g.fill();
-  // The whole silhouette, then the front face shaded.
+  // The whole silhouette in snow, then the front shaded and cut into bricks.
   g.beginPath();
   g.roundRect(x, top, w, bottom - top, r);
   g.fillStyle = t['world-item'];
@@ -162,31 +168,37 @@ export function drawBlock(g: G, t: ThemeTokens, b: Block, now: number): void {
   g.save();
   g.clip();
   g.fillStyle = t['world-wall'];
-  g.globalAlpha = 0.32;
-  g.fillRect(x, top + w, w, bottom - top - w + 1);
-  // One band per layer on the front.
-  g.globalAlpha = 0.45;
+  g.globalAlpha = 0.3;
+  g.fillRect(x, face, w, lift + 1);
+  g.globalAlpha = 0.55;
   g.strokeStyle = t['world-wall'];
   g.lineWidth = line * 0.7;
   g.beginPath();
-  for (let i = 1; i < b.layers; i++) {
-    const y = top + w + (lift * i) / b.layers;
-    g.moveTo(x, y);
-    g.lineTo(x + w, y);
+  g.moveTo(x, face);
+  g.lineTo(x + w, face);
+  const brick = lift / b.layers;
+  for (let i = 0; i < b.layers; i++) {
+    const y = face + brick * i;
+    if (i > 0) {
+      g.moveTo(x, y);
+      g.lineTo(x + w, y);
+    }
+    const joint = x + w * (i % 2 === 0 ? 0.36 : 0.64);
+    g.moveTo(joint, y);
+    g.lineTo(joint, y + brick);
   }
   g.stroke();
   // Cracks on top, more for every layer lost.
-  const lost = LAYERS - b.layers;
   if (lost > 0) {
-    g.globalAlpha = 0.55;
+    g.globalAlpha = 0.6;
     g.beginPath();
     const cx = x + w / 2;
     const cy = top + w / 2;
     for (let i = 0; i < lost * 2; i++) {
       const a = 0.6 + i * 2.1;
-      g.moveTo(cx + Math.cos(a) * 4, cy + Math.sin(a) * 4);
-      g.lineTo(cx + Math.cos(a + 0.3) * 16, cy + Math.sin(a + 0.3) * 14);
-      g.lineTo(cx + Math.cos(a) * 26, cy + Math.sin(a) * 22);
+      g.moveTo(cx + Math.cos(a) * 3, cy + Math.sin(a) * 3);
+      g.lineTo(cx + Math.cos(a + 0.3) * w * 0.28, cy + Math.sin(a + 0.3) * w * 0.24);
+      g.lineTo(cx + Math.cos(a) * w * 0.46, cy + Math.sin(a) * w * 0.4);
     }
     g.stroke();
   }
@@ -228,13 +240,13 @@ function heartPath(g: G, x: number, y: number, s: number): void {
 
 /** A row of small hearts centred on (x, y). */
 export function drawHearts(g: G, t: ThemeTokens, x: number, y: number, filled: number, total: number): void {
-  const gap = 17;
+  const gap = 20;
   const left = x - ((total - 1) * gap) / 2;
   g.save();
   g.lineWidth = 2;
   g.strokeStyle = t.outline;
   for (let i = 0; i < total; i++) {
-    heartPath(g, left + i * gap, y, 7.5);
+    heartPath(g, left + i * gap, y, 9);
     if (i < filled) {
       g.globalAlpha = 1;
       g.fillStyle = t.bad;
@@ -357,7 +369,7 @@ export function drawHandBall(g: G, t: ThemeTokens, x: number, y: number, facing:
     return;
   }
   const shake = charge >= 1 ? Math.sin(now / 25) * 2 : 0;
-  drawBall(g, t, x - dir * (14 + 10 * charge) + shake, y - HAND_HEIGHT * LIFT - 22 - 6 * charge, 0, color, 9 + 3 * charge);
+  drawBall(g, t, x - dir * (22 + 10 * charge) + shake, y - 46 - 8 * charge, 0, color, 9 + 3 * charge);
 }
 
 export function drawPuff(g: G, t: ThemeTokens, puff: Puff, now: number): void {

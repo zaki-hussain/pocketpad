@@ -48,7 +48,7 @@ export const SHOVE_DAMP = 9;
 export const LAYERS = 3;
 export const LAYER_HEIGHT = 26;
 /** On screen, a height is drawn this many pixels up per pixel. */
-export const LIFT = 0.5;
+export const LIFT = 0.7;
 /** A snowball's path is checked every this many pixels along the ground. */
 const SWEEP_STEP = 5;
 

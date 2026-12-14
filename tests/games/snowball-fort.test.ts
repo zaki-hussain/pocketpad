@@ -421,10 +421,12 @@ function where(t: Play, id: string): { x: number; y: number; up: boolean } | nul
 class Thrower {
   private phase: 'move' | 'wind' | 'wait' = 'move';
   private left = 0;
-  constructor(
-    readonly t: Play,
-    readonly id: string,
-  ) {}
+  readonly t: Play;
+  readonly id: string;
+  constructor(t: Play, id: string) {
+    this.t = t;
+    this.id = id;
+  }
 
   step(): void {
     const t = this.t;
