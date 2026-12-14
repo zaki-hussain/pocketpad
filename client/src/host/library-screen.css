@@ -1,0 +1,269 @@
+/*
+ * The library screen (library-screen.ts): a rail down the left, the cards on
+ * the right. Stage pixels, as in host.css: nothing under 28px, and the screen
+ * keeps to the 5% margin except where the shelf fades into the bottom edge.
+ * Every colour, font, radius and duration is a theme token. The cards' own
+ * look is host.css's `.host-game`.
+ */
+
+.host-browse {
+  display: grid;
+  grid-template-columns: 352px minmax(0, 1fr);
+  column-gap: 44px;
+}
+
+/* ---- Rail ---- */
+
+.host-browse__rail {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 14px;
+  min-height: 0;
+}
+
+.host-browse__rail .pp-btn {
+  margin-bottom: 0;
+}
+
+.host-browse__back {
+  align-self: flex-start;
+  margin-bottom: var(--lp);
+}
+
+/* The player count, then All: one of the two is lit, like a choice of two. */
+.host-browse__players {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 18px;
+}
+
+.host-browse__players > .pp-btn {
+  margin-bottom: var(--lp);
+}
+
+.host-browse__count.pp-btn {
+  flex: 1;
+  gap: 14px;
+  padding: 0 0.6em;
+  font-size: 40px;
+  font-variant-numeric: tabular-nums;
+}
+
+.host-browse__count .pp-icon {
+  width: 44px;
+  height: 44px;
+}
+
+.host-browse__count-n {
+  min-width: 1.25em;
+  text-align: center;
+}
+
+.host-browse__all.pp-btn {
+  margin-bottom: var(--lp);
+}
+
+.host-browse__count[data-on='true'],
+.host-browse__all[aria-pressed='true'] {
+  --_fill: var(--surface);
+  --_edge: var(--surface-edge);
+  --_ink: var(--ink);
+}
+
+.host-browse__players .pp-btn[aria-disabled='true'] {
+  opacity: 0.4;
+  cursor: default;
+}
+
+/* ---- Category tabs ---- */
+
+.host-browse__tabs {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 22px;
+}
+
+.host-browse__tab {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  width: 100%;
+  min-height: 76px;
+  margin: 0;
+  padding: 0 16px 0 20px;
+  font-family: var(--font-display);
+  font-weight: var(--weight-display);
+  font-size: 38px;
+  line-height: 1;
+  text-align: left;
+  color: var(--on-bg-soft);
+  background: none;
+  border: var(--ow) solid transparent;
+  border-radius: var(--r-m);
+  cursor: pointer;
+  transition:
+    background var(--dur-fast) var(--ease-out),
+    color var(--dur-fast) var(--ease-out),
+    opacity var(--dur) var(--ease-out);
+}
+
+.host-browse__tab .pp-icon {
+  flex: none;
+  width: 44px;
+  height: 44px;
+}
+
+.host-browse__tab-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.host-browse__tab-count {
+  flex: none;
+  min-width: 60px;
+  padding: 6px 12px;
+  font-size: 30px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  background: var(--well);
+  border-radius: var(--radius-pill);
+}
+
+.host-browse__tab:hover {
+  color: var(--on-bg);
+  background: var(--well);
+}
+
+.host-browse__tab[aria-selected='true'] {
+  color: var(--ink);
+  background: var(--surface);
+  border-color: var(--surface-edge);
+  box-shadow: 0 var(--lp) 0 var(--surface-edge);
+}
+
+.host-browse__tab[aria-selected='true'] .host-browse__tab-count {
+  color: var(--ink-soft);
+  background: var(--surface-2);
+}
+
+/* Nothing in it for this many players. */
+.host-browse__tab[data-empty='true']:not([aria-selected='true']) {
+  opacity: 0.45;
+}
+
+.host-browse__tab:focus-visible {
+  outline: var(--ow) solid var(--on-bg);
+  outline-offset: 5px;
+}
+
+/* ---- Room code ---- */
+
+.host-browse__code {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-top: auto;
+  padding: 0 8px;
+  font-family: var(--font-display);
+  font-weight: var(--weight-display);
+  font-size: 48px;
+  line-height: 1;
+  letter-spacing: 0.02em;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  color: var(--on-bg);
+}
+
+.host-browse__code .pp-icon {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  color: var(--on-bg-soft);
+}
+
+.host-browse__code[data-locked='true'] {
+  color: var(--on-bg-soft);
+}
+
+/* ---- Shelf ---- */
+
+/* Bleeds past the top a little, for the first row's lift and focus ring, and into the bottom margin, where it fades. */
+.host-browse__shelf {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  margin: -30px -20px -54px;
+  padding: 30px 20px 54px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0, var(--ink) 24px, var(--ink) calc(100% - 96px), transparent 100%);
+  mask-image: linear-gradient(to bottom, transparent 0, var(--ink) 24px, var(--ink) calc(100% - 96px), transparent 100%);
+}
+
+.host-browse__shelf::-webkit-scrollbar {
+  display: none;
+}
+
+.host-browse__grid {
+  display: grid;
+  grid-template-columns: repeat(var(--cols, 3), minmax(0, 1fr));
+  gap: 26px;
+  padding-bottom: 42px;
+}
+
+.host-browse .host-game:focus-visible {
+  outline: calc(var(--ow) * 1.5) solid var(--on-bg);
+  outline-offset: 6px;
+  transform: translateY(-6px);
+  box-shadow: 0 calc(var(--lp) + 6px) 0 var(--surface-edge);
+}
+
+/* A dimmed card still shows clearly where the focus is. */
+.host-browse .host-game[data-fits='false']:focus-visible {
+  opacity: 0.85;
+}
+
+/* ---- Nothing for this count ---- */
+
+.host-browse__empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 44px;
+  height: calc(100% - 40px);
+  color: var(--on-bg-soft);
+}
+
+.host-browse__empty-mark {
+  display: flex;
+  align-items: center;
+  gap: 28px;
+  font-family: var(--font-display);
+  font-weight: var(--weight-display);
+  font-size: 96px;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+.host-browse__empty-mark .pp-icon {
+  width: 112px;
+  height: 112px;
+}
+
+.host-browse__empty .pp-btn {
+  margin-bottom: var(--lp);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .host-browse .host-game:focus-visible {
+    transform: none;
+  }
+}

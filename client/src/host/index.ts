@@ -19,6 +19,8 @@ import { createLobby } from './lobby.ts';
 import type { Lobby } from './lobby.ts';
 import type { GameRegistry } from '../sdk/types.ts';
 import { demoRegistry } from './library.ts';
+import { createLibraryScreen } from './library-screen.ts';
+import type { LibraryScreen } from './library-screen.ts';
 import * as runner from './runner.ts';
 import { isFullscreen, loadPrefs, openSettings, savePrefs, setFullscreen } from './settings.ts';
 import type { HostPrefs, SettingsPanel } from './settings.ts';
@@ -179,6 +181,8 @@ export function mountHost(root: HTMLElement, options: HostOptions = {}): { dispo
   let lastRoom: RoomSnapshot | null = null;
   let appliedTheme: ThemeId | null = null;
   let lobby: Lobby | null = null;
+  /** The library screen, over the lobby when it is open (library-screen.ts). */
+  let library: LibraryScreen | null = null;
   let settings: SettingsPanel | null = null;
   let blocker: ModalHandle | null = null;
   let noticeTimer: ReturnType<typeof setTimeout> | undefined;
@@ -232,23 +236,52 @@ export function mountHost(root: HTMLElement, options: HostOptions = {}): { dispo
     inLobby = true;
     boot.hidden = true;
     lobbyLayer.hidden = false;
+    // Back from a game: the library is where it was left, the game just played in focus.
+    library?.restore();
     audio.music(LOBBY_MUSIC);
   }
 
   function ensureLobby(): Lobby {
     if (lobby) return lobby;
+    const entries = registry.list().map((entry) => entry.manifest);
+    if (entries.length > 0) {
+      library = createLibraryScreen({
+        entries,
+        onPick: (entry) => startGame(entry, shell),
+        onRefuse: () => audio.sfx('error'),
+        onClose: () => closeLibrary(),
+        onOpen: () => openLibrary(),
+        active: () => inLobby && !stage.el.querySelector(':scope > .pp-scrim'),
+      });
+    }
+    // The games live on the library screen; the lobby keeps its room for the players.
     lobby = createLobby({
       overlayParent: stage.el,
-      entries: registry.list().map((entry) => entry.manifest),
+      entries: [],
       origin,
       onKick: (playerId) => client.kick(playerId),
       onPick: (entry) => startGame(entry, shell),
       onRefuse: () => audio.sfx('error'),
       onSettings: () => showSettings(),
       onFullscreen: () => void setFullscreen(!isFullscreen()),
+      onLibrary: library ? () => openLibrary() : undefined,
     });
     lobbyLayer.append(lobby.el);
+    if (library) lobbyLayer.append(library.el);
     return lobby;
+  }
+
+  function openLibrary(): void {
+    if (!library || !lobby || library.isOpen) return;
+    lobby.el.hidden = true;
+    library.open();
+  }
+
+  function closeLibrary(): void {
+    if (!library || !lobby || !library.isOpen) return;
+    library.close();
+    lobby.el.hidden = false;
+    lobby.el.querySelector<HTMLElement>('[data-action="library"]')?.focus({ preventScroll: true });
   }
 
   function showSettings(): void {
@@ -278,12 +311,16 @@ export function mountHost(root: HTMLElement, options: HostOptions = {}): { dispo
   // --- Room ---
   function onRoom(room: RoomSnapshot): void {
     lastRoom = room;
+    const restyle = room.theme !== appliedTheme && library !== null;
     if (room.theme !== appliedTheme) {
       appliedTheme = room.theme;
       applyTheme(room.theme);
       audio.setTheme(room.theme);
     }
     ensureLobby().render(room);
+    // Card art is drawn in the theme's colours: cards made under the old theme are drawn again.
+    if (restyle) library?.restyle();
+    library?.render(room);
     settings?.sync(room);
   }
   cleanup.push(
@@ -389,6 +426,7 @@ export function mountHost(root: HTMLElement, options: HostOptions = {}): { dispo
       settings?.close();
       blocker?.close();
       runner.stopGame();
+      library?.dispose();
       lobby?.dispose();
       setUiSound(() => {});
       client.dispose();

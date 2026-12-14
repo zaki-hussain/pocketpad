@@ -91,9 +91,9 @@ const GLYPHS = {
   tap: `<circle cx="12" cy="12" r="3.4" ${FILL}/><path d="M6.4 6.4a8 8 0 0 0 0 11.2M17.6 6.4a8 8 0 0 1 0 11.2"/>`,
   text: `<path d="M4 5.4h16v10.2h-8.4l-4.4 4v-4H4z"/><path d="M8.4 10.5h7.2"/>`,
 } as const;
-type GlyphId = keyof typeof GLYPHS;
+export type GlyphId = keyof typeof GLYPHS;
 
-function glyphMarkup(id: GlyphId, label?: string): string {
+export function glyphMarkup(id: GlyphId, label?: string): string {
   const a11y = label ? `role="img" aria-label="${label}"` : 'aria-hidden="true"';
   return (
     `<svg class="pp-icon" data-glyph="${id}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" ` +
