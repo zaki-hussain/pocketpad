@@ -1,12 +1,13 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { randomAvatar } from '../../shared/avatar.ts';
-import { DRAW_PAD_INKS, DRAW_PAD_PAPER, DRAW_PAD_SIZES } from '../../shared/controller.ts';
+import { DRAW_PAD_INKS, DRAW_PAD_MAX_INKS, DRAW_PAD_MAX_SIZES, DRAW_PAD_PAPER, DRAW_PAD_SIZES } from '../../shared/controller.ts';
 import type { ControllerScreen, Drawing, DrawPadPart, PartEvent, PartId, Stroke } from '../../shared/controller.ts';
 import { MAX_DRAWING_POINTS, MAX_DRAWING_STROKES, MAX_PHONE_MESSAGE_BYTES } from '../../shared/limits.ts';
 import type { HostToPhone, PlayerPublic, RoomSnapshot } from '../../shared/protocol.ts';
-import { CLEAR_HOLD_MS, CORNER_REACH, InkLine, LIVE_BATCH_MS, MIN_STEP, STRAIGHT_TOLERANCE, drawPad, paintStroke } from '../../client/src/controller-kit/draw.ts';
-import { Frame, createControllerRuntime } from '../../client/src/controller-kit/index.ts';
+import { CLEAR_HOLD_MS, InkLine, LIVE_BATCH_MS, MIN_STEP, REPAIR_BURST, REPAIR_RATE, STRAIGHT_TOLERANCE, drawPad } from '../../client/src/controller-kit/draw.ts';
+import { CORNER_REACH, paintInk, paintStroke } from '../../client/src/controller-kit/ink.ts';
+import { Frame, createControllerRuntime, drawingCanvas } from '../../client/src/controller-kit/index.ts';
 import type { Box, ControllerClient, ControllerRuntime, PartContext } from '../../client/src/controller-kit/index.ts';
 import { Bot } from '../../client/src/dev/wall-bots.ts';
 import type { BotClient } from '../../client/src/dev/wall-bots.ts';
@@ -143,7 +144,12 @@ interface Harness {
   runtime: ControllerRuntime;
   mount: HTMLElement;
   host(payload: HostToPhone): void;
+  /** Events that reached the host. */
   events: Array<[PartId, PartEvent, number]>;
+  /** The phone's link: while false, `emit` says the event could not go. */
+  linkUp: boolean;
+  /** Events tried while the link was down. */
+  failed: PartEvent[];
   sounds: string[];
   buzzes: Array<number | number[]>;
   /** Paper height on the glass, for the aspect under test. */
@@ -163,6 +169,8 @@ function start(aspect = 1): Harness {
       for (const listener of [...listeners]) listener(copy);
     },
     events: [],
+    linkUp: true,
+    failed: [],
     sounds: [],
     buzzes: [],
     aspect,
@@ -173,7 +181,11 @@ function start(aspect = 1): Harness {
       return () => listeners.delete(listener);
     },
     sendEvent(partId, event, rev) {
-      out.events.push([partId, event, rev]);
+      if (!out.linkUp) {
+        out.failed.push(event);
+        return false;
+      }
+      out.events.push([partId, structuredClone(event), rev]);
       return true;
     },
     inputs: { set() {}, release() {}, releaseAll() {}, resync() {} },
@@ -269,6 +281,59 @@ function replay(events: PartEvent[]): Stroke[] {
   }
   return strokes;
 }
+
+/**
+ * The host's live picture, by the rules _doodle-kit/live.ts documents: a
+ * stroke-start closes any open stroke; a stroke-add with no open stroke opens
+ * one with the last ink seen; undo and clear; a drawing replaces everything and
+ * finishes the player, after which live events are ignored.
+ */
+function liveHost(events: PartEvent[]): { strokes: Stroke[]; finished: boolean } {
+  let strokes: Stroke[] = [];
+  let open = false;
+  let last: { c: string; w: number } | null = null;
+  let finished = false;
+  for (const e of events) {
+    if (finished && e.n !== 'drawing') continue;
+    switch (e.n) {
+      case 'stroke-start':
+        strokes.push({ c: e.c, w: e.w, p: [e.x, e.y] });
+        open = true;
+        last = { c: e.c, w: e.w };
+        break;
+      case 'stroke-add':
+        if (!open) {
+          if (!last) break;
+          strokes.push({ c: last.c, w: last.w, p: [] });
+          open = true;
+        }
+        strokes.at(-1)!.p.push(...e.p);
+        break;
+      case 'stroke-end':
+        open = false;
+        break;
+      case 'undo':
+        open = false;
+        strokes.pop();
+        break;
+      case 'clear':
+        open = false;
+        strokes = [];
+        break;
+      case 'drawing':
+        strokes = structuredClone(e.drawing.strokes);
+        open = false;
+        finished = true;
+        break;
+      default:
+        break;
+    }
+  }
+  return { strokes, finished };
+}
+
+/** The host's picture as a drawing, as a game would send it back as `value`. */
+const hostValue = (h: Harness): Drawing => ({ v: 1, aspect: 1, bg: DRAW_PAD_PAPER, strokes: liveHost(stream(h)).strokes });
 
 function holdClear(h: Harness, ms = CLEAR_HOLD_MS): void {
   const bin = q(h, '[data-tool="clear"]');
@@ -508,7 +573,7 @@ describe('draw pad: touch', () => {
     ]);
     const ctx: PartContext = {
       slot: 'content',
-      emit: (event) => void events.push(event),
+      emit: (event) => (events.push(event), true),
       axis() {},
       releaseAxis() {},
       now: () => 0,
@@ -704,15 +769,21 @@ describe('draw pad: updates and reconnects', () => {
   });
 
   it('keeps a stroke going through a re-send in the middle of it', () => {
-    const h = show({ live: true });
+    const h = start();
+    const timer = { type: 'timer', id: 't', endsAt: 2_000_000, durationMs: 60_000 } as const;
+    h.host(['s', form({ live: true }, { timer }), 1]);
     const well = q(h, '.ppk-draw__well');
     pointer(well, 'pointerdown', 1, ...glass(100, 100));
     pointer(well, 'pointermove', 1, ...glass(300, 160));
     pointer(well, 'pointermove', 1, ...glass(500, 100));
-    h.host(['s', form({ live: true }, { timer: { type: 'timer', id: 't', endsAt: 2_000_000, durationMs: 60_000 } }), 2]);
+    h.host(['s', form({ live: true }, { timer: { ...timer, pausedLeftMs: 9000 } }), 2]);
+    expect(q(h, '.ppk-draw__well')).toBe(well);
     pointer(well, 'pointermove', 1, ...glass(700, 160));
     pointer(well, 'pointerup', 1, ...glass(700, 160));
-    expect(stream(h).filter((e) => e.n === 'stroke-start')).toHaveLength(1);
+    // The re-send made the pad bring the host in step: one stroke there, as drawn.
+    const live = liveHost(stream(h));
+    expect(live.strokes).toHaveLength(1);
+    expect(live.strokes).toEqual(done(h).strokes);
   });
 
   it('keeps the strokes through a patch to another part, or to another prop', () => {
@@ -730,9 +801,9 @@ describe('draw pad: updates and reconnects', () => {
     drag(h, wobble(100, 100, 600, 100));
     h.host(['p', 'pad', { value: ROBOT }, 1]);
     expect(done(h).strokes).toEqual(ROBOT.strokes);
-    // Taking the value away empties the page.
+    // A blank value is not a new picture: the host may simply have nothing yet.
     h.host(['p', 'pad', { value: null }, 1]);
-    expect((q(h, '.ppk-draw__done') as HTMLButtonElement).disabled).toBe(true);
+    expect(done(h).strokes).toEqual(ROBOT.strokes);
   });
 
   it('takes a value that only repeats what is drawn as an echo, even mid-stroke', () => {
@@ -775,11 +846,14 @@ describe('draw pad: updates and reconnects', () => {
   it('ends a stroke when the host locks the pad mid-stroke', () => {
     const h = show({ live: true });
     drag(h, wobble(100, 100, 600, 100), { lift: false, ms: 10 });
+    const count = h.events.length;
     h.host(['p', 'pad', { locked: true }, 1]);
-    expect(stream(h).at(-1)).toEqual({ n: 'stroke-end' });
+    // The host takes nothing from a locked pad, so nothing more is sent, and the finger draws no more.
     pointer(q(h, '.ppk-draw__well'), 'pointermove', 1, ...glass(700, 700));
     pointer(q(h, '.ppk-draw__well'), 'pointerup', 1, ...glass(700, 700));
-    expect(stream(h).filter((e) => e.n === 'stroke-end')).toHaveLength(1);
+    vi.advanceTimersByTime(500);
+    expect(h.events.length).toBe(count);
+    expect(q(h, '.ppk-draw').classList.contains('is-locked')).toBe(true);
   });
 
   it('a fresh page given the same props shows the value, locked or open', () => {
@@ -798,6 +872,272 @@ describe('draw pad: updates and reconnects', () => {
     h.host(['s', form(), 2]);
     expect((q(h, '.ppk-draw__done') as HTMLButtonElement).disabled).toBe(false);
     expect(done(h).strokes).toHaveLength(1);
+  });
+});
+
+describe('draw pad: keeping the host in step', () => {
+  const resend = (h: Harness, rev: number, pad: Partial<DrawPadPart> = { live: true }): void => h.host(['s', form(pad), rev]);
+  const doneButton = (h: Harness): HTMLButtonElement => q(h, '.ppk-draw__done') as HTMLButtonElement;
+
+  it('strokes drawn while the link is down reach the host when it comes back', () => {
+    // The checker's sequence on the wall: two strokes, cut, two more, back, one more.
+    const h = show({ live: true });
+    drag(h, wobble(100, 100, 800, 100), { ms: 16 });
+    drag(h, wobble(100, 250, 800, 250), { ms: 16 });
+    const hostHad = hostValue(h);
+    h.linkUp = false;
+    drag(h, wobble(100, 400, 800, 400), { ms: 16 });
+    drag(h, wobble(100, 550, 800, 550), { ms: 16 });
+    // One try per stroke at most, not one per batch.
+    expect(h.failed.length).toBeGreaterThan(0);
+    expect(h.failed.length).toBeLessThanOrEqual(4);
+    h.linkUp = true;
+    // Back: the host sends the screen again, then the game its picture as it has it.
+    resend(h, 2);
+    h.host(['p', 'pad', { value: hostHad }, 2]);
+    drag(h, wobble(100, 700, 800, 700), { ms: 16 });
+    vi.advanceTimersByTime(2000);
+    const live = liveHost(stream(h));
+    const drawing = done(h);
+    expect(drawing.strokes).toHaveLength(5);
+    expect(live.strokes).toEqual(drawing.strokes);
+  });
+
+  it('the host catches up when its picture arrives behind, without the screen sent again', () => {
+    const h = show({ live: true });
+    drag(h, wobble(100, 100, 800, 100), { ms: 16 });
+    const hostHad = hostValue(h);
+    h.linkUp = false;
+    drag(h, wobble(100, 400, 800, 400), { ms: 16 });
+    h.linkUp = true;
+    h.host(['p', 'pad', { value: hostHad }, 1]);
+    expect(liveHost(stream(h)).strokes).toEqual(done(h).strokes);
+  });
+
+  it('a drop in the middle of a stroke never leaves the host a straight shortcut', () => {
+    const h = show({ live: true });
+    const well = q(h, '.ppk-draw__well');
+    const path = wobble(100, 300, 900, 300, 60);
+    const move = ([x, y]: [number, number]): void => {
+      vi.advanceTimersByTime(16);
+      pointer(well, 'pointermove', 1, ...glass(x, y));
+    };
+    pointer(well, 'pointerdown', 1, ...glass(...path[0]!));
+    path.slice(1, 20).forEach(move);
+    const before = h.events.length;
+    h.linkUp = false;
+    path.slice(20, 40).forEach(move);
+    // Back while the finger is still down: nothing more of this stroke goes on its own.
+    h.linkUp = true;
+    path.slice(40).forEach(move);
+    expect(h.events.length).toBe(before);
+    pointer(well, 'pointerup', 1, ...glass(...path.at(-1)!));
+    // At the lift the pad tries again, from a clear.
+    expect(h.events[before]![1]).toEqual({ n: 'clear' });
+    const live = liveHost(stream(h));
+    expect(live.strokes).toEqual(done(h).strokes);
+  });
+
+  it('an undo or a clear made while the link was down never brings strokes back', () => {
+    const h = show({ live: true });
+    drag(h, wobble(100, 100, 800, 100), { ms: 16 });
+    drag(h, wobble(100, 300, 800, 300), { ms: 16 });
+    drag(h, wobble(100, 500, 800, 500), { ms: 16 });
+    const stale = hostValue(h);
+    h.linkUp = false;
+    q(h, '[data-tool="undo"]').click();
+    h.linkUp = true;
+    resend(h, 2);
+    // The game's copy still has the undone stroke: the pad keeps its own.
+    h.host(['p', 'pad', { value: stale }, 2]);
+    expect(liveHost(stream(h)).strokes).toHaveLength(2);
+    expect(doneButton(h).disabled).toBe(false);
+
+    h.linkUp = false;
+    holdClear(h);
+    h.linkUp = true;
+    // Any message from the host shows the link is back.
+    h.host(['p', 'pad', { submitLabel: 'Send' }, 2]);
+    expect(liveHost(stream(h)).strokes).toEqual([]);
+    expect(doneButton(h).disabled).toBe(true);
+  });
+
+  it('a new picture from the game still replaces the pad’s, and the host hears it', () => {
+    const h = show({ live: true });
+    drag(h, wobble(100, 100, 800, 100), { ms: 16 });
+    resend(h, 2, { live: true, value: ROBOT });
+    expect(liveHost(stream(h)).strokes).toEqual(ROBOT.strokes);
+    drag(h, wobble(100, 800, 800, 800), { ms: 16 });
+    const drawing = done(h);
+    expect(drawing.strokes.slice(0, 2)).toEqual(ROBOT.strokes);
+    expect(drawing.strokes).toHaveLength(3);
+  });
+
+  it('a Done that could not go is not shown as sent, and goes when the screen comes again', () => {
+    for (const live of [false, true]) {
+      const h = show({ live });
+      drag(h, wobble(100, 100, 800, 100), { ms: 16 });
+      h.linkUp = false;
+      doneButton(h).click();
+      expect(named(h, 'drawing')).toHaveLength(0);
+      expect(doneButton(h).disabled).toBe(false);
+      expect(doneButton(h).classList.contains('is-sent')).toBe(false);
+      expect(h.sounds).not.toContain('confirm');
+      h.linkUp = true;
+      resend(h, 2, { live });
+      const sent = named(h, 'drawing');
+      expect(sent).toHaveLength(1);
+      const host = liveHost(h.events.map(([, e]) => e));
+      expect(host.finished).toBe(true);
+      expect(host.strokes).toHaveLength(1);
+      // Sent now, so Done rests.
+      expect(doneButton(h).disabled).toBe(true);
+    }
+  });
+
+  it('sends a repair no faster than the server takes, and finishes it after another drop', () => {
+    const h = show({ live: true });
+    const well = q(h, '.ppk-draw__well');
+    for (let i = 0; i < 150; i++) {
+      pointer(well, 'pointerdown', 1, ...glass(20 + (i % 30) * 32, 20 + Math.floor(i / 30) * 150));
+      pointer(well, 'pointermove', 1, ...glass(40 + (i % 30) * 32, 80 + Math.floor(i / 30) * 150));
+      pointer(well, 'pointerup', 1, ...glass(40 + (i % 30) * 32, 80 + Math.floor(i / 30) * 150));
+      vi.advanceTimersByTime(1000 / 20);
+    }
+    // The host lost everything (it was away), and sends the screen again.
+    h.events.length = 0;
+    resend(h, 2);
+    expect(h.events.length).toBe(REPAIR_BURST);
+    vi.advanceTimersByTime(1000);
+    // Over the next second: no more than the rate allows.
+    expect(h.events.length - REPAIR_BURST).toBeLessThanOrEqual(REPAIR_RATE + 1);
+    // A stroke drawn meanwhile waits its turn behind the repair.
+    drag(h, wobble(100, 900, 800, 900), { ms: 16 });
+    h.linkUp = false;
+    vi.advanceTimersByTime(200);
+    h.linkUp = true;
+    h.host(['p', 'pad', { submitLabel: 'Send' }, 2]);
+    vi.advanceTimersByTime(10_000);
+    const live = liveHost(stream(h));
+    const drawing = done(h);
+    expect(drawing.strokes).toHaveLength(151);
+    expect(live.strokes).toEqual(drawing.strokes);
+  });
+
+  it('never sends more than the server takes in any second, drawing and repairing together', () => {
+    const h = start();
+    const sentAt: number[] = [];
+    h.host(['s', form({ live: true }), 1]);
+    const well = q(h, '.ppk-draw__well');
+    for (let i = 0; i < 120; i++) drag(h, [[20 + (i % 30) * 32, 20 + Math.floor(i / 30) * 150], [40 + (i % 30) * 32, 80 + Math.floor(i / 30) * 150]]);
+    let seen = h.events.length;
+    const watch = (): void => {
+      while (seen < h.events.length) {
+        sentAt.push(Date.now());
+        seen += 1;
+      }
+    };
+    resend(h, 2);
+    watch();
+    // Keep drawing through the repair, a move every 16 ms.
+    pointer(well, 'pointerdown', 1, ...glass(100, 900));
+    for (let i = 0; i < 200; i++) {
+      vi.advanceTimersByTime(16);
+      pointer(well, 'pointermove', 1, ...glass(100 + (i % 40) * 20, 900 + (i % 2) * 30));
+      watch();
+    }
+    pointer(well, 'pointerup', 1, ...glass(100, 900));
+    vi.advanceTimersByTime(5000);
+    watch();
+    for (let i = 0; i < sentAt.length; i++) {
+      const inSecond = sentAt.filter((t) => t >= sentAt[i]! && t < sentAt[i]! + 1000).length;
+      expect(inSecond).toBeLessThanOrEqual(240);
+    }
+    expect(liveHost(stream(h)).strokes).toEqual(done(h).strokes);
+  });
+
+  it('the same screen again costs one clear and the strokes once; an untouched pad sends nothing', () => {
+    const blank = show({ live: true });
+    resend(blank, 2);
+    expect(blank.events).toHaveLength(0);
+
+    const h = show({ live: true });
+    drag(h, wobble(100, 100, 800, 100), { ms: 16 });
+    drag(h, wobble(100, 300, 800, 300), { ms: 16 });
+    const before = liveHost(stream(h)).strokes;
+    const count = h.events.length;
+    resend(h, 2);
+    expect(h.events.slice(count).map(([, e]) => e.n)).toEqual(['clear', 'stroke-start', 'stroke-add', 'stroke-end', 'stroke-start', 'stroke-add', 'stroke-end']);
+    expect(liveHost(stream(h)).strokes).toEqual(before);
+    // A screen and a patch together (a reconnect) repair once, not twice.
+    h.linkUp = false;
+    drag(h, wobble(100, 500, 800, 500), { ms: 16 });
+    h.linkUp = true;
+    const at = h.events.length;
+    resend(h, 3);
+    expect(named({ ...h, events: h.events.slice(at) }, 'clear')).toHaveLength(1);
+  });
+
+  it('sends nothing for a locked pad, and shows what the host has once it locks', () => {
+    const h = show({ live: true });
+    drag(h, wobble(100, 100, 800, 100), { ms: 16 });
+    const hostHad = hostValue(h);
+    h.linkUp = false;
+    drag(h, wobble(100, 400, 800, 400), { ms: 16 });
+    h.linkUp = true;
+    // Time is up: the host locks the pad with the picture it has.
+    const count = h.events.length;
+    h.host(['p', 'pad', { locked: true, value: hostHad }, 1]);
+    resend(h, 2, { live: true, locked: true, value: hostHad });
+    expect(h.events.length).toBe(count);
+    // Reopened, it starts from the host's picture.
+    h.host(['p', 'pad', { locked: null }, 2]);
+    expect(done(h).strokes).toEqual(hostHad.strokes);
+  });
+});
+
+describe('draw pad: limits and patches', () => {
+  it('shows at most 8 inks and 6 brushes, the first given', () => {
+    const colors = ['#000001', '#000002', '#000003', '#000004', '#000005', '#000006', '#000007', '#000008', '#000009', '#00000a', '#00000b', '#00000c'];
+    const sizes = [2, 4, 6, 8, 10, 12, 14, 16, 18];
+    const h = show({ colors, sizes });
+    expect(all(h, '.ppk-draw__ink').map((b) => b.dataset.ink)).toEqual(colors.slice(0, DRAW_PAD_MAX_INKS));
+    expect(all(h, '.ppk-draw__size').map((b) => Number(b.dataset.size))).toEqual(sizes.slice(0, DRAW_PAD_MAX_SIZES));
+    expect([DRAW_PAD_MAX_INKS, DRAW_PAD_MAX_SIZES]).toEqual([8, 6]);
+  });
+
+  it('draws every brush dot a clearly different size', () => {
+    const h = show({ sizes: [4, 10, 24, 48, 80] });
+    const dots = all(h, '.ppk-draw__size > i').map((i) => Number(i.style.getPropertyValue('--ppk-draw-dot')));
+    for (let i = 1; i < dots.length; i++) expect(dots[i]! - dots[i - 1]!).toBeGreaterThan(0.08);
+    expect(Math.max(...dots)).toBeLessThanOrEqual(0.8);
+  });
+
+  it('a patch to aspect or bg reshapes and repaints the paper at once', () => {
+    const h = start();
+    h.host(['s', form(), 1]);
+    const paper = q(h, '.ppk-draw__paper');
+    expect(paper.style.height).toBe('500px');
+    h.aspect = 2;
+    h.host(['p', 'pad', { aspect: 2 }, 1]);
+    // The well is 500 x 700: a page twice as wide as tall is 500 x 250.
+    expect(paper.style.height).toBe('250px');
+    h.host(['p', 'pad', { bg: '#112233' }, 1]);
+    expect(['#112233', 'rgb(17, 34, 51)']).toContain(paper.style.background);
+  });
+
+  it('shows the line on to a resting finger, and clears it at the lift', () => {
+    const h = show();
+    const well = q(h, '.ppk-draw__well');
+    pointer(well, 'pointerdown', 1, ...glass(100, 100));
+    pointer(well, 'pointermove', 1, ...glass(300, 100));
+    pointer(well, 'pointermove', 1, ...glass(500, 300));
+    const line = q(h, '.ppk-draw__tip line');
+    expect([line.getAttribute('x2'), line.getAttribute('y2')]).toEqual(['500.0', '300.0']);
+    expect(line.getAttribute('stroke')).toBe(DRAW_PAD_INKS[0]);
+    expect(line.getAttribute('stroke-width')).toBe(String(DRAW_PAD_SIZES[1]));
+    pointer(well, 'pointerup', 1, ...glass(500, 300));
+    expect(line.hasAttribute('stroke')).toBe(false);
   });
 });
 
@@ -869,6 +1209,62 @@ describe('draw pad: painting', () => {
     path.length = 0;
     paintStroke(g, { c: '#000000', w: 10, p: [50, 60] });
     expect(path.map(([k]) => k)).toEqual(['beginPath', 'arc', 'fill']);
+  });
+
+  /** A context that records each call with its arguments. */
+  function recording(): { path: Array<[string, number[]]>; g: CanvasRenderingContext2D } {
+    const path: Array<[string, number[]]> = [];
+    const g = new Proxy({} as Record<string | symbol, unknown>, {
+      get: (target, key) => (key in target ? target[key] : (...args: number[]) => void path.push([String(key), args])),
+      set: (target, key, value) => ((target[key] = value), true),
+    }) as unknown as CanvasRenderingContext2D;
+    return { path, g };
+  }
+
+  it('keeps a quick, sparse circle round: every gentle turn is smoothed to the midpoints', () => {
+    const { path, g } = recording();
+    const p: number[] = [];
+    for (let i = 0; i <= 12; i++) p.push(Math.round(500 + Math.cos((i / 12) * Math.PI * 2) * 300), Math.round(500 + Math.sin((i / 12) * Math.PI * 2) * 300));
+    paintStroke(g, { c: '#000000', w: 10, p });
+    const lines = path.filter(([k]) => k === 'lineTo').slice(0, -1);
+    expect(lines).toHaveLength(11);
+    for (let i = 0; i < lines.length; i++) {
+      // Each curve starts at the middle of its segment (of the shorter of two, if they differ).
+      const [x, y] = lines[i]![1];
+      expect(Math.hypot(x! - (p[i * 2]! + p[i * 2 + 2]!) / 2, y! - (p[i * 2 + 1]! + p[i * 2 + 3]!) / 2)).toBeLessThan(1);
+    }
+  });
+
+  it('rounds a turn between gentle and sharp partway', () => {
+    const { path, g } = recording();
+    // A 65 degree turn between two runs of 400.
+    const a = (65 * Math.PI) / 180;
+    paintStroke(g, { c: '#000000', w: 10, p: [0, 0, 400, 0, 400 + Math.cos(a) * 400, Math.sin(a) * 400] });
+    const [x] = path.find(([k]) => k === 'lineTo')![1];
+    const reach = 400 - x!;
+    expect(reach).toBeGreaterThan(CORNER_REACH);
+    expect(reach).toBeLessThan(200);
+  });
+
+  it('paints a whole drawing at a scale, never thinner than a pixel, and leaves the context as it was', () => {
+    const { path, g } = recording();
+    paintInk(g, { v: 1, aspect: 1, bg: '#ffffff', strokes: [{ c: '#123456', w: 0.5, p: [10, 10, 500, 20] }] }, 0.25);
+    const names = path.map(([k]) => k);
+    expect(names[0]).toBe('save');
+    expect(path[1]).toEqual(['scale', [0.25, 0.25]]);
+    expect(names.at(-1)).toBe('restore');
+    expect((g as unknown as { lineWidth: number }).lineWidth).toBe(4);
+    // A list of strokes works too, and nothing at all is painted for none.
+    path.length = 0;
+    paintInk(g, [], 1);
+    expect(path).toEqual([]);
+  });
+
+  it('shows a drawing to copy with the same curves', () => {
+    const { path, g } = recording();
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(() => g as never);
+    drawingCanvas({ v: 1, aspect: 1, bg: '#ffffff', strokes: [{ c: '#000000', w: 10, p: [0, 0, 100, 50, 200, 0, 300, 50] }] });
+    expect(path.filter(([k]) => k === 'quadraticCurveTo')).toHaveLength(2);
   });
 
   it('sizes the paper to its well at the aspect, for the screen’s density', () => {

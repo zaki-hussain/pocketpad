@@ -5,7 +5,9 @@
 // (a reconnect) brings back what was shown. For a live pad it rebuilds the
 // picture from the stream, as the TV would, and counts the strokes; the
 // `draw-mirror` sample shows that rebuilt copy, and the count, as the prompt,
-// re-sending the screen after every stroke, which must never disturb the pad.
+// re-sending the screen (a new revision) once the stream goes quiet and the copy
+// has changed. Each re-send makes the pad bring the host in step again (a
+// clear, then every stroke), which must leave both pictures as they were.
 //
 // For headless checks the page exposes `window.__drawKit`: the rebuilt live
 // copy, the last drawing sent, the stream events seen, and the stroke count.
@@ -83,6 +85,11 @@ function replay(tv: Drawing, event: PartEvent): void {
   }
 }
 
+/** The mirror's prompt, as last sent, and the wait for the stream to go quiet. */
+let mirrorShown = '';
+let mirrorWait: ReturnType<typeof setTimeout> | 0 = 0;
+const mirrorKey = (state: Held): string => JSON.stringify([state.tv.strokes, state.strokes]);
+
 const timer = (leftMs: number, durationMs: number): TimerBarPart => ({ type: 'timer', id: 't', endsAt: Date.now() + leftMs, durationMs });
 
 export const drawSamples: KitSamples = {
@@ -121,6 +128,7 @@ export const drawSamples: KitSamples = {
     'draw-mirror': () => {
       const pad: DrawPadPart = { type: 'draw', id: 'pad', live: true };
       const state = stateFor('draw-mirror', pad);
+      mirrorShown = mirrorKey(state);
       return inForm('draw-mirror', pad, { prompt: { text: String(state.strokes), drawing: structuredClone(state.tv) } });
     },
   },
@@ -143,7 +151,12 @@ export const drawSamples: KitSamples = {
     replay(held.tv, event);
     if (event.n === 'stroke-end') held.strokes += 1;
     if (event.n === 'undo' || event.n === 'clear') held.strokes = held.tv.strokes.length;
-    if (id === 'draw-mirror' && (event.n === 'stroke-end' || event.n === 'undo' || event.n === 'clear')) api.resend();
+    if (id !== 'draw-mirror') return;
+    if (mirrorWait) clearTimeout(mirrorWait);
+    mirrorWait = setTimeout(() => {
+      mirrorWait = 0;
+      if (api.current() === 'draw-mirror' && mirrorKey(held) !== mirrorShown) api.resend();
+    }, 300);
   },
 };
 
