@@ -111,11 +111,12 @@ describe('Boom Toss arenas', () => {
     expect(spawnTiles(20)).toBe(SPAWN_SETS[12]);
   });
 
-  it('keeps a side spawn clear of the corners at seven and more', () => {
+  it('keeps a side spawn clear of the corners at seven and more: no one starts within 5.8 tiles of anyone', () => {
+    // The old set had a spawn in the middle of each side, five tiles from two corners.
     for (let count = 7; count <= MAX_SPAWNS; count++) {
       const spots = spawnTiles(count).map(([c, r]) => centreOf(c, r));
       for (const a of spots) {
-        const close = spots.filter((b) => b !== a && Math.hypot(a.x - b.x, a.y - b.y) < 300);
+        const close = spots.filter((b) => b !== a && Math.hypot(a.x - b.x, a.y - b.y) < 5.8 * TILE);
         expect(close).toEqual([]);
       }
     }
@@ -132,10 +133,11 @@ describe('Boom Toss arenas', () => {
     expect(ARENA.x).toBeGreaterThanOrEqual(96);
     expect(ARENA.x + ARENA.w).toBeLessThanOrEqual(1920 - 96);
     // A name tag (30 px tall, 56 px over a bomber's feet) on a bomber against
-    // the top edge, against the strip's second row at about y 210.
-    expect(ARENA.y + BODY_RADIUS - 56 - 15 - 210).toBeGreaterThanOrEqual(40);
-    // The hearts drawn under a bomber against the bottom edge stay inside too.
-    expect(ARENA.y + ARENA.h - BODY_RADIUS + 38 + 12).toBeLessThanOrEqual(1080 - 54);
+    // the top edge, against the strip at its tallest: two rows of full-size
+    // cells (80 px, 12 apart, from y 54) end at y 226.
+    expect(ARENA.y + BODY_RADIUS - 56 - 15 - (54 + 80 + 12 + 80)).toBeGreaterThanOrEqual(40);
+    // The hearts and power badges drawn under a bomber against the bottom edge stay inside too.
+    expect(ARENA.y + ARENA.h - BODY_RADIUS + 38 + 14).toBeLessThanOrEqual(1080 - 54);
   });
 });
 

@@ -7,17 +7,17 @@
 
 import type { Random, Vec2 } from '../../sdk/helpers.ts';
 
-export const TILE = 52;
+export const TILE = 51;
 /** Odd both ways, so the arena has a middle row and column. */
 export const COLS = 27;
 export const ROWS = 13;
 /**
  * The arena on the stage: centred across, inside the TV-safe area, and low
- * enough that a name tag on the top row stays about 40 px clear of the score
- * strip's second row (which reaches about y 210), with the hearts under the
- * bottom row still inside the safe area.
+ * enough that a name tag on the top row stays 40 px clear of the score strip
+ * at its tallest (two rows of full-size cells, from 7 or 8 players, reach
+ * y 226), with the hearts under the bottom row still inside the safe area.
  */
-export const ARENA = { x: (1920 - COLS * TILE) / 2, y: 300, w: COLS * TILE, h: ROWS * TILE };
+export const ARENA = { x: Math.round((1920 - COLS * TILE) / 2), y: 318, w: COLS * TILE, h: ROWS * TILE };
 
 export const OPEN = 0;
 export const WALL = 1;
