@@ -347,6 +347,8 @@ describe('Spin Tops', () => {
     const t = playGame(game, { players: 3 });
     active.push(t);
     expect(t.screen('p1')!.template).toBe('gamepad');
+    // The score strip waits for GO, so it never covers the how-to screen.
+    expect(t.hud.scores).toEqual([]);
   });
 
   it('starts the tops evenly round the bowl, twelve of them too', () => {
@@ -455,8 +457,8 @@ describe('Spin Tops', () => {
     for (const id of ['p1', 'p2']) expect(status(t, id)).toMatchObject({ title: 'Draw', place: 1, score: 0 });
   });
 
-  it('credits a knock-out to the top that rammed, and tells the phone who did it', async () => {
-    const t = start({ players: 2 });
+  it('credits a knock-out to the top that rammed, tells the phone who did it, and gives the awards', async () => {
+    const t = start({ players: 2, options: { rounds: 1 } });
     let next = 0;
     await t.runUntil(() => {
       const me = t.avatarOf('p1');
@@ -475,7 +477,13 @@ describe('Spin Tops', () => {
       return status(t, 'p2').title === 'Out';
     }, 100_000);
     expect(status(t, 'p2')).toMatchObject({ title: 'Out', place: 2, text: 'by P1' });
-    expect(t.saved()).toBeTruthy();
+    await t.runUntil(() => t.session.state === 'ended', 10_000);
+    await settle();
+    const outcome = t.ended[0]!;
+    if (outcome.type !== 'finished') throw new Error('not finished');
+    expect(outcome.result.placements).toEqual([['p1'], ['p2']]);
+    expect(outcome.result.awards).toContainEqual({ playerId: 'p1', title: 'Most knock-outs', value: '1' });
+    expect(outcome.result.awards!.find((a) => a.title === 'Hardest hit')).toMatchObject({ playerId: 'p1', value: expect.stringMatching(/^\d+%$/) });
   });
 
   it('saves each round, and a refresh replays it with the points kept', async () => {

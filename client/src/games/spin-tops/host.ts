@@ -194,8 +194,8 @@ export default defineGame<Saved>({
       sparks.length = 0;
       scrapes.length = 0;
       stage = 'ready';
+      // The score strip waits for GO: before it, the how-to screen is showing.
       for (const seat of seats.values()) ctx.controller.set(seat.player, playScreen(seat));
-      showScores();
       return true;
     };
 
@@ -323,7 +323,7 @@ export default defineGame<Saved>({
       const hardest = best('hardest');
       const awards = [];
       if (kos && kos.kos > 0) awards.push({ playerId: kos.player.id, title: 'Most knock-outs', value: String(kos.kos) });
-      if (hardest && hardest.hardest > 0) awards.push({ playerId: hardest.player.id, title: 'Hardest hit', value: String(hardest.hardest) });
+      if (hardest && hardest.hardest > 0) awards.push({ playerId: hardest.player.id, title: 'Hardest hit', value: `${hardest.hardest}%` });
       ctx.end({ placements, awards });
     };
 

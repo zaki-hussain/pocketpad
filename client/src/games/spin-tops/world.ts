@@ -66,6 +66,8 @@ export const WIND_DRAIN = 5;
 export const CREDIT_MS = 3000;
 /** How long a top that went out is still drawn: sailing off, or toppling. */
 export const OUT_SHOW_MS = 1000;
+/** The fastest a top sails on past the rim once it has gone over. */
+export const OUT_SAIL = 420;
 
 /** Bowl radius for a player count: 320 for two, 8 more per player, 400 at twelve. */
 export function bowlRadius(players: number): number {
@@ -81,6 +83,8 @@ export function spawnSpots(count: number, radius: number, turn: number): { x: nu
 }
 
 export type OutHow = 'stopped' | 'rim';
+
+const speed = (top: { vx: number; vy: number }): number => Math.hypot(top.vx, top.vy);
 
 export interface Top {
   id: string;
@@ -238,6 +242,12 @@ export class World {
     for (const top of live) {
       if (this.rim(top)) {
         top.out = { how: 'rim', at: now, by: this.credit(top, now) };
+        // It sails a short way past the rim as it falls, not across the screen.
+        const v = speed(top);
+        if (v > OUT_SAIL) {
+          top.vx *= OUT_SAIL / v;
+          top.vy *= OUT_SAIL / v;
+        }
         gone.push(top);
       } else if (top.spin <= 0 && !this.calm) {
         top.spin = 0;
@@ -249,7 +259,7 @@ export class World {
     // Tops already out finish their exit: sailing on past the rim, or sliding to a stop.
     for (const top of this.tops) {
       if (!top.out || gone.includes(top)) continue;
-      const k = Math.exp(-(top.out.how === 'rim' ? 0.8 : 4) * dt);
+      const k = Math.exp(-(top.out.how === 'rim' ? 1.5 : 4) * dt);
       top.vx *= k;
       top.vy *= k;
       top.x += top.vx * dt;
