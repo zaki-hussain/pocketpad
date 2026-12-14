@@ -29,8 +29,8 @@ import {
   thingsOf,
   updateCamera,
 } from '../_platform-kit/index.ts';
-import type { Body, CameraState, Level, World } from '../_platform-kit/index.ts';
-import { COURSE_MIN_COLS, RING_TAG, SWING_TILES, courseSource, startOrder } from './course.ts';
+import type { Body, CameraState, Level, LevelSource, World } from '../_platform-kit/index.ts';
+import { RING_TAG, SWING_TILES, courseSource, startOrder } from './course.ts';
 import {
   BODY_SIZE,
   CAMERA_ACCEL,
@@ -144,9 +144,12 @@ export type RunEvent =
 
 const ropeId = (id: PlayerId): string => `rope:${id}`;
 
-/** Builds a round: the course from `seed`, and the players lined up on the start pedestal in an order drawn from it. */
-export function createRun(seed: number, players: readonly PlayerId[], minCols = COURSE_MIN_COLS): Run {
-  const level = parseLevel(courseSource(seed, minCols), makeTileset(SWING_TILES));
+/**
+ * Builds a round: the course from `seed` (or one given, for tests), and the
+ * players lined up on the start pedestal in an order drawn from the seed.
+ */
+export function createRun(seed: number, players: readonly PlayerId[], course: LevelSource = courseSource(seed)): Run {
+  const level = parseLevel(course, makeTileset(SWING_TILES));
   const world = createWorld(level, {
     seed,
     tuning: { gravity: GRAVITY, fallGravity: 1, maxFall: MAX_FALL, maxSpeed: TOP_SPEED, bodyContact: 'none' },
