@@ -1,0 +1,550 @@
+// Doodle Telephone (PLAN 6.7): everyone writes a prompt, then the chains are
+// passed round: draw the words you are handed, describe the drawing you are
+// handed, draw that description, and so on, up to eight steps. Then the album
+// shows every chain on the TV, one at a time, and players like the entries they
+// love. Every like is a point for whoever wrote or drew it.
+//
+// The rules (steps, who does what, likes and points) are in rules.ts; the
+// passing order, the private phases, the phone forms and the album come from
+// the doodle kit. Secrets: while people write and draw, the TV shows only the
+// clock and who has finished, and each phone is only ever handed the one entry
+// it works from. Nobody is handed their own chain again before the album.
+//
+// Checkpoints: at the start of every step, as each answer comes in, every few
+// seconds while pictures are being drawn, and through the album. A host refresh
+// carries on in the same step with the answers and pictures so far, or at the
+// same chain of the album with the likes so far.
+
+import { DRAW_PAD_PAPER } from '../../../../shared/controller.ts';
+import type { ControllerScreen, Drawing, TimerBarPart } from '../../../../shared/controller.ts';
+import { colorIndex } from '../../../../shared/palette.ts';
+import type { PlayerId } from '../../../../shared/protocol.ts';
+import type { Award } from '../../../../shared/scoring.ts';
+import { defineGame } from '../../sdk/game.ts';
+import type { Rect } from '../../sdk/helpers.ts';
+import type { Player } from '../../sdk/types.ts';
+import {
+  Album,
+  BELOW_HUD,
+  DonePanel,
+  LiveDrawings,
+  PICK_ID,
+  PROMPT_LENGTH,
+  PassingOrder,
+  TELEPHONE_PROMPTS,
+  TIMER_ID,
+  compactDrawing,
+  dealFrom,
+  describeScreen,
+  drawScreen,
+  drawingPhase,
+  entryOptions,
+  isBlankDrawing,
+  leaders,
+  likeScreen,
+  placementsFromPoints,
+  sanitizeText,
+  textPhase,
+  watchScreen,
+  writeScreen,
+} from '../_doodle-kit/index.ts';
+import type { Chain, PassingState, PhaseSnapshot, PrivatePhase } from '../_doodle-kit/index.ts';
+import { drawSteps, drawTable } from './art.ts';
+import { manifest } from './manifest.ts';
+import {
+  CARD_MS,
+  LIKES_DONE_MS,
+  LIKE_MS,
+  PAD_ASPECT,
+  PASS_MS,
+  albumChains,
+  handedEntry,
+  jobsFor,
+  likersOf,
+  mainTask,
+  plannedTask,
+  pointsFromLikes,
+  selectionOf,
+  setLikes,
+  stepCount,
+  stepMs,
+  taskTimes,
+  topEntry,
+  unstarted,
+} from './rules.ts';
+import type { Job, Likes, Task } from './rules.ts';
+
+/** The checkpoint: everything needed to carry on after a host refresh. Plain JSON. */
+export interface Saved {
+  order: PassingState;
+  /** Every chain so far, drawings compacted. */
+  chains: Chain[];
+  /** The step being played; the step count once the album is on. */
+  step: number;
+  /** Answers already in for the step being played. */
+  draw: PhaseSnapshot<Drawing> | null;
+  text: PhaseSnapshot<string> | null;
+  /** Pictures so far of those still drawing. */
+  sketches: Record<PlayerId, Drawing>;
+  /** The album's chain on show (index into the chains it shows); null before the album. */
+  album: number | null;
+  likes: Likes;
+}
+
+/** How often the pictures so far are saved while people draw, ms. */
+export const SKETCH_SAVE_MS = 5000;
+/** Likes are saved this long after they change, so a burst of taps is one save. */
+const LIKE_SAVE_MS = 1000;
+
+/** Over the avatars while a step runs. */
+export const STEP_TITLES: Record<Task, string> = { write: 'Write!', draw: 'Draw!', describe: 'Describe!' };
+/** The card between steps. */
+export const STEP_CARDS: Record<Task, string> = { write: 'Write', draw: 'Draw', describe: 'Describe' };
+export const ALBUM_CARD = 'Album';
+
+/** One step being played: who does what, the phases that collect it, and the TV's panel. */
+interface StepRun {
+  step: number;
+  jobs: Map<PlayerId, Job>;
+  panel: DonePanel;
+  live: LiveDrawings | null;
+  draw: PrivatePhase<Drawing> | null;
+  text: PrivatePhase<string> | null;
+  /** Answers by player, once each phase has ended. */
+  drawn: Map<PlayerId, Drawing> | null;
+  written: Map<PlayerId, string> | null;
+  ended: boolean;
+  /** Sum of the live pictures' versions at the last save, to save only after a change. */
+  savedVersion: number;
+}
+
+/** Likes being given on one chain of the album. */
+interface Liking {
+  chain: number;
+  /** Who has something to like on this chain, and who has pressed Done. */
+  voters: Set<PlayerId>;
+  done: Set<PlayerId>;
+  cancel: () => void;
+}
+
+type Mode = 'steps' | 'passing' | 'album' | 'over';
+
+export default defineGame<Saved>({
+  manifest,
+  create(ctx, resume) {
+    const times = taskTimes(Number(ctx.options.draw));
+    // Players who leave stay known here, so the album still shows their name and face.
+    const everyone = new Map<PlayerId, Player>(ctx.players.map((p) => [p.id, p]));
+
+    let order: PassingOrder;
+    let chains: Chain[];
+    if (resume) {
+      order = PassingOrder.load(resume.order);
+      chains = resume.chains;
+      // Anyone who left while the host was away is out of the rotation now.
+      for (const id of order.players) if (order.has(id) && !ctx.player(id)) order.remove(id);
+    } else {
+      const ids = ctx.players.map((p) => p.id);
+      order = new PassingOrder(ids, stepCount(ids.length, Number(ctx.options.steps)), ctx.random);
+      chains = order.players.map((owner) => ({ id: owner, owner, entries: [] }));
+    }
+    /** The plan of the game, for the row of steps on the TV. */
+    const plan: Task[] = Array.from({ length: order.steps }, (_, i) => plannedTask(i));
+
+    let step = resume?.step ?? 0;
+    let likes: Likes = resume?.likes ?? {};
+    let mode: Mode = 'steps';
+    let run: StepRun | null = null;
+    let album: Album | null = null;
+    let shown: Chain[] = [];
+    let albumAt: number | null = resume?.album ?? null;
+    let liking: Liking | null = null;
+    let likeSave: (() => void) | null = null;
+    let dead = false;
+
+    const seatOrder = (ids: Iterable<PlayerId>): Player[] =>
+      [...ids]
+        .map((id) => ctx.player(id))
+        .filter((p): p is Player => p !== undefined)
+        .sort((a, b) => a.index - b.index);
+
+    // --- Checkpoints ---
+
+    const sketches = (r: StepRun): Record<PlayerId, Drawing> => {
+      const out: Record<PlayerId, Drawing> = {};
+      if (!r.live || !r.draw) return out;
+      for (const [id, job] of r.jobs) {
+        if (job.task !== 'draw' || r.draw.has(id)) continue;
+        const drawing = r.live.drawing(id);
+        if (!isBlankDrawing(drawing)) out[id] = compactDrawing(drawing);
+      }
+      return out;
+    };
+
+    const liveVersion = (r: StepRun): number => {
+      let sum = 0;
+      if (r.live) for (const [id, job] of r.jobs) if (job.task === 'draw') sum += r.live.version(id);
+      return sum;
+    };
+
+    const save = (): void => {
+      if (dead || mode === 'over') return;
+      const current = run && !run.ended && mode === 'steps' ? run : null;
+      const drawSnap = current?.draw?.snapshot() ?? null;
+      if (current) current.savedVersion = liveVersion(current);
+      ctx.checkpoint({
+        order: order.save(),
+        chains,
+        step,
+        draw: drawSnap && {
+          leftMs: drawSnap.leftMs,
+          answers: Object.fromEntries(Object.entries(drawSnap.answers).map(([id, d]) => [id, compactDrawing(d)])),
+        },
+        text: current?.text?.snapshot() ?? null,
+        sketches: current ? sketches(current) : {},
+        album: mode === 'album' ? albumAt : null,
+        likes,
+      });
+    };
+
+    // --- Phones ---
+
+    /** The form for one job: only the one entry it works from goes to the phone. */
+    const formFor = (job: Job, timer: TimerBarPart, sketch?: Drawing): ControllerScreen => {
+      const handed = handedEntry(chains, job);
+      if (job.task === 'draw') {
+        const prompt = handed?.kind === 'text' ? handed.text : '';
+        return drawScreen({ prompt, timer, pad: sketch ? { aspect: PAD_ASPECT, value: sketch } : { aspect: PAD_ASPECT } });
+      }
+      if (job.task === 'describe' && handed?.kind === 'drawing') return describeScreen({ drawing: handed.drawing, timer, maxLength: PROMPT_LENGTH });
+      return writeScreen({ timer, maxLength: PROMPT_LENGTH });
+    };
+
+    // --- Steps ---
+
+    const beginStep = (s: number, saved?: Saved): void => {
+      step = s;
+      mode = 'steps';
+      const jobs = jobsFor(order, chains, s);
+      const byPlayer = new Map(jobs.map((job) => [job.player, job]));
+      const durationMs = stepMs(jobs, times);
+      const title = STEP_TITLES[mainTask(jobs)];
+      const panel = new DonePanel(ctx, { title, players: seatOrder(byPlayer.keys()) });
+      const r: StepRun = { step: s, jobs: byPlayer, panel, live: null, draw: null, text: null, drawn: null, written: null, ended: false, savedVersion: 0 };
+      run = r;
+
+      const drawers = seatOrder(jobs.filter((j) => j.task === 'draw').map((j) => j.player));
+      const writers = seatOrder(jobs.filter((j) => j.task !== 'draw').map((j) => j.player));
+      const drawSaved = saved?.step === s ? (saved.draw ?? undefined) : undefined;
+      const textSaved = saved?.step === s ? (saved.text ?? undefined) : undefined;
+      const leftMs = Math.min(drawSaved?.leftMs ?? durationMs, textSaved?.leftMs ?? durationMs);
+      panel.timer({ endsAt: ctx.time.now() + leftMs, totalMs: durationMs });
+
+      const answered = (player: Player): void => {
+        panel.finish(player.id);
+        save();
+      };
+      const partEnded = (): void => {
+        if (r !== run || r.ended) return;
+        if ((r.draw && !r.drawn) || (r.text && !r.written)) return;
+        endStep(r);
+      };
+
+      if (drawers.length > 0) {
+        const live = new LiveDrawings({ aspect: PAD_ASPECT, bg: DRAW_PAD_PAPER });
+        const kept: Record<PlayerId, Drawing> = saved?.step === s ? saved.sketches : {};
+        for (const p of drawers) {
+          const sketch = kept[p.id];
+          if (sketch && !drawSaved?.answers[p.id]) live.set(p.id, sketch);
+        }
+        r.live = live;
+        r.draw = drawingPhase(ctx, {
+          players: drawers,
+          durationMs,
+          title,
+          live,
+          aspect: PAD_ASPECT,
+          bg: DRAW_PAD_PAPER,
+          resume: drawSaved,
+          screen: (player, timer) => formFor(byPlayer.get(player.id)!, timer, kept[player.id]),
+          onAnswer: (player) => answered(player),
+          onEnd: (answers) => {
+            r.drawn = answers;
+            partEnded();
+          },
+        });
+      }
+      if (writers.length > 0) {
+        r.text = textPhase(ctx, {
+          players: writers,
+          durationMs,
+          title,
+          maxLength: PROMPT_LENGTH,
+          resume: textSaved,
+          screen: (player, timer) => formFor(byPlayer.get(player.id)!, timer),
+          onAnswer: (player) => answered(player),
+          onEnd: (answers) => {
+            r.written = answers;
+            partEnded();
+          },
+        });
+      }
+      for (const id of [...Object.keys(drawSaved?.answers ?? {}), ...Object.keys(textSaved?.answers ?? {})]) panel.finish(id);
+
+      save();
+      r.draw?.start();
+      r.text?.start();
+      if (jobs.length === 0) endStep(r);
+    };
+
+    /** Chains nobody started (their player left, or wrote nothing) get a prompt from the list. */
+    const dealPrompts = (): void => {
+      const missing = unstarted(chains);
+      if (missing.length === 0) return;
+      const used = chains.flatMap((c) => c.entries.filter((e) => e.kind === 'text').map((e) => (e.kind === 'text' ? e.text : '')));
+      const dealt = dealFrom(ctx.random, TELEPHONE_PROMPTS, missing.length, used);
+      missing.forEach((c, i) => {
+        const text = dealt[i];
+        if (text) chains[c]!.entries.push({ kind: 'text', author: null, text });
+      });
+    };
+
+    const endStep = (r: StepRun): void => {
+      if (r.ended) return;
+      r.ended = true;
+      r.panel.timer(null);
+      // A blank page or no words: the chain skips this player and goes on from its last entry.
+      for (const [id, drawing] of r.drawn ?? []) {
+        const job = r.jobs.get(id);
+        if (job?.task !== 'draw' || isBlankDrawing(drawing)) continue;
+        chains[job.chain]!.entries.push({ kind: 'drawing', author: id, drawing: compactDrawing(drawing) });
+      }
+      for (const [id, raw] of r.written ?? []) {
+        const job = r.jobs.get(id);
+        const text = sanitizeText(raw, PROMPT_LENGTH);
+        if (!job || job.task === 'draw' || !text) continue;
+        chains[job.chain]!.entries.push({ kind: 'text', author: id, text });
+      }
+      if (r.step === 0) dealPrompts();
+      r.draw?.destroy();
+      r.text?.destroy();
+
+      step = r.step + 1;
+      mode = 'passing';
+      ctx.controller.set('all', watchScreen());
+      ctx.audio.sfx('whoosh');
+      save();
+      const next = step;
+      ctx.time.after(PASS_MS, () => {
+        if (dead || mode !== 'passing' || step !== next) return;
+        const last = next >= order.steps;
+        const card = last ? ALBUM_CARD : STEP_CARDS[mainTask(jobsFor(order, chains, next))];
+        // The card runs on real time: the game may have been quit while it showed.
+        void ctx.hud.interstitial(card, { ms: CARD_MS }).then(() => {
+          if (dead || mode !== 'passing' || step !== next) return;
+          if (last) startAlbum(0);
+          else beginStep(next);
+        });
+      });
+    };
+
+    // --- The album ---
+
+    const showScores = (): void => {
+      const points = pointsFromLikes(chains, likes);
+      ctx.hud.scores(seatOrder(everyone.keys()).map((p) => ({ playerId: p.id, value: points.get(p.id) ?? 0 })));
+    };
+
+    const saveLikesSoon = (): void => {
+      if (likeSave) return;
+      likeSave = ctx.time.after(LIKE_SAVE_MS, () => {
+        likeSave = null;
+        save();
+      });
+    };
+
+    const closeLikes = (i: number): void => {
+      if (!liking || liking.chain !== i || !album) return;
+      liking.cancel();
+      liking = null;
+      ctx.hud.timer(null);
+      albumAt = i + 1;
+      save();
+      album.next();
+    };
+
+    const checkAllLiked = (): void => {
+      const l = liking;
+      if (!l) return;
+      for (const id of l.voters) if (!l.done.has(id)) return;
+      l.cancel();
+      l.cancel = ctx.time.after(LIKES_DONE_MS, () => closeLikes(l.chain));
+    };
+
+    const openLikes = (i: number): void => {
+      const chain = shown[i];
+      if (!chain) return;
+      const timer = ctx.time.timerBar(TIMER_ID, LIKE_MS);
+      const l: Liking = { chain: i, voters: new Set(), done: new Set(), cancel: ctx.time.after(LIKE_MS, () => closeLikes(i)) };
+      liking = l;
+      for (const p of ctx.players) {
+        const options = entryOptions(chain, p.id);
+        if (options.length === 0) {
+          ctx.controller.set(p, watchScreen({ timer }));
+          continue;
+        }
+        l.voters.add(p.id);
+        ctx.controller.set(p, likeScreen({ options, timer, selected: selectionOf(likes, chain, p.id) }));
+      }
+      ctx.controller.buzz([...l.voters], 'turn');
+      ctx.hud.timer({ endsAt: ctx.time.now() + LIKE_MS, totalMs: LIKE_MS });
+      checkAllLiked();
+    };
+
+    const startAlbum = (from: number): void => {
+      mode = 'album';
+      step = order.steps;
+      shown = albumChains(chains);
+      albumAt = from;
+      if (from >= shown.length) {
+        finish();
+        return;
+      }
+      save();
+      album = new Album(ctx, shown, {
+        style: 'reveal',
+        holdMs: null,
+        player: (id) => everyone.get(id),
+        onChainStart: (i) => {
+          albumAt = i;
+          ctx.controller.set('all', watchScreen());
+          save();
+        },
+        onChainShown: (i) => openLikes(i),
+        onDone: () => finish(),
+      });
+      // Likes given before a host refresh show again.
+      shown.forEach((chain, c) => {
+        chain.entries.forEach((_, e) => {
+          const by = likersOf(likes, chain, e);
+          if (by.length > 0) album!.mark(c, e, by);
+        });
+      });
+      showScores();
+      album.play(from);
+    };
+
+    ctx.input.on(PICK_ID, (player, event) => {
+      const l = liking;
+      if (mode !== 'album' || !l || !album || (event.n !== 'pick' && event.n !== 'choose')) return;
+      const chain = shown[l.chain];
+      if (!chain || !l.voters.has(player.id)) return;
+      const before = new Set(selectionOf(likes, chain, player.id));
+      const changed = setLikes(likes, chain, player.id, event.ids);
+      for (const e of changed) {
+        album.mark(l.chain, e, likersOf(likes, chain, e));
+        const author = chain.entries[e]?.author;
+        const added = !before.has(String(e));
+        const who = author ? everyone.get(author) : undefined;
+        if (added) ctx.audio.sfx('score', { color: who ? colorIndex(who.color.id) : undefined, gain: 0.6 });
+      }
+      if (changed.length > 0) {
+        showScores();
+        saveLikesSoon();
+      }
+      if (event.n === 'choose') {
+        l.done.add(player.id);
+        checkAllLiked();
+      }
+    });
+
+    // --- The end ---
+
+    const finish = (): void => {
+      if (mode === 'over') return;
+      mode = 'over';
+      liking?.cancel();
+      liking = null;
+      likeSave?.();
+      ctx.hud.timer(null);
+      const points = pointsFromLikes(chains, likes);
+      const ids = ctx.players.map((p) => p.id);
+      const awards: Award[] = leaders(ids, points).map((id) => ({ playerId: id, title: 'Most likes', value: String(points.get(id) ?? 0) }));
+      const doodle = topEntry(chains, likes, 'drawing');
+      if (doodle && ctx.player(doodle.author)) awards.push({ playerId: doodle.author, title: 'Best doodle', value: String(doodle.likes) });
+      const words = topEntry(chains, likes, 'text');
+      if (words && ctx.player(words.author)) awards.push({ playerId: words.author, title: 'Best line', value: String(words.likes) });
+      ctx.end({ placements: placementsFromPoints(ids, points), awards });
+    };
+
+    // --- Players ---
+
+    ctx.on('playerLeft', (player) => {
+      if (order.has(player.id)) order.remove(player.id);
+      if (run && !run.ended) {
+        run.panel.remove(player.id);
+        run.live?.remove(player.id);
+      }
+      if (liking) {
+        liking.voters.delete(player.id);
+        liking.done.delete(player.id);
+        checkAllLiked();
+      }
+      if (mode === 'album') showScores();
+    });
+
+    ctx.on('playerReconnected', (player) => {
+      // The like screen comes back as it was first sent: put this player's likes back on it.
+      const l = liking;
+      const chain = l ? shown[l.chain] : undefined;
+      if (l && chain && l.voters.has(player.id)) ctx.controller.patch(player, PICK_ID, { selected: selectionOf(likes, chain, player.id) });
+    });
+
+    // Something to doodle on while the rules are read; nothing drawn here is kept.
+    ctx.controller.set('all', resume ? watchScreen() : drawScreen({ prompt: 'Warm up', pad: { live: false, aspect: PAD_ASPECT } }));
+
+    /** Where the panel of who has finished goes: above the row of steps. */
+    const panelArea = (): Rect => {
+      const safe = ctx.stage.safe;
+      return { x: safe.x, y: BELOW_HUD, w: safe.w, h: safe.y + safe.h - BELOW_HUD - 110 };
+    };
+
+    return {
+      start() {
+        ctx.hud.scores(null);
+        // While people draw, the pictures so far are saved now and then, so a refresh keeps them.
+        ctx.time.every(SKETCH_SAVE_MS, () => {
+          const r = run;
+          if (mode === 'steps' && r && !r.ended && r.live && liveVersion(r) !== r.savedVersion) save();
+        });
+        if (step >= order.steps) startAlbum(albumAt ?? 0);
+        else beginStep(step, resume);
+      },
+
+      render(g) {
+        const t = ctx.theme;
+        drawTable(g, t, ctx.stage.width, ctx.stage.height);
+        if (mode === 'album' || mode === 'over') {
+          album?.render(g);
+          return;
+        }
+        run?.panel.render(g, panelArea());
+        const safe = ctx.stage.safe;
+        const bob = (ctx.time.now() % 1400) / 1400;
+        drawSteps(g, t, plan, Math.min(step, plan.length), ctx.stage.width / 2, safe.y + safe.h - 46, bob);
+      },
+
+      destroy() {
+        dead = true;
+        run?.draw?.destroy();
+        run?.text?.destroy();
+        run = null;
+        album?.destroy();
+        album = null;
+        liking?.cancel();
+        liking = null;
+        likeSave?.();
+      },
+    };
+  },
+});
