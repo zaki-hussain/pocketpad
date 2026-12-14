@@ -12,7 +12,7 @@ Nothing is blocking. These were open and are now settled.
 
 | Topic | Decision |
 |-------|----------|
-| **Hosting** | Your own server on a subdomain, over HTTPS. The address is not built in anywhere: the QR code is made from whatever address the host's browser is on, so the subdomain does not need to be known in advance and can change later with no rebuild. |
+| **Hosting** | Free: Render's free web service, on a subdomain, over HTTPS (section 2.2). The address is not built in anywhere: the QR code is made from whatever address the host's browser is on, so the subdomain does not need to be known in advance and can change later with no rebuild. |
 | **Where game logic runs** | In the browser tab that is showing on the TV (section 2.1). The host does not play; this is only about where the rules and physics are calculated. |
 | **Host drops out** | A running game survives a host connection drop or page refresh. The room waits up to 30 minutes for its host (section 3.5). |
 | **Players per room** | Up to 12. |
@@ -100,9 +100,20 @@ What it costs:
 
 **Deployment:** one Node process listening on a port, behind whatever provides HTTPS on your server (a reverse proxy such as Caddy or nginx). The proxy must pass WebSocket connections through. The site address is read from the browser, with an optional `PUBLIC_URL` setting to override it.
 
-**What kind of host:** anything that keeps one Node process running and allows WebSockets: a container platform (Fly.io, Railway, Render) or a small VPS. The subdomain points at it with one DNS record. Static-only hosting such as Cloudflare Pages cannot run it. Cloudflare Workers could, but only with the server rewritten around Durable Objects; since the server is thin and holds no game code, that swap stays possible later without touching the host, the phones or the games.
+**Chosen host: Render, free web service.** It runs the Node server exactly as planned and costs nothing. What the free tier means in practice:
 
-**How a build gets there:** the repository is pushed to a git remote and the host deploys from it, so every merge to `main` goes live and a test build can be deployed from a branch.
+- The service goes to sleep after 15 minutes with no traffic at all. WebSocket messages count as traffic, so a room with anyone in it stays awake.
+- The first visit after a sleep takes about a minute to wake. The landing page shows a friendly "waking up" state for this.
+- A sleep or a new deployment wipes the server's memory and disk. A sleep only happens when nobody is connected, so no room is lost to it; a deployment during a party would drop the rooms, so do not deploy mid-game.
+- Free-tier terms change. If this one goes away, any host that keeps one Node process running and allows WebSockets will do.
+
+**Considered and not chosen:**
+
+- Cloudflare Pages: static files only, cannot run the server.
+- Cloudflare Workers with Durable Objects: free, never sleeps, but has a hard daily cap that would cut a long joystick-heavy session off mid-game, and needs the server written a different way. It stays a possible swap later, because the server is thin and holds no game code.
+- Running the server on the host's own laptop: needs Node installed on it, trips the laptop's firewall prompt, fails on wifi networks that keep devices apart, and has no HTTPS, so tilt and wake-lock would not work.
+
+**How a build gets there:** work is committed locally in this repository, then pushed to a public GitHub repository; Render deploys from that repository.
 
 ### 2.3 Project layout
 
@@ -568,6 +579,7 @@ Games draw everything with shared helpers and take every non-player colour and l
 | The narration voice differs between browsers, or is missing | Test on the browsers you would host from; pick the best available voice; fall back to distinct chimes with large on-screen text. Recorded lines are a later upgrade. |
 | Games drifting apart in look and behaviour when built in parallel | Frozen SDK before parallel work, kit-only phone UI, the checklist in 6.10, a review pass per game. |
 | Fourteen colours hard to tell apart on a TV | Tune on real hardware; outlines, shapes and name tags as backup. |
+| The free host sleeps when idle, or its free tier changes | A "waking up" state on the landing page; nothing in the code is tied to one host, so moving is a redeploy. |
 | A theme makes one game hard to read | Each game is checked under every theme; fixes go into tokens and shared helpers. |
 
 ---
@@ -636,6 +648,7 @@ The coordinator builds any new kit parts **before** the wave that needs them. Ea
 - The default branch is `main`. Nothing is built directly on it.
 - One branch per phase (`phase-1-platform`, …). In Phase 3 each sub-agent works on its own branch and working copy, one per game.
 - A branch is merged into `main` when its "done when" is met and you have tried it.
+- Commits are made locally as work goes, without waiting for a go-ahead on each one. Pushing to GitHub is done by you, when you want to test or use a build.
 
 ---
 
