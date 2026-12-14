@@ -319,6 +319,11 @@ export interface TimerBarPart {
   durationMs: number;
   /** Set while the game is paused: time left, frozen. `endsAt` is ignored. */
   pausedLeftMs?: number;
+  /**
+   * `bar` (default) is a thin draining bar. `clock` is a ring with the time left
+   * in digits; in a `message` screen it is the main thing on the phone.
+   */
+  look?: 'bar' | 'clock';
 }
 
 export type ControllerPart =

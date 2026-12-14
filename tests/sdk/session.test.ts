@@ -69,6 +69,29 @@ describe('players', () => {
     expect(link.screensTo('p9')).toEqual([]);
   });
 
+  it('takes everyone into a utility, late joiners too, and tells it who arrived', () => {
+    const { probe, link, go, checkpoints } = setup(probeGame({ utility: true, minPlayers: 0 }), {
+      players: [player('p1'), player('p2', { spectating: true })],
+    });
+    expect(probe.ctx.players.map((p) => [p.id, p.index])).toEqual([
+      ['p1', 0],
+      ['p2', 1],
+    ]);
+    go();
+    const joined: Player[] = [];
+    probe.ctx.on('playerJoined', (p) => {
+      joined.push(p);
+      probe.ctx.controller.set(p, TIMER_SCREEN({ type: 'timer', id: 't', endsAt: 0, durationMs: 1000 }));
+    });
+    link.join(player('p9', { spectating: true }));
+    expect(joined.map((p) => [p.id, p.index])).toEqual([['p9', 2]]);
+    expect(probe.ctx.player('p9')).toBe(joined[0]);
+    // The screen it was given is the one it has; the attach that follows the join sends nothing more.
+    expect(link.screensTo('p9')).toHaveLength(1);
+    probe.ctx.checkpoint({});
+    expect(checkpoints.load(CODE)?.players).toEqual(['p1', 'p2', 'p9']);
+  });
+
   it('follows a name change without replacing the player object', () => {
     const { probe, link } = setup();
     const p1 = probe.ctx.player('p1')!;

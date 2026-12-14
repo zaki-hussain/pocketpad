@@ -16,7 +16,8 @@ import type {
 } from '../../../shared/controller.ts';
 import { avatarSvg, updateAvatar } from '../avatar/index.ts';
 import { icon } from '../design/index.ts';
-import { h, meter, timerBar } from '../ui/index.ts';
+import { h, meter, timerBar, timerClock } from '../ui/index.ts';
+import type { TimerHandle } from '../ui/index.ts';
 import { DEFAULT_DEAD_ZONE, clampInto, followOrigin, ordinal, stickValue } from './geometry.ts';
 import { registerPart } from './runtime.ts';
 import type { PartContext, PartFactory, PartHandle } from './runtime.ts';
@@ -419,16 +420,26 @@ export const statusPanel: PartFactory<StatusPanelPart> = (initial, ctx) => {
 // ---------------------------------------------------------------------------
 
 export const timerPart: PartFactory<TimerBarPart> = (initial, ctx: PartContext): PartHandle<TimerBarPart> => {
-  const bar = timerBar({ now: () => ctx.now() });
-  bar.el.classList.add('ppk-timer');
+  // The look can change with a patch, so the bar or clock sits in a holder that keeps its place.
+  const el = h('div', { class: 'ppk-timer' });
+  let look: 'bar' | 'clock' | null = null;
+  let shown: TimerHandle | null = null;
 
   const render = (part: TimerBarPart): void => {
-    if (part.pausedLeftMs !== undefined && part.pausedLeftMs !== null) bar.show(part.pausedLeftMs, part.durationMs);
-    else bar.start(part.endsAt, part.durationMs);
+    const want = part.look ?? 'bar';
+    if (want !== look || !shown) {
+      shown?.stop();
+      look = want;
+      shown = want === 'clock' ? timerClock({ now: () => ctx.now() }) : timerBar({ now: () => ctx.now() });
+      el.dataset.look = want;
+      el.replaceChildren(shown.el);
+    }
+    if (part.pausedLeftMs !== undefined && part.pausedLeftMs !== null) shown.show(part.pausedLeftMs, part.durationMs);
+    else shown.start(part.endsAt, part.durationMs);
   };
 
   render(initial);
-  return { el: bar.el, update: render, destroy: () => bar.stop() };
+  return { el, update: render, destroy: () => shown?.stop() };
 };
 
 // ---------------------------------------------------------------------------

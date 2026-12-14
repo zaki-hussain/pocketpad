@@ -323,7 +323,7 @@ export interface GameTime {
   timerBar(id: PartId, durationMs: number, leftMs?: number): TimerBarPart;
 }
 
-export type PlayerEvent = 'playerLeft' | 'playerDisconnected' | 'playerReconnected';
+export type PlayerEvent = 'playerJoined' | 'playerLeft' | 'playerDisconnected' | 'playerReconnected';
 
 export interface GameContext<C = unknown> {
   /** Everyone taking part and still in the room, in seat order. Players who leave are removed. */
@@ -345,6 +345,8 @@ export interface GameContext<C = unknown> {
   /** Draws a player's avatar centred on (x, y), `size` pixels across. */
   drawAvatar(g: CanvasRenderingContext2D, player: Player, x: number, y: number, size: number, options?: AvatarDrawOptions): void;
   /**
+   *   playerJoined        a utility only: someone arrived and is now in `players`;
+   *                       give them a controller. A game's late joiners wait for the next game.
    *   playerLeft          kicked or left for good: remove them from the game
    *   playerDisconnected  phone locked or dropped: they idle, their input reads zero
    *   playerReconnected   back, with their controller already restored

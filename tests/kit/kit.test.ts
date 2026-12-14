@@ -339,7 +339,7 @@ describe('controller runtime', () => {
       },
       1,
     ]);
-    const bar = q(h, '.ppk-timer');
+    const bar = q(h, '.ppk-timer .pp-timerbar');
     expect(bar.style.getPropertyValue('--p')).toBe('0.5000');
     // Frozen: time passing changes nothing.
     h.now.value += 2_000;
@@ -351,6 +351,32 @@ describe('controller runtime', () => {
     h.now.value += 1_500;
     vi.advanceTimersByTime(100);
     expect(bar.style.getPropertyValue('--p')).toBe('0.1000');
+  });
+
+  it('shows a timer as a clock with digits, and swaps look on a patch', () => {
+    const h = start({ x: 0, y: 0, width: 390, height: 844 });
+    h.host([
+      's',
+      {
+        template: 'message',
+        status: { type: 'status', id: 'st' },
+        timer: { type: 'timer', id: 't', endsAt: 0, durationMs: 120_000, pausedLeftMs: 90_000, look: 'clock' },
+      },
+      1,
+    ]);
+    const holder = q(h, '.ppk-timer');
+    expect(holder.dataset.look).toBe('clock');
+    expect(q(h, '.ppk-timer .pp-clock__digits').textContent).toBe('1:30');
+    h.host(['p', 't', { endsAt: h.now.value + 45_000, pausedLeftMs: null }, 1]);
+    expect(q(h, '.ppk-timer .pp-clock__digits').textContent).toBe('45');
+    h.now.value += 2_000;
+    vi.advanceTimersByTime(100);
+    expect(q(h, '.ppk-timer .pp-clock__digits').textContent).toBe('43');
+    // Same place on the screen, other look.
+    h.host(['p', 't', { look: 'bar' }, 1]);
+    expect(q(h, '.ppk-timer')).toBe(holder);
+    expect(holder.querySelector('.pp-clock')).toBeNull();
+    expect(holder.querySelector('.pp-timerbar')).not.toBeNull();
   });
 
   it('keeps the same parts when the same layout is sent again, and uses the new revision', () => {

@@ -149,7 +149,12 @@ export class GameSession<C = unknown> {
     this.resumed = resume !== null;
 
     // Who takes part: everyone not spectating, or after a refresh the same people as before.
-    this.seats = resume ? [...resume.players] : room.players.filter((p) => !p.spectating).map((p) => p.id);
+    // A utility has no fairness to protect, so everyone in the room is in it.
+    this.seats = game.manifest.utility
+      ? room.players.map((p) => p.id)
+      : resume
+        ? [...resume.players]
+        : room.players.filter((p) => !p.spectating).map((p) => p.id);
     for (const p of room.players) {
       const index = this.seats.indexOf(p.id);
       if (index < 0) continue;
@@ -456,7 +461,9 @@ export class GameSession<C = unknown> {
     if (this.destroyed) return;
     switch (change.type) {
       case 'joined':
-        return; // late joiners watch; they play from the next game
+        // Late joiners watch a game and play from the next one. A utility takes them in at once.
+        if (this.manifest.utility && !this.byId.has(change.player.id)) this.admit(change.player);
+        return;
       case 'left': {
         const player = this.byId.get(change.playerId);
         if (!player) return;
@@ -489,6 +496,24 @@ export class GameSession<C = unknown> {
         if (this.byId.has(change.player.id)) this.attach(change.player, false);
         return;
     }
+  }
+
+  /** Someone who arrived while a utility runs joins it, in the next seat. */
+  private admit(p: PlayerPublic): void {
+    if (this.seats.includes(p.id)) return;
+    this.seats.push(p.id);
+    const player: Mutable<Player> = {
+      id: p.id,
+      index: this.seats.length - 1,
+      name: p.name,
+      avatar: p.avatar,
+      color: playerColor(p.avatar.color),
+      connected: p.connected,
+    };
+    this.list.push(player);
+    this.byId.set(p.id, player);
+    this.sentTo.set(p.id, p.session);
+    this.emit('playerJoined', player);
   }
 
   /** A phone is on this player's slot: make sure it has the current controller. */
