@@ -31,6 +31,8 @@
   --good: #4f9d78;
   --bad: #b8566a;
   --warn: #c99a3c;
+  --team-1: #d9785c;
+  --team-2: #4f86b5;
   --overlay: rgba(24, 16, 48, 0.74);
 
   /* Game worlds: a pale board on the dark backdrop, so outlined players pop */

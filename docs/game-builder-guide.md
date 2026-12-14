@@ -154,7 +154,10 @@ Parts you will use most (all fields are in `shared/controller.ts`):
 - `button`: `{ type: 'button', id, label, icon?, variant?, chargeMs?, cooldownMs?, cooldownUntil?, pips?, disabled? }`.
   It sends `down`, then `up` with `ms`. `pips` are small markers on it, such as shots left.
 - `joystick`: `{ type: 'joystick', id, mode?: 'analog' | '8way' | 'horizontal', deadZone? }`. Read it with `ctx.input.axis`.
-- `tap`: `{ type: 'tap', id, label?, icon?, disabled? }`. It sends `down` and `up`.
+- `tap`: `{ type: 'tap', id, label?, icon?, disabled?, beat?, team? }`. It sends `down` and `up`.
+  `beat` pulses the zone in time with the TV: build it with `ctx.time.beat(everyMs, nextInMs?)`,
+  and send a fresh one after a pause. `team: 1 | 2` draws the zone in that team's
+  colour instead of the player's. Both were added after the freeze, for Tug of War.
 - `status`: `{ type: 'status', id, icon?, icons?, title?, text?, tone?, hearts?, pips?, score?, place?, busy? }`.
   `icons` is a list of small icons after `icon`, such as the powers a player holds.
   This is the player's own panel: hearts, points, their place, a word or two.
@@ -194,6 +197,9 @@ Part ids are yours to choose. The same id on every player's screen is normal.
   Never use `setTimeout`, `setInterval`, `Date.now()` or `performance.now()` for game
   logic: they keep running through a pause.
 - `timerBar(id, durationMs, leftMs?)`: a phone timer part tied to the game clock.
+- `beat(everyMs, nextInMs?)`: a `beat` for a tap zone, the next beat `nextInMs` of game
+  time from now. Phones count it on the server clock, which does not stop for a
+  pause: send a fresh one when the game resumes. Added after the freeze.
 
 ### The HUD (`ctx.hud`)
 
@@ -224,7 +230,8 @@ These are shared furniture, so every game looks related:
 - `ctx.theme`: every colour that is not a player's comes from here, read each frame
   (the theme can change). For the game world use `world-bg`, `world-ground`,
   `world-ground-2`, `world-wall`, `world-wall-edge`, `world-void`, `world-line`,
-  `world-item` and `world-shadow`. Also `outline`, `good`, `bad`, `warn`,
+  `world-item` and `world-shadow`. Team games use `team-1` and `team-2` for each side
+  (added after the freeze). Also `outline`, `good`, `bad`, `warn`,
   `outline-width` and `radius-s/m/l`. The full list is in `shared/theme.ts`.
 - `ctx.stage.overlay` is a DOM layer over the canvas in the same 1920×1080
   coordinates, and it can be clicked. Use it for host-screen controls (the Timer) or

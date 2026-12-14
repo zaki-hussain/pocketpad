@@ -123,6 +123,14 @@ export interface TapZonePart {
   label?: string;
   icon?: IconId;
   disabled?: boolean;
+  /**
+   * Pulses on a beat: one lands at server time `at` and then every `everyMs`.
+   * Drawn from the server clock, so every phone and the TV pulse together.
+   * Added after the freeze.
+   */
+  beat?: { at: number; everyMs: number };
+  /** Draws the zone in a team's colour (theme tokens `team-1`, `team-2`) instead of the player's. Added after the freeze. */
+  team?: 1 | 2;
 }
 
 /**
