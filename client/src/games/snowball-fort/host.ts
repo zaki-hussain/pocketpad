@@ -189,7 +189,7 @@ export default defineGame<Saved>({
         [...onSide(1), ...onSide(2)].map((s) => ({
           playerId: s.player.id,
           hearts: hearts(s),
-          out: stage === 'fighting' && !!s.guy?.out,
+          out: !!s.guy?.out,
         })),
       );
     };

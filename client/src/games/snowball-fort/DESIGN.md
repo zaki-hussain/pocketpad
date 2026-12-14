@@ -21,7 +21,7 @@ Two sides, two snow forts, a frozen creek between them. Lob snowballs over the w
 
 ## Phone
 
-`gamepad`: joystick (walk, and aim while winding up); one button **Throw** (`throw` icon, charge meter, reload ring); status strip with your side (`arrow-left` + **Left**, or `arrow-right` + **Right**), your hearts, and your side's round wins as pips. Out: `message`, **Out**, "by Sam", tone bad. Round end: **Round win** (crown) or **Draw**.
+`gamepad`: joystick (walk, and aim while winding up); one button **Throw** (`throw` icon, charge meter, reload ring); status strip with your side (`arrow-left` + **Left**, or `arrow-right` + **Right**), your hearts, and your side's round wins as pips. Out: `message`, **Out**, "by Sam", tone bad. Round end: **Round win** (crown) for the whole winning side, **Round lost** for anyone still standing on the other, or **Draw**.
 
 ## TV
 
