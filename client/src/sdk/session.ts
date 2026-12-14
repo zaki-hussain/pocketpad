@@ -291,6 +291,7 @@ export class GameSession<C = unknown> {
       after: (ms, fn) => this.clock.after(ms, fn),
       every: (ms, fn) => this.clock.every(ms, fn),
       timerBar: (id, durationMs, leftMs = durationMs) => ({ type: 'timer', id, endsAt: link.serverNow() + leftMs, durationMs }),
+      beat: (everyMs, nextInMs = 0) => ({ at: link.serverNow() + nextInMs, everyMs }),
     };
   }
 

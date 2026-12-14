@@ -43,7 +43,9 @@ export const tapZone: PartFactory<TapZonePart> = (initial, ctx) => {
   let part = initial;
   const face = h('div', { class: 'ppk-tap__face' });
   const caption = h('div', { class: 'ppk-tap__label' });
-  const el = h('div', { class: 'ppk-tap', role: 'button' }, face, caption);
+  // The beat ring sits behind the face and pulses on every beat (`beat`).
+  const beatRing = h('div', { class: 'ppk-tap__beat', 'aria-hidden': 'true' });
+  const el = h('div', { class: 'ppk-tap', role: 'button' }, beatRing, face, caption);
   let avatar: SVGSVGElement | null = null;
   /** Fingers on the glass. `down` goes out for each; `up` when the last lifts. */
   const fingers = new Set<number>();
@@ -60,13 +62,47 @@ export const tapZone: PartFactory<TapZonePart> = (initial, ctx) => {
     }
   };
 
+  // Beats are counted on the server clock, so every phone pulses with the TV.
+  let beatFrame = 0;
+  let lastBeat = Number.NaN;
+  const beatTick = (): void => {
+    beatFrame = 0;
+    const beat = part.beat;
+    if (!beat || !(beat.everyMs > 0) || part.disabled) return;
+    const n = Math.floor((ctx.now() - beat.at) / beat.everyMs);
+    if (n !== lastBeat) {
+      // The first sighting only finds our place; the pulse waits for a real beat.
+      const first = Number.isNaN(lastBeat);
+      lastBeat = n;
+      if (!first) {
+        beatRing.classList.remove('is-on');
+        void beatRing.offsetWidth;
+        beatRing.classList.add('is-on');
+      }
+    }
+    beatFrame = requestAnimationFrame(beatTick);
+  };
+  const followBeat = (): void => {
+    if (beatFrame) cancelAnimationFrame(beatFrame);
+    beatFrame = 0;
+    lastBeat = Number.NaN;
+    const beat = part.beat;
+    beatRing.hidden = !beat;
+    if (!beat) return;
+    beatRing.style.setProperty('--ppk-beat-ms', `${Math.round(Math.min(480, Math.max(120, beat.everyMs * 0.8)))}ms`);
+    beatTick();
+  };
+
   const render = (): void => {
     el.classList.toggle('is-disabled', part.disabled === true);
+    if (part.team) el.dataset.team = String(part.team);
+    else delete el.dataset.team;
     caption.textContent = '';
     if (part.icon) caption.append(icon(part.icon));
     if (part.label) caption.append(part.label);
     caption.hidden = !part.icon && !part.label;
     drawFace();
+    followBeat();
   };
 
   const lift = (pointerId: number): void => {
@@ -108,7 +144,10 @@ export const tapZone: PartFactory<TapZonePart> = (initial, ctx) => {
       for (const id of [...fingers]) lift(id);
     },
     roomChanged: drawFace,
-    destroy() {},
+    destroy() {
+      if (beatFrame) cancelAnimationFrame(beatFrame);
+      beatFrame = 0;
+    },
   };
 };
 
