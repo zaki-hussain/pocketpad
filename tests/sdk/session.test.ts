@@ -537,6 +537,15 @@ describe('loop and clock', () => {
   });
 });
 
+describe('beats', () => {
+  it('anchors a tap zone beat on the server clock, the next beat the given game time away', () => {
+    const { probe, link, go } = setup();
+    go();
+    expect(probe.ctx.time.beat(500)).toEqual({ at: link.now, everyMs: 500 });
+    expect(probe.ctx.time.beat(400, 120)).toEqual({ at: link.now + 120, everyMs: 400 });
+  });
+});
+
 describe('timer bars', () => {
   it('freezes with the game clock and restarts with the time that was left', () => {
     const { probe, link, go, session } = setup();

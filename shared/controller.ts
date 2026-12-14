@@ -123,6 +123,14 @@ export interface TapZonePart {
   label?: string;
   icon?: IconId;
   disabled?: boolean;
+  /**
+   * Pulses on a beat: one lands at server time `at` and then every `everyMs`.
+   * Drawn from the server clock, so every phone and the TV pulse together.
+   * Added after the freeze.
+   */
+  beat?: { at: number; everyMs: number };
+  /** Draws the zone in a team's colour (theme tokens `team-1`, `team-2`) instead of the player's. Added after the freeze. */
+  team?: 1 | 2;
 }
 
 /**
@@ -245,6 +253,16 @@ export interface TextInputPart {
  * Emits: `drawing` when done. When `live` is set it also streams
  * `stroke-start`, `stroke-add`, `stroke-end`, `undo` and `clear` as they happen.
  */
+/**
+ * The draw pad's defaults, used when a `DrawPadPart` leaves out `colors`, `sizes`
+ * or `bg`. Here, not in the kit, so host code knows a picture's paper and inks
+ * before it is finished (a drawing's colours are the player's art, not the
+ * theme's). Added after the freeze.
+ */
+export const DRAW_PAD_INKS: readonly string[] = ['#2b2140', '#f0353d', '#ff8510', '#ffcb3d', '#12a446', '#2456ec', '#8b3ddb', '#8a5522'];
+export const DRAW_PAD_SIZES: readonly number[] = [8, 18, 40];
+export const DRAW_PAD_PAPER = '#ffffff';
+
 export interface DrawPadPart {
   type: 'draw';
   id: PartId;
