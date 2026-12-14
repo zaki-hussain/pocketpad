@@ -38,7 +38,7 @@
   --world-bg: #08090d;
   --world-ground: #2d3443;
   --world-ground-2: #333b4b;
-  --world-wall: #69748b;
+  --world-wall: #8a93a6;
   --world-wall-edge: #12151c;
   --world-void: #020203;
   --world-line: #59637a;
@@ -177,7 +177,7 @@
 [data-theme='midnight'] .pp-field,
 [data-theme='midnight'] .ph-code__box {
   background: var(--surface-2);
-  border-color: color-mix(in srgb, var(--ink-soft) 55%, var(--surface));
+  border-color: color-mix(in srgb, var(--ink-soft) 70%, var(--surface));
   box-shadow: none;
 }
 
@@ -217,18 +217,33 @@
   stroke: color-mix(in srgb, var(--ink-soft) 70%, transparent);
 }
 
+/* Settings sliders: a pale thumb, so it shows over the empty track on the dark panel. */
+[data-theme='midnight'] .host-range::-webkit-slider-thumb {
+  background: var(--accent);
+  border-color: var(--accent-edge);
+  box-shadow: 0 var(--lp) 0 var(--accent-edge);
+}
+
+[data-theme='midnight'] .host-range::-moz-range-thumb {
+  background: var(--accent);
+  border-color: var(--accent-edge);
+  box-shadow: 0 var(--lp) 0 var(--accent-edge);
+}
+
 /* The QR code stays dark on light, which every phone camera reads. */
 [data-theme='midnight'] .host-join__qr {
   color: var(--surface);
   background: var(--ink);
 }
 
-/* A team's darker shade is mixed towards the outline, not the (pale) ink. */
+/* Team tap zones: a pale disc like a player's own, and a darker shade mixed towards the outline, not the (pale) ink. */
 [data-theme='midnight'] .ppk-tap[data-team='1'] {
+  --player-light: color-mix(in srgb, var(--team-1) 25%, var(--ink));
   --player-dark: color-mix(in srgb, var(--team-1) 70%, var(--outline));
 }
 
 [data-theme='midnight'] .ppk-tap[data-team='2'] {
+  --player-light: color-mix(in srgb, var(--team-2) 25%, var(--ink));
   --player-dark: color-mix(in srgb, var(--team-2) 70%, var(--outline));
 }
 

@@ -8,8 +8,10 @@ import type { AvatarInk, AvatarLayer } from './model.ts';
 export interface DrawAvatarOptions {
   expression?: AvatarExpression;
   /**
-   * Paper-coloured sticker ring around the silhouette, for dark or busy
-   * backgrounds. Left out, the theme decides (`--avatar-ring`, usually none).
+   * Sticker ring around the silhouette, for dark or busy backgrounds, in the
+   * theme's `--avatar-ring` colour, or the paper colour when the theme sets
+   * none. Left out, the theme decides: a ring only where it sets
+   * `--avatar-ring`. `false`: never.
    */
   ring?: boolean;
   /** Radians, clockwise, about the body centre. */
@@ -137,7 +139,8 @@ function drawLayer(ctx: Ctx, layer: AvatarLayer, spec: AvatarSpec, ink: AvatarIn
 export function drawAvatar(ctx: Ctx, spec: AvatarSpec, x: number, y: number, size: number, options: DrawAvatarOptions = {}): void {
   const themed = avatarInk();
   const ink = options.ink ?? themed;
-  const ring = options.ring === undefined ? themeRing : options.ring ? ink.paper : null;
+  // One ring colour per theme: --avatar-ring when set, else the paper.
+  const ring = options.ring === undefined ? themeRing : options.ring ? (themeRing ?? ink.paper) : null;
   const alpha = options.alpha ?? 1;
   const k = size / AVATAR_BOX;
   const layers = avatarLayers(spec, options.expression ?? 'idle');

@@ -147,7 +147,8 @@ interface Setup {
   frames: FakeFrames;
   stage: FakeStage & { destroyed: number };
   store: CheckpointStore;
-  log: { sfx: string[]; music: (string | null)[]; toasts: string[]; lobby: number; left: number };
+  /** `views`: which lobby view each return to the lobby asked for (floor or library). */
+  log: { sfx: string[]; music: (string | null)[]; toasts: string[]; lobby: number; left: number; views: string[]; hushed: number };
   views(): HTMLElement;
 }
 
@@ -159,7 +160,7 @@ function setup(options: { players?: PlayerPublic[]; manifest?: Partial<GameManif
   document.body.append(root);
   const hostStage = createHostStage(root);
   const screen = hostStage.layer('screen');
-  const log: Setup['log'] = { sfx: [], music: [], toasts: [], lobby: 0, left: 0 };
+  const log: Setup['log'] = { sfx: [], music: [], toasts: [], lobby: 0, left: 0, views: [], hushed: 0 };
   const frames = new FakeFrames();
   const stage = Object.assign(new FakeStage(), { destroyed: 0, destroy: () => void (stage.destroyed += 1) });
   const store = new CheckpointStore(new MemoryStorage());
@@ -167,7 +168,7 @@ function setup(options: { players?: PlayerPublic[]; manifest?: Partial<GameManif
 
   const shell = {
     client: host,
-    audio: { sfx: (name: string) => void log.sfx.push(name), music: (mood: string | null) => void log.music.push(mood), say: () => Promise.resolve() },
+    audio: { sfx: (name: string) => void log.sfx.push(name), music: (mood: string | null) => void log.music.push(mood), say: () => Promise.resolve(), stopSpeech: () => void (log.hushed += 1) },
     registry,
     stage: hostStage,
     screen,
@@ -175,8 +176,9 @@ function setup(options: { players?: PlayerPublic[]; manifest?: Partial<GameManif
     room: () => host.snapshot,
     inLobby: true,
     leaveLobby: () => void (log.left += 1),
-    backToLobby: () => {
+    backToLobby: (view?: string) => {
       log.lobby += 1;
+      log.views.push(view ?? 'floor');
       screen.textContent = '';
       if (host.snapshot.phase !== 'lobby') host.setPhase('lobby');
     },
@@ -262,6 +264,7 @@ describe('picking a game', () => {
     await loaded();
     expect(s.log.toasts).toEqual(['Coming soon']);
     expect(s.log.lobby).toBe(1);
+    expect(s.log.views).toEqual(['library']);
     expect(currentRunner()?.state).toBe('idle');
   });
 
@@ -271,11 +274,16 @@ describe('picking a game', () => {
     await loaded();
     key('Escape');
     expect(s.log.lobby).toBe(1);
+    expect(s.log.views).toEqual(['library']);
     expect(s.probe.destroys).toBe(1);
     expect(s.host.screensTo('p1').at(-1)).toBeNull();
     expect(s.store.load(CODE)).toBeNull();
     expect(s.stage.destroyed).toBe(1);
     expect(s.shell.screen.childElementCount).toBe(0);
+    startGame(s.manifest, s.shell);
+    await loaded();
+    buttonNamed(s.views(), 'Back').click();
+    expect(s.log.views).toEqual(['library', 'library']);
   });
 });
 
@@ -418,8 +426,12 @@ describe('pause', () => {
     const s = setup();
     await toPlaying(s);
     key(' ');
+    const hushed = s.log.hushed;
     buttonNamed(s.views(), 'Quit').click();
     expect(s.log.lobby).toBe(1);
+    expect(s.log.views).toEqual(['library']);
+    // A narrator cut off mid-line stops talking.
+    expect(s.log.hushed).toBeGreaterThan(hushed);
     expect(s.probe.destroys).toBe(1);
     expect(currentRunner()?.state).toBe('idle');
     // Keys are the lobby's again.
@@ -497,6 +509,7 @@ describe('the end of a game', () => {
     key('Enter');
     buttonNamed(s.views(), 'Library').click();
     expect(s.log.lobby).toBe(1);
+    expect(s.log.views).toEqual(['library']);
     expect(s.host.screensTo('p1').at(-1)).toBeNull();
     expect(s.host.snapshot.phase).toBe('lobby');
     expect(s.host.scores).toHaveLength(1);
@@ -509,6 +522,8 @@ describe('the end of a game', () => {
     await loaded();
     expect(s.log.toasts).toEqual(['Not enough players']);
     expect(s.log.lobby).toBe(1);
+    // Nobody asked for the library: the lobby opens on its floor.
+    expect(s.log.views).toEqual(['floor']);
     expect(s.host.scores).toEqual([]);
     expect(currentRunner()?.state).toBe('idle');
   });
@@ -524,6 +539,7 @@ describe('the end of a game', () => {
     await loaded();
     expect(s.log.toasts).toEqual(['Game stopped']);
     expect(s.log.lobby).toBe(1);
+    expect(s.log.views).toEqual(['floor']);
     expect(s.host.scores).toEqual([]);
   });
 });

@@ -6,6 +6,7 @@ import '../design/index.ts';
 import './host.css';
 
 import { colorIndex } from '../../../shared/palette.ts';
+import { LOBBY_STICK_ID, decodeAxis } from '../../../shared/protocol.ts';
 import type { PlayerPublic, RoomSnapshot } from '../../../shared/protocol.ts';
 import type { ThemeId } from '../../../shared/theme.ts';
 import { createHostAudio } from '../audio/index.ts';
@@ -16,7 +17,7 @@ import type { ConnectionState, HostClient, HostOpened, StorageLike } from '../ne
 import { backdrop, button, h, modal, setUiSound, toast } from '../ui/index.ts';
 import type { ModalHandle, ToastHandle, ToastOptions } from '../ui/index.ts';
 import { createLobby } from './lobby.ts';
-import type { Lobby } from './lobby.ts';
+import type { Lobby, LobbyView } from './lobby.ts';
 import type { GameRegistry } from '../sdk/types.ts';
 import { demoRegistry } from './library.ts';
 import * as runner from './runner.ts';
@@ -71,8 +72,12 @@ export interface HostShell {
   readonly inLobby: boolean;
   /** Hides the lobby and shows `screen`. */
   leaveLobby(): void;
-  /** Empties `screen` and `stage.gameMount`, shows the lobby, puts the room in the lobby phase and starts the lobby music. */
-  backToLobby(): void;
+  /**
+   * Empties `screen` and `stage.gameMount`, shows the lobby, puts the room in
+   * the lobby phase and starts the lobby music. The lobby opens on `view`:
+   * the floor unless the host asked for the library.
+   */
+  backToLobby(view?: LobbyView): void;
   /** A toast on the stage. */
   toast(text: string, options?: ToastOptions): ToastHandle;
   openSettings(): void;
@@ -208,15 +213,18 @@ export function mountHost(root: HTMLElement, options: HostOptions = {}): { dispo
     },
     leaveLobby() {
       inLobby = false;
+      // The playground stops the moment a game takes the screen.
+      lobby?.setActive(false);
       settings?.close();
       boot.hidden = true;
       lobbyLayer.hidden = true;
       screen.hidden = false;
     },
-    backToLobby() {
+    backToLobby(view = 'floor') {
       screen.textContent = '';
       screen.hidden = true;
       stage.gameMount.textContent = '';
+      lobby?.setView(view);
       showLobby();
       if (client.room.get()?.phase !== 'lobby') client.setPhase('lobby');
     },
@@ -232,6 +240,7 @@ export function mountHost(root: HTMLElement, options: HostOptions = {}): { dispo
     inLobby = true;
     boot.hidden = true;
     lobbyLayer.hidden = false;
+    lobby?.setActive(true);
     audio.music(LOBBY_MUSIC);
   }
 
@@ -246,8 +255,12 @@ export function mountHost(root: HTMLElement, options: HostOptions = {}): { dispo
       onRefuse: () => audio.sfx('error'),
       onSettings: () => showSettings(),
       onFullscreen: () => void setFullscreen(!isFullscreen()),
+      sfx: (name, sfxOptions) => audio.sfx(name, sfxOptions),
     });
     lobbyLayer.append(lobby.el);
+    if (inLobby) lobby.setActive(true);
+    // In development the lobby (and its playground) is reachable from the console too.
+    if (import.meta.env?.DEV) (window as unknown as { __pocketpadLobby?: Lobby }).__pocketpadLobby = lobby;
     return lobby;
   }
 
@@ -292,6 +305,17 @@ export function mountHost(root: HTMLElement, options: HostOptions = {}): { dispo
     }),
   );
 
+  // The phones' lobby sticks (PLAN 5.4), relayed as ordinary continuous input.
+  cleanup.push(
+    client.onPlayerMessage((from, payload) => {
+      if (payload[0] !== 'a' || payload[1] !== LOBBY_STICK_ID) return;
+      const x = payload[2];
+      const y = payload[3];
+      if (typeof x !== 'number' || typeof y !== 'number' || !Number.isFinite(x) || !Number.isFinite(y)) return;
+      lobby?.input(from, decodeAxis(x), decodeAxis(y));
+    }),
+  );
+
   function previous(playerId: string): PlayerPublic | undefined {
     return lastRoom?.players.find((p) => p.id === playerId);
   }
@@ -315,6 +339,12 @@ export function mountHost(root: HTMLElement, options: HostOptions = {}): { dispo
 
   function onConnection(state: ConnectionState): void {
     clearTimeout(noticeTimer);
+    // While the link is down no phone's let-go can reach us, so every stick is
+    // centred. Phones send what they still hold after their own reconnect, and
+    // (through the controller runtime) when the room reports the big screen
+    // back; a blip too short for the server to notice reports nothing, so a
+    // stick held through it counts again at its next move.
+    if (state.status !== 'open') lobby?.clearInput();
     if (state.status === 'reconnecting') {
       noticeTimer = setTimeout(() => {
         notice.hidden = false;
