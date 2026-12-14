@@ -30,6 +30,34 @@ interface ScoreCell {
   heartsKey: string;
 }
 
+/** Relative luminance of a `#rgb`, `#rrggbb` or `rgb()` colour; null for any other form. */
+function luminance(color: string): number | null {
+  const text = color.trim();
+  let rgb: number[] | null = null;
+  const hex = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(text)?.[1];
+  if (hex) {
+    const full = hex.length === 3 ? [...hex].map((c) => c + c).join('') : hex;
+    rgb = [0, 2, 4].map((i) => Number.parseInt(full.slice(i, i + 2), 16));
+  } else {
+    const parts = /^rgba?\(([^)]+)\)$/i.exec(text)?.[1]?.split(/[\s,/]+/).filter(Boolean);
+    if (parts && parts.length >= 3) rgb = parts.slice(0, 3).map(Number);
+  }
+  if (!rgb || rgb.some((v) => !Number.isFinite(v))) return null;
+  const [r, g, b] = rgb.map((v) => {
+    const c = v / 255;
+    return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  }) as [number, number, number];
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
+/** Whichever of `first` and `second` reads better on `fill`; `first` when it cannot tell. */
+function readableOn(fill: string, first: string, second: string): string {
+  const [f, a, b] = [fill, first, second].map(luminance);
+  if (f === null || a === null || b === null) return first;
+  const contrast = (x: number): number => (Math.max(x, f) + 0.05) / (Math.min(x, f) + 0.05);
+  return contrast(b) > contrast(a) ? second : first;
+}
+
 /** A player's name on the canvas, centred on (x, y): a pill in their colour. */
 export function drawNameTag(
   g: CanvasRenderingContext2D,
@@ -58,7 +86,8 @@ export function drawNameTag(
   g.lineWidth = Math.max(2, theme['outline-width'] * scale);
   g.strokeStyle = theme.outline;
   g.stroke();
-  g.fillStyle = player.connected ? player.color.on : theme.outline;
+  // Asleep, the pill is the soft backdrop colour: pale in a dark theme, mid grey in a light one.
+  g.fillStyle = player.connected ? player.color.on : readableOn(theme['on-bg-soft'], theme.outline, theme.surface);
   g.fillText(player.name, x, y + size * 0.04);
   g.restore();
 }

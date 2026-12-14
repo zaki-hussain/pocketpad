@@ -1,5 +1,6 @@
 // The first controller parts (PLAN 4.1): tap zone, big button, joystick,
-// status panel and timer bar. Each is a factory `(part, ctx) => handle`,
+// status panel and timer bar. (Tilt has its own file and reuses the joystick
+// as its fallback.) Each is a factory `(part, ctx) => handle`,
 // registered at the bottom. Later waves add theirs the same way.
 //
 // Colour rule: the screen stays neutral. Only the main button, the stick's
@@ -11,7 +12,6 @@ import type {
   Meter,
   StatusPanelPart,
   TapZonePart,
-  TiltPart,
   TimerBarPart,
 } from '../../../shared/controller.ts';
 import { avatarSvg, updateAvatar } from '../avatar/index.ts';
@@ -142,6 +142,9 @@ export const tapZone: PartFactory<TapZonePart> = (initial, ctx) => {
     },
     release() {
       for (const id of [...fingers]) lift(id);
+    },
+    resync() {
+      if (fingers.size > 0) ctx.emit({ n: 'down', again: true });
     },
     roomChanged: drawFace,
     destroy() {
@@ -281,6 +284,9 @@ export const bigButton: PartFactory<ButtonPart> = (initial, ctx) => {
       render();
     },
     release: lift,
+    resync() {
+      if (heldBy !== null) ctx.emit({ n: 'down', again: true });
+    },
     destroy() {
       if (frame) cancelAnimationFrame(frame);
       frame = 0;
@@ -401,27 +407,6 @@ export const joystick: PartFactory<JoystickPart> = (initial, ctx) => {
   };
 };
 
-/**
- * Stand-in until the tilt part is built: a stick with the same id and axis
- * convention, which is also what tilt falls back to when a phone has no motion
- * sensor (PLAN 4.1). A steering-only tilt becomes a left-right stick.
- */
-export const tiltStandIn: PartFactory<TiltPart> = (initial, ctx) => {
-  const asStick = (tilt: TiltPart): JoystickPart => ({
-    type: 'joystick',
-    id: tilt.id,
-    mode: tilt.axes === 'xy' ? 'analog' : 'horizontal',
-  });
-  const stick = joystick(asStick(initial), ctx);
-  return {
-    el: stick.el,
-    update: (next) => stick.update(asStick(next)),
-    release: () => stick.release?.(),
-    resize: () => stick.resize?.(),
-    destroy: () => stick.destroy(),
-  };
-};
-
 // ---------------------------------------------------------------------------
 // Status panel: passive state. A thin strip in gamepad and tap; full size in message.
 // ---------------------------------------------------------------------------
@@ -487,7 +472,6 @@ export function registerBuiltInParts(): void {
   registerPart('tap', tapZone);
   registerPart('button', bigButton);
   registerPart('joystick', joystick);
-  registerPart('tilt', tiltStandIn);
   registerPart('status', statusPanel);
   registerPart('timer', timerPart);
 }
