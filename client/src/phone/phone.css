@@ -574,7 +574,11 @@
   aspect-ratio: 4 / 3;
 }
 
+/* Placed against the tile's box, so it fits wide tiles (Body) as well as square ones. */
 .ph-tile .pp-avatar {
+  position: absolute;
+  top: 7%;
+  left: 7%;
   width: 86%;
   height: 86%;
 }
