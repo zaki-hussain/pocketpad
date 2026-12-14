@@ -96,6 +96,7 @@ export default defineGame<Saved>({
     let roundStart = 0;
     let nextSwellAt = 0;
     let storm = false;
+    let stormAt = 0;
     let dead = false;
 
     const sorted = (): Seat[] => [...seats.values()].sort((a, b) => a.player.index - b.player.index);
@@ -393,6 +394,7 @@ export default defineGame<Saved>({
         const t = now - roundStart;
         if (!storm && t >= ROUND_MS - STORM_MS) {
           storm = true;
+          stormAt = now;
           ctx.hud.banner('Storm', { tone: 'warn' });
           ctx.audio.music('tense');
           nextSwellAt = Math.min(nextSwellAt, now + 1200);
@@ -407,7 +409,7 @@ export default defineGame<Saved>({
       render(g) {
         const t = ctx.theme;
         const now = ctx.time.now();
-        drawWater(g, t, ctx.stage.width, ctx.stage.height, now);
+        drawWater(g, t, ctx.stage.width, ctx.stage.height, now, storm ? Math.min(1, (now - stormAt) / 1500) : 0);
         if (!world) return;
         const crest = world.crest(now);
         if (world.swell && crest !== null) drawSwell(g, t, world.swell, crest, now);

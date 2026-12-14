@@ -27,14 +27,14 @@ function outlinePath(g: G, points: readonly Vec2[], dx = 0, dy = 0): void {
 // Water
 // ---------------------------------------------------------------------------
 
-/** Open water: deep at the edges, lighter round the raft, with ripples drifting by. */
-export function drawWater(g: G, t: ThemeTokens, width: number, height: number, now: number): void {
+/** Open water: deep at the edges, lighter round the raft, with ripples drifting by. `storm` (0 to 1) darkens it and makes it choppy. */
+export function drawWater(g: G, t: ThemeTokens, width: number, height: number, now: number, storm = 0): void {
   g.fillStyle = t['world-void'];
   g.fillRect(0, 0, width, height);
   // Lighter water near the raft, in soft steps.
   g.fillStyle = t['world-bg'];
   for (let i = 0; i < 5; i++) {
-    g.globalAlpha = 0.22;
+    g.globalAlpha = 0.22 * (1 - 0.6 * storm);
     g.beginPath();
     g.ellipse(CENTRE.x, CENTRE.y, 980 - i * 90, 560 - i * 60, 0, 0, TAU);
     g.fill();
@@ -45,17 +45,18 @@ export function drawWater(g: G, t: ThemeTokens, width: number, height: number, n
   g.strokeStyle = t['world-line'];
   g.lineWidth = line(t, 1);
   g.lineCap = 'round';
-  const drift = (now / 1000) * 14;
+  const drift = (now / 1000) * (14 + 40 * storm);
+  const chop = 1 + 0.7 * storm;
   for (let row = 0; row < 12; row++) {
     for (let col = 0; col < 14; col++) {
       const seed = (row * 31 + col * 17) % 23;
       const x = ((col * 150 + (row % 2) * 75 + seed * 5 + drift) % (width + 150)) - 75;
-      const y = 40 + row * 92 + seed * 2 + Math.sin(now / 900 + seed) * 4;
-      g.globalAlpha = 0.16 + 0.1 * Math.sin(now / 700 + seed * 1.3);
+      const y = 40 + row * 92 + seed * 2 + Math.sin(now / (900 - 500 * storm) + seed) * 4 * chop;
+      g.globalAlpha = (0.16 + 0.1 * Math.sin(now / 700 + seed * 1.3)) * (1 + storm);
       g.beginPath();
-      g.moveTo(x - 18, y);
-      g.quadraticCurveTo(x - 9, y - 7, x, y);
-      g.quadraticCurveTo(x + 9, y + 7, x + 18, y);
+      g.moveTo(x - 18 * chop, y);
+      g.quadraticCurveTo(x - 9 * chop, y - 7 * chop, x, y);
+      g.quadraticCurveTo(x + 9 * chop, y + 7 * chop, x + 18 * chop, y);
       g.stroke();
     }
   }
