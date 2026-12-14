@@ -34,7 +34,7 @@
 
 import './draw.css';
 
-import { DRAW_COORD_MAX } from '../../../shared/controller.ts';
+import { DRAW_COORD_MAX, DRAW_PAD_INKS, DRAW_PAD_PAPER, DRAW_PAD_SIZES } from '../../../shared/controller.ts';
 import type { DrawPadPart, Drawing, Stroke } from '../../../shared/controller.ts';
 import { MAX_DRAWING_POINTS, MAX_DRAWING_STROKES, MAX_PHONE_MESSAGE_BYTES } from '../../../shared/limits.ts';
 import { icon } from '../design/index.ts';
@@ -47,15 +47,9 @@ import type { PartFactory } from './runtime.ts';
 // Tuning
 // ---------------------------------------------------------------------------
 
-/**
- * Inks when a game names none. These are the drawing's own colours, sent to the
- * TV as data, so they are fixed values and not theme tokens.
- */
-export const DEFAULT_INKS: readonly string[] = ['#2b2140', '#f0353d', '#ff8510', '#ffcb3d', '#12a446', '#2456ec', '#8b3ddb', '#8a5522'];
-/** Brush widths, in drawing units, when a game names none. */
-export const DEFAULT_SIZES: readonly number[] = [8, 18, 40];
-/** Paper when a game names none. Drawing data, like the inks. */
-export const DEFAULT_PAPER = '#ffffff';
+// The inks, brushes and paper used when a game names none are DRAW_PAD_INKS,
+// DRAW_PAD_SIZES and DRAW_PAD_PAPER in shared/controller.ts, so the host knows
+// them too. They are the drawing's own colours, sent as data, not theme tokens.
 
 /** A point closer than this (drawing units) to the last one taken is dropped. */
 export const MIN_STEP = 4;
@@ -301,14 +295,14 @@ export const drawPad: PartFactory<DrawPadPart> = (initial, ctx) => {
   let hostLocked = initial.locked === true;
 
   const aspect = (): number => cleanAspect(part.aspect) ?? cleanAspect(part.value?.aspect) ?? 1;
-  const paperColor = (): string => (typeof part.bg === 'string' && part.bg ? part.bg : part.value?.bg || DEFAULT_PAPER);
+  const paperColor = (): string => (typeof part.bg === 'string' && part.bg ? part.bg : part.value?.bg || DRAW_PAD_PAPER);
   const inks = (): readonly string[] => {
     const list = (part.colors ?? []).filter((c) => typeof c === 'string' && c.length > 0 && c.length <= 32);
-    return list.length > 0 ? list : DEFAULT_INKS;
+    return list.length > 0 ? list : DRAW_PAD_INKS;
   };
   const sizes = (): readonly number[] => {
     const list = (part.sizes ?? []).filter((n) => typeof n === 'number' && Number.isFinite(n) && n > 0);
-    return list.length > 0 ? list : DEFAULT_SIZES;
+    return list.length > 0 ? list : DRAW_PAD_SIZES;
   };
   const middle = (list: readonly number[]): number => list[Math.floor((list.length - 1) / 2)]!;
   const maxY = (): number => Math.round(DRAW_COORD_MAX / aspect());
