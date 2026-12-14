@@ -465,7 +465,7 @@ Not a game: a countdown for the room to look at while playing something off-scre
 ### 6.3 Tank Tussle (tanks)
 
 - **Players:** 2–8.
-- **Rules:** top-down arena, generated fresh each round (mirrored for fairness, guaranteed to be fully connected, with some breakable crates). The tank drives and aims in the direction of the joystick. Shots bounce off a wall once; three shots can be in the air at a time. One hit knocks a tank out. After 60 seconds the arena shrinks to force an ending. Occasional pickups: shield, triple shot, speed. First to three round wins.
+- **Rules:** top-down arena, generated fresh each round (mirrored for fairness, guaranteed to be fully connected, with some breakable crates). The tank drives and aims in the direction of the joystick. Shots bounce off three walls (first built as one; changed after play testing); a tank holds three shots. One hit knocks a tank out. After 60 seconds the arena shrinks to force an ending. Occasional pickups: shield, triple shot, speed. First to three round wins.
 - **Phone:** `gamepad` template: joystick, **Fire** button with ammo pips (4 shots; one comes back each second).
 - **TV:** the whole map on one screen; round score along the top.
 - **Parts:** joystick, big button.

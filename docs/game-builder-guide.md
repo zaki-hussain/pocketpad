@@ -59,7 +59,7 @@ export const manifest: GameManifest = {
   maxPlayers: 8,                     // 12 at most
   minutes: 5,                        // typical length, for the card
   parts: ['joystick', 'button', 'status'],  // controller parts used, shown as icons
-  howTo: ['Steer to drive and aim', 'Fire bounces once', 'First to 3 rounds'],  // up to 3, a few words each
+  howTo: ['Steer to drive and aim', 'Shots bounce 3 times', 'First to 3 rounds'],  // up to 3, a few words each
   music: 'action',                   // 'bouncy' | 'action' | 'chill' | 'tense'
   thumbnail: drawCard,               // (g, width, height, theme) => void, theme colours only
   // options: [...]                  // see below

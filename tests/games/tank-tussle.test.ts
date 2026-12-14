@@ -4,7 +4,7 @@ import { ARENA, COLS, CRATE, MAX_SPAWNS, OPEN, ROWS, TILE, VOID, WALL, index, is
 import type { Layout } from '../../client/src/games/tank-tussle/arena.ts';
 import game, { WIN_ROUNDS } from '../../client/src/games/tank-tussle/host.ts';
 import type { Saved } from '../../client/src/games/tank-tussle/host.ts';
-import { AMMO, FIRE_GAP_MS, REFILL_MS, RELOAD_DELAY_MS, SPEED_MS, TANK_RADIUS, World } from '../../client/src/games/tank-tussle/world.ts';
+import { AMMO, FIRE_GAP_MS, MAX_BOUNCES, REFILL_MS, RELOAD_DELAY_MS, SPEED_MS, TANK_RADIUS, World } from '../../client/src/games/tank-tussle/world.ts';
 import type { KnockOut, WorldEvents } from '../../client/src/games/tank-tussle/world.ts';
 import { createRandom } from '../../client/src/sdk/helpers.ts';
 import type { GamepadScreen, MessageScreen, StatusPanelPart } from '../../shared/controller.ts';
@@ -178,18 +178,20 @@ describe('Tank Tussle world', () => {
     expect(world.ready(a)).toBe(0);
   });
 
-  it('bounces a shot off a wall once, and the next wall ends it', () => {
+  it('bounces a shot off three walls, and the next wall ends it', () => {
     const { world, sounds, ammo, clock } = makeWorld();
     const a = world.addTank('a', ARENA.x + 200, ARENA.y + 300, 0);
     world.fire(a, clock.now);
     // Out of the way of its own shot on the way back.
     a.y = ARENA.y + 700;
     let end = { x: 0, y: 0 };
-    clock.run(6000, () => {
+    clock.run(12_000, () => {
       if (world.shots[0]) end = { x: world.shots[0].x, y: world.shots[0].y };
     });
     expect(world.shots).toHaveLength(0);
-    expect(sounds.filter((s) => s === 'bounce')).toHaveLength(1);
+    expect(MAX_BOUNCES).toBe(3);
+    expect(sounds.filter((s) => s === 'bounce')).toHaveLength(MAX_BOUNCES);
+    // Right wall, left, right, and gone at the left wall.
     expect(end.x).toBeLessThan(ARENA.x + 40);
     expect(ammo).toEqual(['a', 'a']);
     expect(world.ready(a)).toBe(AMMO);

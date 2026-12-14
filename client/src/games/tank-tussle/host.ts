@@ -1,6 +1,6 @@
 // Tank Tussle (PLAN 6.3): little tanks in a walled arena, a fresh one each round.
-// The stick drives and aims; Fire sends a shot that bounces off a wall once,
-// with three in the air at a time. One hit and a tank is out; the last tank
+// The stick drives and aims; Fire sends a shot that bounces off three walls.
+// A tank holds three shots, which refill after it holds fire for a while. One hit and a tank is out; the last tank
 // running wins the round. After a minute the arena closes in, ring by ring.
 // Pickups now and then: a shield, triple shot, speed. First to three round wins.
 //

@@ -13,7 +13,7 @@ export const manifest: GameManifest = {
   maxPlayers: 8,
   minutes: 5,
   parts: ['joystick', 'button', 'status'],
-  howTo: ['Steer to drive and aim', 'Fire bounces once', 'First to 3 rounds'],
+  howTo: ['Steer to drive and aim', 'Shots bounce 3 times', 'First to 3 rounds'],
   music: 'action',
   thumbnail: drawCard,
 };

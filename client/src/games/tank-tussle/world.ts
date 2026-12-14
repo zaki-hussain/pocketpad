@@ -30,7 +30,10 @@ export const RELOAD_DELAY_MS = 3000;
 export const REFILL_MS = 500;
 /** The quickest a tank can fire twice. */
 export const FIRE_GAP_MS = 200;
-export const SHOT_LIFE_MS = 5000;
+/** Walls a shot bounces off; the next wall ends it. */
+export const MAX_BOUNCES = 3;
+/** A backstop only: long enough for three bounces across the whole arena. */
+export const SHOT_LIFE_MS = 10_000;
 export const PICKUP_RADIUS = 24;
 export const PICKUP_LIFE_MS = 14_000;
 export const SPEED_MS = 7000;
@@ -253,8 +256,8 @@ export class World {
 
   /**
    * Moves a shot one step, an axis at a time so it knows which way to bounce.
-   * A crate breaks and takes the shot with it; a wall bounces it once, and the
-   * second wall ends it.
+   * A crate breaks and takes the shot with it; a wall bounces it, up to
+   * MAX_BOUNCES times, and the wall after that ends it.
    */
   private moveShot(shot: Shot, dt: number, now: number): void {
     let hitX = false;
@@ -278,7 +281,7 @@ export class World {
       this.pop(shot, now, false);
       return;
     }
-    if (shot.bounces >= 1) {
+    if (shot.bounces >= MAX_BOUNCES) {
       this.pop(shot, now);
       return;
     }
