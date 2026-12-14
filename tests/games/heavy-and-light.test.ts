@@ -312,6 +312,12 @@ describe('Heavy & Light', () => {
     expect(t.hud.interstitials).toEqual(['Room 2', 'Room 3', 'Room 4', 'Room 5', 'Room 6']);
   }, 60_000);
 
+  it('plays only the first three rooms in a short game', async () => {
+    const t = start({ players: 2, options: { rooms: '3' } });
+    await t.runUntil(() => t.session.state === 'ended', 4 * (ROOM_MS + 20_000));
+    expect(t.hud.interstitials).toEqual(['Room 2', 'Room 3']);
+  }, 60_000);
+
   it('plays a full game with twelve players in three crews', async () => {
     const t = start({ players: 12 });
     await t.runUntil(() => t.session.state === 'ended', 7 * (ROOM_MS + 20_000));

@@ -83,6 +83,8 @@ type Stage = 'playing' | 'break' | 'over';
 export default defineGame<Saved>({
   manifest,
   create(ctx, resume) {
+    /** How many rooms this game plays: all six, or the first three. */
+    const roomCount = ctx.options.rooms === '3' ? 3 : ROOMS.length;
     let roomIndex = resume?.room ?? 0;
     let seed = resume?.seed ?? ctx.random.int(1, 2 ** 31 - 1);
     const points = new Map<PlayerId, number>();
@@ -236,7 +238,7 @@ export default defineGame<Saved>({
       showScores();
       ctx.time.after(BREAK_MS, () => {
         if (dead) return;
-        if (roomIndex + 1 >= ROOMS.length) {
+        if (roomIndex + 1 >= roomCount) {
           finishGame();
           return;
         }
@@ -462,7 +464,7 @@ export default defineGame<Saved>({
         members,
         points: Math.max(0, ...crew.ids.map((id) => points.get(id) ?? 0)),
         rooms: lead ? [...(cleared.get(lead) ?? [])] : [],
-        total: ROOMS.length,
+        total: roomCount,
       };
     };
 
