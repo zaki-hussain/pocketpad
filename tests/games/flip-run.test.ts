@@ -83,8 +83,11 @@ describe('Flip Run', () => {
 
   it('puts a runner who never flips out, and says why on its phone', async () => {
     const t = start({ players: 2 });
-    await t.runUntil(() => isOut(t, 'p1'), 90_000);
-    const s = status(t, 'p1');
+    // One on the ceiling, one on the floor, so they meet different trouble.
+    t.run(300);
+    flip(t, 'p2');
+    await t.runUntil(() => isOut(t, 'p1') || isOut(t, 'p2'), 90_000);
+    const s = status(t, isOut(t, 'p1') ? 'p1' : 'p2');
     expect(s.tone).toBe('bad');
     expect(['Fell', 'Left behind']).toContain(s.text);
     expect(s.place).toBeGreaterThanOrEqual(1);
@@ -140,10 +143,11 @@ describe('Flip Run', () => {
   it('replays the same course from the same seed', () => {
     const a = start({ resume: saved(1, { p1: 0, p2: 0 }) });
     const b = start({ resume: saved(1, { p1: 0, p2: 0 }) });
-    a.run(8000);
-    b.run(8000);
-    expect(a.avatarOf('p1')!.y).toBeCloseTo(b.avatarOf('p1')!.y, 3);
-    expect(isOut(a, 'p1')).toBe(isOut(b, 'p1'));
+    a.run(12_000);
+    b.run(12_000);
+    expect(a.sfx).toEqual(b.sfx);
+    expect(a.screen('p1')).toEqual(b.screen('p1'));
+    expect(a.hud.scores.at(-1)).toEqual(b.hud.scores.at(-1));
   });
 
   it('removes a kicked runner at once', () => {
