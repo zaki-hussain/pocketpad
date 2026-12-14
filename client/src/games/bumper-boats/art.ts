@@ -341,26 +341,35 @@ export function drawRipples(g: G, t: ThemeTokens, ripples: readonly Ripple[], no
 
 const NO_EVENTS = { sunk() {}, bump() {}, tyre() {}, foam() {}, closeCall() {} };
 
+/**
+ * The library card: a wide, short strip, cropped at both ends on the card, so
+ * the scene sits in the middle: a red boat boosting into a blue one at the edge
+ * of the froth, the drain beyond, and the tyres curving in at the left.
+ */
 export function drawCard(g: G, width: number, height: number, t: ThemeTokens): void {
   g.fillStyle = t['world-bg'];
   g.fillRect(0, 0, width, height);
-  const k = height / 640;
+  const k = height / 230;
   g.save();
   g.scale(k, k);
-  const W = width / k;
-  const pool = new Pool(W / 2, 360, 330, NO_EVENTS);
+  const mid = width / k / 2;
+  const pool = new Pool(mid + 120, 115, 430, NO_EVENTS);
   pool.strength = 1;
   pool.eyeTurn = 0.6;
+  for (const ring of pool.swirl) ring.turned = (ring.r * 0.045) % TAU;
   drawPool(g, t, pool, 0, false);
   const red = playerColor('cherry');
   const blue = playerColor('sky');
+  const s = 1.25;
+  const a = { x: mid - 150, y: 92 };
+  const b = { x: mid - 20, y: 128 };
   g.save();
-  g.scale(2, 2);
-  drawWake(g, t, (W / 2 - 230) / 2, 250 / 2, 300, 120, 1, 400);
-  drawBoat(g, t, (W / 2 - 230) / 2, 250 / 2, 0.4, 0.3, red, { wobble: 0, since: 0 });
-  drawBoat(g, t, (W / 2 - 60) / 2, 330 / 2, Math.PI - 0.3, 1.1, blue, { wobble: 1, since: 0.03 });
+  g.scale(s, s);
+  drawWake(g, t, a.x / s, a.y / s, 420, 110, 1, 400);
+  drawBoat(g, t, a.x / s, a.y / s, 0.25, 0.3, red, { wobble: 0, since: 0 });
+  drawBoat(g, t, b.x / s, b.y / s, Math.PI - 0.5, 1.1, blue, { wobble: 1, since: 0.03 });
   g.restore();
-  drawAvatar(g, { color: 'cherry', body: 'bean', face: 'cheeky', extra: 'cap' }, W / 2 - 230, 236, 96, { expression: 'happy' });
-  drawAvatar(g, { color: 'sky', body: 'round', face: 'wide', extra: 'none' }, W / 2 - 60, 316, 96, { expression: 'hit' });
+  drawAvatar(g, { color: 'cherry', body: 'bean', face: 'cheeky', extra: 'cap' }, a.x, a.y - 5, 70, { expression: 'happy' });
+  drawAvatar(g, { color: 'sky', body: 'round', face: 'wide', extra: 'none' }, b.x, b.y - 5, 70, { expression: 'hit' });
   g.restore();
 }

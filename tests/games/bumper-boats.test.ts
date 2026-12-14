@@ -564,6 +564,27 @@ describe('Bumper Boats', () => {
     expect(back.hud.scores.at(-1)!.find((s) => s.playerId === 'p1')!.value).toBe(1);
   });
 
+  it('saves at the end of a round too, so a refresh in the break goes on with the next one', async () => {
+    const t = start({ players: 2 });
+    await t.runUntil(() => {
+      holdOut(t, 'p1');
+      return t.hud.banners.includes('P1 wins');
+    }, 60_000);
+    expect(t.saved()).toMatchObject({ round: 2, points: { p1: 1, p2: 0 } });
+
+    // After the last round a refresh goes straight to the results, with the points kept.
+    const done = start({ players: 3, resume: { round: ROUNDS + 1, points: { p1: 4, p2: 6, p3: 4 }, dunks: { p1: 2, p2: 0, p3: 1 }, saves: { p1: 0, p2: 0, p3: 3 } } });
+    await settle();
+    expect(done.session.state).toBe('ended');
+    const outcome = done.ended[0]!;
+    if (outcome.type !== 'finished') throw new Error('not finished');
+    expect(outcome.result.placements).toEqual([['p2'], ['p1'], ['p3']]);
+    expect(outcome.result.awards).toEqual([
+      { playerId: 'p1', title: 'Most dunks', value: '2' },
+      { playerId: 'p3', title: 'Close calls', value: '3' },
+    ]);
+  });
+
   it('plays three rounds, then ranks by points', async () => {
     const t = start({ players: 3 });
     await t.runUntil(() => {

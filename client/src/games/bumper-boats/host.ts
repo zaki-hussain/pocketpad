@@ -197,21 +197,26 @@ export default defineGame<Saved>({
       for (const seat of seats.values()) ctx.controller.set(seat.player, playScreen(seat));
     };
 
+    /** A resume point: a refresh from here plays round `next`, with the points so far. */
+    const save = (next: number): void => {
+      ctx.checkpoint({
+        round: next,
+        points: Object.fromEntries(sorted().map((s) => [s.player.id, s.points])),
+        dunks: Object.fromEntries(sorted().map((s) => [s.player.id, s.dunks])),
+        saves: Object.fromEntries(sorted().map((s) => [s.player.id, s.saves])),
+      });
+    };
+
     /** GO for the round: the drain opens and the round is saved. */
     const beginRound = (): void => {
-      if (seats.size < 2 || !pool) {
+      if (seats.size < 2 || !pool || round > ROUNDS) {
         finishGame();
         return;
       }
       roundStart = ctx.time.now();
       pool.begin(roundStart);
       showScores();
-      ctx.checkpoint({
-        round,
-        points: Object.fromEntries(sorted().map((s) => [s.player.id, s.points])),
-        dunks: Object.fromEntries(sorted().map((s) => [s.player.id, s.dunks])),
-        saves: Object.fromEntries(sorted().map((s) => [s.player.id, s.saves])),
-      });
+      save(round);
     };
 
     /** Ends the round. `winners` are the boats still afloat: one wins it, several (at the time limit) share it, none is a draw. */
@@ -234,6 +239,8 @@ export default defineGame<Saved>({
       }
       ctx.audio.sfx('round-end');
       showScores();
+      // A refresh during the break goes on with the next round (or straight to the results).
+      save(round + 1);
       ctx.time.after(BREAK_MS, () => {
         if (dead) return;
         if (seats.size < 2 || round >= ROUNDS) {
