@@ -20,6 +20,9 @@ import {
   bestOf,
   chooseRing,
   isGreatRelease,
+  kickOff,
+  KICK_OFF_SPEED,
+  PEDESTAL_CLEAR,
   launchAngle,
   metres,
   placementsByPoints,
@@ -54,6 +57,21 @@ describe('Swing Rush rules', () => {
       expect(chooseRing({ x: 500, y: 300 + ABOVE_MIN - 1 }, [{ id: 'level', x: 600, y: 300 }])).toBeNull();
       expect(chooseRing({ x: 0, y: 900 }, rings)).toBeNull();
       expect(chooseRing({ x: 500, y: 600 }, rings, 'near')?.id).toBe('far');
+    });
+
+    it('kicks off a pedestal forward along the swing, on a rope whose arc clears the feet', () => {
+      for (const ring of [
+        { x: 700, y: 300 },
+        { x: 500, y: 300 },
+        { x: 420, y: 340 },
+      ]) {
+        const body = { x: 500, y: 630 };
+        const k = kickOff(body, ring);
+        expect(ring.y + k.length).toBeLessThanOrEqual(body.y - PEDESTAL_CLEAR + 1e-9);
+        expect(k.vx).toBeGreaterThan(0);
+        expect(Math.hypot(k.vx, k.vy)).toBeCloseTo(KICK_OFF_SPEED);
+        expect(k.vx * (body.x - ring.x) + k.vy * (body.y - ring.y)).toBeCloseTo(0);
+      }
     });
 
     it('reaches exactly REACH and no further', () => {
