@@ -39,16 +39,24 @@
 //   render(g) { phase.render(g); }
 //   destroy() { phase.destroy(); }
 
+import { findPart } from '../../../../shared/controller.ts';
 import type { ControllerScreen, Drawing, PartEvent, PartId, TimerBarPart } from '../../../../shared/controller.ts';
+import { colorIndex } from '../../../../shared/palette.ts';
 import type { PlayerId } from '../../../../shared/protocol.ts';
 import type { Rect } from '../../sdk/helpers.ts';
 import type { Player } from '../../sdk/types.ts';
-import type { LiveDrawings } from './live.ts';
+import { cloneDrawing, isBlankDrawing } from './drawing.ts';
+import { LiveDrawings } from './live.ts';
 import { DonePanel } from './panel.ts';
+import { sanitizeText } from './sanitize.ts';
+import { PAD_ID, PICK_ID, PROMPT_LENGTH, TEXT_ID, TIMER_ID, doneScreen } from './screens.ts';
 import type { KitContext } from './types.ts';
 
 /** How long after the clock runs out answers are still taken, ms. */
 export const GRACE_MS = 600;
+
+/** After the last answer is in, the phase waits this long so its tick can land on the TV. */
+export const LAST_TICK_MS = 700;
 
 /** A phase part-way through, as plain JSON for a checkpoint. */
 export interface PhaseSnapshot<T> {
@@ -86,71 +94,180 @@ export interface PrivatePhaseOptions<T> {
   resume?: PhaseSnapshot<T>;
   /** Each answer as it comes in, e.g. to checkpoint `snapshot()`. */
   onAnswer?(player: Player, answer: T): void;
+  /** A player who has not answered is back after a disconnect; their screen is already restored. */
+  onReturn?(player: Player): void;
   /** Once, at the end: every answer, fallbacks included, by player id. */
   onEnd(answers: Map<PlayerId, T>): void;
 }
+
+type PhaseState = 'new' | 'running' | 'grace' | 'ended';
 
 export class PrivatePhase<T> {
   /** The TV's "who has finished" panel for this phase. `render` draws it. */
   readonly panel: DonePanel;
   private readonly ctx: KitContext;
   private readonly options: PrivatePhaseOptions<T>;
+  private state: PhaseState = 'new';
+  private members: Player[] = [];
+  private readonly got = new Map<PlayerId, T>();
+  private endsAt = 0;
+  private timerBar: TimerBarPart | null = null;
+  /** Things to undo at the end: listeners and game-clock timers. */
+  private stops: (() => void)[] = [];
+  private closing: (() => void) | null = null;
 
   constructor(ctx: KitContext, options: PrivatePhaseOptions<T>) {
     this.ctx = ctx;
     this.options = options;
-    this.panel = new DonePanel(ctx, { title: options.title });
-    throw new Error('doodle-kit: not built yet');
+    this.panel = new DonePanel(ctx, { title: options.title, players: [] });
   }
 
   /** Hands out the screens and starts the clock. Call it once, after GO. */
   start(): void {
-    throw new Error('doodle-kit: not built yet');
+    if (this.state !== 'new') return;
+    const ctx = this.ctx;
+    const o = this.options;
+    this.state = 'running';
+    this.members = (o.players ?? ctx.players).filter((p) => ctx.player(p.id) !== undefined);
+    const total = Math.max(0, o.durationMs);
+    const left = Math.max(0, Math.min(total, o.resume?.leftMs ?? total));
+    for (const p of this.members) {
+      const saved = o.resume?.answers[p.id];
+      if (saved !== undefined) this.got.set(p.id, saved);
+    }
+    this.endsAt = ctx.time.now() + left;
+    this.panel.setPlayers(this.members);
+    this.panel.timer({ endsAt: this.endsAt, totalMs: total });
+    for (const id of this.got.keys()) this.panel.finish(id);
+
+    const timer = ctx.time.timerBar(TIMER_ID, total, left);
+    this.timerBar = timer;
+    for (const p of this.members) ctx.controller.set(p, this.got.has(p.id) ? this.waitingScreen(p, timer) : o.screen(p, timer));
+
+    this.stops.push(
+      ctx.input.on(o.partId, (player, event) => this.receive(player, event)),
+      ctx.on('playerLeft', (player) => this.leave(player.id)),
+      ctx.on('playerReconnected', (player) => {
+        if (this.running && !this.got.has(player.id) && this.members.some((p) => p.id === player.id)) o.onReturn?.(player);
+      }),
+    );
+    if (o.sounds !== false) {
+      for (let s = 5; s >= 1; s--) {
+        if (left > s * 1000) this.stops.push(ctx.time.after(left - s * 1000, () => ctx.audio.sfx('tick')));
+      }
+    }
+    this.stops.push(ctx.time.after(left, () => this.timeUp()));
+    if (this.members.length === 0 || (o.endEarly !== false && this.everyoneIn())) this.closeSoon();
   }
 
   /** Started and not yet ended. */
   get running(): boolean {
-    throw new Error('doodle-kit: not built yet');
+    return this.state === 'running' || this.state === 'grace';
   }
 
   /** Who is answering (players who left are gone from it). */
   players(): Player[] {
-    throw new Error('doodle-kit: not built yet');
+    return [...this.members];
   }
 
   /** Whether this player's answer is in. */
   has(playerId: PlayerId): boolean {
-    throw new Error('doodle-kit: not built yet');
+    return this.got.has(playerId);
   }
 
   /** The answers in so far (a copy). */
   answers(): Map<PlayerId, T> {
-    throw new Error('doodle-kit: not built yet');
+    return new Map(this.got);
   }
 
   /** Game-clock time left, ms (0 once over). */
   leftMs(): number {
-    throw new Error('doodle-kit: not built yet');
+    if (this.state === 'new') return Math.max(0, Math.min(this.options.durationMs, this.options.resume?.leftMs ?? this.options.durationMs));
+    if (this.state === 'ended') return 0;
+    return Math.max(0, this.endsAt - this.ctx.time.now());
   }
 
   /** The phase as it stands, for a checkpoint: pass it back as `resume`. */
   snapshot(): PhaseSnapshot<T> {
-    throw new Error('doodle-kit: not built yet');
+    return { leftMs: this.leftMs(), answers: Object.fromEntries(this.got) };
   }
 
   /** Ends now: fallbacks for whoever has not answered, then `onEnd`. Does nothing once ended. */
   finish(): void {
-    throw new Error('doodle-kit: not built yet');
+    if (this.state === 'ended') return;
+    this.state = 'ended';
+    this.stopAll();
+    const answers = new Map<PlayerId, T>();
+    for (const p of this.members) {
+      let answer = this.got.get(p.id);
+      if (answer === undefined) answer = this.options.fallback?.(p);
+      if (answer !== undefined) answers.set(p.id, answer);
+    }
+    this.options.onEnd(answers);
   }
 
   /** Draws the panel (title, clock, who has finished) in `area`, as `DonePanel.render`. */
   render(g: CanvasRenderingContext2D, area?: Rect): void {
-    throw new Error('doodle-kit: not built yet');
+    this.panel.render(g, area, 'full');
   }
 
   /** Stops listening and cancels the clock, without calling `onEnd`. Call it from the game's `destroy`. */
   destroy(): void {
-    throw new Error('doodle-kit: not built yet');
+    this.state = 'ended';
+    this.stopAll();
+  }
+
+  // -------------------------------------------------------------------------
+
+  private stopAll(): void {
+    for (const stop of this.stops) stop();
+    this.stops = [];
+    this.closing?.();
+    this.closing = null;
+  }
+
+  private waitingScreen(player: Player, timer: TimerBarPart): ControllerScreen {
+    return this.options.waiting ? this.options.waiting(player, timer) : doneScreen({ timer });
+  }
+
+  private everyoneIn(): boolean {
+    return this.members.every((p) => this.got.has(p.id));
+  }
+
+  private receive(player: Player, event: PartEvent): void {
+    if (!this.running || this.got.has(player.id) || !this.members.some((p) => p.id === player.id)) return;
+    const answer = this.options.answer(player, event);
+    if (answer === undefined || !this.running) return;
+    this.got.set(player.id, answer);
+    this.panel.finish(player.id);
+    if (this.options.sounds !== false) this.ctx.audio.sfx('ready', { color: colorIndex(player.color.id) });
+    if (this.timerBar) this.ctx.controller.set(player, this.waitingScreen(player, this.timerBar));
+    this.options.onAnswer?.(player, answer);
+    if (this.state === 'running' && this.options.endEarly !== false && this.everyoneIn()) this.closeSoon();
+  }
+
+  private leave(playerId: PlayerId): void {
+    if (!this.running) return;
+    const before = this.members.length;
+    this.members = this.members.filter((p) => p.id !== playerId);
+    if (this.members.length === before) return;
+    this.got.delete(playerId);
+    this.panel.remove(playerId);
+    if (this.members.length === 0 || (this.state === 'running' && this.options.endEarly !== false && this.everyoneIn())) this.closeSoon();
+  }
+
+  private timeUp(): void {
+    if (this.state !== 'running') return;
+    this.state = 'grace';
+    if (this.options.sounds !== false) this.ctx.audio.sfx('timer-end');
+    this.closing?.();
+    this.closing = this.ctx.time.after(GRACE_MS, () => this.finish());
+  }
+
+  /** Everyone is in: end after a beat, so the last tick is seen. */
+  private closeSoon(): void {
+    if (this.closing) return;
+    this.closing = this.ctx.time.after(this.members.length === 0 ? 0 : LAST_TICK_MS, () => this.finish());
   }
 }
 
@@ -163,7 +280,9 @@ export interface DrawingPhaseOptions extends Omit<PrivatePhaseOptions<Drawing>, 
   partId?: PartId;
   /**
    * Builds the pictures from the live strokes, for the fallback. Default: a
-   * new `LiveDrawings` with `aspect` and `bg`. Pass your own to show them too.
+   * new `LiveDrawings` with `aspect` and `bg`. Pass your own to read them too;
+   * the phase feeds it (do not also `listen` with it) and starts each
+   * player's page afresh when it hands out their screen.
    */
   live?: LiveDrawings;
   /** The pad's aspect and paper, as on the screens. Defaults as in `LiveOptions`. */
@@ -184,7 +303,32 @@ export interface DrawingPhaseOptions extends Omit<PrivatePhaseOptions<Drawing>, 
  * nothing (check with `isBlankDrawing` if that matters).
  */
 export function drawingPhase(ctx: KitContext, options: DrawingPhaseOptions): PrivatePhase<Drawing> {
-  throw new Error('doodle-kit: not built yet');
+  const live = options.live ?? new LiveDrawings({ aspect: options.aspect, bg: options.bg });
+  const partId = options.partId ?? PAD_ID;
+  const resumed = new Set(Object.keys(options.resume?.answers ?? {}));
+  const phase = new PrivatePhase<Drawing>(ctx, {
+    ...options,
+    partId,
+    screen: (player, timer) => {
+      // A fresh page for everyone who still has to draw.
+      if (!resumed.has(player.id)) live.reset(player.id);
+      return options.screen(player, timer);
+    },
+    answer: (player, event) => {
+      live.apply(player.id, event);
+      return event.n === 'drawing' && live.finished(player.id) ? cloneDrawing(live.drawing(player.id)) : undefined;
+    },
+    fallback: (player) => cloneDrawing(live.drawing(player.id)),
+    onReturn: (player) => {
+      options.onReturn?.(player);
+      if (options.restore === false) return;
+      const picture = live.drawing(player.id);
+      const screen = ctx.controller.get(player);
+      if (isBlankDrawing(picture) || !screen || findPart(screen, partId)?.type !== 'draw') return;
+      ctx.controller.patch(player, partId, { value: cloneDrawing(picture) });
+    },
+  });
+  return phase;
 }
 
 export interface TextPhaseOptions extends Omit<PrivatePhaseOptions<string>, 'partId' | 'answer'> {
@@ -200,7 +344,12 @@ export interface TextPhaseOptions extends Omit<PrivatePhaseOptions<string>, 'par
  * host, so give a `fallback` (Doodle Telephone: a prompt from TELEPHONE_PROMPTS).
  */
 export function textPhase(ctx: KitContext, options: TextPhaseOptions): PrivatePhase<string> {
-  throw new Error('doodle-kit: not built yet');
+  const maxLength = options.maxLength ?? PROMPT_LENGTH;
+  return new PrivatePhase<string>(ctx, {
+    ...options,
+    partId: options.partId ?? TEXT_ID,
+    answer: (_player, event) => (event.n === 'text' ? (sanitizeText(event.text, maxLength) ?? undefined) : undefined),
+  });
 }
 
 export interface ChoicePhaseOptions extends Omit<PrivatePhaseOptions<string[]>, 'partId' | 'answer'> {
@@ -210,5 +359,9 @@ export interface ChoicePhaseOptions extends Omit<PrivatePhaseOptions<string[]>, 
 
 /** A phase where everyone picks (a vote, a word): the answer is the confirmed option ids (`choose`). */
 export function choicePhase(ctx: KitContext, options: ChoicePhaseOptions): PrivatePhase<string[]> {
-  throw new Error('doodle-kit: not built yet');
+  return new PrivatePhase<string[]>(ctx, {
+    ...options,
+    partId: options.partId ?? PICK_ID,
+    answer: (_player, event) => (event.n === 'choose' ? [...event.ids] : undefined),
+  });
 }

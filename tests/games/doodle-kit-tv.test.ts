@@ -1,0 +1,484 @@
+// The doodle kit's parts that run on a real game session: the replay on the
+// game clock, the "who has finished" panel, private phases, the album and the
+// sheets. The pure parts are in doodle-kit.test.ts; the demo game in
+// doodle-kit-demo.test.ts.
+
+import { describe, expect, it } from 'vitest';
+import { DRAW_PAD_PAPER } from '../../shared/controller.ts';
+import type { Drawing, FormScreen, PartEvent } from '../../shared/controller.ts';
+import { defineGame } from '../../client/src/sdk/game.ts';
+import {
+  Album,
+  DonePanel,
+  FLIP_MS,
+  FLIP_TEXT_MS,
+  GRACE_MS,
+  HOLD_MS,
+  LAST_TICK_MS,
+  PAD_ID,
+  PICK_ID,
+  REVEAL_DRAWING_MS,
+  REVEAL_TEXT_MS,
+  Replay,
+  TEXT_ID,
+  chainTimeline,
+  choicePhase,
+  copyScreen,
+  drawEntry,
+  drawScreen,
+  drawSheet,
+  drawTextCard,
+  drawingPhase,
+  isBlankDrawing,
+  textPhase,
+  voteScreen,
+  writeScreen,
+} from '../../client/src/games/_doodle-kit/index.ts';
+import type { Chain } from '../../client/src/games/_doodle-kit/index.ts';
+import { TEST_THEME, playGame } from './harness.ts';
+
+const idle = defineGame({
+  manifest: { id: 'kit-probe', name: 'Probe', pitch: 'x', category: 'drawing', minPlayers: 1, maxPlayers: 12, parts: [], howTo: [] },
+  create: () => ({ destroy() {} }),
+});
+
+/** A room of `n` players at GO, with nothing running but the kit pieces a test adds. */
+function room(n: number) {
+  const t = playGame(idle, { players: n });
+  t.go();
+  return t;
+}
+
+/** A canvas context that writes down every call and every property set. */
+function recorder() {
+  const log: { op: string; args: unknown[] }[] = [];
+  const props: Record<string | symbol, unknown> = {};
+  const g = new Proxy(props, {
+    get(target, key) {
+      if (key in target) return target[key];
+      if (key === 'measureText') return (text: string) => ({ width: String(text).length * 10 });
+      return (...args: unknown[]) => void log.push({ op: String(key), args });
+    },
+    set(target, key, value) {
+      target[key] = value;
+      log.push({ op: `=${String(key)}`, args: [value] });
+      return true;
+    },
+  }) as unknown as CanvasRenderingContext2D;
+  return {
+    g,
+    log,
+    texts: () => log.filter((e) => e.op === 'fillText').map((e) => e.args[0]),
+    styles: () => log.filter((e) => e.op === '=fillStyle' || e.op === '=strokeStyle').map((e) => e.args[0]),
+  };
+}
+
+const INK = '#ff00aa';
+const pic = (strokes = 3, ink = INK): Drawing => ({
+  v: 1,
+  aspect: 1,
+  bg: '#ffffff',
+  strokes: Array.from({ length: strokes }, (_, i) => ({ c: ink, w: 10, p: [100, 100 + i * 50, 900, 100 + i * 50] })),
+});
+
+// ---------------------------------------------------------------------------
+
+describe('replay on the game clock', () => {
+  it('runs over its time, stops with a pause, and can restart or finish', () => {
+    const t = room(2);
+    const replay = new Replay(t.ctx.time, pic(), { durationMs: 2000, delayMs: 500 });
+    expect(replay.progress()).toBe(0);
+    t.run(500);
+    expect(replay.progress()).toBeLessThan(0.05);
+    t.run(1000);
+    expect(replay.progress()).toBeCloseTo(0.5, 1);
+    t.session.setPaused(true);
+    t.run(5000);
+    expect(replay.progress()).toBeCloseTo(0.5, 1);
+    expect(replay.done()).toBe(false);
+    t.session.setPaused(false);
+    t.run(1100);
+    expect(replay.done()).toBe(true);
+    replay.restart();
+    expect(replay.progress()).toBe(0);
+    replay.finish();
+    expect(replay.progress()).toBe(1);
+    // Without a duration it picks one from the ink.
+    expect(new Replay(t.ctx.time, pic(40)).durationMs).toBeGreaterThan(1500);
+  });
+});
+
+// ---------------------------------------------------------------------------
+
+describe('the who-has-finished panel', () => {
+  it('keeps ticks and draws faces, never words or pictures', () => {
+    const t = room(4);
+    const panel = new DonePanel(t.ctx, { title: 'Draw!' });
+    panel.timer({ endsAt: t.ctx.time.now() + 30_000, totalMs: 30_000 });
+    expect(panel.allFinished()).toBe(false);
+    panel.finish('p1');
+    panel.finish('p2');
+    panel.finish('p2', false);
+    expect(panel.isFinished('p1')).toBe(true);
+    expect(panel.isFinished('p2')).toBe(false);
+    t.link.disconnect('p3');
+    t.run(1000);
+
+    const rec = recorder();
+    t.stage.onBegin = null;
+    panel.render(rec.g);
+    const drawn = t.drawn();
+    expect(drawn).toHaveLength(4);
+    expect(drawn.map((d) => d.options.expression)).toEqual(['happy', 'idle', 'asleep', 'idle']);
+    // Only the title and the clock's seconds are written: names are the shared tags.
+    expect(rec.texts()).toEqual(['Draw!', '29']);
+
+    const row = recorder();
+    panel.render(row.g, { x: 0, y: 900, w: 1920, h: 140 }, 'row');
+    expect(row.texts()).toEqual([]);
+
+    panel.remove('p2');
+    panel.remove('p4');
+    panel.finish('p3');
+    expect(panel.allFinished()).toBe(true);
+    panel.setPlayers([t.ctx.player('p1')!]);
+    expect(panel.isFinished('p3')).toBe(false);
+    expect(panel.allFinished()).toBe(true);
+  });
+});
+
+// ---------------------------------------------------------------------------
+
+describe('private phases', () => {
+  const strokes = (t: ReturnType<typeof room>, id: string, events: PartEvent[]) => {
+    for (const e of events) t.link.event(id, PAD_ID, e);
+  };
+
+  it('collects drawings, takes the live picture on time-out, drops leavers', () => {
+    const t = room(4);
+    const ends: Map<string, Drawing>[] = [];
+    const answered: string[] = [];
+    const phase = drawingPhase(t.ctx, {
+      title: 'Draw!',
+      durationMs: 10_000,
+      screen: (player, timer) => drawScreen({ prompt: `prompt ${player.id}`, timer }),
+      onAnswer: (player) => answered.push(player.id),
+      onEnd: (drawings) => ends.push(drawings),
+    });
+    phase.start();
+    const screen = t.screen('p1') as FormScreen;
+    expect(screen.prompt?.text).toBe('prompt p1');
+    expect(screen.content).toMatchObject({ type: 'draw', id: PAD_ID, live: true });
+    expect(screen.timer).toMatchObject({ id: 'timer', durationMs: 10_000 });
+
+    t.link.event('p1', PAD_ID, { n: 'drawing', drawing: pic(2) });
+    expect(answered).toEqual(['p1']);
+    expect(phase.has('p1')).toBe(true);
+    expect(phase.panel.isFinished('p1')).toBe(true);
+    expect(t.screen('p1')).toMatchObject({ template: 'message', status: { title: 'Done' } });
+    expect(t.sfx).toContain('ready');
+
+    strokes(t, 'p2', [{ n: 'stroke-start', c: INK, w: 8, x: 10, y: 10 }, { n: 'stroke-add', p: [50, 50, 90, 90] }]);
+    t.link.disconnect('p3');
+    t.link.remove('p4');
+    expect(phase.players().map((p) => p.id)).toEqual(['p1', 'p2', 'p3']);
+
+    t.run(9_900);
+    expect(ends).toHaveLength(0);
+    expect(t.sfx.filter((s) => s === 'tick')).toHaveLength(5);
+    t.run(200 + GRACE_MS);
+    expect(t.sfx).toContain('timer-end');
+    expect(ends).toHaveLength(1);
+    const got = ends[0]!;
+    expect([...got.keys()]).toEqual(['p1', 'p2', 'p3']);
+    expect(got.get('p1')!.strokes).toHaveLength(2);
+    expect(got.get('p2')!.strokes).toEqual([{ c: INK, w: 8, p: [10, 10, 50, 50, 90, 90] }]);
+    expect(isBlankDrawing(got.get('p3')!)).toBe(true);
+    expect(got.get('p3')!.bg).toBe(DRAW_PAD_PAPER);
+    expect(phase.running).toBe(false);
+    // Nothing more after the end.
+    t.link.event('p2', PAD_ID, { n: 'drawing', drawing: pic(1) });
+    t.run(20_000);
+    expect(ends).toHaveLength(1);
+  });
+
+  it('ends early once everyone is in, after a beat for the last tick', () => {
+    const t = room(3);
+    let ended = 0;
+    const phase = drawingPhase(t.ctx, { durationMs: 60_000, screen: (_p, timer) => copyScreen({ drawing: pic(), timer }), onEnd: () => (ended += 1) });
+    phase.start();
+    for (const id of ['p1', 'p2']) t.link.event(id, PAD_ID, { n: 'drawing', drawing: pic() });
+    t.run(LAST_TICK_MS + 100);
+    expect(ended).toBe(0);
+    // The last one leaves instead of answering: the rest are all in.
+    t.link.remove('p3');
+    t.run(LAST_TICK_MS + 100);
+    expect(ended).toBe(1);
+  });
+
+  it('stands still while paused', () => {
+    const t = room(2);
+    let ended = 0;
+    const phase = textPhase(t.ctx, { durationMs: 5000, screen: (_p, timer) => writeScreen({ timer }), onEnd: () => (ended += 1) });
+    phase.start();
+    t.run(2000);
+    t.session.setPaused(true);
+    t.run(20_000);
+    expect(ended).toBe(0);
+    expect(phase.leftMs()).toBeCloseTo(3000, -2);
+    t.session.setPaused(false);
+    t.run(3000 + GRACE_MS + 100);
+    expect(ended).toBe(1);
+  });
+
+  it('takes texts and choices, with fallbacks', () => {
+    const t = room(3);
+    let texts: Map<string, string> | null = null;
+    const phase = textPhase(t.ctx, {
+      durationMs: 5000,
+      screen: (_p, timer) => writeScreen({ timer }),
+      fallback: (player) => (player.id === 'p3' ? 'a robot baking a cake' : undefined),
+      onEnd: (got) => (texts = got),
+    });
+    phase.start();
+    t.link.event('p1', TEXT_ID, { n: 'text', text: '  a dog ​on a skateboard ' });
+    t.run(5000 + GRACE_MS + 50);
+    expect(texts).toEqual(new Map([['p1', 'a dog on a skateboard'], ['p3', 'a robot baking a cake']]));
+
+    let votes: Map<string, string[]> | null = null;
+    const vote = choicePhase(t.ctx, {
+      durationMs: 5000,
+      screen: (_p, timer) => voteScreen({ options: [{ id: 'a', label: 'A' }, { id: 'b', label: 'B' }], timer }),
+      onEnd: (got) => (votes = got),
+    });
+    vote.start();
+    t.link.event('p2', PICK_ID, { n: 'choose', ids: ['b'] });
+    t.link.event('p2', PICK_ID, { n: 'choose', ids: ['a'] }); // from the replaced screen: ignored
+    t.run(5000 + GRACE_MS + 50);
+    expect(votes).toEqual(new Map([['p2', ['b']]]));
+  });
+
+  it('resumes from a snapshot after a host refresh', () => {
+    const t = room(3);
+    const phase = drawingPhase(t.ctx, { durationMs: 20_000, screen: (_p, timer) => drawScreen({ prompt: 'x', timer }), onEnd: () => {} });
+    phase.start();
+    t.link.event('p2', PAD_ID, { n: 'drawing', drawing: pic(1) });
+    t.run(5000);
+    const snap = JSON.parse(JSON.stringify(phase.snapshot()));
+    expect(snap.leftMs).toBeCloseTo(15_000, -2);
+    expect(Object.keys(snap.answers)).toEqual(['p2']);
+
+    const again = room(3);
+    let got: Map<string, Drawing> | null = null;
+    const resumed = drawingPhase(again.ctx, { durationMs: 20_000, resume: snap, screen: (_p, timer) => drawScreen({ prompt: 'x', timer }), onEnd: (d) => (got = d) });
+    resumed.start();
+    expect(again.screen('p2')).toMatchObject({ template: 'message' });
+    expect(again.screen('p1')).toMatchObject({ template: 'form' });
+    expect((again.screen('p1') as FormScreen).timer?.durationMs).toBe(20_000);
+    expect(resumed.panel.isFinished('p2')).toBe(true);
+    again.run(15_000 + GRACE_MS + 50);
+    expect(got).not.toBeNull();
+    expect(got!.get('p2')!.strokes).toHaveLength(1);
+  });
+
+  it('puts the picture so far back on a pad after a reconnect', () => {
+    const t = room(2);
+    const phase = drawingPhase(t.ctx, { durationMs: 30_000, screen: (_p, timer) => drawScreen({ prompt: 'x', timer }), onEnd: () => {} });
+    phase.start();
+    strokes(t, 'p1', [{ n: 'stroke-start', c: INK, w: 8, x: 10, y: 10 }, { n: 'stroke-add', p: [20, 20] }, { n: 'stroke-end' }]);
+    t.link.disconnect('p1');
+    t.link.reconnect('p1');
+    const patch = t.link.patchesTo('p1').find((p) => p.partId === PAD_ID);
+    expect(patch?.patch).toMatchObject({ value: { strokes: [{ c: INK, w: 8, p: [10, 10, 20, 20] }] } });
+    // Nothing drawn yet: nothing to put back.
+    t.link.disconnect('p2');
+    t.link.reconnect('p2');
+    expect(t.link.patchesTo('p2').some((p) => p.partId === PAD_ID)).toBe(false);
+  });
+});
+
+// ---------------------------------------------------------------------------
+
+const text = (s: string, author: string | null = null) => ({ kind: 'text' as const, author, text: s });
+const drawn = (author: string | null, d = pic()) => ({ kind: 'drawing' as const, author, drawing: d });
+
+describe('the album', () => {
+  const chains: Chain[] = [
+    { id: 'p1', owner: 'p1', entries: [text('a rocket', 'p1'), drawn('p2'), text('a carrot', 'p3'), drawn('p1')] },
+    { id: 'p2', owner: 'p2', entries: [text('a cat'), drawn('p2'), drawn('p3')] },
+  ];
+
+  it('times each chain', () => {
+    expect(chainTimeline(chains[0]!, { style: 'reveal' })).toEqual({
+      at: [0, REVEAL_TEXT_MS, REVEAL_TEXT_MS + REVEAL_DRAWING_MS, REVEAL_TEXT_MS * 2 + REVEAL_DRAWING_MS],
+      endsAt: REVEAL_TEXT_MS * 2 + REVEAL_DRAWING_MS * 2,
+    });
+    expect(chainTimeline(chains[1]!, { style: 'flipbook' })).toEqual({ at: [0, FLIP_TEXT_MS, FLIP_TEXT_MS + FLIP_MS], endsAt: FLIP_TEXT_MS + FLIP_MS * 2 });
+    expect(chainTimeline(chains[1]!, { style: 'flipbook', entryMs: 500 }).endsAt).toBe(1500);
+    expect(chainTimeline(chains[1]!, { style: 'reveal', entryMs: (e, i) => (e.kind === 'text' ? 100 : i * 1000) })).toEqual({ at: [0, 100, 1100], endsAt: 3100 });
+    expect(chainTimeline({ id: 'x', owner: null, entries: [] }, { style: 'reveal' })).toEqual({ at: [], endsAt: 0 });
+  });
+
+  it('plays chain by chain, entry by entry, then holds and moves on', () => {
+    const t = room(3);
+    const events: string[] = [];
+    const album = new Album(t.ctx, chains, {
+      style: 'flipbook',
+      onChainStart: (c) => events.push(`start ${c}`),
+      onEntry: (c, e) => events.push(`entry ${c}.${e}`),
+      onChainShown: (c) => events.push(`shown ${c}`),
+      onDone: () => events.push('done'),
+    });
+    expect(album.state()).toEqual({ phase: 'idle', chain: -1, shown: 0 });
+    album.play();
+    expect(events).toEqual(['start 0', 'entry 0.0']);
+    expect(album.state()).toEqual({ phase: 'playing', chain: 0, shown: 1 });
+    t.run(FLIP_TEXT_MS + 20);
+    expect(album.state().shown).toBe(2);
+    t.session.setPaused(true);
+    t.run(30_000);
+    expect(album.state().shown).toBe(2);
+    t.session.setPaused(false);
+    t.run(FLIP_MS + FLIP_TEXT_MS + FLIP_MS);
+    expect(album.state()).toEqual({ phase: 'holding', chain: 0, shown: 4 });
+    t.run(HOLD_MS);
+    expect(album.state()).toMatchObject({ phase: 'playing', chain: 1 });
+    t.run(20_000);
+    expect(album.state()).toEqual({ phase: 'done', chain: -1, shown: 0 });
+    expect(events).toEqual(['start 0', 'entry 0.0', 'entry 0.1', 'entry 0.2', 'entry 0.3', 'shown 0', 'start 1', 'entry 1.0', 'entry 1.1', 'entry 1.2', 'shown 1', 'done']);
+    expect(t.sfx.filter((s) => s === 'whoosh')).toHaveLength(7);
+  });
+
+  it('waits for next() when told to, and next() skips ahead', () => {
+    const t = room(3);
+    const shown: number[] = [];
+    let done = false;
+    const album = new Album(t.ctx, chains, { style: 'reveal', holdMs: null, onChainShown: (c) => shown.push(c), onDone: () => (done = true) });
+    album.play();
+    album.next(); // the rest of chain 0 at once
+    expect(album.state()).toEqual({ phase: 'holding', chain: 0, shown: 4 });
+    expect(shown).toEqual([0]);
+    t.run(60_000);
+    expect(album.state().phase).toBe('holding');
+    album.next();
+    expect(album.state()).toMatchObject({ phase: 'playing', chain: 1, shown: 1 });
+    t.run(60_000);
+    expect(shown).toEqual([0, 1]);
+    album.next();
+    expect(done).toBe(true);
+    album.next(); // nothing left: no harm
+    expect(album.state().phase).toBe('done');
+  });
+
+  it('does not skip a chain when a callback moves it on', () => {
+    const t = room(3);
+    const starts: number[] = [];
+    const album: Album = new Album(t.ctx, [...chains, chains[0]!], {
+      style: 'reveal',
+      holdMs: 1000,
+      onChainStart: (c) => starts.push(c),
+      onChainShown: () => album.next(),
+    });
+    album.play();
+    t.run(60_000);
+    expect(starts).toEqual([0, 1, 2]);
+    expect(album.state().phase).toBe('done');
+  });
+
+  it('resumes from a chain, shows an overview, and keeps marks', () => {
+    const t = room(3);
+    const album = new Album(t.ctx, chains, { style: 'reveal' });
+    album.play(1);
+    expect(album.state()).toMatchObject({ phase: 'playing', chain: 1 });
+    album.mark(1, 2, ['p1', 'p2', 'p1']);
+    album.mark(0, null, ['p3']);
+    expect(album.marks(1, 2)).toEqual(['p1', 'p2']);
+    expect(album.marks(0, null)).toEqual(['p3']);
+    expect(album.marks(0, 1)).toEqual([]);
+    album.mark(1, 2, []);
+    expect(album.marks(1, 2)).toEqual([]);
+    album.overview();
+    expect(album.state()).toEqual({ phase: 'overview', chain: -1, shown: 0 });
+    t.run(10_000);
+    expect(album.state().phase).toBe('overview');
+    album.play(5);
+    expect(album.state().phase).toBe('done');
+  });
+
+  it('draws every phase in both styles without fault, with authors and their likes', () => {
+    const t = room(3);
+    for (const style of ['reveal', 'flipbook'] as const) {
+      const album = new Album(t.ctx, chains, { style });
+      album.mark(0, 1, ['p1']);
+      album.mark(1, null, ['p1', 'p3']);
+      const rec = recorder();
+      album.render(rec.g);
+      expect(rec.log).toHaveLength(0); // idle
+      album.play();
+      for (let i = 0; i < 12; i++) {
+        t.run(700);
+        album.render(rec.g);
+        album.render(recorder().g, { x: 0, y: 0, w: 400, h: 300 });
+      }
+      album.overview();
+      t.run(1000);
+      const board = recorder();
+      album.render(board.g);
+      expect(board.texts()).toEqual(expect.arrayContaining(['a rocket', 'a cat', '2']));
+      // The players' own inks are drawn as they are.
+      expect(rec.styles()).toContain(INK);
+      album.destroy();
+    }
+  });
+
+  it('shows players who left, through a lookup that still knows them', () => {
+    const t = room(3);
+    const p2 = t.ctx.player('p2')!;
+    t.link.remove('p2');
+    const rec = recorder();
+    t.stage.onBegin = null;
+    drawEntry(t.ctx, rec.g, drawn('p2'), { x: 0, y: 0, w: 500, h: 500 }, { author: p2 });
+    expect(t.drawn().at(-1)?.options.expression).toBe('asleep');
+    const album = new Album(t.ctx, [chains[1]!], { style: 'reveal', player: (id) => (id === 'p2' ? p2 : t.ctx.player(id)) });
+    album.play();
+    album.next();
+    const before = t.drawn().length;
+    album.render(recorder().g);
+    expect(t.drawn().length - before).toBe(2); // p2 and p3; the dealt prompt has no author
+  });
+});
+
+// ---------------------------------------------------------------------------
+
+describe('sheets and cards', () => {
+  it('fits the sheet to the drawing and keeps the art', () => {
+    const rec = recorder();
+    const wide: Drawing = { ...pic(), aspect: 2, bg: '#fdf6e3' };
+    const sheet = drawSheet(rec.g, TEST_THEME, wide, { x: 0, y: 0, w: 1000, h: 1000 });
+    expect(sheet).toEqual({ x: 0, y: 250, w: 1000, h: 500 });
+    expect(rec.styles()).toContain('#fdf6e3');
+    expect(rec.styles()).toContain(INK);
+    const bad = recorder();
+    drawSheet(bad.g, TEST_THEME, { ...pic(), bg: 'url(evil)' }, { x: 0, y: 0, w: 300, h: 300 }, { progress: 0.5, tip: true, tilt: 0.1, scale: 0.8 });
+    expect(bad.styles()).toContain(DRAW_PAD_PAPER);
+    expect(bad.styles()).not.toContain('url(evil)');
+    const empty = recorder();
+    expect(drawSheet(empty.g, TEST_THEME, null, { x: 0, y: 0, w: 400, h: 200 })).toEqual({ x: 100, y: 0, w: 200, h: 200 });
+    // A dot is drawn as a dot.
+    const dot = recorder();
+    drawSheet(dot.g, TEST_THEME, { ...pic(0), strokes: [{ c: INK, w: 20, p: [500, 500] }] }, { x: 0, y: 0, w: 100, h: 100 });
+    expect(dot.log.some((e) => e.op === 'arc')).toBe(true);
+  });
+
+  it('wraps and shrinks text to fit, and cuts it short when it cannot', () => {
+    const rec = recorder();
+    const r = drawTextCard(rec.g, TEST_THEME, 'a dragon eating pizza', { x: 0, y: 0, w: 600, h: 300 });
+    expect(r).toEqual({ x: 0, y: 0, w: 600, h: 300 });
+    expect(rec.texts().join(' ')).toBe('a dragon eating pizza');
+    const tight = recorder();
+    drawTextCard(tight.g, TEST_THEME, 'a very long description that goes on and on about the picture', { x: 0, y: 0, w: 200, h: 80 });
+    const lines = tight.texts() as string[];
+    expect(lines.length).toBeGreaterThan(0);
+    expect(lines.at(-1)!.endsWith('…')).toBe(true);
+  });
+});

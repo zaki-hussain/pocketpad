@@ -33,7 +33,18 @@
 //   ctx.controller.set(player, voteScreen({ options: chainOptions(chains, player.id), timer }));
 //   ctx.controller.set(player, likeScreen({ options: entryOptions(chain, player.id) }));
 
-import type { ChoiceOption, Drawing, FormScreen, IconId, MessageScreen, PartId, TimerBarPart } from '../../../../shared/controller.ts';
+import type {
+  ChoiceOption,
+  DrawPadPart,
+  Drawing,
+  FormPrompt,
+  FormScreen,
+  IconId,
+  MessageScreen,
+  PartId,
+  TextInputPart,
+  TimerBarPart,
+} from '../../../../shared/controller.ts';
 import type { PlayerId } from '../../../../shared/protocol.ts';
 import type { Chain } from './types.ts';
 
@@ -68,22 +79,27 @@ export interface PadOptions {
 
 /** Draw `prompt` (private to this phone: the secret word is safe here). */
 export function drawScreen(options: { prompt: string; timer?: TimerBarPart; pad?: PadOptions; icon?: IconId }): FormScreen {
-  throw new Error('doodle-kit: not built yet');
+  return form({ text: options.prompt, icon: options.icon ?? 'pencil' }, padPart(options.pad), options.timer);
 }
 
 /** Copy `drawing`, shown above the pad. The pad takes the drawing's aspect unless `pad.aspect` says otherwise. */
 export function copyScreen(options: { drawing: Drawing; timer?: TimerBarPart; label?: string; pad?: PadOptions }): FormScreen {
-  throw new Error('doodle-kit: not built yet');
+  const pad = { ...options.pad, aspect: options.pad?.aspect ?? options.drawing.aspect };
+  return form({ text: options.label ?? 'Copy it', icon: 'eye', drawing: options.drawing }, padPart(pad), options.timer);
 }
 
 /** Say what `drawing` shows, in at most `maxLength` (PROMPT_LENGTH) characters. `value`: text to show again. */
 export function describeScreen(options: { drawing: Drawing; timer?: TimerBarPart; label?: string; maxLength?: number; value?: string }): FormScreen {
-  throw new Error('doodle-kit: not built yet');
+  return form(
+    { text: options.label ?? 'Describe it', drawing: options.drawing },
+    textPart({ maxLength: options.maxLength ?? PROMPT_LENGTH, value: options.value }),
+    options.timer,
+  );
 }
 
 /** Write a prompt for others to draw, in at most `maxLength` (PROMPT_LENGTH) characters. */
 export function writeScreen(options: { timer?: TimerBarPart; label?: string; maxLength?: number; value?: string } = {}): FormScreen {
-  throw new Error('doodle-kit: not built yet');
+  return form({ text: options.label ?? 'Your prompt', icon: 'pencil' }, textPart({ maxLength: options.maxLength ?? PROMPT_LENGTH, value: options.value }), options.timer);
 }
 
 /**
@@ -92,17 +108,29 @@ export function writeScreen(options: { timer?: TimerBarPart; label?: string; max
  * replaces the label; `locked` closes the box (guessed right, or the turn is over).
  */
 export function guessScreen(options: { timer?: TimerBarPart; hint?: string; maxLength?: number; locked?: boolean } = {}): FormScreen {
-  throw new Error('doodle-kit: not built yet');
+  return form(
+    { text: options.hint ?? 'Guess' },
+    textPart({ maxLength: options.maxLength ?? GUESS_LENGTH, repeat: true, submitLabel: 'Guess', locked: options.locked }),
+    options.timer,
+  );
 }
 
 /** Pick one of `words` (one tap): the option ids are the words themselves. */
 export function pickWordScreen(options: { words: readonly string[]; timer?: TimerBarPart; label?: string }): FormScreen {
-  throw new Error('doodle-kit: not built yet');
+  return form(
+    { text: options.label ?? 'Pick one', icon: 'pencil' },
+    { type: 'choice', id: PICK_ID, options: options.words.map((word) => ({ id: word, label: word })), layout: 'list' },
+    options.timer,
+  );
 }
 
 /** Tap your favourite of `options` (one tap confirms). See `chainOptions`. */
 export function voteScreen(options: { options: ChoiceOption[]; timer?: TimerBarPart; label?: string; selected?: string[] }): FormScreen {
-  throw new Error('doodle-kit: not built yet');
+  return form(
+    { text: options.label ?? 'Favourite', icon: 'star' },
+    clean({ type: 'choice', id: PICK_ID, options: options.options, layout: options.options.length > 6 ? 'grid' : 'list', selected: options.selected }),
+    options.timer,
+  );
 }
 
 /**
@@ -111,17 +139,38 @@ export function voteScreen(options: { options: ChoiceOption[]; timer?: TimerBarP
  * the TV as they are given. See `entryOptions`.
  */
 export function likeScreen(options: { options: ChoiceOption[]; timer?: TimerBarPart; label?: string; selected?: string[] }): FormScreen {
-  throw new Error('doodle-kit: not built yet');
+  return form(
+    { text: options.label ?? 'Likes', icon: 'heart' },
+    clean({
+      type: 'choice',
+      id: PICK_ID,
+      options: options.options,
+      min: 0,
+      max: Math.max(1, options.options.length),
+      live: true,
+      layout: 'list',
+      selected: options.selected,
+    }),
+    options.timer,
+  );
 }
 
 /** Sent: a tick and "Done" while the others finish, with the phase's timer. */
 export function doneScreen(options: { timer?: TimerBarPart; title?: string; icon?: IconId } = {}): MessageScreen {
-  throw new Error('doodle-kit: not built yet');
+  return clean({
+    template: 'message',
+    status: { type: 'status', id: STATUS_ID, icon: options.icon ?? 'check', title: options.title ?? 'Done', tone: 'good' },
+    timer: options.timer,
+  });
 }
 
 /** Nothing to do but look at the TV ("Watch"); `text` a second short line, e.g. "Sam draws". */
 export function watchScreen(options: { timer?: TimerBarPart; title?: string; text?: string; icon?: IconId } = {}): MessageScreen {
-  throw new Error('doodle-kit: not built yet');
+  return clean({
+    template: 'message',
+    status: clean({ type: 'status', id: STATUS_ID, icon: options.icon ?? 'tv', title: options.title ?? 'Watch', text: options.text, tone: 'neutral' }),
+    timer: options.timer,
+  });
 }
 
 /**
@@ -129,7 +178,8 @@ export function watchScreen(options: { timer?: TimerBarPart; title?: string; tex
  * Doodle Telephone's first prompt), or `''` if it has none.
  */
 export function chainTitle(chain: Chain): string {
-  throw new Error('doodle-kit: not built yet');
+  for (const entry of chain.entries) if (entry.kind === 'text') return entry.text;
+  return '';
 }
 
 /**
@@ -138,7 +188,13 @@ export function chainTitle(chain: Chain): string {
  * The viewer's own chain (they own it) is left out.
  */
 export function chainOptions(chains: readonly Chain[], viewer?: PlayerId): ChoiceOption[] {
-  throw new Error('doodle-kit: not built yet');
+  return chains
+    .filter((chain) => viewer === undefined || chain.owner !== viewer)
+    .map((chain) => {
+      const title = chainTitle(chain);
+      if (title) return { id: chain.id, label: title };
+      return chain.owner ? { id: chain.id, playerId: chain.owner } : { id: chain.id, label: chain.id };
+    });
 }
 
 /**
@@ -147,5 +203,41 @@ export function chainOptions(chains: readonly Chain[], viewer?: PlayerId): Choic
  * as a string. The viewer's own entries and the game's (author null) are left out.
  */
 export function entryOptions(chain: Chain, viewer?: PlayerId): ChoiceOption[] {
-  throw new Error('doodle-kit: not built yet');
+  const options: ChoiceOption[] = [];
+  chain.entries.forEach((entry, index) => {
+    if (entry.author === null || entry.author === viewer) return;
+    options.push(entry.kind === 'drawing' ? { id: String(index), playerId: entry.author, icon: 'pencil' } : { id: String(index), playerId: entry.author });
+  });
+  return options;
+}
+
+// ---------------------------------------------------------------------------
+
+/** Removes keys whose value is undefined, so a screen is the same JSON however it was built. */
+function clean<T extends object>(value: T): T {
+  const out = { ...value } as Record<string, unknown>;
+  for (const key of Object.keys(out)) if (out[key] === undefined) delete out[key];
+  return out as T;
+}
+
+function form(prompt: FormPrompt, content: FormScreen['content'], timer: TimerBarPart | undefined): FormScreen {
+  return clean({ template: 'form', prompt: clean(prompt), timer, content });
+}
+
+function padPart(options: PadOptions = {}): DrawPadPart {
+  return clean({
+    type: 'draw',
+    id: PAD_ID,
+    live: options.live ?? true,
+    aspect: options.aspect,
+    colors: options.colors,
+    sizes: options.sizes,
+    bg: options.bg,
+    value: options.value,
+    submitLabel: options.submitLabel,
+  });
+}
+
+function textPart(options: Omit<TextInputPart, 'type' | 'id'>): TextInputPart {
+  return clean({ type: 'text', id: TEXT_ID, ...options });
 }
