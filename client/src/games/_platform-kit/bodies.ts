@@ -73,7 +73,7 @@ export type BodyKind = 'player' | 'box' | 'other';
  *   soft   overlap allowed, they drift apart sideways (the lobby bump)
  *   stand  soft from the side, but one can land on and ride the other
  *   solid  never overlap: block, carry, and push when pushable
- * A box always meets anything as `solid`.
+ * A box meets anything as `solid` unless the `contact` hook says otherwise.
  */
 export type ContactMode = 'none' | 'soft' | 'stand' | 'solid';
 
