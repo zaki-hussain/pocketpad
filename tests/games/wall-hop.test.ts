@@ -8,7 +8,7 @@ import { describe, expect, it } from 'vitest';
 import { LAVA_BASE, LAVA_MAX, LAVA_REACH, LAVA_WAIT_MS, SURGE_RATE, lavaRise, lavaSpeed, metres } from '../../client/src/games/wall-hop/climb.ts';
 import { roundSeed } from '../../client/src/games/wall-hop/host.ts';
 import { manifest } from '../../client/src/games/wall-hop/manifest.ts';
-import { FLOOR, LEGEND, PIECES, PIECE_ROWS, SHAFT_COLS, SLIDER_TILES, mirrorGrid, pieceSource } from '../../client/src/games/wall-hop/pieces.ts';
+import { FLOOR, FLOOR_ROWS, LEGEND, PIECES, PIECE_ROWS, SHAFT_COLS, SLIDER_TILES, mirrorGrid, pieceSource } from '../../client/src/games/wall-hop/pieces.ts';
 import type { Piece } from '../../client/src/games/wall-hop/pieces.ts';
 import { COPY_W, MAX_COPIES, awardsFor, copyCount, copyViews, deal, placementsBy } from '../../client/src/games/wall-hop/score.ts';
 import { MARKER_PX, PX_PER_M, SHAFT_PIECES, pickPieces, tiersAt } from '../../client/src/games/wall-hop/shaft.ts';
@@ -86,10 +86,11 @@ describe('Wall Hop pieces', () => {
   });
 
   it('has a floor with three start spots: both walls and the middle', () => {
-    // Its last row is the floor itself; the rest follows the usual rules.
-    expect(problems(FLOOR, [...FLOOR.grid.slice(0, -1), PLAIN])).toEqual([]);
-    expect(FLOOR.grid[PIECE_ROWS - 1]).toBe('#########');
-    expect(FLOOR.grid[PIECE_ROWS - 2]).toBe('#S..S..S#');
+    // Its last rows are the floor itself; the rest follows the usual rules.
+    const above = FLOOR.grid.slice(0, PIECE_ROWS - FLOOR_ROWS);
+    expect(problems(FLOOR, [...above, ...Array.from({ length: FLOOR_ROWS }, () => PLAIN)])).toEqual([]);
+    expect(FLOOR.grid.slice(PIECE_ROWS - FLOOR_ROWS)).toEqual(Array.from({ length: FLOOR_ROWS }, () => '#########'));
+    expect(FLOOR.grid[PIECE_ROWS - FLOOR_ROWS - 1]).toBe('#S..S..S#');
   });
 
   it('are kit level data at the game’s tile size, walls solid at the sides', () => {

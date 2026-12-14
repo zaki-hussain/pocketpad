@@ -25,7 +25,7 @@ import {
   thingsOf,
 } from '../_platform-kit/index.ts';
 import type { Body, Level, LevelSource, Tuning, World, Zone } from '../_platform-kit/index.ts';
-import { TILE_PX, WALL_HOP_TILES } from './pieces.ts';
+import { FLOOR_ROWS, TILE_PX, WALL_HOP_TILES } from './pieces.ts';
 import { MARKER_PX, PX_PER_M } from './shaft.ts';
 
 // ---------------------------------------------------------------------------
@@ -54,8 +54,8 @@ export const KNOCK_ACROSS = 700;
 export const KNOCK_UP = 200;
 export const DAZED_MS = 400;
 export const SAFE_MS = 1000;
-/** The lava starts this far below the floor's top and waits this long. */
-export const LAVA_BELOW = 4 * TILE_PX;
+/** The lava starts this far below the floor's top (at the bottom of the floor's rock) and waits this long. */
+export const LAVA_BELOW = FLOOR_ROWS * TILE_PX;
 export const LAVA_WAIT_MS = 2000;
 export const LAVA_BASE = 60;
 export const LAVA_ACCEL = 3.6;
@@ -187,8 +187,9 @@ function startX(level: Level, slot: Slot): number {
 export function createClimb(source: LevelSource, seats: readonly Seat[], options: { lava?: boolean } = {}): Climb {
   const level = parseLevel(source, makeTileset(WALL_HOP_TILES));
   const world = createWorld(level, { tuning: CLIMB_TUNING, things: true });
-  // The floor is the bottom row; the start spots stand on it.
-  const floorTop = level.height - TILE_PX;
+  // The start spots stand on the floor: their cells' bottom is its top.
+  const spawn = thingsOf(level, 'spawn')[0];
+  const floorTop = spawn ? spawn.y + spawn.h / 2 : level.height - TILE_PX;
   const climbers = new Map<PlayerId, Climber>();
   for (const seat of seats) {
     const x = startX(level, seat.slot);

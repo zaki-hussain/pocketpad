@@ -111,9 +111,9 @@ describe('Wall Hop climbing', () => {
     for (let i = 0; i < 20; i++) {
       tap(c, 'a');
       until(c, 'hold', 1000);
-      if (body(c).wall === 1 && climber(c).height > PIECE_ROWS * TILE_PX + 2 * TILE_PX) break;
+      if (body(c).wall === 1 && climber(c).height > PIECE_ROWS * TILE_PX) break;
     }
-    expect(climber(c).height).toBeGreaterThan(PIECE_ROWS * TILE_PX);
+    expect(climber(c).height).toBeGreaterThan(PIECE_ROWS * TILE_PX - 2 * TILE_PX);
     run(c, 150);
     const h0 = climber(c).height;
     run(c, 250);
@@ -271,8 +271,8 @@ function climbable(piece: Piece, mirrored: boolean): boolean {
     { piece: plainPiece(), mirrored: false },
   ]);
   const start = createClimb(source, [{ id: 'a', copy: 0, slot: 0 }], { lava: false });
-  // The floor piece's plain rows, then the piece: past its top with the whole body.
-  const goal = (PIECE_ROWS - 1 + PIECE_ROWS) * TILE_PX + 60;
+  // Past the top of the piece (the second from the top of the shaft) with the whole body.
+  const goal = start.floorTop - (start.level.height - 2 * PIECE_ROWS * TILE_PX) + 60;
   const moving = start.world.state.platforms.length > 0;
   const seen = new Set<string>();
   let budget = 6000;

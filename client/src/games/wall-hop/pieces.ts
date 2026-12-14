@@ -76,8 +76,14 @@ const L_SLICK = 'w.......#';
 const R_SLICK = '#.......w';
 const GEM_MID = '#...*...#';
 
-/** The start: plain walls over a floor, with three start spots (left wall, middle, right wall). */
-export const FLOOR: Piece = piece('floor', 1, { 18: '#S..S..S#', 19: '#########' });
+/** Solid rows under the start spots; the lava starts at their bottom, the grid's last row. */
+export const FLOOR_ROWS = 3;
+
+/** The start: plain walls over a thick floor, with three start spots (left wall, middle, right wall). */
+export const FLOOR: Piece = piece('floor', 1, {
+  [PIECE_ROWS - FLOOR_ROWS - 1]: '#S..S..S#',
+  ...span(PIECE_ROWS - FLOOR_ROWS, PIECE_ROWS - 1, '#########'),
+});
 
 export const PIECES: readonly Piece[] = [
   // --- Easy ---
