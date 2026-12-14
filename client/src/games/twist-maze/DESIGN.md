@@ -41,6 +41,7 @@ Top-down and co-operative. The maze has round turntables ("plates"), each in one
   - Late joiners wait as spectators and play the next game (platform).
   - Disconnected: drawn asleep, stick reads zero. Their switches work for any teammate (drawn with a neutral dashed ring) and the gate stops waiting for them. Back: they carry on where they stand.
   - Kicked: gone at once; their switches work for any teammate for the rest of the level. At the next level owners are dealt again for the new team size, and a team left with one player joins the smallest other team.
+  - Kicks that leave one player in the whole game: below the 2-player minimum, so the platform ends the game at once with no scores, and the game stops cleanly (its timers and handlers go quiet). Tested.
   - Host refresh: the current level replays from its start with a full clock; earlier results are kept. Checkpoint at each level start: level, teams, results, award counts.
 - **Secrets:** none; everything is on the TV.
 - **Levels:** walls and plates are fixed per level; starts, switches and owners are placed separately for teams of 2, 3 and 4, so every player owns at least one plate.
