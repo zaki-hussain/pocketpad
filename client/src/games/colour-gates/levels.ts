@@ -330,9 +330,11 @@ const swap: LevelSet = {
 };
 
 // ---------------------------------------------------------------------------
-// 5. Tower: three floors, one relay to the top. Lifts up the first floor,
-// then gates on the top floor in front of the exit.
+// 5. Tower: three floors and a relay up both sides. Each pair of lifts takes
+// one member up while another holds the plate; at the top the exit is caged.
 // ---------------------------------------------------------------------------
+
+const TOWER_LIFTS = { L: lift(1, 3), M: lift(2, 3), N: lift(1, 3), O: lift(2, 3) };
 
 const tower: LevelSet = {
   name: 'Tower',
@@ -342,57 +344,57 @@ const tower: LevelSet = {
       2,
       [
         WALL,
-        '#.........1............#',
-        '#.EE......1............#',
-        '#.EE....a.1............#',
-        '#HHHHHHHHHHH...........#',
-        '#...........H..b.......#',
-        '#........HHHHHHHHHHH...#',
+        '#..........EE..........#',
+        '#.......b..EE..........#',
+        '#......HHHHHHHHHH......#',
+        '#......................#',
+        '#........b....a........#',
+        '#..HHNNHHHHHHHHHHOOHH..#',
         '#......................#',
         '#......................#',
-        '#AB.a.LLL...........MMM#',
+        '#LL..aAB.............MM#',
         WALL,
         WALL,
       ],
-      { L: lift(1, 3), M: lift(2, 3) },
+      TOWER_LIFTS,
     ),
     3: version(
       'Tower',
       3,
       [
         WALL,
-        '#........1.3...........#',
-        '#.EE.....1.3...........#',
-        '#.EE..ca.1.3...........#',
-        '#HHHHHHHHHHH...........#',
-        '#...........H..b.c.....#',
-        '#........HHHHHHHHHHH...#',
+        '#.........3EE.3........#',
+        '#.......b.3EEc3........#',
+        '#......HHHHHHHHHH......#',
+        '#......................#',
+        '#........b....a........#',
+        '#..HHNNHHHHHHHHHHOOHH..#',
         '#......................#',
         '#......................#',
-        '#ABCa.LLL...........MMM#',
+        '#LL..aABC............MM#',
         WALL,
         WALL,
       ],
-      { L: lift(1, 3), M: lift(2, 3) },
+      TOWER_LIFTS,
     ),
     4: version(
       'Tower',
       4,
       [
         WALL,
-        '#........1.3...........#',
-        '#.EE.....1.3...........#',
-        '#.EE..ca.1.3...........#',
-        '#HHHHHHHHHHH...........#',
-        '#...........H..b.c.....#',
-        '#........HHHHHHHHHHH...#',
-        '#..................4...#',
-        '#..................4...#',
-        '#ABCDaLLL.......d..4MMM#',
+        '#.........3EE.3........#',
+        '#.......b.3EEc3........#',
+        '#......HHHHHHHHHH......#',
+        '#......................#',
+        '#........b....a........#',
+        '#..HHNNHHHHHHHHHHOOHH..#',
+        '#...................4..#',
+        '#...................4..#',
+        '#LL..aABCD.......d..4MM#',
         WALL,
         WALL,
       ],
-      { L: lift(1, 3), M: lift(2, 3) },
+      TOWER_LIFTS,
     ),
   },
 };
