@@ -9,7 +9,6 @@
 // that point, or an enemy. Teammates are never hit. Drawing lifts things by
 // height × LIFT.
 
-import type { SfxName } from '../../audio/index.ts';
 import { circleRectHit, clamp, lerp, pushOut, separateCircles } from '../../sdk/helpers.ts';
 import type { Rect } from '../../sdk/helpers.ts';
 import { BLOCK, FIELD, cellRect, halfOf } from './field.ts';
@@ -145,7 +144,6 @@ export interface WorldEvents {
   hit(target: Snowballer, by: Snowballer): void;
   /** A block lost a layer already: to a snowball (`by`), or to the thaw (null). */
   block(block: Block, by: Snowballer | null): void;
-  sound(name: SfxName, who?: Snowballer): void;
 }
 
 export interface Edge {
