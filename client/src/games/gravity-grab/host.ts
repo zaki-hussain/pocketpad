@@ -204,8 +204,8 @@ export default defineGame<Saved>({
       rings.length = 0;
       pops.length = 0;
       tumbles.length = 0;
+      // The score strip waits for GO: during the how-to-play screen it would cover the title.
       for (const p of players.values()) ctx.controller.set(p, playScreen(p));
-      showScores();
     };
 
     const startPlay = (): void => {
