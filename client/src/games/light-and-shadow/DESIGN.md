@@ -21,10 +21,10 @@ Side view, one screen per level, working together. Each player is **Light** or *
 - Team cleared, waiting for the others: `message`, `star`, **Cleared** (good). Clock ran out: `message`, `clock`, **Time** (warn). Buzz `turn` when a new level gives a new role, `hit` on a fall, `win` on a clear.
 
 ## TV
-- Play area: the safe area under the score strip. Copies follow `splitViewports`: 1 copy fills it (24 × 12 tiles at 64 px); 2 sit side by side; 3 take three quarters, with the fourth holding the standings (each team's stars and levels cleared); 4 would take the quarters, but teams of up to 4 never need more than 3. Copies run at about 35 px a tile, with a small team tag over the stone frame.
-- Each copy: a night backdrop, stone frame and ledges, lamps with beams falling straight down (or sideways for wall lamps) and stopping at stone, glow blocks lit or dark, levers that tip, plates that sink, dashed wires from each lever and plate to its lamps, and the two doors, each with a pip per member that fills when they are home.
+- Play area: the safe area under the score strip. Copies follow the kit's `splitViews`: 1 copy fills it (24 × 12 tiles at 64 px); 2 sit side by side; 3 take two on top and one centred below. Each copy has a small team tag over its stone frame with the team's stars.
+- Each copy: a night backdrop of its own (`world-bg` darkening to `world-void`; the kit's backdrop is the pale `world-ground` sky, which would hide lit blocks), stone frame and ledges, lamps with beams falling straight down (or sideways for wall lamps) and stopping at stone, glow blocks lit or dark, levers that tip, plates that sink, dashed wires from each lever and plate to its lamps, and the two doors, each with a pip per member that fills when they are home.
 - **Lit against dark, in every theme:** the light colour is the brightest of the world tokens (`world-item`, `world-ground`, `world-ground-2`) and the dark colour the darkest (`world-void`, `world-wall-edge`, `world-bg`), picked by luminance each frame. If they come out closer than 3:1, the pair falls back to `surface` and `ink`, which every theme keeps far apart for text. Colour is never the only cue: lit blocks sit inside a visible beam with a bright top rim and small ray marks; dark blocks have a hard outline in `world-line` and star specks, so they stand off a near-black Midnight backdrop and differ from brick-patterned stone. Beams take `glow` (Arcade neon), outlines take `wobble` (Sketchbook).
-- Avatars: shared renderer with `ring`, a little over a tile tall; Light players wear a small sun halo, Shadow players a crescent badge. Name tags last, scaled down in copies.
+- Avatars: the kit's `drawBodies` with `ring`, 1.3 × the body and never under 56 px on screen, so they stay readable in split copies while the whole level stays in view; Light players have a soft light aura and a sun badge, Shadow players a dark aura and a moon badge, each badge 0.4 × the avatar and never under 26 px. Name tags from the kit.
 - A flip snaps the beam on or off and ripples across its blocks; a fall puffs; a clear bursts the doors. Shared HUD: score strip (stars), level clock, banners ("Candle clears", "Hurry").
 - Sound: lamp on `reveal`, lamp off `whoosh`, fall `fall`, home `score`, team clear `goal`, reset `crumble`, clock out `timer-end`. Music `chill`, `tense` for the last 20 s.
 
@@ -36,8 +36,8 @@ Side view, one screen per level, working together. Each player is **Light** or *
 - Joystick, big button, status panel (the card shows joystick and button).
 
 ## Tuning
-- Tile 64 px (35 px in copies). Body 0.7 × 0.9 tiles. Run 6 tiles/s. Jump apex 2.3 tiles (2-tile steps yes, 3 no), gravity 38 tiles/s². Coyote 0.1 s, jump buffer 0.12 s.
-- Flip reach 1 tile from the lever's centre; a lever ignores flips for 0.4 s after one. Respawn 0.8 s, then 1 s of see-through safety. Squish nudge up to 0.5 tile.
+- Tile 64 px, smaller in copies. Body 48 × 48 (the kit's). Run 384 px/s (6 tiles/s). Jump 2.35 tiles with its apex at 330 ms (2-tile steps yes, 3 no), the kit's 1.6 × gravity falling; coyote 90 ms, jump buffer 120 ms (the kit's).
+- Flip reach 72 px across and 36 px up or down from the lever, standing; a lever ignores flips for 0.4 s after one. Respawn 0.8 s, then 1 s of see-through safety. Squish nudge up to 0.5 tile.
 - Level clock 150 s; hurry 45 s; Reset hold 1.2 s, 2 votes within 10 s.
 
 ## Joining
@@ -50,17 +50,17 @@ Side view, one screen per level, working together. Each player is **Light** or *
 - None. The whole puzzle is on the TV.
 
 ## Kit use
-- From the kit: running and jumping under gravity, tile collisions, the level data format, the camera fixed to fit the whole level in a viewport (one per copy, several worlds stepped side by side), and stone drawn by the kit's themed tiles. No moving platforms or gravity flip.
-- **Needed from the kit:** per-body solidity, asked per tile and per body each step (`solidFor(body, tile)` or masks), so a tile can change from solid to air for one body without rebuilding the level; a query for whether a body overlaps something solid for it; level data that carries custom tile kinds and an object list; and a way for a game to draw some tile kinds itself.
+- From the kit: running and jumping under gravity, tile collisions, the level format with custom tiles and things, `fit` cameras and `splitViews` (one world per copy, stepped side by side), stone drawn by the kit's themed tiles, `drawBodies` and name tags, `readPad` and `formTeams`. No movers, boxes, links or gravity flip; bodies pass through each other (the kit's default contact).
+- Per-body solidity through the world's `solidFor` hook (glow blocks are solid or air per body, from its side and the lights), `overlapsSolid` for the squish, and look `'custom'` tiles drawn by the game.
 - In this folder: lamps and their beam cells, levers, plates and wires, doors and home checks, roles and teams, squish and respawn, reset votes, scoring, and the drawing of beams, glow blocks, lamps and role badges.
 
 ## Levels
 Hand-built for 2–4 on a 24 × 12 grid, each solvable by one Light and one Shadow, and each needing at least one flip or plate from each side, both checked by a test that solves every level by script.
 1. **First Light:** two gaps, one bridge lit and one dark, a lever on each far side: each crosses first, then flips for the other.
-2. **Seesaw:** one lever wired to two lamps, one on and one off, so every flip swaps which bridge is lit.
-3. **Hold On:** two plates; each side holds one so the other can cross.
-4. **Light Walls:** wall lamps shine sideways, turning glow columns into walls that only the other side walks through.
-5. **Climb:** a tower of glow steps under two lamps, a lever on each landing; the two sides leapfrog to the doors at the top.
-6. **Crossing:** the starts are swapped, each door is on the far side behind a wall only the other side can open, with one bridge to share.
+2. **Hold On:** two plates; each side holds one so the other can cross.
+3. **Light Walls:** lamps over glow columns: lit columns stop Light and let Shadow through, dark ones the other way round.
+4. **Crossing:** the starts are swapped, each door is behind a wall only the other side can open, from a shelf only they can stand on.
+5. **Climb:** two shafts side by side; each side climbs its own, and every lever is for the other shaft.
+6. **Seesaw:** one pair of lamps, one on and one off, and two levers each wired to both, so every flip swaps which bridge is lit; each lever sits on a shelf only one side can stand on, one of them lit by a wall lamp.
 
-Bigger teams play the same levels: extra members walk the same routes and bring spare hands (one holds a plate while another flips).
+Bigger teams play the same levels: extra members walk the same routes and bring spare hands (one holds a plate while another flips). The game tests play all six from the phones at 2 players and at 12 (three teams of four), and `play.ts` plays each solution with the kit's physics.
