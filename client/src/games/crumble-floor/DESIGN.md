@@ -16,7 +16,7 @@ with more knock-outs to score.
 
 ## Rules
 
-- A round starts with everyone standing on whole tiles, spread evenly around the board (mirrored).
+- A round starts with everyone on a whole tile with whole floor all round it, spread evenly around the board (mirrored).
 - Move freely with the stick. The tile under your centre is yours, and shuffling inside it is free. When
   you leave it, it shakes for a moment in your colour and drops. Stepping back on does not save it.
 - **Two on one tile**: when either leaves, the tile drops anyway and takes the other with it, unless they
@@ -65,7 +65,7 @@ Joystick, big button, status panel.
 ## Tuning
 
 - Walk 3.4 tiles/s, full speed in 0.08 s (crisp, no slide). Body radius 0.28 tile, so two just fit on
-  one tile; drawn 0.76.
+  one tile; drawn 0.84.
 - A tile drops 650 ms after you leave it, then takes 250 ms to fall. You have left it once your centre
   is 0.1 tile past its border, so wobbling on a border costs nothing.
 - Shove: lunge 9 tiles/s for 0.12 s (about 1.1 tiles); fling 9.5 tiles/s, slowing at 18 tiles/s² (about
