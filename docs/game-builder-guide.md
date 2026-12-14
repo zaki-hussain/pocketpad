@@ -198,12 +198,40 @@ such as Mafia's night, and give every player the same so the silence says nothin
 Added after the freeze.
 
 Status `tone` is `'neutral' | 'good' | 'bad' | 'warn'`. Icons are the list `ICON_IDS` in
-`shared/controller.ts`. Not every part is built yet. Tap, button, joystick, status and
-timer are done. Tilt shows a joystick for now. Choice, text, draw and card are
-placeholders until their wave (`PLAN.md` 9.3). A draw pad that leaves out `colors`,
-`sizes` or `bg` uses `DRAW_PAD_INKS`, `DRAW_PAD_SIZES` and `DRAW_PAD_PAPER` from
-`shared/controller.ts`, so host code can know a picture's paper before it is done
-(added after the freeze).
+`shared/controller.ts`.
+
+The other parts (fields in `shared/controller.ts`; the header comment of each part's
+file in `client/src/controller-kit/` says more):
+
+- `tilt`: `{ type: 'tilt', id, axes?: 'x' | 'xy', maxAngle?, allowSwitch? }`. Read it with
+  `ctx.input.axis` like a joystick. The part asks for motion permission, takes the
+  way the phone is held when tilt starts as centre (each new tilt part starts
+  again), and falls back to a stick where there is no sensor or the player declines.
+  `allowSwitch` (default true) lets the player swap to the stick for good.
+- `choice`: `{ type: 'choice', id, options, min?, max?, submitLabel?, live?, selected?, peerPicks?, layout?, locked? }`.
+  Sends `choose` with the ids, and `pick` on every change when `live`. With `max` 1
+  and no `submitLabel` a tap chooses at once; with a `submitLabel` a button confirms.
+  An option with `playerId` shows that player: that is a vote. `peerPicks` shows
+  other players' picks as small faces (Mafia's night). It fits twelve players on a
+  small phone and scrolls only past that. To close the question, patch
+  `{ locked: true, selected }`; to ask a new one, set a new screen or patch a new
+  `selected` with `locked` off.
+- `text`: `{ type: 'text', id, maxLength, placeholder?, submitLabel?, repeat?, value?, locked? }`.
+  Sends `text`. Without `repeat` it locks itself after a send, showing what was
+  sent; keep it shut by patching `{ locked: true, value }`, or the screen sent again
+  at GO or a reconnect reopens it (the answer may never have arrived). With `repeat`
+  (guessing) it clears and stays open, with a trail of the last guesses; to close
+  it after a right guess, patch `locked: true` and it shows that guess. What a
+  player is typing survives patches and reconnects; only a new `value` replaces it.
+  `maxLength` counts characters as people see them (an emoji is one).
+- `card`: `{ type: 'card', id, title?, text?, icon?, tone?, players?, drawing?, reveal? }`.
+  Something only this player sees. With `reveal: 'hold'` it stays covered until
+  held down, and a covered card looks the same whatever it hides. It emits
+  nothing and makes no sound.
+- `draw`: being finished (`PLAN.md` 0.1). A draw pad that leaves out `colors`,
+  `sizes` or `bg` uses `DRAW_PAD_INKS`, `DRAW_PAD_SIZES` and `DRAW_PAD_PAPER` from
+  `shared/controller.ts`, so host code can know a picture's paper before it is done
+  (added after the freeze).
 
 ### Input (`ctx.input`)
 
