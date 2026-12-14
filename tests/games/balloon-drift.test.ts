@@ -5,19 +5,9 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import game from '../../client/src/games/balloon-drift/host.ts';
 import type { Saved } from '../../client/src/games/balloon-drift/host.ts';
-import { makeTileset, parseLevel } from '../../client/src/games/_platform-kit/index.ts';
 import type { GamepadScreen, MessageScreen, StatusPanelPart } from '../../shared/controller.ts';
 import { playGame, settle } from './harness.ts';
 
-/** The kit's bodies throw "not built yet" until its core lands. */
-const KIT_READY = (() => {
-  try {
-    parseLevel({ grid: ['.'] }, makeTileset());
-    return true;
-  } catch {
-    return false;
-  }
-})();
 
 type Play = ReturnType<typeof playGame<Saved>>;
 const active: Play[] = [];
@@ -39,7 +29,7 @@ const status = (t: Play, id: string): StatusPanelPart => {
 };
 const ids = (n: number): string[] => Array.from({ length: n }, (_, i) => `p${i + 1}`);
 
-describe.skipIf(!KIT_READY)('Balloon Drift', () => {
+describe('Balloon Drift', () => {
   it('gives every phone a sideways stick and a Puff button, and lists everyone on the strip', () => {
     const t = start({ players: 3 });
     for (const id of ids(3)) {
@@ -72,8 +62,10 @@ describe.skipIf(!KIT_READY)('Balloon Drift', () => {
   it('tells a popped phone what popped it and where it placed, and dims it on the strip', async () => {
     const t = start({ players: 4 });
     await t.runUntil(() => ids(4).some((id) => status(t, id).title === 'Popped'), 60_000);
-    const first = ids(4).find((id) => status(t, id).title === 'Popped')!;
-    expect(status(t, first)).toMatchObject({ title: 'Popped', place: 4, tone: 'bad' });
+    const out = ids(4).filter((id) => status(t, id).title === 'Popped');
+    const first = out[0]!;
+    // Balloons popped in the same step share the place.
+    expect(status(t, first)).toMatchObject({ title: 'Popped', place: 4 - out.length + 1, tone: 'bad' });
     expect(['Spikes', 'Bird', 'Thorns']).toContain(status(t, first).text);
     expect(t.hud.scores.at(-1)!.find((s) => s.playerId === first)?.out).toBe(true);
     expect(t.hud.banners.some((b) => b.endsWith('popped'))).toBe(true);

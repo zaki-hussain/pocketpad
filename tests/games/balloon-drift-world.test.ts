@@ -4,7 +4,7 @@
 // built from test sections, so each rule is checked on its own.
 
 import { describe, expect, it } from 'vitest';
-import { cameraBounds, makeTileset, overlapsSolid, parseLevel } from '../../client/src/games/_platform-kit/index.ts';
+import { cameraBounds, overlapsSolid } from '../../client/src/games/_platform-kit/index.ts';
 import {
   balloonBody,
   createDrift,
@@ -20,15 +20,6 @@ import type { Section } from '../../client/src/games/balloon-drift/levels.ts';
 import { BODY_W, CRUISE_Y, LAST_ONE_PACE, PACE, PUFF_ACCEPT_MS } from '../../client/src/games/balloon-drift/rules.ts';
 import { STEP_MS } from '../../client/src/sdk/helpers.ts';
 
-/** The kit's bodies throw "not built yet" until its core lands. */
-const KIT_READY = (() => {
-  try {
-    parseLevel({ grid: ['.'] }, makeTileset());
-    return true;
-  } catch {
-    return false;
-  }
-})();
 
 const EMPTY = '.'.repeat(INNER_COLS);
 /** A test section: open, with some rows replaced. */
@@ -55,7 +46,7 @@ function screenY(d: Drift, id: string): number {
 }
 const pops = (events: DriftEvent[]) => events.filter((e): e is Extract<DriftEvent, { type: 'pop' }> => e.type === 'pop');
 
-describe.skipIf(!KIT_READY)('balloon drift world', () => {
+describe('balloon drift world', () => {
   it('spreads the balloons across the pad at cruising height, clear of rock', () => {
     const d = createDrift(1, 3, players(5), shaft(section('A')));
     const xs = players(5).map((id) => balloonBody(d, id)!.x);
@@ -108,10 +99,11 @@ describe.skipIf(!KIT_READY)('balloon drift world', () => {
   });
 
   it('gives a star to the first balloon to touch it, once', () => {
-    const d = createDrift(1, 3, ['p1'], shaft(section('Stars', { 9: EMPTY.slice(0, 11) + '**' + EMPTY.slice(13) })));
+    // One star right above p1, one out of everyone's way.
+    const d = createDrift(1, 3, ['p1'], shaft(section('Stars', { 9: '*' + EMPTY.slice(1, 12) + '*' + EMPTY.slice(13) })));
     const events = run(d, 12_000);
     expect(events.filter((e) => e.type === 'star')).toEqual([{ type: 'star', id: 'p1' }]);
-    expect(d.stars.filter((s) => s.takenAt !== null)).toHaveLength(1);
+    expect(d.stars.map((s) => s.takenAt !== null)).toEqual([false, true]);
   });
 
   it('scores each section for everyone still up, then reaches the sky', () => {
