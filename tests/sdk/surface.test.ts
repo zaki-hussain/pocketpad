@@ -28,7 +28,7 @@ import type {
   Stage,
 } from '../../client/src/sdk/types.ts';
 import type { AvatarSpec } from '../../shared/avatar.ts';
-import { BUZZ_PATTERNS, ICON_IDS, MAX_ACTION_BUTTONS, PART_TYPES, TEMPLATE_IDS } from '../../shared/controller.ts';
+import { BUZZ_PATTERNS, DRAW_PAD_INKS, DRAW_PAD_PAPER, DRAW_PAD_SIZES, ICON_IDS, MAX_ACTION_BUTTONS, PART_TYPES, TEMPLATE_IDS } from '../../shared/controller.ts';
 import type { TapZonePart } from '../../shared/controller.ts';
 import type { GameResult } from '../../shared/scoring.ts';
 import { THEME_TOKEN_NAMES } from '../../shared/theme.ts';
@@ -126,6 +126,12 @@ describe('SDK version 1', () => {
       // Added after the freeze: additions only go on the end.
       'triple',
     ]);
+  });
+
+  it("keeps the draw pad's defaults (added after the freeze)", () => {
+    expect(DRAW_PAD_INKS.length).toBeGreaterThan(1);
+    for (const ink of [...DRAW_PAD_INKS, DRAW_PAD_PAPER]) expect(ink).toMatch(/^#[0-9a-f]{6}$/);
+    expect(DRAW_PAD_SIZES.length).toBeGreaterThan(0);
   });
 
   it('keeps its theme tokens (ctx.theme)', () => {

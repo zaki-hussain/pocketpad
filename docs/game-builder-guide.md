@@ -176,7 +176,10 @@ Calls:
 Status `tone` is `'neutral' | 'good' | 'bad' | 'warn'`. Icons are the list `ICON_IDS` in
 `shared/controller.ts`. Not every part is built yet. Tap, button, joystick, status and
 timer are done. Tilt shows a joystick for now. Choice, text, draw and card are
-placeholders until their wave (`PLAN.md` 9.3).
+placeholders until their wave (`PLAN.md` 9.3). A draw pad that leaves out `colors`,
+`sizes` or `bg` uses `DRAW_PAD_INKS`, `DRAW_PAD_SIZES` and `DRAW_PAD_PAPER` from
+`shared/controller.ts`, so host code can know a picture's paper before it is done
+(added after the freeze).
 
 ### Input (`ctx.input`)
 

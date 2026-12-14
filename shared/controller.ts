@@ -253,6 +253,16 @@ export interface TextInputPart {
  * Emits: `drawing` when done. When `live` is set it also streams
  * `stroke-start`, `stroke-add`, `stroke-end`, `undo` and `clear` as they happen.
  */
+/**
+ * The draw pad's defaults, used when a `DrawPadPart` leaves out `colors`, `sizes`
+ * or `bg`. Here, not in the kit, so host code knows a picture's paper and inks
+ * before it is finished (a drawing's colours are the player's art, not the
+ * theme's). Added after the freeze.
+ */
+export const DRAW_PAD_INKS: readonly string[] = ['#2b2140', '#f0353d', '#ff8510', '#ffcb3d', '#12a446', '#2456ec', '#8b3ddb', '#8a5522'];
+export const DRAW_PAD_SIZES: readonly number[] = [8, 18, 40];
+export const DRAW_PAD_PAPER = '#ffffff';
+
 export interface DrawPadPart {
   type: 'draw';
   id: PartId;
