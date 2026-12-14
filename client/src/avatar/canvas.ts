@@ -7,7 +7,10 @@ import type { AvatarInk, AvatarLayer } from './model.ts';
 
 export interface DrawAvatarOptions {
   expression?: AvatarExpression;
-  /** Paper-coloured sticker ring around the silhouette, for dark or busy backgrounds. */
+  /**
+   * Paper-coloured sticker ring around the silhouette, for dark or busy
+   * backgrounds. Left out, the theme decides (`--avatar-ring`, usually none).
+   */
   ring?: boolean;
   /** Radians, clockwise, about the body centre. */
   rotation?: number;
@@ -38,6 +41,8 @@ function path(d: string): Path2D {
 
 let themeInk: AvatarInk | null = null;
 let themeInkFor: string | undefined;
+/** A dark theme can ring every avatar in a game so dark colours stand off a dark floor. */
+let themeRing: string | null = null;
 
 /** The current theme's avatar colours, read from the CSS variables once per theme. */
 export function avatarInk(): AvatarInk {
@@ -50,6 +55,8 @@ export function avatarInk(): AvatarInk {
     outline = style.getPropertyValue('--outline').trim() || outline;
     // A dark theme sets --avatar-paper so eye whites stay pale (see svg.ts).
     paper = style.getPropertyValue('--avatar-paper').trim() || style.getPropertyValue('--surface').trim() || paper;
+    const ring = style.getPropertyValue('--avatar-ring').trim();
+    themeRing = ring && ring !== 'none' ? ring : null;
   }
   themeInk = { outline, paper };
   themeInkFor = theme;
@@ -85,7 +92,9 @@ function drawLayer(ctx: Ctx, layer: AvatarLayer, spec: AvatarSpec, ink: AvatarIn
  * (AVATAR_BODY_SCALE), and hats reach above it.
  */
 export function drawAvatar(ctx: Ctx, spec: AvatarSpec, x: number, y: number, size: number, options: DrawAvatarOptions = {}): void {
-  const ink = options.ink ?? avatarInk();
+  const themed = avatarInk();
+  const ink = options.ink ?? themed;
+  const ring = options.ring === undefined ? themeRing : options.ring ? ink.paper : null;
   const alpha = options.alpha ?? 1;
   const k = size / AVATAR_BOX;
   const layers = avatarLayers(spec, options.expression ?? 'idle');
@@ -105,9 +114,9 @@ export function drawAvatar(ctx: Ctx, spec: AvatarSpec, x: number, y: number, siz
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
 
-  if (options.ring) {
+  if (ring) {
     ctx.globalAlpha = alpha;
-    ctx.strokeStyle = ink.paper;
+    ctx.strokeStyle = ring;
     for (const layer of layers) {
       if (!layer.sil) continue;
       ctx.lineWidth = (layer.stroke ? (layer.width ?? 0) : 0) + 7;
