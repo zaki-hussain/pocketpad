@@ -316,10 +316,19 @@ export interface ClientOptions {
   storage?: StorageLike | null;
 }
 
-/** Commands issued while reconnecting wait here; the oldest are dropped past this. */
+/** Commands not yet acknowledged by the server are kept, up to this many; the oldest are dropped past it. */
 const OUTBOX_LIMIT = 64;
 
-type CommonMessage = Extract<ServerToHost, { t: 'room' | 'closed' | 'replaced' | 'error' }>;
+type CommonMessage = Extract<ServerToHost, { t: 'room' | 'closed' | 'replaced' | 'error' | 'ack' }>;
+
+/** A random string naming one join attempt, so the server can recognise it being sent again. */
+function newNonce(): string {
+  const bytes = new Uint8Array(12);
+  const source = (globalThis as { crypto?: { getRandomValues?(array: Uint8Array): unknown } }).crypto;
+  if (source?.getRandomValues) source.getRandomValues(bytes);
+  else for (let i = 0; i < bytes.length; i++) bytes[i] = Math.floor(Math.random() * 256);
+  return Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('');
+}
 
 abstract class RoomClient<Out extends { t: string }, In extends { t: string }> {
   /** The latest room snapshot; null before the first welcome. */
@@ -334,7 +343,10 @@ abstract class RoomClient<Out extends { t: string }, In extends { t: string }> {
   protected welcomed = false;
   /** This client has been in the room at least once since it last began. */
   protected everWelcomed = false;
-  private readonly outbox: Out[] = [];
+  /** Commands the server has not acknowledged, oldest first. Each carries its number `n`. */
+  private readonly outbox: (Out & { n: number })[] = [];
+  /** The number of the last command issued in this room. */
+  private seq = 0;
   private readonly errorSignal = new Signal<[ErrorMessage]>();
   private readonly reconnectSignal = new Signal<[]>();
 
@@ -390,12 +402,16 @@ abstract class RoomClient<Out extends { t: string }, In extends { t: string }> {
     this.welcomed = false;
     this.everWelcomed = false;
     this.outbox.length = 0;
+    this.seq = 0;
     this.room.set(null);
     this.socket.restart();
   }
 
-  /** The welcome arrived. */
-  protected established(room: RoomSnapshot): void {
+  /**
+   * The welcome arrived. `applied` is the number of the last command the server
+   * has applied for this device's seat in the room.
+   */
+  protected established(room: RoomSnapshot, applied = 0): void {
     const again = this.everWelcomed;
     this.welcomed = true;
     this.everWelcomed = true;
@@ -404,21 +420,33 @@ abstract class RoomClient<Out extends { t: string }, In extends { t: string }> {
     this.room.set(room);
     this.roomChanged(room);
     this.connection.set({ status: 'open' });
-    for (const queued of this.outbox.splice(0)) this.socket.send(queued);
+    // Carry on numbering from where the server is (a reloaded page starts from
+    // nothing), and send again whatever it has not applied: commands issued
+    // while the link was down, and ones sent into a link that was already dead.
+    this.acknowledged(applied);
+    this.seq = Math.max(this.seq, applied);
+    for (const waiting of [...this.outbox]) this.socket.send(waiting);
     if (again) this.reconnectSignal.emit();
   }
 
   /**
-   * Sends a command. While reconnecting it is kept and sent after the welcome,
-   * in order. Returns whether it went out now.
+   * Sends a command. It is numbered and kept until the server acknowledges it,
+   * and sent again after a reconnect if it has not, so it survives a link that
+   * was down, or dying, when it was issued; the server applies each number
+   * once. Returns whether it went out now.
    */
   protected command(message: Out): boolean {
-    if (this.welcomed && this.socket.send(message)) return true;
-    if (this.everWelcomed && this.hello !== null) {
-      this.outbox.push(message);
-      if (this.outbox.length > OUTBOX_LIMIT) this.outbox.shift();
-    }
-    return false;
+    if (!this.everWelcomed || this.hello === null) return false; // not in a room
+    this.seq += 1;
+    const numbered = { ...message, n: this.seq };
+    this.outbox.push(numbered);
+    if (this.outbox.length > OUTBOX_LIMIT) this.outbox.shift();
+    return this.welcomed && this.socket.send(numbered);
+  }
+
+  /** The server has applied every command up to number `n`. */
+  private acknowledged(n: number): void {
+    while (this.outbox.length > 0 && this.outbox[0]!.n <= n) this.outbox.shift();
   }
 
   /** Sends only if the link is up; relayed traffic is never queued. */
@@ -449,6 +477,9 @@ abstract class RoomClient<Out extends { t: string }, In extends { t: string }> {
         break;
       case 'replaced':
         this.finish({ status: 'replaced' });
+        break;
+      case 'ack':
+        if (typeof message.n === 'number') this.acknowledged(message.n);
         break;
       case 'error':
         if (!this.welcomed) {
@@ -628,7 +659,7 @@ export class HostClient extends RoomClient<HostToServer, ServerToHost> {
         this.saved.set({ code: message.code, hostToken: message.hostToken });
         this.code = message.code;
         this.hello = { t: 'host:resume', v: PROTOCOL_VERSION, code: message.code, hostToken: message.hostToken };
-        this.established(message.room);
+        this.established(message.room, message.seq);
         this.pendingOpen?.resolve({ code: message.code, resumed: message.resumed, resumeFailed: this.resumeFailed, room: message.room });
         this.pendingOpen = null;
         break;
@@ -759,14 +790,18 @@ export class PhoneClient extends RoomClient<PhoneToServer, ServerToPhone> {
     if (!isRoomCode(code)) return Promise.resolve({ ok: false, reason: 'error', code: 'room-not-found' });
     if (!isValidName(clean)) return Promise.resolve({ ok: false, reason: 'error', code: 'name-invalid' });
     this.lastJoin = avatar ? { code, name: clean, avatar } : { code, name: clean };
-    return this.enter(avatar ? { t: 'player:join', v: PROTOCOL_VERSION, code, name: clean, avatar } : { t: 'player:join', v: PROTOCOL_VERSION, code, name: clean });
+    // The nonce stays the same for every retry of this join, so a retry after a
+    // lost welcome is recognised by the server as the same phone.
+    const hello: MessageOf<PhoneToServer, 'player:join'> = { t: 'player:join', v: PROTOCOL_VERSION, code, name: clean, nonce: newNonce() };
+    if (avatar) hello.avatar = avatar;
+    return this.enter(hello);
   }
 
   /** Says yes to the last `reclaim` offer: takes over the disconnected player's slot. */
   acceptReclaim(): Promise<JoinResult> {
     const offer = this.offer;
     if (!offer) return Promise.resolve({ ok: false, reason: 'cancelled' });
-    const hello: MessageOf<PhoneToServer, 'player:join'> = { t: 'player:join', v: PROTOCOL_VERSION, code: offer.code, name: offer.name, reclaim: true };
+    const hello: MessageOf<PhoneToServer, 'player:join'> = { t: 'player:join', v: PROTOCOL_VERSION, code: offer.code, name: offer.name, reclaim: true, nonce: newNonce() };
     if (offer.avatar) hello.avatar = offer.avatar;
     return this.enter(hello);
   }
@@ -838,7 +873,7 @@ export class PhoneClient extends RoomClient<PhoneToServer, ServerToPhone> {
         this.playerId = message.playerId;
         this.hello = { t: 'player:rejoin', v: PROTOCOL_VERSION, code, playerId: message.playerId, token: message.token };
         this.offer = null;
-        this.established(message.room);
+        this.established(message.room, message.seq);
         this.settleJoin({ ok: true, playerId: message.playerId, rejoined: message.rejoined, room: message.room });
         break;
       }

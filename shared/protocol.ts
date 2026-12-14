@@ -193,6 +193,22 @@ export interface RoomMessage {
   room: RoomSnapshot;
 }
 
+/**
+ * Numbered commands. A command (anything below with an optional `n`) may carry
+ * a number that goes up by one with each command the sender issues in a room,
+ * starting from the `seq` in its welcome plus one. The server applies each
+ * number once, answers with `ack`, and ignores a number it has already seen.
+ * So a sender that is unsure a command arrived (the link died around then)
+ * simply sends it again after reconnecting, and it can never apply twice.
+ * Commands without `n` are applied as they come and are not acknowledged.
+ *
+ * `n` in an `ack` is the highest number applied so far for this sender.
+ */
+export interface AckMessage {
+  t: 'ack';
+  n: number;
+}
+
 // ---------------------------------------------------------------------------
 // Host -> server
 // ---------------------------------------------------------------------------
@@ -203,20 +219,20 @@ export type HostToServer =
   /** First message of a returning host (refresh). Answered with `host:welcome` or `bad-token`. */
   | { t: 'host:resume'; v: number; code: RoomCode; hostToken: string }
   /** Remove a player: cancels their token and frees their colour. */
-  | { t: 'host:kick'; playerId: PlayerId }
-  | { t: 'host:lock'; locked: boolean }
+  | { t: 'host:kick'; playerId: PlayerId; n?: number }
+  | { t: 'host:lock'; locked: boolean; n?: number }
   /**
    * Move the room to a phase. All three fields are always sent: `game` is null
    * for the lobby, `goAt` is null outside `countdown`. Clears every `ready`
    * flag and un-pauses; entering the lobby also clears `spectating`.
    */
-  | { t: 'host:phase'; phase: RoomPhase; game: GameRef | null; goAt: number | null }
-  | { t: 'host:pause'; paused: boolean }
-  | { t: 'host:theme'; theme: ThemeId }
+  | { t: 'host:phase'; phase: RoomPhase; game: GameRef | null; goAt: number | null; n?: number }
+  | { t: 'host:pause'; paused: boolean; n?: number }
+  | { t: 'host:theme'; theme: ThemeId; n?: number }
   /** Add to the session leaderboard. Unknown player ids are ignored. */
-  | { t: 'host:scores'; deltas: ScoreDelta[] }
+  | { t: 'host:scores'; deltas: ScoreDelta[]; n?: number }
   /** End the session: every device gets `closed` and the room is deleted. */
-  | { t: 'host:end' }
+  | { t: 'host:end'; n?: number }
   /** Forward `d` to phones. Disconnected targets are skipped, not queued. */
   | { t: 'relay'; to: RelayTarget; d: HostToPhone }
   | PingMessage;
@@ -233,16 +249,21 @@ export type PhoneToServer =
    *
    * `reclaim: true` takes over the slot of the disconnected player with this
    * name, after the phone showed the offer from `player:reclaim`.
+   *
+   * `nonce` is a random string the phone makes up for this join. If the welcome
+   * is lost and the phone sends the same join again, the server recognises the
+   * nonce and hands back the player the first attempt created, instead of
+   * treating the phone as a stranger who wants a name that is now taken.
    */
-  | { t: 'player:join'; v: number; code: RoomCode; name: string; avatar?: Partial<AvatarSpec>; reclaim?: boolean }
+  | { t: 'player:join'; v: number; code: RoomCode; name: string; avatar?: Partial<AvatarSpec>; reclaim?: boolean; nonce?: string }
   /** First message of a returning player. Answered with `player:welcome` or `bad-token`. */
   | { t: 'player:rejoin'; v: number; code: RoomCode; playerId: PlayerId; token: string }
   /**
    * Change name and/or look. Applied field by field; a colour someone else
    * holds is answered with `color-taken` and the rest still applies.
    */
-  | { t: 'player:update'; name?: string; avatar?: Partial<AvatarSpec> }
-  | { t: 'player:ready'; ready: boolean }
+  | { t: 'player:update'; name?: string; avatar?: Partial<AvatarSpec>; n?: number }
+  | { t: 'player:ready'; ready: boolean; n?: number }
   /** Leave for good: frees the slot and the colour. */
   | { t: 'player:leave' }
   /** Forward `d` to the host. Dropped while the host is away. */
@@ -256,9 +277,13 @@ export type ClientToServer = HostToServer | PhoneToServer;
 // ---------------------------------------------------------------------------
 
 export type ServerToHost =
-  /** The room is yours. Save `code` and `hostToken` to resume after a refresh. */
-  | { t: 'host:welcome'; code: RoomCode; hostToken: string; resumed: boolean; room: RoomSnapshot }
+  /**
+   * The room is yours. Save `code` and `hostToken` to resume after a refresh.
+   * `seq` is the highest numbered command applied for this host so far.
+   */
+  | { t: 'host:welcome'; code: RoomCode; hostToken: string; resumed: boolean; room: RoomSnapshot; seq?: number }
   | RoomMessage
+  | AckMessage
   | { t: 'relay'; from: PlayerId; d: PhoneToHost }
   | ClosedMessage
   | ReplacedMessage
@@ -270,14 +295,18 @@ export type ServerToHost =
 // ---------------------------------------------------------------------------
 
 export type ServerToPhone =
-  /** You are in. Save `code`, `playerId` and `token` to come back as yourself. */
-  | { t: 'player:welcome'; playerId: PlayerId; token: string; rejoined: boolean; room: RoomSnapshot }
+  /**
+   * You are in. Save `code`, `playerId` and `token` to come back as yourself.
+   * `seq` is the highest numbered command applied for this player so far.
+   */
+  | { t: 'player:welcome'; playerId: PlayerId; token: string; rejoined: boolean; room: RoomSnapshot; seq?: number }
   /**
    * A disconnected player has this name. The phone asks "Rejoin as <name>?" and
    * re-sends `player:join` with `reclaim: true`, or picks another name.
    */
   | { t: 'player:reclaim'; name: string }
   | RoomMessage
+  | AckMessage
   | { t: 'relay'; d: HostToPhone }
   /** Removed by the host. Forget the saved session; do not reconnect. */
   | { t: 'kicked' }

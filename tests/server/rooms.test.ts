@@ -87,6 +87,38 @@ describe('Room: joining', () => {
     expect(back.avatar.color).toBe(sam.avatar.color);
   });
 
+  it('recognises a join sent twice by its nonce, instead of meeting the first attempt as a stranger', () => {
+    const room = newRoom();
+    const nonce = 'a1b2c3d4e5f60718';
+    const first = room.join('Sam', undefined, false, undefined, nonce);
+    expect(first).toMatchObject({ kind: 'joined', rejoined: false });
+    const sam = (first as { player: PlayerRecord }).player;
+
+    // The welcome was lost. The server may or may not have noticed the link die.
+    for (const noticed of [false, true]) {
+      if (noticed) room.disconnect(sam.id);
+      const again = room.join('Sam', undefined, false, undefined, nonce);
+      expect(again).toMatchObject({ kind: 'joined', rejoined: false });
+      expect((again as { player: PlayerRecord }).player).toBe(sam);
+    }
+    expect(room.players).toHaveLength(1);
+    expect(sam.session).toBe(3);
+
+    // Anyone else asking for the name is still a stranger; a short nonce counts for nothing.
+    expect(room.join('Sam', undefined, false, undefined, 'another-nonce-entirely')).toEqual({ kind: 'error', code: 'name-taken' });
+    expect(room.join('Sam', undefined, false, undefined, 'a1b2')).toEqual({ kind: 'error', code: 'name-taken' });
+
+    // A reclaim that has to be sent twice works the same way.
+    room.disconnect(sam.id);
+    const taken = room.join('sam', undefined, true, undefined, 'reclaim-nonce-0001');
+    expect(taken).toMatchObject({ kind: 'joined', rejoined: true });
+    expect(room.join('sam', undefined, true, undefined, 'reclaim-nonce-0001')).toMatchObject({ kind: 'joined', rejoined: true, player: sam });
+    // Neither the nonce nor the command counter is ever in what everyone sees.
+    const text = JSON.stringify(room.snapshot(T0));
+    expect(text).not.toContain('reclaim-nonce-0001');
+    expect(text).not.toContain('"seq"');
+  });
+
   it('lets a reclaim through a locked and full room, since it uses no new slot', () => {
     const room = newRoom();
     const players = Array.from({ length: MAX_PLAYERS }, (_, i) => mustJoin(room, `P${i}`));
@@ -255,6 +287,9 @@ describe('RoomStore', () => {
     room.addScores([{ playerId: ada.id, points: 10, win: true }]);
     room.setLocked(true);
     room.setPhase('playing', { id: 'mafia', name: 'Mafia' }, null);
+    room.hostSeq = 17;
+    ada.seq = 4;
+    ada.nonce = 'ada-join-nonce-01';
 
     const restoredStore = new RoomStore();
     expect(restoredStore.restore(store.serialize(T0 + 1000), T0 + 2000)).toBe(1);
@@ -265,6 +300,12 @@ describe('RoomStore', () => {
     expect(restored.players.map((p) => [p.name, p.connected, p.score, p.wins])).toEqual([
       ['Ada', false, 10, 1],
       ['Bo', false, 0, 0],
+    ]);
+    // Numbered commands carry on where they were, so none is applied twice after a restart.
+    expect(restored.hostSeq).toBe(17);
+    expect(restored.players.map((p) => [p.seq, p.nonce])).toEqual([
+      [4, 'ada-join-nonce-01'],
+      [0, undefined],
     ]);
     // The same tokens still open the same slots, and the session counter keeps climbing.
     expect(restored.checkHostToken(room.hostToken)).toBe(true);
@@ -461,7 +502,7 @@ describe('Hub: time and limits', () => {
   });
 
   it('brakes code guessing per address without slowing a real party down', () => {
-    const { code } = createRoom();
+    const { code, hostToken } = createRoom();
 
     // A dozen friends on one home network, one public address: all get in.
     for (let i = 0; i < MAX_PLAYERS; i++) {
@@ -472,11 +513,12 @@ describe('Hub: time and limits', () => {
     for (let i = 0; i < JOIN_ATTEMPTS_PER_MINUTE; i++) {
       expect(join('000000', 'Mallory', '66.6.6.6').errors()).toEqual(['room-not-found']);
     }
-    // …then nothing, not even with the right code,
+    // …then no more joins, not even with the right code,
     expect(join(code, 'Mallory', '66.6.6.6').errors()).toEqual(['rate-limited']);
+    // though someone at that address who belongs in a room can still come back to it,
     const resume = connect('66.6.6.6');
-    resume.say({ t: 'host:resume', v: PROTOCOL_VERSION, code, hostToken: 'guess' });
-    expect(resume.errors()).toEqual(['rate-limited']);
+    resume.say({ t: 'host:resume', v: PROTOCOL_VERSION, code, hostToken });
+    expect(resume.last('host:welcome')).toMatchObject({ resumed: true });
     // while everyone else is unaffected,
     const other = connect('82.1.1.1');
     other.say({ t: 'player:join', v: PROTOCOL_VERSION, code: '000000', name: 'Typo' });
@@ -486,17 +528,95 @@ describe('Hub: time and limits', () => {
     expect(join(code, 'Mallory', '66.6.6.6').errors()).toEqual(['room-full']);
   });
 
-  it('counts wrong tokens as guesses too', () => {
+  it('counts wrong tokens and vanished rooms as guesses too, on a longer leash', () => {
     const { code } = createRoom();
     const playerId = join(code, 'Ada').last('player:welcome')!.playerId;
-    for (let i = 0; i < JOIN_ATTEMPTS_PER_MINUTE; i++) {
+    const attempt = (message: Record<string, unknown>): string[] => {
       const thief = connect('66.6.6.6');
-      thief.say({ t: 'player:rejoin', v: PROTOCOL_VERSION, code, playerId, token: `guess-${i}` });
-      expect(thief.errors()).toEqual(['bad-token']);
+      thief.say({ v: PROTOCOL_VERSION, ...message });
+      return thief.errors();
+    };
+    for (let i = 0; i < 20; i++) {
+      expect(attempt({ t: 'player:rejoin', code, playerId, token: `guess-${i}` })).toEqual(['bad-token']);
+      expect(attempt({ t: 'player:rejoin', code: '000000', playerId, token: 'guess' })).toEqual(['room-not-found']);
+      expect(attempt({ t: 'host:resume', code, hostToken: `guess-${i}` })).toEqual(['bad-token']);
     }
-    const thief = connect('66.6.6.6');
-    thief.say({ t: 'player:rejoin', v: PROTOCOL_VERSION, code, playerId, token: 'guess' });
-    expect(thief.errors()).toEqual(['rate-limited']);
+    expect(attempt({ t: 'player:rejoin', code, playerId, token: 'guess' })).toEqual(['rate-limited']);
+    expect(attempt({ t: 'host:resume', code, hostToken: 'guess' })).toEqual(['rate-limited']);
+  });
+
+  it('lets a whole party with stale sessions start again at once', () => {
+    // The server came back without its rooms. Twelve phones and the host, all
+    // behind one address, each try the session they had saved.
+    for (let i = 0; i < MAX_PLAYERS; i++) {
+      const phone = connect('82.1.1.1');
+      phone.say({ t: 'player:rejoin', v: PROTOCOL_VERSION, code: '482913', playerId: `p${i}`, token: 'stale' });
+      expect(phone.errors()).toEqual(['room-not-found']);
+    }
+    const host = connect('82.1.1.1');
+    host.say({ t: 'host:resume', v: PROTOCOL_VERSION, code: '482913', hostToken: 'stale' });
+    expect(host.errors()).toEqual(['room-not-found']);
+
+    // None of that counts against making a new room and joining it.
+    host.say({ t: 'host:create', v: PROTOCOL_VERSION });
+    const code = host.last('host:welcome')!.code;
+    for (let i = 0; i < MAX_PLAYERS; i++) {
+      expect(join(code, `P${i}`, '82.1.1.1').last('player:welcome')).toBeDefined();
+    }
+  });
+
+  it('applies a numbered command once however often it arrives, and says how far it has got', () => {
+    const { host, code } = createRoom();
+    expect(host.last('host:welcome')).toMatchObject({ seq: 0 });
+    const phone = join(code, 'Ada');
+    const { playerId, token } = phone.last('player:welcome')!;
+    expect(phone.last('player:welcome')).toMatchObject({ seq: 0 });
+    const scores = { t: 'host:scores', deltas: [{ playerId, points: 10, win: true }] };
+    const score = () => host.last('room')!.room.players[0]!.score;
+
+    host.say({ ...scores, n: 1 });
+    expect(host.last('ack')).toEqual({ t: 'ack', n: 1 });
+    expect(score()).toBe(10);
+    // The same number again: acknowledged, not applied.
+    host.say({ ...scores, n: 1 });
+    host.say({ ...scores, n: 1 });
+    expect(score()).toBe(10);
+    expect(host.sent.filter((m) => m.t === 'ack')).toHaveLength(3);
+    // A malformed command still uses up its number, so a resend cannot loop.
+    host.say({ t: 'host:lock', locked: 'yes', n: 2 });
+    expect(host.errors()).toEqual(['bad-message']);
+    expect(host.last('ack')).toEqual({ t: 'ack', n: 2 });
+    host.say({ ...scores, n: 3 });
+    expect(score()).toBe(20);
+    // An old number after newer ones is a duplicate too; the ack says where the server is.
+    host.say({ ...scores, n: 2 });
+    expect(score()).toBe(20);
+    expect(host.last('ack')).toEqual({ t: 'ack', n: 3 });
+    // Commands without a number work as before and are not acknowledged.
+    const acks = host.sent.filter((m) => m.t === 'ack').length;
+    host.say(scores);
+    expect(score()).toBe(30);
+    expect(host.sent.filter((m) => m.t === 'ack')).toHaveLength(acks);
+
+    // Phones are counted separately from the host and from each other.
+    host.say({ t: 'host:phase', phase: 'intro', game: { id: 'timer', name: 'Timer' }, goAt: null, n: 4 });
+    phone.say({ t: 'player:ready', ready: true, n: 1 });
+    phone.say({ t: 'player:update', name: 'Ada B', n: 2 });
+    phone.say({ t: 'player:update', name: 'Nope', n: 2 });
+    expect(phone.last('ack')).toEqual({ t: 'ack', n: 2 });
+    expect(host.last('room')!.room.players[0]).toMatchObject({ name: 'Ada B', ready: true });
+
+    // A device coming back is told where its numbering stands.
+    const hostAgain = connect();
+    hostAgain.say({ t: 'host:resume', v: PROTOCOL_VERSION, code, hostToken: host.last('host:welcome')!.hostToken });
+    expect(hostAgain.last('host:welcome')).toMatchObject({ resumed: true, seq: 4 });
+    const phoneAgain = connect();
+    phoneAgain.say({ t: 'player:rejoin', v: PROTOCOL_VERSION, code, playerId, token });
+    expect(phoneAgain.last('player:welcome')).toMatchObject({ rejoined: true, seq: 2 });
+    // Ending the session by number does not trip over the closed socket.
+    hostAgain.say({ t: 'host:end', n: 5 });
+    expect(phoneAgain.last('closed')).toEqual({ t: 'closed', reason: 'host-ended' });
+    expect(hub.roomCount).toBe(0);
   });
 
   it('limits how fast rooms can be created from one address', () => {

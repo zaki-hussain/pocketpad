@@ -45,6 +45,14 @@ export const CLOSE_CODES = { replaced: 4000, kicked: 4001, roomClosed: 4002, lef
 const MAX_BUFFERED_BYTES = 4 * 1024 * 1024;
 /** Messages a phone may send per second. Thirty-hertz input on two sticks is 60. */
 const PHONE_MESSAGES_PER_SECOND = 240;
+/**
+ * Failed returns (a rejoin or resume naming a room that is gone, or with a wrong
+ * token) allowed per address per minute. Far above the join limit, because a
+ * whole party can hold saved sessions for a room that no longer exists: after
+ * the server restarts without its rooms, every phone and the host each fail
+ * once, from one address, and must not be locked out of starting again.
+ */
+const RETURN_FAILURES_PER_MINUTE = 60;
 /** A socket that never says who it is gets this long (enough to answer "Rejoin as Sam?"). */
 const UNIDENTIFIED_TIMEOUT_MS = 2 * 60 * 1000;
 const RATE_WINDOW_MS = 60_000;
@@ -126,8 +134,10 @@ export class Hub {
   private saveTimer: ReturnType<typeof setTimeout> | null = null;
   private saving: Promise<void> = Promise.resolve();
   private readonly sweepTimer: ReturnType<typeof setInterval>;
-  /** Wrong codes and wrong tokens, per address: the brake on guessing room codes. */
-  private readonly failedLookups = new RateLimiter(JOIN_ATTEMPTS_PER_MINUTE);
+  /** Joins naming a room that does not exist, per address: the brake on guessing room codes. */
+  private readonly failedJoins = new RateLimiter(JOIN_ATTEMPTS_PER_MINUTE);
+  /** Rejoins and resumes with a wrong code or token, per address. */
+  private readonly failedReturns = new RateLimiter(RETURN_FAILURES_PER_MINUTE);
   private readonly roomCreations = new RateLimiter(JOIN_ATTEMPTS_PER_MINUTE);
   private closed = false;
 
@@ -277,7 +287,8 @@ export class Hub {
         }
       }
     }
-    this.failedLookups.prune(now);
+    this.failedJoins.prune(now);
+    this.failedReturns.prune(now);
     this.roomCreations.prune(now);
   }
 
@@ -415,9 +426,39 @@ export class Hub {
       return;
     }
 
-    if (conn.role === 'host') this.fromHost(conn, conn.live!, message);
-    else if (conn.role === 'player') this.fromPlayer(conn, conn.live!, message);
-    else this.fromStranger(conn, message);
+    if (conn.role === null) {
+      this.fromStranger(conn, message);
+      return;
+    }
+
+    // Numbered commands (AckMessage in protocol.ts) are applied once, however
+    // often they are sent, and acknowledged with the highest number applied.
+    const live = conn.live!;
+    const n = typeof message.n === 'number' && Number.isSafeInteger(message.n) && message.n > 0 ? message.n : null;
+    if (conn.role === 'host') {
+      if (n !== null) {
+        if (n <= live.room.hostSeq) {
+          this.send(conn, { t: 'ack', n: live.room.hostSeq });
+          return;
+        }
+        live.room.hostSeq = n;
+      }
+      this.fromHost(conn, live, message);
+    } else {
+      const player = n === null ? undefined : live.room.player(conn.playerId!);
+      if (n !== null && player) {
+        if (n <= player.seq) {
+          this.send(conn, { t: 'ack', n: player.seq });
+          return;
+        }
+        player.seq = n;
+      }
+      this.fromPlayer(conn, live, message);
+    }
+    if (n !== null) {
+      this.send(conn, { t: 'ack', n });
+      this.scheduleSave();
+    }
   }
 
   /** The first real message of a connection decides what it is. */
@@ -449,22 +490,25 @@ export class Hub {
     }
 
     // Everything else names a room. Wrong codes and wrong tokens are what a
-    // guesser produces, so those are what the limiter counts; a whole party
-    // joining from one home network is not slowed down.
-    if (this.failedLookups.blocked(conn.address, now)) {
+    // guesser produces, so those are what the limiters count; a whole party
+    // joining or reconnecting from one home network is not slowed down. New
+    // joins and returns are counted apart, so stale saved sessions cannot use
+    // up the allowance for typing a code.
+    const limiter = kind === 'player:join' ? this.failedJoins : this.failedReturns;
+    if (limiter.blocked(conn.address, now)) {
       this.sendError(conn, 'rate-limited');
       return;
     }
     const live = typeof message.code === 'string' ? this.live.get(message.code) : undefined;
     if (!live) {
-      this.failedLookups.record(conn.address, now);
+      limiter.record(conn.address, now);
       this.sendError(conn, 'room-not-found');
       return;
     }
 
     if (kind === 'host:resume') {
       if (!live.room.checkHostToken(message.hostToken)) {
-        this.failedLookups.record(conn.address, now);
+        limiter.record(conn.address, now);
         this.sendError(conn, 'bad-token');
         return;
       }
@@ -475,7 +519,7 @@ export class Hub {
     if (kind === 'player:rejoin') {
       const player = live.room.rejoin(message.playerId, message.token);
       if (!player) {
-        this.failedLookups.record(conn.address, now);
+        limiter.record(conn.address, now);
         this.sendError(conn, 'bad-token');
         return;
       }
@@ -483,7 +527,7 @@ export class Hub {
       return;
     }
 
-    const result = live.room.join(message.name, message.avatar, message.reclaim === true);
+    const result = live.room.join(message.name, message.avatar, message.reclaim === true, undefined, message.nonce);
     if (result.kind === 'error') this.sendError(conn, result.code);
     else if (result.kind === 'reclaim-offer') this.send(conn, { t: 'player:reclaim', name: result.name });
     else this.seatPlayer(conn, live, result.player, result.rejoined);
@@ -507,6 +551,7 @@ export class Hub {
       hostToken: live.room.hostToken,
       resumed,
       room: live.room.snapshot(this.now()),
+      seq: live.room.hostSeq,
     });
     this.changed(live, conn);
   }
@@ -528,6 +573,7 @@ export class Hub {
       token: player.token,
       rejoined,
       room: live.room.snapshot(this.now()),
+      seq: player.seq,
     });
     this.changed(live, conn);
   }

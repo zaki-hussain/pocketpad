@@ -187,6 +187,8 @@ export class ReconnectingSocket<Out extends { t: string }, In extends { t: strin
   private verifyTimer: Timer | null = null;
   private connectStartedAt = 0;
   private lastReceivedAt = 0;
+  /** When the oldest ping still waiting for any word from the server was sent. */
+  private unansweredSince: number | null = null;
   private pingsSent = 0;
   private samples: { roundTrip: number; offset: number }[] = [];
   private seedOffset: number | null = null;
@@ -234,6 +236,7 @@ export class ReconnectingSocket<Out extends { t: string }, In extends { t: strin
     this.clearTimer('deadlineTimer');
     this.failures = 0;
     this.pingsSent = 0;
+    this.unansweredSince = null;
     this.setPhase('ready');
     this.ping();
   }
@@ -355,11 +358,16 @@ export class ReconnectingSocket<Out extends { t: string }, In extends { t: strin
   private ping(): void {
     if (this.current !== 'ready') return;
     const now = this.env.now();
-    if (now - this.lastReceivedAt > PING_TIMEOUT_MS) {
+    // Dead means a ping has gone unanswered for the whole timeout. Time since
+    // the last message would not do: in a background tab the browser slows this
+    // timer to as little as once a minute, and then it is the page that is
+    // quiet, not the server.
+    if (this.unansweredSince !== null && now - this.unansweredSince > PING_TIMEOUT_MS) {
       this.lost(false);
       return;
     }
     if (!this.rawSend({ t: 'ping', c: now })) return;
+    this.unansweredSince ??= now;
     this.pingsSent += 1;
     const gap = this.pingsSent < SYNC_BURST_PINGS ? SYNC_BURST_GAP_MS : PING_INTERVAL_MS;
     this.pingTimer = setTimeout(() => this.ping(), gap);
@@ -375,6 +383,7 @@ export class ReconnectingSocket<Out extends { t: string }, In extends { t: strin
     }
     if (typeof message !== 'object' || message === null || typeof (message as { t?: unknown }).t !== 'string') return;
     this.lastReceivedAt = this.env.now();
+    this.unansweredSince = null;
     this.clearTimer('verifyTimer');
     if ((message as { t: string }).t === 'pong') {
       this.sample(message as PongMessage);

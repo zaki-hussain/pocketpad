@@ -195,17 +195,56 @@ describe('host client', () => {
     host.addScores([]);
     expect(host.send('p1', ['b', 'hit'])).toBe(true);
     expect(host.send('*', ['s', null, 4])).toBe(true);
+    // Commands are numbered in the order issued; relays are not.
     expect(net.last.sent.slice(before)).toEqual([
-      { t: 'host:kick', playerId: 'p2' },
-      { t: 'host:lock', locked: true },
-      { t: 'host:phase', phase: 'countdown', game: { id: 'timer', name: 'Timer' }, goAt: 123 },
-      { t: 'host:phase', phase: 'lobby', game: null, goAt: null },
-      { t: 'host:pause', paused: true },
-      { t: 'host:theme', theme: 'midnight' },
-      { t: 'host:scores', deltas: [{ playerId: 'p1', points: 10, win: true }] },
+      { t: 'host:kick', playerId: 'p2', n: 1 },
+      { t: 'host:lock', locked: true, n: 2 },
+      { t: 'host:phase', phase: 'countdown', game: { id: 'timer', name: 'Timer' }, goAt: 123, n: 3 },
+      { t: 'host:phase', phase: 'lobby', game: null, goAt: null, n: 4 },
+      { t: 'host:pause', paused: true, n: 5 },
+      { t: 'host:theme', theme: 'midnight', n: 6 },
+      { t: 'host:scores', deltas: [{ playerId: 'p1', points: 10, win: true }], n: 7 },
       { t: 'relay', to: 'p1', d: ['b', 'hit'] },
       { t: 'relay', to: '*', d: ['s', null, 4] },
     ]);
+  });
+
+  it('sends a command again after a reconnect unless the server has it', async () => {
+    const { net, host } = await openHost();
+    host.setPaused(true); // 1: acknowledged
+    host.addScores([{ playerId: 'p1', points: 10, win: true }]); // 2: sent, never acknowledged
+    host.setLocked(true); // 3: sent, never acknowledged
+    net.last.receive({ t: 'ack', n: 1 });
+    reconnect(net);
+    // The server applied number 2 before the link died, but not number 3.
+    net.last.receive({ ...hostWelcome(snapshot(), true), seq: 2 });
+    expect(net.last.sent.filter((frame) => frame.t.startsWith('host:'))).toEqual([
+      { t: 'host:resume', v: PROTOCOL_VERSION, code: '482913', hostToken: HOST_TOKEN },
+      { t: 'host:lock', locked: true, n: 3 },
+    ]);
+    // Still unacknowledged, so another drop sends it once more; an ack ends that.
+    reconnect(net);
+    net.last.receive({ ...hostWelcome(snapshot(), true), seq: 2 });
+    expect(net.last.of('host:lock')).toEqual([{ t: 'host:lock', locked: true, n: 3 }]);
+    net.last.receive({ t: 'ack', n: 3 });
+    reconnect(net);
+    net.last.receive({ ...hostWelcome(snapshot(), true), seq: 3 });
+    expect(net.last.of('host:lock')).toEqual([]);
+    host.setLocked(false);
+    expect(net.last.of('host:lock')).toEqual([{ t: 'host:lock', locked: false, n: 4 }]);
+  });
+
+  it('numbers on from where the server is after a page reload', async () => {
+    const net = new FakeNet();
+    const storage = new MemoryStorage();
+    storage.setItem(STORAGE_KEYS.hostSession, JSON.stringify({ code: '482913', hostToken: HOST_TOKEN }));
+    const host = new HostClient(net.options(storage));
+    const opening = host.open();
+    net.last.open();
+    net.last.receive({ ...hostWelcome(snapshot(), true), seq: 41 });
+    await opening;
+    host.setPaused(true);
+    expect(net.last.of('host:pause')).toEqual([{ t: 'host:pause', paused: true, n: 42 }]);
   });
 
   it('keeps commands issued while reconnecting and sends them in order; relays are dropped', async () => {
@@ -349,7 +388,7 @@ describe('host client', () => {
     vi.advanceTimersByTime(RECONNECT_BACKOFF_MS[0]);
     net.last.open();
     net.last.receive(hostWelcome(snapshot(), true));
-    expect(net.last.sent.at(-1)).toEqual({ t: 'host:end' });
+    expect(net.last.sent.at(-1)).toEqual({ t: 'host:end', n: 1 });
     net.last.receive({ t: 'closed', reason: 'host-ended' });
     expect(host.connection.get()).toEqual({ status: 'closed', reason: 'host-ended' });
     expect(host.savedSession()).toBeNull();
@@ -377,6 +416,24 @@ describe('host client', () => {
 // ---------------------------------------------------------------------------
 
 describe('phone client', () => {
+  it('names each join with a nonce that survives its own retries', async () => {
+    const net = new FakeNet();
+    const phone = new PhoneClient(net.options());
+    const joining = phone.join('482913', 'Sam');
+    net.last.open();
+    const first = net.last.of('player:join')[0]!.nonce;
+    // The welcome is lost with the link: the same join goes out again.
+    reconnect(net);
+    expect(net.last.of('player:join')[0]!.nonce).toBe(first);
+    net.last.receive(phoneWelcome(snapshot({ players: [player('p1')] })));
+    await joining;
+    // A new join is a new attempt.
+    phone.leave();
+    void phone.join('482913', 'Sam');
+    net.last.open();
+    expect(net.last.of('player:join')[0]!.nonce).not.toBe(first);
+  });
+
   it('checks the code and the name before connecting', async () => {
     const net = new FakeNet();
     const phone = new PhoneClient(net.options());
@@ -394,7 +451,9 @@ describe('phone client', () => {
     const states = watch(phone);
     const joining = phone.join('482913', '  Sam   B ', { body: 'bean' });
     net.last.open();
-    expect(net.last.sent).toEqual([{ t: 'player:join', v: PROTOCOL_VERSION, code: '482913', name: 'Sam B', avatar: { body: 'bean' } }]);
+    expect(net.last.sent).toEqual([
+      { t: 'player:join', v: PROTOCOL_VERSION, code: '482913', name: 'Sam B', avatar: { body: 'bean' }, nonce: expect.stringMatching(/^[0-9a-f]{24}$/) },
+    ]);
     const room = snapshot({ players: [player('p1', { name: 'Sam B' })] });
     net.last.receive(phoneWelcome(room));
     await expect(joining).resolves.toEqual({ ok: true, playerId: 'p1', rejoined: false, room });
@@ -485,7 +544,7 @@ describe('phone client', () => {
     expect(net.sockets).toHaveLength(2);
     net.last.open();
     expect(net.last.sent).toEqual([
-      { t: 'player:join', v: PROTOCOL_VERSION, code: '482913', name: 'Sam', reclaim: true, avatar: { face: 'wink' } },
+      { t: 'player:join', v: PROTOCOL_VERSION, code: '482913', name: 'Sam', reclaim: true, avatar: { face: 'wink' }, nonce: expect.any(String) },
     ]);
     net.last.receive(phoneWelcome(snapshot({ players: [player('p7')] }), 'p7', true));
     await expect(reclaiming).resolves.toMatchObject({ ok: true, playerId: 'p7', rejoined: true });
@@ -577,9 +636,9 @@ describe('phone client', () => {
     phone.setReady(true);
     phone.leave();
     expect(net.sockets[0]!.sent.slice(before)).toEqual([
-      { t: 'player:update', name: 'Sammy' },
-      { t: 'player:update', avatar: { accessory: 'cap' } },
-      { t: 'player:ready', ready: true },
+      { t: 'player:update', name: 'Sammy', n: 1 },
+      { t: 'player:update', avatar: { accessory: 'cap' }, n: 2 },
+      { t: 'player:ready', ready: true, n: 3 },
       { t: 'player:leave' },
     ]);
     expect(phone.connection.get()).toEqual({ status: 'idle' });

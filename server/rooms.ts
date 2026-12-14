@@ -24,9 +24,19 @@ const GAME_REF_MAX = 64;
 /** Largest single score change, to keep totals sane whatever a host sends. */
 const SCORE_DELTA_MAX = 1_000_000;
 
-/** A player slot. Everything in PlayerPublic plus the secret that proves ownership. */
+/** A player slot. Everything in PlayerPublic plus what only the server and that phone know. */
 export interface PlayerRecord extends PlayerPublic {
+  /** The secret that proves ownership. */
   token: string;
+  /** Highest numbered command applied for this player (see AckMessage in protocol.ts). */
+  seq: number;
+  /** The nonce of the join that last took this slot, so a repeat of that join finds it again. */
+  nonce?: string;
+}
+
+/** A join nonce worth remembering: a string of sensible length. */
+function cleanNonce(value: unknown): string | undefined {
+  return typeof value === 'string' && value.length >= 8 && value.length <= 64 ? value : undefined;
 }
 
 export type JoinResult =
@@ -73,6 +83,8 @@ export class Room {
   locked = false;
   theme: ThemeId;
   hostConnected = false;
+  /** Highest numbered command applied for the host (see AckMessage in protocol.ts). */
+  hostSeq = 0;
   /** When the host was last seen leaving; null while the host is connected. */
   hostGoneAt: number | null;
   /** In join order. */
@@ -98,7 +110,7 @@ export class Room {
       locked: this.locked,
       theme: this.theme,
       hostConnected: this.hostConnected,
-      players: this.players.map(({ token: _token, ...publicFields }) => publicFields),
+      players: this.players.map(({ token: _token, seq: _seq, nonce: _nonce, ...publicFields }) => publicFields),
       now,
     };
   }
@@ -193,16 +205,28 @@ export class Room {
    * A phone asking to come in by name. An existing disconnected player with the
    * same name is offered back (or taken over when `reclaim` is set), which is
    * allowed even when the room is locked or full, since no new slot is used.
+   *
+   * `rawNonce` identifies this join attempt. The same join arriving again means
+   * the phone never got its welcome, so it is given the slot the first attempt
+   * took, whether or not the server has noticed that the first connection died.
    */
-  join(rawName: unknown, avatarPatch: unknown, reclaim: boolean, random: () => number = Math.random): JoinResult {
+  join(rawName: unknown, avatarPatch: unknown, reclaim: boolean, random: () => number = Math.random, rawNonce?: unknown): JoinResult {
     if (typeof rawName !== 'string') return { kind: 'error', code: 'name-invalid' };
     const name = cleanName(rawName);
     if (!isValidName(name)) return { kind: 'error', code: 'name-invalid' };
+
+    const nonce = cleanNonce(rawNonce);
+    const sameAttempt = nonce === undefined ? undefined : this.players.find((p) => p.nonce === nonce);
+    if (sameAttempt) {
+      this.attach(sameAttempt);
+      return { kind: 'joined', player: sameAttempt, rejoined: reclaim };
+    }
 
     const namesake = this.players.find((p) => sameName(p.name, name));
     if (namesake) {
       if (namesake.connected) return { kind: 'error', code: 'name-taken' };
       if (!reclaim) return { kind: 'reclaim-offer', name: namesake.name };
+      if (nonce !== undefined) namesake.nonce = nonce;
       this.attach(namesake);
       return { kind: 'joined', player: namesake, rejoined: true };
     }
@@ -219,6 +243,7 @@ export class Room {
     const player: PlayerRecord = {
       id: `p${joinOrder.toString(36)}`,
       token: newToken(),
+      seq: 0,
       name,
       avatar: { ...randomAvatar(color, random), ...patch, color },
       connected: false,
@@ -230,6 +255,7 @@ export class Room {
       // Arriving mid-game: watch this one, play the next.
       spectating: this.phase !== 'lobby',
     };
+    if (nonce !== undefined) player.nonce = nonce;
     this.players.push(player);
     this.attach(player);
     return { kind: 'joined', player, rejoined: false };
@@ -307,6 +333,7 @@ export class Room {
       paused: this.paused,
       locked: this.locked,
       theme: this.theme,
+      hostSeq: this.hostSeq,
       hostGoneAt: this.hostGoneAt,
       nextJoinOrder: this.nextJoinOrder,
       players: this.players,
@@ -327,6 +354,7 @@ export class Room {
     room.setPhase(d.phase ?? 'lobby', d.game ?? null, d.goAt ?? null);
     room.paused = d.paused === true;
     room.locked = d.locked === true;
+    room.hostSeq = Number(d.hostSeq) || 0;
     room.hostGoneAt = typeof d.hostGoneAt === 'number' ? Math.min(d.hostGoneAt, savedAt) : savedAt;
 
     const colors = new Set<ColorId>();
@@ -342,9 +370,12 @@ export class Room {
         continue;
       }
       colors.add(raw.avatar.color);
+      const nonce = cleanNonce(raw.nonce);
       room.players.push({
         id: raw.id,
         token: raw.token,
+        seq: Number(raw.seq) || 0,
+        ...(nonce === undefined ? {} : { nonce }),
         name: raw.name,
         avatar: raw.avatar,
         connected: false,
@@ -372,6 +403,7 @@ export interface SavedRoom {
   paused: boolean;
   locked: boolean;
   theme: ThemeId;
+  hostSeq: number;
   hostGoneAt: number | null;
   nextJoinOrder: number;
   players: PlayerRecord[];

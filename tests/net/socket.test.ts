@@ -315,6 +315,26 @@ describe('heartbeat', () => {
     expect(net.sockets).toHaveLength(2);
   });
 
+  it('does not mistake its own slowed timers for a dead link', () => {
+    // A background tab: the browser runs the page's timers as rarely as once a
+    // minute, while the server goes on answering every ping at once.
+    const { net, socket, establish } = setup();
+    socket.start();
+    establish();
+    for (let minute = 0; minute < 5; minute++) {
+      const ping = net.last.of('ping').at(-1)!.c as number;
+      net.last.receive({ t: 'pong', c: ping, s: ping });
+      vi.setSystemTime(Date.now() + 60_000); // time passes, no timer runs
+      vi.advanceTimersByTime(PING_INTERVAL_MS); // then the late timer fires
+      expect(socket.phase).toBe('ready');
+    }
+    expect(net.sockets).toHaveLength(1);
+    // The same slowed page does notice when a ping really goes unanswered.
+    vi.setSystemTime(Date.now() + 60_000);
+    vi.advanceTimersByTime(PING_INTERVAL_MS);
+    expect(net.sockets[0]!.closedByClient).toBe(true);
+  });
+
   it('any message counts as a sign of life', () => {
     const { net, socket, establish } = setup();
     socket.start();
