@@ -20,9 +20,11 @@ export interface HostPrefs {
   music: number;
   /** Sound volume, 0 to 1. */
   sfx: number;
+  /** Everything silent: the sound button in the corner. */
+  muted: boolean;
 }
 
-export const DEFAULT_PREFS: HostPrefs = { music: 0.7, sfx: 1 };
+export const DEFAULT_PREFS: HostPrefs = { music: 0.7, sfx: 1, muted: false };
 
 function volume(value: unknown, fallback: number): number {
   return typeof value === 'number' && Number.isFinite(value) ? Math.min(1, Math.max(0, value)) : fallback;
@@ -33,7 +35,7 @@ export function loadPrefs(storage: StorageLike | null = pageStorage()): HostPref
     const raw = storage?.getItem(PREFS_KEY);
     if (!raw) return { ...DEFAULT_PREFS };
     const saved = JSON.parse(raw) as Partial<Record<keyof HostPrefs, unknown>> | null;
-    return { music: volume(saved?.music, DEFAULT_PREFS.music), sfx: volume(saved?.sfx, DEFAULT_PREFS.sfx) };
+    return { music: volume(saved?.music, DEFAULT_PREFS.music), sfx: volume(saved?.sfx, DEFAULT_PREFS.sfx), muted: saved?.muted === true };
   } catch {
     return { ...DEFAULT_PREFS };
   }

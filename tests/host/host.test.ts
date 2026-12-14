@@ -194,8 +194,8 @@ describe('saved volumes', () => {
   it('round-trips and survives missing, broken or silly storage', () => {
     const storage = memoryStorage();
     expect(loadPrefs(storage)).toEqual(DEFAULT_PREFS);
-    savePrefs({ music: 0.25, sfx: 0.5 }, storage);
-    expect(loadPrefs(storage)).toEqual({ music: 0.25, sfx: 0.5 });
+    savePrefs({ music: 0.25, sfx: 0.5, muted: true }, storage);
+    expect(loadPrefs(storage)).toEqual({ music: 0.25, sfx: 0.5, muted: true });
     storage.setItem(PREFS_KEY, '{not json');
     expect(loadPrefs(storage)).toEqual(DEFAULT_PREFS);
     storage.setItem(PREFS_KEY, JSON.stringify({ music: 9, sfx: 'loud' }));
@@ -583,6 +583,35 @@ describe('host screen', () => {
     host.connection.set({ status: 'replaced' });
     press(buttonNamed(host.root, 'Use this tab'));
     expect(host.client.open).toHaveBeenLastCalledWith({ theme: 'cute', fresh: false });
+  });
+
+  it('has a sound button in the corner: off until the page is clicked, then a mute toggle that is remembered', async () => {
+    let unlockNow: ((on: boolean) => void) | null = null;
+    const storage = memoryStorage();
+    const host = mount({ storage });
+    const audio = host.audio as unknown as { unlock: ReturnType<typeof vi.fn>; setMuted: ReturnType<typeof vi.fn> };
+    const sound = (): HTMLButtonElement => host.root.querySelector<HTMLButtonElement>('.host-sound')!;
+    // The real browser holds the first unlock until a click; this fake answers at once.
+    await Promise.resolve();
+    expect(sound().getAttribute('aria-label')).toBe('Mute');
+    sound().click();
+    expect(audio.setMuted).toHaveBeenLastCalledWith(true);
+    expect(sound().getAttribute('aria-label')).toBe('Sound on');
+    expect(loadPrefs(storage).muted).toBe(true);
+    host.dispose();
+
+    // Muted last time, and the page not clicked yet: pressing it turns sound on.
+    audio.unlock.mockImplementation(() => new Promise<boolean>((resolve) => (unlockNow = resolve)));
+    const again = mount({ storage, audio: host.audio });
+    expect(audio.setMuted).toHaveBeenLastCalledWith(true);
+    const button = again.root.querySelector<HTMLButtonElement>('.host-sound')!;
+    expect(button.getAttribute('aria-label')).toBe('Sound on');
+    button.click();
+    expect(audio.setMuted).toHaveBeenLastCalledWith(false);
+    unlockNow!(true);
+    await Promise.resolve();
+    expect(button.getAttribute('aria-label')).toBe('Mute');
+    again.dispose();
   });
 
   it('runs settings: theme, lock, and end only after a confirm', async () => {

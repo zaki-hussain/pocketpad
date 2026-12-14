@@ -10,7 +10,7 @@ import type { PlayerPublic, RoomSnapshot } from '../../../shared/protocol.ts';
 import type { ThemeId } from '../../../shared/theme.ts';
 import { createHostAudio } from '../audio/index.ts';
 import type { HostAudio } from '../audio/index.ts';
-import { applyTheme, currentTheme } from '../design/index.ts';
+import { applyTheme, currentTheme, icon } from '../design/index.ts';
 import { createHostClient, serverHttpUrl } from '../net/index.ts';
 import type { ConnectionState, HostClient, HostOpened, StorageLike } from '../net/index.ts';
 import { backdrop, button, h, modal, setUiSound, toast } from '../ui/index.ts';
@@ -122,12 +122,44 @@ export function mountHost(root: HTMLElement, options: HostOptions = {}): { dispo
   const audio: HostAudioLike = options.audio ?? createHostAudio(options.audioContext ? { context: options.audioContext } : {});
   audio.setSfxVolume(prefs.sfx);
   audio.setMusicVolume(prefs.music);
+  audio.setMuted(prefs.muted);
   const stopUnlock = audio.unlockOnGesture();
-  void audio.unlock();
   setUiSound((sound) => audio.sfx(sound === 'toggle' ? 'select' : sound === 'pop' ? 'toast' : 'tap'));
 
   const client: HostClientLike = options.client ?? createHostClient();
   const cleanup: (() => void)[] = [stopUnlock];
+
+  // The sound button in the corner. Browsers keep sound off until the page is
+  // clicked (Start a game counts; a refresh does not), so until then it shows off.
+  let unlocked = false;
+  const soundButton = button({ icon: 'mute', variant: 'soft', size: 's', ariaLabel: 'Sound on', onPress: () => setMuted(unlocked ? !prefs.muted : false) });
+  soundButton.classList.add('host-sound');
+  stage.el.append(soundButton);
+  const showSound = (): void => {
+    const on = unlocked && !prefs.muted;
+    soundButton.replaceChildren(icon(on ? 'sound' : 'mute'));
+    soundButton.setAttribute('aria-label', on ? 'Mute' : 'Sound on');
+  };
+  const setMuted = (muted: boolean): void => {
+    prefs = { ...prefs, muted };
+    audio.setMuted(muted);
+    savePrefs(prefs, storage);
+    showSound();
+  };
+  const unlockEvents = ['pointerdown', 'keydown'];
+  const stopWatching = (): void => {
+    for (const e of unlockEvents) document.removeEventListener(e, tryUnlock, { capture: true });
+  };
+  const onUnlock = (on: boolean): void => {
+    if (!on || unlocked) return;
+    unlocked = true;
+    stopWatching();
+    showSound();
+  };
+  const tryUnlock = (): void => void audio.unlock().then(onUnlock);
+  for (const e of unlockEvents) document.addEventListener(e, tryUnlock, { capture: true, passive: true });
+  cleanup.push(stopWatching);
+  void audio.unlock().then(onUnlock);
 
   // --- Layers: boot (before the room exists), lobby, runner screen, connection notice ---
   const boot = stage.layer('boot');

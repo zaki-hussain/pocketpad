@@ -121,6 +121,21 @@
 
 /* ---- Connection notice ---- */
 
+/* The sound button, in the bottom-right corner above every layer. */
+.pp-btn.host-sound {
+  position: absolute;
+  z-index: 79;
+  right: 24px;
+  bottom: 20px;
+  opacity: 0.75;
+  pointer-events: auto;
+}
+
+.pp-btn.host-sound:hover,
+.pp-btn.host-sound:focus-visible {
+  opacity: 1;
+}
+
 .host-offline {
   position: absolute;
   z-index: 80;
