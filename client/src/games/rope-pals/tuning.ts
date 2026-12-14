@@ -1,0 +1,107 @@
+// Rope Pals' numbers: the feel of the climb, the rope, the clock and the TV
+// layout. World units are the platform kit's (a tile is TILE units, 64); the
+// design talks in metres, and one metre is one tile.
+
+import { TILE } from '../_platform-kit/index.ts';
+import type { Tuning } from '../_platform-kit/index.ts';
+
+/** One metre: a tile. */
+export const M = TILE;
+
+/** Moving about. Units a second (or a second squared). */
+export const GRAVITY = 28 * M;
+export const WALK = 5 * M;
+/** How high a hop rises, and the take-off speed that gives it. */
+export const HOP_HEIGHT = 1.5 * M;
+export const HOP_SPEED = Math.sqrt(2 * GRAVITY * HOP_HEIGHT);
+/** Letting go of a hold with the stick pushed: a push that way. */
+export const PUSH_OFF = 4 * M;
+/** Steering in the air, off the rope. */
+export const AIR_CONTROL = 6 * M;
+/** Pushing along the swing while hanging on a taut rope. */
+export const PUMP = 10 * M;
+export const MAX_SPEED = 20 * M;
+
+/** The stick counts as pushed up (hop, climb, pull up) past this. */
+export const STICK_UP = 0.55;
+/** And as pushed for a push-off when letting go. */
+export const STICK_PUSH = 0.4;
+
+/** The rope between two crew mates. */
+export const ROPE_REST = 3 * M;
+export const ROPE_LIMIT = 4 * M;
+/** As short as climbing takes a rope. */
+export const ROPE_MIN = 0.9 * M;
+/** How much of its stretch the rope takes back each step (the kit's `stiffness`). */
+export const ROPE_STIFFNESS = 0.35;
+/** Climbing up or letting out rope, units a second. A re-tied rope longer than rest shrinks back at a third of it. */
+export const CLIMB_SPEED = 3 * M;
+/** A rope this close to its length counts as taut (holding someone). */
+export const TAUT = 0.96;
+
+/** A hold is in reach within this much of the body's box. */
+export const GRAB_REACH = 0.35 * M;
+/** Pegs a little more: they are small. */
+export const PEG_REACH = 0.5 * M;
+/** A player hanging from a peg hangs this far below it. */
+export const PEG_HANG = 0.5 * M;
+/** A lip this far above the body's top (or less) can be pulled up onto. */
+export const PULL_UP_REACH = 0.75 * M;
+export const PULL_UP_MS = 180;
+/** Asleep players weigh this much. */
+export const ASLEEP_MASS = 0.5;
+
+/** A fall faster than this (units a second) that a rope stops counts as a catch. */
+export const CATCH_SPEED = 9 * M;
+
+/** Brittle pegs drop this long after being grabbed (time for one swing), and come back after this. */
+export const BRITTLE_MS = 4000;
+export const BRITTLE_BACK_MS = 5000;
+
+/** The clock. */
+export const LEVEL_MS = 120_000;
+/** Once the first crew is up, the others have this much left at most. */
+export const HURRY_MS = 30_000;
+/** Music turns tense for the last stretch of a level. */
+export const TENSE_MS = 30_000;
+/** Between levels: the result on screen, then the card. */
+export const BREAK_MS = 2600;
+
+/** Reset: hold the button this long to vote; a vote lasts this long. */
+export const RESET_HOLD_MS = 1000;
+export const VOTE_MS = 8000;
+
+/** Stars with one crew: at par, within this many times par, or up at all. */
+export const STAR_SLACK = 1.5;
+
+/** Level points for the first, second and third crew up. */
+export const LEVEL_POINTS: readonly number[] = [3, 2, 1];
+
+/** The kit's world tuning for every Rope Pals world. */
+export const WORLD_TUNING: Partial<Tuning> = {
+  gravity: GRAVITY,
+  // The same gravity on the way down as up, or every swing would gain height by itself.
+  fallGravity: 1,
+  jumpSpeed: HOP_SPEED,
+  jumpCut: 1,
+  runSpeed: WALK,
+  airAccel: AIR_CONTROL,
+  maxSpeed: MAX_SPEED,
+  maxFall: MAX_SPEED,
+  stepUp: 12,
+  wallJump: false,
+  bodyContact: 'none',
+  linkIterations: 10,
+};
+
+/**
+ * On the TV: each copy of the level is a column that follows its crew. The
+ * camera's zoom is fixed per layout so an avatar is never under about 56 px
+ * (the body's box times the avatar's size, times the zoom).
+ */
+export const AVATAR_SIZE = 1.35;
+export const MIN_AVATAR_PX = 56;
+/** One crew: the level's width shown at this many pixels a tile. */
+export const SOLO_TILE_PX = 72;
+/** Room on the right of the play area for the race bar. */
+export const RACE_BAR_W = 76;
