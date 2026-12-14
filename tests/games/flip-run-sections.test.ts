@@ -5,7 +5,7 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { buildCourse, courseTiles, pickSource } from '../../client/src/games/flip-run/course.ts';
+import { buildCourse, courseTiles, pickSource, stitchPicks } from '../../client/src/games/flip-run/course.ts';
 import {
   CATCH_UP,
   CEILING_Y,
@@ -22,7 +22,7 @@ import { WORLD_TUNING, addRunner, flipRunner, knockRunner, paceRunner } from '..
 import type { Surface } from '../../client/src/games/flip-run/runner.ts';
 import { SECTIONS, plainGrid } from '../../client/src/games/flip-run/sections.ts';
 import type { Section } from '../../client/src/games/flip-run/sections.ts';
-import { TILE, addBody, createWorld, parseLevel, removeBody, stepWorld, stitchLevels, validateLevel } from '../../client/src/games/_platform-kit/index.ts';
+import { TILE, addBody, createWorld, removeBody, stepWorld, validateLevel } from '../../client/src/games/_platform-kit/index.ts';
 import type { Body, World } from '../../client/src/games/_platform-kit/index.ts';
 import { STEP_MS } from '../../client/src/sdk/helpers.ts';
 
@@ -39,12 +39,14 @@ const plain = (name: string, cols: number): Section => ({ name, tier: 0, grid: p
 
 /** A world of one section, with plain corridor before and after it. */
 function sectionWorld(section: Section, mirrored = false): { world: World; endX: number } {
-  const source = stitchLevels(
-    [pickSource({ section: plain('lead', LEAD_COLS), mirrored: false }), pickSource({ section, mirrored }), pickSource({ section: plain('tail', TAIL_COLS), mirrored: false })],
-    'x',
+  const level = stitchPicks(
+    [
+      { section: plain('lead', LEAD_COLS), mirrored: false },
+      { section, mirrored },
+      { section: plain('tail', TAIL_COLS), mirrored: false },
+    ],
     section.name,
   );
-  const level = parseLevel(source, courseTiles());
   const world = createWorld(level, { seed: 1, tuning: WORLD_TUNING });
   return { world, endX: (LEAD_COLS + section.grid[0]!.length) * TILE };
 }

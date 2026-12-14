@@ -6,7 +6,7 @@
 
 import { createRandom } from '../../sdk/helpers.ts';
 import { TILE, makeTileset, parseLevel, stitchLevels } from '../_platform-kit/index.ts';
-import type { Level, LevelSource, Tileset } from '../_platform-kit/index.ts';
+import type { Edges, Level, LevelSource, Tileset } from '../_platform-kit/index.ts';
 import { BREATHER_EVERY, RUN_UP_COLS, courseLength, tiersAt } from './rules.ts';
 import { BREATHER, COURSE_LEGEND, MIRROR_CHARS, SECTIONS, plainGrid } from './sections.ts';
 import type { Section } from './sections.ts';
@@ -18,6 +18,9 @@ export interface Pick {
   /** Upside down: floor and ceiling swapped. */
   mirrored: boolean;
 }
+
+/** Rock walls at the ends; open above and below, so a runner who drops through a gap leaves the level. */
+export const COURSE_EDGES: Readonly<Edges> = { left: 'solid', right: 'solid', top: 'open', bottom: 'open' };
 
 /** The section upside down: rows in reverse, spikes and shutters turned over. */
 export function mirrorGrid(grid: readonly string[]): string[] {
@@ -33,7 +36,7 @@ export function pickSource(pick: Pick): LevelSource {
     name: pick.section.name,
     grid: pick.mirrored ? mirrorGrid(pick.section.grid) : pick.section.grid.slice(),
     legend: COURSE_LEGEND,
-    edges: { left: 'solid', right: 'solid', top: 'open', bottom: 'open' },
+    edges: { ...COURSE_EDGES },
   };
 }
 
@@ -103,9 +106,14 @@ export interface Course {
   gates: number[];
 }
 
-/** The whole course for a seed, parsed and ready for createWorld. */
+/** Picks stitched into one level, parsed and ready for createWorld. */
+export function stitchPicks(picks: readonly Pick[], name = 'Flip Run'): Level {
+  const source = stitchLevels(picks.map(pickSource), 'x', name);
+  return parseLevel({ ...source, legend: { ...source.legend, ...COURSE_LEGEND }, edges: { ...COURSE_EDGES } }, courseTiles());
+}
+
+/** The whole course for a seed. */
 export function buildCourse(seed: number, length = courseLength()): Course {
   const picks = pickCourse(seed, length);
-  const source = stitchLevels(picks.map(pickSource), 'x', 'Flip Run');
-  return { picks, level: parseLevel(source, courseTiles()), gates: gatesOf(picks) };
+  return { picks, level: stitchPicks(picks), gates: gatesOf(picks) };
 }
