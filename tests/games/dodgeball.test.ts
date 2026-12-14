@@ -94,7 +94,10 @@ describe('Dodgeball', () => {
   it('gives every phone a stick, Throw to try before GO, Catch, its side and its round wins', () => {
     const t = make({ players: 2 });
     expect(button(t, 'p1', 'throw')).toMatchObject({ label: 'Throw', icon: 'throw', chargeMs: CHARGE_MS, disabled: false });
+    // The how-to screen has the top of the TV until GO.
+    expect(t.hud.scores).toEqual([]);
     t.go();
+    expect(t.hud.scores).toHaveLength(1);
     for (const [id, side] of [
       ['p1', 'arrow-left'],
       ['p2', 'arrow-right'],

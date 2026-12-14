@@ -232,7 +232,7 @@ export default defineGame<Saved>({
       lastTick = -1;
       // Before GO, Throw is live so people can try the charge on the how-to screen.
       for (const seat of seats.values()) ctx.controller.set(seat.player, courtScreen(seat, practice));
-      showScores();
+      // The score strip waits for GO: before it, the how-to screen has the top of the TV.
     };
 
     const beginRound = (): void => {
