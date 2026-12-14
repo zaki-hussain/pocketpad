@@ -16,7 +16,7 @@
 //   - nothing is spoken.
 
 import { DRAW_PAD_PAPER } from '../../../../shared/controller.ts';
-import type { ControllerScreen, Drawing, PartPatch, StatusPanelPart, TimerBarPart } from '../../../../shared/controller.ts';
+import type { ControllerScreen, Drawing, StatusPanelPart, TimerBarPart } from '../../../../shared/controller.ts';
 import { colorIndex } from '../../../../shared/palette.ts';
 import type { PlayerId } from '../../../../shared/protocol.ts';
 import type { ThemeTokens } from '../../../../shared/theme.ts';
@@ -39,6 +39,7 @@ import {
   doneScreen,
   drawScreen,
   drawSheet,
+  guessPatch,
   guessScreen,
   hintSlots,
   hintText,
@@ -78,17 +79,6 @@ export const TICK_FROM_S = 5;
 export const TENSE_FROM_S = 10;
 /** Shown in the empty guess box after a close guess. */
 export const CLOSE_NOTE = 'Close!';
-
-/**
- * The guess box's change for a new hint or a note ("Close!"), as a patch of
- * the text part: a patch keeps the screen's revision, so a guess already on its
- * way still counts. Stands in for the doodle kit's own helper until it is
- * merged (the hint goes on the text part's placeholder; a note shows there
- * instead while it lasts).
- */
-export function guessPatch(options: { hint?: string; note?: string | null }): PartPatch {
-  return { placeholder: options.note ?? options.hint ?? null };
-}
 
 /** Where everything goes on the TV. The score strip wraps onto two rows past eight players. */
 export function layout(playerCount: number): { board: Rect; hint: Rect; artist: Rect; feed: Rect; row: Rect } {
@@ -154,7 +144,7 @@ export default defineGame<Saved>({
           if (artistDone) return doneScreen({ timer, title: view.word });
           return drawScreen({ prompt: view.word, timer, pad: { aspect: BOARD_ASPECT, value: restore ? padValue(player.id) : undefined } });
         case 'guess':
-          return guessScreen({ timer, hint: hintText(match.word(), view.shown), maxLength: GUESS_LENGTH });
+          return guessScreen({ timer, hint: hintText(match.word(), view.shown), note: view.close ? CLOSE_NOTE : undefined, maxLength: GUESS_LENGTH });
         case 'got':
           return { template: 'message', timer, status: status({ icon: 'check', title: 'Got it', text: `+${view.points}`, tone: 'good', score: pointsOf(player.id) }) };
         case 'result':
@@ -183,7 +173,7 @@ export default defineGame<Saved>({
       const now = ctx.time.now();
       if (match.phase !== 'draw' || match.view(player.id, now).kind !== 'guess') return;
       const hint = hintText(match.word(), match.shownPositions());
-      ctx.controller.patch(player, TEXT_ID, guessPatch({ hint, note: match.closeNote(player.id, now) ? CLOSE_NOTE : null }));
+      ctx.controller.patch(player, TEXT_ID, guessPatch({ hint, note: match.closeNote(player.id, now) ? CLOSE_NOTE : undefined }));
     };
 
     const showAll = (): void => {

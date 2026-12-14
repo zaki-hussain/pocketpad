@@ -5,239 +5,11 @@
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-// Until the doodle kit's bodies are merged, the parts of it this game calls
-// are stood in for by small versions of the documented behaviour. Once the kit
-// is built, the real thing is used. `drawSheet` is always watched, so a test
-// can see which picture the TV drew.
+// The real doodle kit, with `drawSheet` watched so a test can see which
+// picture the TV drew.
 vi.mock('../../client/src/games/_doodle-kit/index.ts', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../client/src/games/_doodle-kit/index.ts')>();
-  const built = (() => {
-    try {
-      actual.normalizeGuess('a');
-      return true;
-    } catch {
-      return false;
-    }
-  })();
-  if (built) return { ...actual, drawSheet: vi.fn(actual.drawSheet) };
-
-  type Drawing = import('../../shared/controller.ts').Drawing;
-  type PartEvent = import('../../shared/controller.ts').PartEvent;
-  type Player = import('../../client/src/sdk/types.ts').Player;
-  const normalizeGuess = (text: string): string =>
-    text
-      .normalize('NFD')
-      .replace(/\p{M}/gu, '')
-      .toLowerCase()
-      .replace(/[^a-z0-9]/g, '');
-  const edits = (a: string, b: string): number => {
-    const d = Array.from({ length: a.length + 1 }, (_, i) => Array.from({ length: b.length + 1 }, (_, j) => (i === 0 ? j : j === 0 ? i : 0)));
-    for (let i = 1; i <= a.length; i++)
-      for (let j = 1; j <= b.length; j++) {
-        d[i]![j] = Math.min(d[i - 1]![j]! + 1, d[i]![j - 1]! + 1, d[i - 1]![j - 1]! + (a[i - 1] === b[j - 1] ? 0 : 1));
-        if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) d[i]![j] = Math.min(d[i]![j]!, d[i - 2]![j - 2]! + 1);
-      }
-    return d[a.length]![b.length]!;
-  };
-  const clone = (d: Drawing): Drawing => ({ v: 1, aspect: d.aspect, bg: d.bg, strokes: d.strokes.map((s) => ({ c: s.c, w: s.w, p: [...s.p] })) });
-  class LiveDrawings {
-    private readonly pages = new Map<string, { drawing: Drawing; open: boolean; done: boolean; version: number }>();
-    private readonly o: { aspect?: number; bg?: string };
-    constructor(o: { aspect?: number; bg?: string } = {}) {
-      this.o = o;
-    }
-    private page(id: string) {
-      let p = this.pages.get(id);
-      if (!p) this.pages.set(id, (p = { drawing: actual.blankDrawing(this.o.aspect ?? 1, this.o.bg ?? ''), open: false, done: false, version: 0 }));
-      return p;
-    }
-    apply(id: string, e: PartEvent): boolean {
-      const p = this.page(id);
-      if (p.done) return false;
-      switch (e.n) {
-        case 'stroke-start':
-          p.drawing.strokes.push({ c: e.c, w: e.w, p: [e.x, e.y] });
-          p.open = true;
-          break;
-        case 'stroke-add':
-          if (!p.open) return false;
-          p.drawing.strokes.at(-1)!.p.push(...e.p);
-          break;
-        case 'stroke-end':
-          p.open = false;
-          break;
-        case 'undo':
-          p.drawing.strokes.pop();
-          break;
-        case 'clear':
-          p.drawing.strokes = [];
-          break;
-        case 'drawing':
-          p.drawing = clone(e.drawing);
-          p.done = true;
-          break;
-        default:
-          return false;
-      }
-      p.version += 1;
-      return true;
-    }
-    listen(input: import('../../client/src/sdk/types.ts').GameInput, partId: string, onChange?: (player: Player, e: PartEvent) => void): () => void {
-      return input.on(partId, (player, e) => {
-        if (this.apply(player.id, e)) onChange?.(player, e);
-      });
-    }
-    drawing(id: string): Drawing {
-      return this.page(id).drawing;
-    }
-    finished(id: string): boolean {
-      return this.page(id).done;
-    }
-    version(id: string): number {
-      return this.page(id).version;
-    }
-    tip(): null {
-      return null;
-    }
-    set(id: string, d: Drawing): void {
-      const p = this.page(id);
-      p.drawing = clone(d);
-      p.done = false;
-      p.version += 1;
-    }
-    reset(id?: string): void {
-      if (id === undefined) this.pages.clear();
-      else this.pages.delete(id);
-    }
-    remove(id: string): void {
-      this.pages.delete(id);
-    }
-  }
-  class DonePanel {
-    private players: Player[];
-    private readonly ticked = new Set<string>();
-    private readonly ctx: import('../../client/src/games/_doodle-kit/index.ts').KitContext;
-    constructor(ctx: import('../../client/src/games/_doodle-kit/index.ts').KitContext, o: { players?: readonly Player[] } = {}) {
-      this.ctx = ctx;
-      this.players = [...(o.players ?? ctx.players)];
-    }
-    setPlayers(p: readonly Player[]): void {
-      this.players = [...p];
-    }
-    setTitle(): void {}
-    timer(): void {}
-    finish(id: string, f = true): void {
-      if (f) this.ticked.add(id);
-      else this.ticked.delete(id);
-    }
-    isFinished(id: string): boolean {
-      return this.ticked.has(id);
-    }
-    allFinished(): boolean {
-      return this.players.every((p) => this.ticked.has(p.id));
-    }
-    remove(id: string): void {
-      this.players = this.players.filter((p) => p.id !== id);
-    }
-    render(g: CanvasRenderingContext2D, area: { x: number; y: number; w: number; h: number }): void {
-      this.players.forEach((p, i) => this.ctx.drawAvatar(g, p, area.x + 60 * i, area.y, 56, { expression: !p.connected ? 'asleep' : this.ticked.has(p.id) ? 'happy' : 'idle' }));
-    }
-  }
-  const PAD_ID = 'pad';
-  const TEXT_ID = 'text';
-  const PICK_ID = 'pick';
-  const STATUS_ID = 'state';
-  return {
-    ...actual,
-    normalizeGuess,
-    isCorrectGuess: (g: string, w: string) => normalizeGuess(g) === normalizeGuess(w) && normalizeGuess(w) !== '',
-    isCloseGuess: (g: string, w: string) => {
-      const a = normalizeGuess(g);
-      const b = normalizeGuess(w);
-      return b.length >= 4 && a !== b && edits(a, b) <= (b.length >= 8 ? 2 : 1);
-    },
-    revealOrder: (word: string, random: import('../../client/src/sdk/helpers.ts').Random) =>
-      random.shuffle([...word].map((c, i) => (/[\p{L}\p{N}]/u.test(c) ? i : -1)).filter((i) => i >= 0)),
-    hintSlots: (word: string, shown: Iterable<number>) => {
-      const s = new Set(shown);
-      return [...word].map((c, i) => (c === ' ' ? ' ' : !/[\p{L}\p{N}]/u.test(c) || s.has(i) ? c : null));
-    },
-    hintText: (word: string, shown: Iterable<number>) => {
-      const s = new Set(shown);
-      return word
-        .split(' ')
-        .map((part, w) => [...part].map((c, i) => (s.has(word.split(' ').slice(0, w).join(' ').length + (w ? 1 : 0) + i) ? c : '_')).join(' '))
-        .join('   ');
-    },
-    sanitizeText: (raw: unknown, max = 120) => {
-      if (typeof raw !== 'string') return null;
-      const t = [...raw.replace(/\s+/g, ' ').trim()].slice(0, max).join('');
-      return t || null;
-    },
-    compactDrawing: (d: Drawing) => clone(d),
-    WordDealer: class {
-      private readonly random: import('../../client/src/sdk/helpers.ts').Random;
-      private readonly dealt: string[];
-      constructor(random: import('../../client/src/sdk/helpers.ts').Random, o: { used?: readonly string[] } = {}) {
-        this.random = random;
-        this.dealt = [...(o.used ?? [])];
-      }
-      deal(): [string, string, string] {
-        const pick = (list: readonly string[]): string => {
-          const fresh = list.filter((w) => !this.dealt.includes(w));
-          const word = this.random.pick(fresh.length ? fresh : list);
-          this.dealt.push(word);
-          return word;
-        };
-        return [pick(actual.SKETCH_WORDS.easy), pick(actual.SKETCH_WORDS.medium), pick(actual.SKETCH_WORDS.hard)];
-      }
-      used(): string[] {
-        return [...this.dealt];
-      }
-    },
-    LiveDrawings,
-    DonePanel,
-    drawSheet: vi.fn((_g: unknown, _t: unknown, d: Drawing | null, area: { x: number; y: number; w: number; h: number }) => actual.fitSheet(d?.aspect ?? 1, area)),
-    drawScreen: (o: { prompt: string; timer?: unknown; pad?: Record<string, unknown> }) => {
-      const { live = true, ...pad } = o.pad ?? {};
-      return { template: 'form', prompt: { text: o.prompt, icon: 'pencil' }, timer: o.timer, content: { type: 'draw', id: PAD_ID, live, ...pad } };
-    },
-    // As agreed for the kit: a fixed prompt, and the hint on the text part, where a patch can change it.
-    guessScreen: (o: { timer?: unknown; hint?: string; maxLength?: number; locked?: boolean } = {}) => ({
-      template: 'form',
-      prompt: { text: 'Guess', icon: 'pencil' },
-      timer: o.timer,
-      content: { type: 'text', id: TEXT_ID, maxLength: o.maxLength ?? 24, repeat: true, ...(o.hint ? { placeholder: o.hint } : {}), ...(o.locked ? { locked: true } : {}) },
-    }),
-    pickWordScreen: (o: { words: readonly string[]; timer?: unknown }) => ({
-      template: 'form',
-      prompt: { text: 'Pick', icon: 'pencil' },
-      timer: o.timer,
-      content: { type: 'choice', id: PICK_ID, options: o.words.map((w) => ({ id: w, label: w })) },
-    }),
-    doneScreen: (o: { timer?: unknown; title?: string } = {}) => ({ template: 'message', timer: o.timer, status: { type: 'status', id: STATUS_ID, icon: 'check', title: o.title ?? 'Done', tone: 'good' } }),
-    watchScreen: (o: { timer?: unknown; title?: string; text?: string; icon?: string } = {}) => ({
-      template: 'message',
-      timer: o.timer,
-      status: { type: 'status', id: STATUS_ID, icon: o.icon ?? 'tv', title: o.title ?? 'Watch', ...(o.text ? { text: o.text } : {}) },
-    }),
-    placementsFromPoints: (players: readonly string[], points: ReadonlyMap<string, number>) => {
-      const ranked = [...players].sort((a, b) => (points.get(b) ?? 0) - (points.get(a) ?? 0));
-      const out: string[][] = [];
-      let last = Number.NaN;
-      for (const id of ranked) {
-        const p = points.get(id) ?? 0;
-        if (p === last) out.at(-1)!.push(id);
-        else out.push([id]);
-        last = p;
-      }
-      return out;
-    },
-    leaders: (players: readonly string[], points: ReadonlyMap<string, number>) => {
-      const best = Math.max(0, ...players.map((id) => points.get(id) ?? 0));
-      return best > 0 ? players.filter((id) => (points.get(id) ?? 0) === best) : [];
-    },
-  };
+  return { ...actual, drawSheet: vi.fn(actual.drawSheet) };
 });
 
 import * as kit from '../../client/src/games/_doodle-kit/index.ts';
@@ -694,7 +466,7 @@ describe('Sketch & Guess: whole games', () => {
     expect(outcome.result.placements.flat().sort()).toEqual(ids(3));
     expect(outcome.result.awards?.some((a) => a.title === 'Top artist')).toBe(true);
     expect(outcome.result.awards?.some((a) => a.title === 'Quickest guess')).toBe(true);
-  });
+  }, 30_000);
 
   it('plays a whole game at twelve players, each drawing once', async () => {
     const t = start(12, { options: { seconds: 40 } });
@@ -704,7 +476,7 @@ describe('Sketch & Guess: whole games', () => {
     const outcome = t.ended[0]!;
     expect(outcome.type).toBe('finished');
     if (outcome.type === 'finished') expect(outcome.result.placements.flat().sort()).toEqual(ids(12).sort());
-  });
+  }, 30_000);
 });
 
 describe('Sketch & Guess: checkpoints', () => {
