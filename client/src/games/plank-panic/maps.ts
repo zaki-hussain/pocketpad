@@ -14,9 +14,9 @@
 import type { Vec2 } from '../../sdk/helpers.ts';
 
 /** The middle of the arena on the stage. */
-export const CENTRE: Vec2 = { x: 960, y: 602 };
+export const CENTRE: Vec2 = { x: 960, y: 612 };
 /** The arena's half-width and half-height: every piece stays inside. */
-export const HALF = { x: 800, y: 380 };
+export const HALF = { x: 800, y: 370 };
 /** How many crumble waves a map has, at most. */
 export const MAX_WAVES = 8;
 /** How many seats a map has spawns for. */
@@ -89,28 +89,28 @@ export const MAPS: readonly MapDef[] = [
     ],
   },
   {
-    // A loop of beams round the middle, with spokes in.
+    // A loop of beams round the middle, spokes in, and pads hanging off it.
     name: 'Ring',
     pieces: [
       ['core', 0, 0, 160, 130],
       ['pad', 0, 0, 260, 190],
-      ['pad', -580, -270, 200, 160],
-      ['pad', 0, -270, 180, 130],
-      ['pad', -620, 0, 200, 190],
-      ['beam', -385, -270, 210, B],
-      ['beam', -180, -270, 210, B],
-      ['beam', -580, -135, B, 130],
-      ['beam', 0, -150, B, 140],
-      ['beam', -415, 0, 230, B],
-      ['beam', -225, 0, 210, B],
-      // Balconies off the far corners.
-      ['pad', -750, -330, 100, 100],
-      ['beam', -700, -300, 70, B],
+      ['pad', -420, -220, 140, 140],
+      ['pad', -660, -260, 180, 160],
+      ['pad', -670, 0, 180, 200],
+      ['pad', 0, -305, 200, 120],
+      ['beam', -245, -220, 220, B],
+      ['beam', 0, -220, 280, B],
+      ['beam', -420, 0, B, 310],
+      ['beam', -530, -235, 90, B],
+      ['beam', -670, -140, B, 90],
+      ['beam', -520, 0, 130, B],
+      ['beam', 0, -135, B, 100],
+      ['beam', -255, 0, 260, B],
     ],
     spawns: [
-      [-600, -280],
-      [-385, -270],
-      [-640, -50],
+      [-670, -265],
+      [-680, -55],
+      [-55, -305],
     ],
   },
   {
