@@ -15,6 +15,7 @@
 //   readPad(ctx.input, p, body, { move: null, jump: 'tap' });   // a tap zone that only jumps
 
 import type { GameInput, PlayerRef } from '../../sdk/types.ts';
+import { requestJump } from './bodies.ts';
 import type { Body } from './bodies.ts';
 
 export interface PadIds {
@@ -33,5 +34,17 @@ export const DROP_STICK = 0.6;
  * its y those with left or right gravity. Call once per update, before stepWorld.
  */
 export function readPad(input: GameInput, player: PlayerRef, body: Body, ids: PadIds = {}): void {
-  throw new Error('platform-kit: not built yet');
+  const moveId = ids.move === undefined ? 'move' : ids.move;
+  const jumpId = ids.jump === undefined ? 'jump' : ids.jump;
+  const vertical = body.gravity === 'down' || body.gravity === 'up';
+  if (moveId !== null) {
+    const a = input.axis(player, moveId);
+    body.move = vertical ? a.x : a.y;
+    const sign = body.gravity === 'down' || body.gravity === 'right' ? 1 : -1;
+    body.drop = (vertical ? a.y : a.x) * sign > DROP_STICK;
+  }
+  if (jumpId !== null) {
+    if (input.pressed(player, jumpId)) requestJump(body);
+    body.jumpHeld = input.held(player, jumpId);
+  }
 }

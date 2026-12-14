@@ -1,0 +1,803 @@
+// Inside the kit: the step and the collision code behind world.ts and
+// bodies.ts. Not exported from index.ts; games use the functions in world.ts.
+//
+// Collision is axis by axis against a tile grid, in slices no longer than half
+// the smallest box, so nothing tunnels. A body only collides with cells it is
+// moving into, never with cells it already overlaps, and its box is shrunk by
+// EPS across the direction of travel, so sliding along a floor or wall made of
+// many tiles never catches on their seams.
+
+import { angleDelta, approach, clamp } from '../../sdk/helpers.ts';
+import type { Rect } from '../../sdk/helpers.ts';
+import type { Body, Dir, Side, Touch } from './bodies.ts';
+import { tuned } from './bodies.ts';
+import type { Platform } from './platforms.ts';
+import type { TileKind, TileType } from './tiles.ts';
+import type { Cell, World, WorldEvent } from './world.ts';
+
+export const EPS = 1e-4;
+/** A step longer than this is split, so the result depends only on the steps asked for. */
+export const MAX_SUBSTEP_MS = 17;
+/** Landing slower than this never bounces. */
+const BOUNCE_MIN = 140;
+/** Landing slower than this is settling (a body placed on the floor), not a landing: no event, no squash. */
+export const LAND_MIN = 100;
+/** airMs after a jump or launch: coyote time is used up. */
+export const AIR_LONG = 1e6;
+/** How fast the avatar turns to a new gravity, per second. */
+const TURN_RATE = 16;
+
+const EDGE_SOLID: TileType = { name: 'invisible', kind: 'solid', look: 'none' };
+const EDGE_OPEN: TileType = { name: 'empty', kind: 'empty', look: 'none' };
+
+export type Ax = 0 | 1;
+
+export function gAxis(dir: Dir): Ax {
+  return dir === 'down' || dir === 'up' ? 1 : 0;
+}
+export function gSign(dir: Dir): 1 | -1 {
+  return dir === 'down' || dir === 'right' ? 1 : -1;
+}
+export function gravityAngle(dir: Dir): number {
+  return dir === 'down' ? 0 : dir === 'up' ? Math.PI : dir === 'left' ? Math.PI / 2 : -Math.PI / 2;
+}
+export function opposite(dir: Dir): Dir {
+  return dir === 'down' ? 'up' : dir === 'up' ? 'down' : dir === 'left' ? 'right' : 'left';
+}
+
+function posOf(b: { x: number; y: number }, ax: Ax): number {
+  return ax === 0 ? b.x : b.y;
+}
+function setPos(b: { x: number; y: number }, ax: Ax, v: number): void {
+  if (ax === 0) b.x = v;
+  else b.y = v;
+}
+function halfOf(b: Body, ax: Ax): number {
+  return (ax === 0 ? b.w : b.h) / 2;
+}
+function velOf(b: Body, ax: Ax): number {
+  return ax === 0 ? b.vx : b.vy;
+}
+function setVel(b: Body, ax: Ax, v: number): void {
+  if (ax === 0) b.vx = v;
+  else b.vy = v;
+}
+function sideOf(ax: Ax, dir: number): Side {
+  return ax === 0 ? (dir > 0 ? 'right' : 'left') : dir > 0 ? 'bottom' : 'top';
+}
+
+// ---------------------------------------------------------------------------
+// Tiles
+// ---------------------------------------------------------------------------
+
+/** The tile type at a cell, past the grid's edge included. */
+export function tileTypeAt(world: World, col: number, row: number): TileType {
+  const { level } = world;
+  if (col < 0 || row < 0 || col >= level.cols || row >= level.rows) {
+    const e = level.edges;
+    const solid = (col < 0 && e.left === 'solid') || (col >= level.cols && e.right === 'solid') || (row < 0 && e.top === 'solid') || (row >= level.rows && e.bottom === 'solid');
+    if (solid) return world.tiles.types[world.tiles.byName.invisible ?? -1] ?? EDGE_SOLID;
+    return world.tiles.types[world.tiles.byName.empty ?? -1] ?? EDGE_OPEN;
+  }
+  return world.tiles.types[world.state.cells[row * level.cols + col]!] ?? EDGE_OPEN;
+}
+
+/** How a cell collides for one body: the solidFor hook, else the tile's own kind. */
+export function kindFor(world: World, body: Body, col: number, row: number): TileKind {
+  const tile = tileTypeAt(world, col, row);
+  const hook = world.hooks.solidFor;
+  if (hook) {
+    const k = hook(body, tile, col, row);
+    if (k !== undefined) return k;
+  }
+  return tile.kind;
+}
+
+/** Cells a rectangle covers (shrunk by EPS, so touching is not overlapping). */
+function cellRange(world: World, r: Rect): { c0: number; c1: number; r0: number; r1: number } {
+  const t = world.level.tile;
+  return {
+    c0: Math.floor((r.x + EPS) / t),
+    c1: Math.floor((r.x + r.w - EPS) / t),
+    r0: Math.floor((r.y + EPS) / t),
+    r1: Math.floor((r.y + r.h - EPS) / t),
+  };
+}
+
+function boxOf(b: Body): Rect {
+  return { x: b.x - b.w / 2, y: b.y - b.h / 2, w: b.w, h: b.h };
+}
+
+function rectsOverlap(a: Rect, b: Rect, margin = 0): boolean {
+  return a.x < b.x + b.w + margin && a.x + a.w > b.x - margin && a.y < b.y + b.h + margin && a.y + a.h > b.y - margin;
+}
+
+/** Something solid for this body overlaps the rectangle: a tile by solidFor, or a solid platform. */
+export function solidAt(world: World, body: Body, r: Rect): boolean {
+  const { c0, c1, r0, r1 } = cellRange(world, r);
+  for (let row = r0; row <= r1; row += 1) {
+    for (let col = c0; col <= c1; col += 1) if (kindFor(world, body, col, row) === 'solid') return true;
+  }
+  const shrunk = { x: r.x + EPS, y: r.y + EPS, w: r.w - 2 * EPS, h: r.h - 2 * EPS };
+  for (const p of world.state.platforms) if (p.kind === 'solid' && rectsOverlap(shrunk, p)) return true;
+  return false;
+}
+
+// ---------------------------------------------------------------------------
+// Sweeping
+// ---------------------------------------------------------------------------
+
+interface Block {
+  /** How far the body may go, same sign as the request (or 0). */
+  allowed: number;
+  what: 'tile' | 'platform' | 'body';
+  id: string | null;
+  cells: Cell[];
+}
+
+/**
+ * The nearest thing that stops a move of `s` along `ax` from the body's
+ * position, or null. Only faces at or ahead of the leading edge count.
+ */
+function findBlock(world: World, body: Body, ax: Ax, s: number): Block | null {
+  const t = world.level.tile;
+  const qa: Ax = ax === 0 ? 1 : 0;
+  const p = posOf(body, ax);
+  const q = posOf(body, qa);
+  const hp = halfOf(body, ax);
+  const hq = halfOf(body, qa);
+  const dir = s > 0 ? 1 : -1;
+  const lead = p + dir * hp;
+  const target = lead + s;
+  const q0 = Math.floor((q - hq + EPS) / t);
+  const q1 = Math.floor((q + hq - EPS) / t);
+  const gax = gAxis(body.gravity);
+  const oneway = ax === gax && dir === gSign(body.gravity) && !body.drop;
+  let best: Block | null = null;
+
+  const blocks = (col: number, row: number): boolean => {
+    const k = kindFor(world, body, col, row);
+    return k === 'solid' || (k === 'oneway' && oneway);
+  };
+  if (dir > 0) {
+    for (let c = Math.ceil((lead - EPS) / t); c * t < target; c += 1) {
+      const cells: Cell[] = [];
+      for (let r = q0; r <= q1; r += 1) {
+        const col = ax === 0 ? c : r;
+        const row = ax === 0 ? r : c;
+        if (blocks(col, row)) cells.push({ col, row });
+      }
+      if (cells.length > 0) {
+        best = { allowed: Math.max(0, c * t - lead), what: 'tile', id: null, cells };
+        break;
+      }
+    }
+  } else {
+    for (let c = Math.floor((lead + EPS) / t) - 1; (c + 1) * t > target; c -= 1) {
+      const cells: Cell[] = [];
+      for (let r = q0; r <= q1; r += 1) {
+        const col = ax === 0 ? c : r;
+        const row = ax === 0 ? r : c;
+        if (blocks(col, row)) cells.push({ col, row });
+      }
+      if (cells.length > 0) {
+        best = { allowed: Math.min(0, (c + 1) * t - lead), what: 'tile', id: null, cells };
+        break;
+      }
+    }
+  }
+
+  // Platforms: their near face, if it lies between the leading edge and the target.
+  for (const pl of world.state.platforms) {
+    if (pl.kind === 'none') continue;
+    if (pl.kind === 'oneway' && !oneway) continue;
+    if (!platformAcross(pl, qa, q, hq)) continue;
+    const near = dir > 0 ? posOf(pl, ax) : posOf(pl, ax) + (ax === 0 ? pl.w : pl.h);
+    const ahead = dir > 0 ? near >= lead - EPS && near < target : near <= lead + EPS && near > target;
+    if (!ahead) continue;
+    const allowed = dir > 0 ? Math.max(0, near - lead) : Math.min(0, near - lead);
+    if (!best || Math.abs(allowed) < Math.abs(best.allowed)) best = { allowed, what: 'platform', id: pl.id, cells: [] };
+  }
+  return best;
+}
+
+function platformAcross(pl: Platform, qa: Ax, q: number, hq: number): boolean {
+  const start = posOf(pl, qa);
+  const size = qa === 0 ? pl.w : pl.h;
+  return start < q + hq - EPS && start + size > q - hq + EPS;
+}
+
+interface SweepOptions {
+  /** Try slipping past a ceiling's corner (moving against gravity). */
+  slip?: number;
+  /** Try stepping up onto a ledge this high (moving along the run axis). */
+  stepUp?: number;
+}
+
+/** Moves a body along one axis, slice by slice; returns how far it went and what stopped it. */
+export function sweep(world: World, body: Body, ax: Ax, delta: number, options: SweepOptions = {}): { moved: number; block: Block | null } {
+  const t = world.level.tile;
+  const maxSlice = Math.max(1, Math.min(body.w, body.h, t) / 2 - 0.5);
+  let moved = 0;
+  let rest = delta;
+  let slipped = false;
+  let stepped = false;
+  let guard = 0;
+  while (Math.abs(rest) > 1e-9 && guard < 100000) {
+    guard += 1;
+    const s = rest > 0 ? Math.min(rest, maxSlice) : Math.max(rest, -maxSlice);
+    const block = findBlock(world, body, ax, s);
+    if (block) {
+      if (block.what === 'tile' && !slipped && options.slip && trySlip(world, body, ax, block, options.slip)) {
+        slipped = true;
+        continue;
+      }
+      if (block.what === 'tile' && !stepped && options.stepUp && tryStepUp(world, body, ax, s, block, options.stepUp)) {
+        stepped = true;
+        continue;
+      }
+      setPos(body, ax, posOf(body, ax) + block.allowed);
+      moved += block.allowed;
+      return { moved, block };
+    }
+    setPos(body, ax, posOf(body, ax) + s);
+    moved += s;
+    rest -= s;
+  }
+  return { moved, block: null };
+}
+
+/** A head that clips a ceiling's corner by a little slides past it. */
+function trySlip(world: World, body: Body, ax: Ax, block: Block, slip: number): boolean {
+  const t = world.level.tile;
+  const qa: Ax = ax === 0 ? 1 : 0;
+  const q = posOf(body, qa);
+  const hq = halfOf(body, qa);
+  let lo = Infinity;
+  let hi = -Infinity;
+  for (const c of block.cells) {
+    const start = (qa === 0 ? c.col : c.row) * t;
+    lo = Math.min(lo, start);
+    hi = Math.max(hi, start + t);
+  }
+  let shift = 0;
+  if (hi - (q - hq) <= slip && lo <= q - hq) shift = hi - (q - hq) + EPS * 2;
+  else if (q + hq - lo <= slip && hi >= q + hq) shift = -(q + hq - lo) - EPS * 2;
+  if (shift === 0) return false;
+  const r = boxOf(body);
+  if (qa === 0) r.x += shift;
+  else r.y += shift;
+  if (solidAt(world, body, r)) return false;
+  setPos(body, qa, q + shift);
+  return true;
+}
+
+/** Walking or falling into a low ledge puts the body on top of it. */
+function tryStepUp(world: World, body: Body, ax: Ax, s: number, block: Block, stepUp: number): boolean {
+  const t = world.level.tile;
+  const gax = gAxis(body.gravity);
+  if (ax === gax) return false;
+  const gs = gSign(body.gravity);
+  const q = posOf(body, gax);
+  const hq = halfOf(body, gax);
+  const feet = q + gs * hq;
+  let face = gs > 0 ? Infinity : -Infinity;
+  for (const c of block.cells) {
+    const start = (gax === 0 ? c.col : c.row) * t;
+    face = gs > 0 ? Math.min(face, start) : Math.max(face, start + t);
+  }
+  const need = gs * (feet - face);
+  if (!(need > 0 && need <= stepUp)) return false;
+  const lift = -gs * (need + EPS * 2);
+  const r = boxOf(body);
+  if (gax === 0) r.x += lift;
+  else r.y += lift;
+  if (solidAt(world, body, r)) return false;
+  if (ax === 0) r.x += s;
+  else r.y += s;
+  if (solidAt(world, body, r)) return false;
+  setPos(body, gax, q + lift);
+  return true;
+}
+
+/** Moves a body by (dx, dy) with collisions, x then y; no events. */
+export function moveWithCollision(world: World, body: Body, dx: number, dy: number): { x: number; y: number } {
+  const x = dx !== 0 ? sweep(world, body, 0, dx).moved : 0;
+  const y = dy !== 0 ? sweep(world, body, 1, dy).moved : 0;
+  return { x, y };
+}
+
+/**
+ * Moves a body out of anything solid it is inside, the shortest way (against
+ * its gravity on a tie), up to two tiles. Returns true if it was inside.
+ */
+export function unstick(world: World, body: Body): boolean {
+  const box = boxOf(body);
+  if (!solidAt(world, body, box)) return false;
+  const t = world.level.tile;
+  const gax = gAxis(body.gravity);
+  const gs = gSign(body.gravity);
+  const tries: { ax: Ax; dir: number }[] = [
+    { ax: gax, dir: -gs },
+    { ax: (1 - gax) as Ax, dir: -1 },
+    { ax: (1 - gax) as Ax, dir: 1 },
+    { ax: gax, dir: gs },
+  ];
+  let best: { ax: Ax; d: number } | null = null;
+  for (const { ax, dir } of tries) {
+    const half = halfOf(body, ax);
+    const p = posOf(body, ax);
+    // Candidate positions: the body's trailing edge on each cell boundary in that direction, then a little further.
+    for (let k = 0; k <= 2 * 2; k += 1) {
+      const edge = dir > 0 ? Math.ceil((p - half) / t + EPS) * t + k * t : Math.floor((p + half) / t - EPS) * t - k * t;
+      let d = dir > 0 ? edge - (p - half) : edge - (p + half);
+      if (dir * d < 0) continue;
+      d += dir * EPS * 2;
+      if (Math.abs(d) > 2 * t) break;
+      if (best && Math.abs(d) >= Math.abs(best.d)) break;
+      const r = { ...box };
+      if (ax === 0) r.x += d;
+      else r.y += d;
+      if (!solidAt(world, body, r)) {
+        best = { ax, d };
+        break;
+      }
+    }
+  }
+  if (best) setPos(body, best.ax, posOf(body, best.ax) + best.d);
+  return true;
+}
+
+// ---------------------------------------------------------------------------
+// The step
+// ---------------------------------------------------------------------------
+
+/** One substep of the world. */
+export function substep(world: World, dtMs: number, events: WorldEvent[]): void {
+  const state = world.state;
+  const dt = dtMs / 1000;
+  state.time += dtMs;
+
+  const bodies = state.bodies.filter((b) => b.active);
+  for (const b of bodies) {
+    if (!b.pinned && unstick(world, b)) events.push({ type: 'stuck', body: b.id });
+  }
+
+  riseZones(world, dt);
+  tickCrumbles(world, events);
+
+  world.hooks.forces?.(world, dtMs);
+
+  // Lowest first along its own gravity, so stacks settle in one step.
+  const order = bodies
+    .map((b, i) => ({ b, i, key: gSign(b.gravity) * posOf(b, gAxis(b.gravity)) }))
+    .sort((a, b) => b.key - a.key || a.i - b.i)
+    .map((e) => e.b);
+
+  for (const b of order) {
+    if (b.pinned) {
+      b.vx = 0;
+      b.vy = 0;
+      b.ax = 0;
+      b.ay = 0;
+      continue;
+    }
+    accelerate(world, b, dt, dtMs, events);
+    move(world, b, dt, dtMs, events);
+  }
+
+  world.hooks.constrain?.(world, dtMs);
+  for (const b of bodies) {
+    if (!b.pinned) unstick(world, b);
+    b.ax = 0;
+    b.ay = 0;
+    b.angle += angleDelta(b.angle, gravityAngle(b.gravity)) * (1 - Math.exp(-TURN_RATE * dt));
+  }
+
+  sense(world, bodies, events);
+}
+
+/** Zone multipliers and flows at a body's centre. */
+function zoneEffects(world: World, b: Body): { gravity: number; drag: number; flows: { x: number; y: number; pull: number }[] } {
+  let gravity = 1;
+  let drag = 0;
+  const flows: { x: number; y: number; pull: number }[] = [];
+  for (const z of world.state.zones) {
+    if (b.x < z.x || b.x >= z.x + z.w || b.y < z.y || b.y >= z.y + z.h) continue;
+    gravity *= z.gravity;
+    drag += z.drag;
+    if (z.pull > 0) flows.push({ x: z.flowX, y: z.flowY, pull: z.pull });
+  }
+  return { gravity, drag, flows };
+}
+
+/** Running, jumping, gravity, forces, zones, drag and caps: the body's new velocity. */
+function accelerate(world: World, b: Body, dt: number, dtMs: number, events: WorldEvent[]): void {
+  const T = <K extends Parameters<typeof tuned>[2]>(k: K) => tuned(world, b, k);
+  const gax = gAxis(b.gravity);
+  const gs = gSign(b.gravity);
+  const rax: Ax = gax === 0 ? 1 : 0;
+  let vg = velOf(b, gax) * gs; // + falls
+  let vr = velOf(b, rax);
+  const zone = zoneEffects(world, b);
+  const gravity = T('gravity') * zone.gravity;
+
+  if (b.jumpBuffer < 0) b.jumpBuffer = T('jumpBufferMs');
+
+  if (b.control === 'run') {
+    const ground = b.ground;
+    b.lockMs = Math.max(0, b.lockMs - dtMs);
+    let move = Number.isFinite(b.move) ? clamp(b.move, -1, 1) : 0;
+    const locked = b.lockMs > 0 && b.wallSide !== 0 && move * b.wallSide > 0;
+    if (locked) move = 0;
+    const runSpeed = T('runSpeed');
+    const accel = ground ? T('runAccel') : T('airAccel');
+    const decel = ground ? T('runDecel') : T('airDecel');
+    if (move !== 0) {
+      const target = move * runSpeed;
+      if (vr * target < 0) vr = approach(vr, target, Math.max(accel, decel) * dt);
+      else if (Math.abs(vr) < Math.abs(target)) vr = approach(vr, target, accel * dt);
+      else if (ground) vr = approach(vr, target, decel * dt);
+      b.facing = move > 0 ? 1 : -1;
+    } else if (!locked) {
+      vr = approach(vr, 0, decel * dt);
+    }
+
+    if (b.jumpBuffer > 0) {
+      const coyote = T('coyoteMs');
+      if (ground || (b.airMs <= coyote && !b.rising)) {
+        const carrier = carrierVelocity(world, b);
+        vg = -T('jumpSpeed') + (gax === 0 ? carrier.x : carrier.y) * gs;
+        vr += gax === 0 ? carrier.y : carrier.x;
+        jumped(world, b, false, events);
+      } else if (T('wallJump') && (b.wall !== 0 || (b.wallSide !== 0 && b.wallMs <= coyote))) {
+        const side = b.wall !== 0 ? b.wall : b.wallSide;
+        vg = -T('wallJumpSpeed');
+        vr = -side * T('wallJumpPush');
+        b.lockMs = T('wallJumpLockMs');
+        b.wallSide = side;
+        b.wallMs = AIR_LONG;
+        b.facing = side > 0 ? -1 : 1;
+        jumped(world, b, true, events);
+      }
+    }
+    b.jumpBuffer = Math.max(0, b.jumpBuffer - dtMs);
+
+    if (b.rising) {
+      if (vg >= 0) b.rising = false;
+      else if (!b.jumpHeld) {
+        vg *= T('jumpCut');
+        b.rising = false;
+      }
+    }
+    vg += gravity * (gravity > 0 && vg > 0 ? T('fallGravity') : 1) * dt;
+    if (T('wallJump') && !ground && b.wall !== 0 && move * b.wall > 0) vg = Math.min(vg, T('wallSlide'));
+  } else {
+    b.jumpBuffer = 0;
+    vg += gravity * dt;
+  }
+  const maxFall = T('maxFall');
+  if (maxFall > 0) vg = gravity >= 0 ? Math.min(vg, maxFall) : Math.max(vg, -maxFall);
+
+  let vx = gax === 0 ? vg * gs : vr;
+  let vy = gax === 0 ? vr : vg * gs;
+  vx += b.ax * dt;
+  vy += b.ay * dt;
+  for (const f of zone.flows) {
+    const len = Math.hypot(f.x, f.y);
+    const k = 1 - Math.exp(-f.pull * dt);
+    if (len < 1e-9) {
+      vx -= vx * k;
+      vy -= vy * k;
+      continue;
+    }
+    const ux = f.x / len;
+    const uy = f.y / len;
+    const along = vx * ux + vy * uy;
+    const change = (len - along) * k;
+    vx += ux * change;
+    vy += uy * change;
+  }
+  const drag = T('drag') + zone.drag;
+  if (drag > 0) {
+    const keep = Math.exp(-drag * dt);
+    vx *= keep;
+    vy *= keep;
+  }
+  const maxSpeed = T('maxSpeed');
+  if (maxSpeed > 0) {
+    const sp = Math.hypot(vx, vy);
+    if (sp > maxSpeed) {
+      vx *= maxSpeed / sp;
+      vy *= maxSpeed / sp;
+    }
+  }
+  b.vx = vx;
+  b.vy = vy;
+}
+
+function jumped(world: World, b: Body, wall: boolean, events: WorldEvent[]): void {
+  b.jumpBuffer = 0;
+  b.rising = true;
+  b.ground = false;
+  b.airMs = AIR_LONG;
+  b.support = null;
+  b.supportId = null;
+  b.jumpedAt = world.state.time;
+  events.push({ type: 'jump', body: b.id, wall });
+}
+
+/** The velocity of what the body stands on (a moving platform or body), else zero. */
+function carrierVelocity(world: World, b: Body): { x: number; y: number } {
+  if (b.support === 'platform') {
+    const p = world.state.platforms.find((pl) => pl.id === b.supportId);
+    if (p) return { x: p.vx, y: p.vy };
+  } else if (b.support === 'body') {
+    const o = world.state.bodies.find((ob) => ob.id === b.supportId);
+    if (o) return { x: o.vx, y: o.vy };
+  }
+  return { x: 0, y: 0 };
+}
+
+/** Movement against everything, then ground, ceiling, walls and touches. */
+function move(world: World, b: Body, dt: number, dtMs: number, events: WorldEvent[]): void {
+  const gax = gAxis(b.gravity);
+  const gs = gSign(b.gravity);
+  const rax: Ax = gax === 0 ? 1 : 0;
+  const wasGround = b.ground;
+  const T = <K extends Parameters<typeof tuned>[2]>(k: K) => tuned(world, b, k);
+  b.ground = false;
+  b.ceiling = false;
+  b.support = null;
+  b.supportId = null;
+  b.touches = [];
+  const run = b.control === 'run';
+
+  // Along the run axis.
+  const vr = velOf(b, rax);
+  if (vr !== 0) {
+    const vgNow = velOf(b, gax) * gs;
+    const stepUp = run && vgNow >= 0 ? T('stepUp') : 0;
+    const res = sweep(world, b, rax, vr * dt, stepUp > 0 ? { stepUp } : {});
+    if (res.block) {
+      addTouches(world, b, sideOf(rax, vr), res.block);
+      setVel(b, rax, 0);
+    }
+  }
+
+  // Along gravity.
+  const vgw = velOf(b, gax);
+  if (vgw !== 0) {
+    const rising = vgw * gs < 0;
+    const slip = run && rising ? T('cornerSlip') : 0;
+    const res = sweep(world, b, gax, vgw * dt, slip > 0 ? { slip } : {});
+    if (res.block) {
+      const block = res.block;
+      const speed = Math.abs(vgw);
+      addTouches(world, b, sideOf(gax, vgw), block);
+      if (!rising) {
+        b.ground = true;
+        b.support = block.what;
+        b.supportId = block.id;
+        b.rising = false;
+        let bounced = false;
+        const bounce = T('bounce');
+        if (!wasGround && speed >= LAND_MIN) {
+          events.push({ type: 'land', body: b.id, speed, on: block.what, id: block.id, cells: block.cells });
+          b.landedAt = world.state.time;
+          b.landSpeed = speed;
+          if (bounce > 0 && speed * bounce > BOUNCE_MIN) {
+            setVel(b, gax, -gs * speed * bounce);
+            b.ground = false;
+            bounced = true;
+          }
+        }
+        if (!bounced) setVel(b, gax, 0);
+        if (b.ground) startCrumbles(world, block.cells, events);
+      } else {
+        b.ceiling = true;
+        b.rising = false;
+        setVel(b, gax, 0);
+        events.push({ type: 'bump', body: b.id, speed, cells: block.cells });
+      }
+    }
+  }
+
+  // Walls: probe a hair to each side along the run axis.
+  let before = false;
+  let after = false;
+  for (const dir of [-1, 1]) {
+    const block = findBlock(world, b, rax, dir * 1);
+    if (block && Math.abs(block.allowed) < 0.5) {
+      if (dir < 0) before = true;
+      else after = true;
+      const side = sideOf(rax, dir);
+      if (!b.touches.some((t) => t.side === side)) addTouches(world, b, side, block);
+    }
+  }
+  const pressed = Math.sign(b.move);
+  b.wall = pressed < 0 && before ? -1 : pressed > 0 && after ? 1 : b.facing < 0 && before ? -1 : b.facing > 0 && after ? 1 : before ? -1 : after ? 1 : 0;
+  if (b.wall !== 0) {
+    b.wallMs = 0;
+    b.wallSide = b.wall;
+  } else {
+    b.wallMs = Math.min(AIR_LONG, b.wallMs + dtMs);
+  }
+  b.airMs = b.ground ? 0 : Math.min(AIR_LONG * 2, b.airMs + dtMs);
+}
+
+function addTouches(world: World, b: Body, side: Side, block: Block): void {
+  if (block.what === 'tile') {
+    for (const c of block.cells) {
+      const touch: Touch = { side, what: 'tile', tile: tileTypeAt(world, c.col, c.row).name, col: c.col, row: c.row, id: null };
+      b.touches.push(touch);
+    }
+  } else {
+    b.touches.push({ side, what: block.what, tile: '', col: -1, row: -1, id: block.id });
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Crumbling, zones, sensing
+// ---------------------------------------------------------------------------
+
+function startCrumbles(world: World, cells: readonly Cell[], events: WorldEvent[]): void {
+  const state = world.state;
+  for (const c of cells) {
+    if (c.col < 0 || c.row < 0 || c.col >= world.level.cols || c.row >= world.level.rows) continue;
+    const index = state.cells[c.row * world.level.cols + c.col]!;
+    const type = world.tiles.types[index];
+    if (!type?.crumble) continue;
+    if (state.crumbling.some((k) => k.col === c.col && k.row === c.row)) continue;
+    state.crumbling.push({ col: c.col, row: c.row, tile: index, at: state.time, gone: false });
+    events.push({ type: 'crumble', cell: { col: c.col, row: c.row } });
+  }
+}
+
+/** Starts one cell crumbling (crumbleTile); false if it cannot. */
+export function startCrumble(world: World, col: number, row: number): boolean {
+  if (col < 0 || row < 0 || col >= world.level.cols || row >= world.level.rows) return false;
+  const state = world.state;
+  const index = state.cells[row * world.level.cols + col]!;
+  if (!world.tiles.types[index]?.crumble) return false;
+  if (state.crumbling.some((k) => k.col === col && k.row === row)) return false;
+  state.crumbling.push({ col, row, tile: index, at: state.time, gone: false });
+  return true;
+}
+
+function tickCrumbles(world: World, events: WorldEvent[]): void {
+  const state = world.state;
+  if (state.crumbling.length === 0) return;
+  const cols = world.level.cols;
+  const t = world.level.tile;
+  const empty = world.tiles.byName.empty ?? 0;
+  const keep: typeof state.crumbling = [];
+  for (const k of state.crumbling) {
+    const spec = world.tiles.types[k.tile]?.crumble;
+    if (!spec) continue;
+    const cell = { col: k.col, row: k.row };
+    if (!k.gone) {
+      if (state.time - k.at >= spec.ms) {
+        state.cells[k.row * cols + k.col] = empty;
+        k.gone = true;
+        events.push({ type: 'crumbled', cell });
+        if (!spec.backMs) continue;
+      }
+      keep.push(k);
+      continue;
+    }
+    if (!spec.backMs) continue;
+    if (state.time - k.at >= spec.ms + spec.backMs) {
+      const r = { x: k.col * t, y: k.row * t, w: t, h: t };
+      const blocked = state.bodies.some((b) => b.active && rectsOverlap(boxOf(b), r, -EPS));
+      if (!blocked) {
+        state.cells[k.row * cols + k.col] = k.tile;
+        events.push({ type: 'restored', cell });
+        continue;
+      }
+    }
+    keep.push(k);
+  }
+  state.crumbling = keep;
+}
+
+function riseZones(world: World, dt: number): void {
+  for (const z of world.state.zones) {
+    if (z.rise === 0) continue;
+    const bottom = z.y + z.h;
+    let top = z.y - z.rise * dt;
+    if (z.rise > 0 && top < z.riseTo) top = Math.min(z.y, z.riseTo);
+    if (top > bottom) top = bottom;
+    z.y = top;
+    z.h = bottom - top;
+  }
+}
+
+/** Contacts, zones, hazards and leaving the level, after everything has moved. */
+function sense(world: World, bodies: readonly Body[], events: WorldEvent[]): void {
+  const { level, state } = world;
+  const t = level.tile;
+  const ids = new Set(bodies.map((b) => b.id));
+
+  // Body contacts: overlapping or within a unit.
+  const before = new Map<string, Set<string>>();
+  for (const b of bodies) before.set(b.id, new Set(b.contacts));
+  for (const b of bodies) b.contacts = [];
+  for (let i = 0; i < bodies.length; i += 1) {
+    const a = bodies[i]!;
+    const ra = boxOf(a);
+    for (let j = i + 1; j < bodies.length; j += 1) {
+      const b = bodies[j]!;
+      if (!rectsOverlap(ra, boxOf(b), 1)) continue;
+      a.contacts.push(b.id);
+      b.contacts.push(a.id);
+      if (!before.get(a.id)!.has(b.id)) events.push({ type: 'touch', a: a.id, b: b.id });
+    }
+  }
+
+  for (const b of bodies) {
+    const box = boxOf(b);
+    // Zones.
+    const was = new Set(b.zones);
+    const zones: string[] = [];
+    let submerged = 0;
+    let hazardZone: string | null = null;
+    for (const z of state.zones) {
+      if (b.x >= z.x && b.x < z.x + z.w && b.y >= z.y && b.y < z.y + z.h) zones.push(z.id);
+      const overlapping = rectsOverlap(box, z);
+      if (z.liquid && overlapping) submerged = Math.max(submerged, clamp((box.y + box.h - z.y) / box.h, 0, 1));
+      if (z.hazard && overlapping && hazardZone === null) hazardZone = z.id;
+    }
+    for (const id of zones) if (!was.has(id) && state.zones.find((z) => z.id === id)?.liquid) events.push({ type: 'enter', body: b.id, zone: id });
+    for (const id of was) if (!zones.includes(id) && state.zones.find((z) => z.id === id)?.liquid) events.push({ type: 'leave', body: b.id, zone: id });
+    b.zones = zones;
+    b.submerged = submerged;
+
+    // Hazards: tiles inside an inset box, hazard zones, hazard platforms.
+    const inset = Math.min(tuned(world, b, 'hazardInset'), b.w / 2 - 1, b.h / 2 - 1);
+    const inner = { x: box.x + inset, y: box.y + inset, w: box.w - inset * 2, h: box.h - inset * 2 };
+    let cell: Cell | null = null;
+    const range = cellRange(world, inner);
+    scan: for (let row = range.r0; row <= range.r1; row += 1) {
+      for (let col = range.c0; col <= range.c1; col += 1) {
+        if (kindFor(world, b, col, row) !== 'hazard') continue;
+        if (!rectsOverlap(inner, hazardBox(world, col, row, t))) continue;
+        cell = { col, row };
+        break scan;
+      }
+    }
+    let platform: string | null = null;
+    for (const p of state.platforms) {
+      if (p.hazard && rectsOverlap(box, p, 0.5)) {
+        platform = p.id;
+        break;
+      }
+    }
+    const hazard = cell !== null || hazardZone !== null || platform !== null;
+    if (hazard && !b.hazard) events.push({ type: 'hazard', body: b.id, cell, zone: cell ? null : hazardZone, platform: cell || hazardZone ? null : platform });
+    b.hazard = hazard;
+
+    // Leaving the grid.
+    const outside = box.x + box.w <= 0 || box.x >= level.width || box.y + box.h <= 0 || box.y >= level.height;
+    if (outside && !b.outside) {
+      const side = box.y >= level.height ? 'bottom' : box.y + box.h <= 0 ? 'top' : box.x + box.w <= 0 ? 'left' : 'right';
+      events.push({ type: 'out', body: b.id, side });
+    }
+    b.outside = outside;
+  }
+  for (const b of bodies) b.contacts = b.contacts.filter((id) => ids.has(id));
+}
+
+/** The part of a hazard cell that hurts: spikes only their pointed half. */
+function hazardBox(world: World, col: number, row: number, t: number): Rect {
+  const type = tileTypeAt(world, col, row);
+  const x = col * t;
+  const y = row * t;
+  if (type.look !== 'spikes') return { x, y, w: t, h: t };
+  const f = type.facing ?? 'up';
+  const h = t * 0.6;
+  if (f === 'up') return { x, y: y + t - h, w: t, h };
+  if (f === 'down') return { x, y, w: t, h };
+  if (f === 'left') return { x: x + t - h, y, w: h, h: t };
+  return { x, y, w: h, h: t };
+}
