@@ -9,9 +9,13 @@ import { drawAvatar } from '../../avatar/index.ts';
 import { TAU } from '../../sdk/helpers.ts';
 import { BODY_H } from './rules.ts';
 
-/** Where the rider sits, below the box's centre, and how big it is drawn. */
+// The balloon is laid out for a box 150 tall and drawn scaled to the real box.
+const LAYOUT_H = 150;
+/** Where the rider sits below the box's centre, and how big it is drawn, before scaling. */
 export const RIDER_DY = 42;
 export const RIDER_SIZE = 58;
+/** How much bigger than its layout a balloon is drawn. */
+export const BALLOON_SCALE = BODY_H / LAYOUT_H;
 /** The envelope's half-width and half-height, and its centre above the box's centre. */
 const ENV_RX = 44;
 const ENV_RY = 48;
@@ -128,7 +132,7 @@ export function drawRopes(g: CanvasRenderingContext2D, t: ThemeTokens, x: number
 /** The basket's front, drawn over the rider's legs. */
 export function drawBasket(g: CanvasRenderingContext2D, t: ThemeTokens, x: number, y: number): void {
   const top = y + 50;
-  const h = BODY_H / 2 - 50;
+  const h = LAYOUT_H / 2 - 50;
   g.beginPath();
   g.roundRect(x - 27, top, 54, h, t['radius-s'] / 2);
   g.fillStyle = t['world-wall'];
@@ -164,24 +168,28 @@ export function drawBalloon(
   const alpha = options.alpha ?? 1;
   const flame = options.flame ?? 0;
   g.save();
-  g.globalAlpha = alpha;
-  drawRopes(g, t, x, y);
-  drawEnvelope(g, t, color, x, y, flame);
-  drawFlame(g, t, x, y, flame);
-  rider(x, y + RIDER_DY, RIDER_SIZE);
-  drawBasket(g, t, x, y);
+  g.globalAlpha *= alpha;
+  g.translate(x, y);
+  g.scale(BALLOON_SCALE, BALLOON_SCALE);
+  drawRopes(g, t, 0, 0);
+  drawEnvelope(g, t, color, 0, 0, flame);
+  drawFlame(g, t, 0, 0, flame);
+  rider(0, RIDER_DY, RIDER_SIZE);
+  drawBasket(g, t, 0, 0);
   g.restore();
 }
 
 /** A popped balloon's basket and rider tumbling down, the ropes trailing. */
 export function drawFalling(g: CanvasRenderingContext2D, t: ThemeTokens, x: number, y: number, spin: number, rider: (x: number, y: number, size: number) => void): void {
   g.save();
-  g.translate(x, y + RIDER_DY);
+  g.translate(x, y);
+  g.scale(BALLOON_SCALE, BALLOON_SCALE);
+  g.translate(0, RIDER_DY);
   g.rotate(spin);
-  g.translate(-x, -(y + RIDER_DY));
-  drawRopes(g, t, x, y, 1);
-  rider(x, y + RIDER_DY, RIDER_SIZE);
-  drawBasket(g, t, x, y);
+  g.translate(0, -RIDER_DY);
+  drawRopes(g, t, 0, 0, 1);
+  rider(0, RIDER_DY, RIDER_SIZE);
+  drawBasket(g, t, 0, 0);
   g.restore();
 }
 
@@ -308,12 +316,24 @@ export function drawStar(g: CanvasRenderingContext2D, t: ThemeTokens, x: number,
     g.lineTo(x + Math.cos(a) * k, y + Math.sin(a) * k);
   }
   g.closePath();
-  g.fillStyle = t['world-item'];
+  g.fillStyle = t.warn;
   g.fill();
-  g.lineWidth = line(t, 0.9);
+  g.lineWidth = line(t, 1.1);
   g.strokeStyle = t.outline;
   g.lineJoin = 'round';
   g.stroke();
+  // A light heart, so it shines on any sky.
+  g.beginPath();
+  for (let i = 0; i < 10; i++) {
+    const a = turn - Math.PI / 2 + (i / 10) * TAU;
+    const k = i % 2 === 0 ? r * 0.45 : r * 0.21;
+    g.lineTo(x + Math.cos(a) * k, y - r * 0.06 + Math.sin(a) * k);
+  }
+  g.closePath();
+  g.fillStyle = t['world-item'];
+  g.globalAlpha *= 0.85;
+  g.fill();
+  g.globalAlpha /= 0.85;
 }
 
 /** The thorn row along the bottom of the view, tips at `tipY`, from x0 to x1, down to `bottom`. Stage coordinates. */

@@ -15,12 +15,26 @@ import {
   SECTION_ROWS,
   SKY_ROWS,
   SKY_ROWS_DATA,
+  PAD_DOOR,
+  WALL_COLS,
+  assembleShaft,
+  crossingTime,
+  doorTravel,
+  doorsOf,
+  doorwaysOf,
+  inSight,
+  jointFill,
   mirrorRows,
   planShaft,
+  sectionNamed,
   tierAt,
+  worstPace,
   wrap,
 } from '../../client/src/games/balloon-drift/levels.ts';
-import { SECTIONS_PER_ROUND } from '../../client/src/games/balloon-drift/rules.ts';
+import type { Section } from '../../client/src/games/balloon-drift/levels.ts';
+import { BODY_W, SECTIONS_PER_ROUND, STEER_SPEED } from '../../client/src/games/balloon-drift/rules.ts';
+
+const EMPTY = '.'.repeat(INNER_COLS);
 
 const KNOWN = new Set([...Object.keys(KIT_LEGEND), ...Object.keys(LEGEND)]);
 const SOLID = new Set(['#', '^', 'v', '<', '>']);
@@ -150,6 +164,44 @@ describe('balloon drift sections', () => {
     });
   }
 
+  it('has a way through each spiked doorway that can be steered to in time from the one below', () => {
+    for (const section of SECTIONS) {
+      for (const rows of [section.rows, mirrorRows(section.rows)]) {
+        // Sliders where drawn: the section's own route is timed to them.
+        const ways = doorwaysOf(rows, 'drawn');
+        for (let i = 0; i + 1 < ways.length; i++) {
+          const below = ways[i]!;
+          const above = ways[i + 1]!;
+          const fill = jointFill(
+            { gaps: below.gaps, clear: below.top - above.bottom - 1, deadly: below.deadly },
+            { gaps: above.gaps, clear: 0, deadly: above.deadly },
+            worstPace(3),
+            64,
+            'any',
+          );
+          expect(fill, `${section.name}, rows ${below.top} to ${above.bottom}`).toBe(0);
+        }
+      }
+    }
+  });
+
+  it('finds doorways and how far apart their gaps are', () => {
+    const doors = doorsOf(sectionNamed('Teeth').rows)!;
+    expect(doors.low).toEqual({ gaps: [[6, 8]], clear: 4, deadly: true });
+    expect(doors.high).toEqual({ gaps: [[8, 10]], clear: 2, deadly: true });
+    const door = (gaps: [number, number][]) => ({ gaps, clear: 2, deadly: true });
+    // From the best place below, overlapping gaps need no travel; apart, the balloon's centre crosses the difference.
+    expect(doorTravel(door([[0, 5]]), door([[3, 8]]), 64, 'any')).toBe(0);
+    expect(doorTravel(door([[0, 1]]), door([[10, 12]]), 64, 'any')).toBe(10 * 64 + BODY_W / 2 - (2 * 64 - BODY_W / 2));
+    // From anywhere below: the far end of a gap, to the nearest gap above.
+    expect(doorTravel(door([[0, 5]]), door([[3, 8]]))).toBe(3 * 64);
+    expect(doorTravel(door([[0, 1], [10, 12]]), door([[10, 12]]))).toBe(10 * 64);
+    // Halfway between two gaps above is as far as it gets.
+    expect(doorTravel(door([[0, 23]]), door([[0, 1], [22, 23]]))).toBe((22 * 64 + BODY_W / 2 - (2 * 64 - BODY_W / 2)) / 2);
+    expect(crossingTime(STEER_SPEED)).toBeGreaterThan(1);
+    expect(crossingTime(STEER_SPEED)).toBeLessThan(1.5);
+  });
+
   it('mirrors left to right, swapping the paired characters, and back again', () => {
     expect(mirrorRows(['b..(..[[.>'])).toEqual(['<.]]..)..d']);
     for (const section of SECTIONS) expect(mirrorRows(mirrorRows(section.rows))).toEqual([...section.rows]);
@@ -190,6 +242,36 @@ describe('a round shaft', () => {
     expect(names(1)).not.toBe(names(2));
   });
 
+  it('opens rows under a section whose spiked way in is too far from the way out below', () => {
+    const exitRight: Section = { name: 'Right', tier: 1, rows: [...Array(2).fill(EMPTY), '####################....', ...Array(11).fill(EMPTY)] };
+    const height = (mirrored: boolean) => {
+      const plan = assembleShaft([
+        { section: exitRight, mirrored: false },
+        { section: sectionNamed('Crosswind'), mirrored },
+      ]);
+      return (plan.sections[1]!.bottom - plan.sections[1]!.top) / 64;
+    };
+    // Crosswind's way in is on the left behind spikes; turned round, it is on the right.
+    expect(height(false)).toBeGreaterThan(SECTION_ROWS);
+    expect(height(true)).toBeLessThan(height(false));
+  });
+
+  it('brings every way in into sight in time, from anywhere in the way out below, at the last one’s pace', () => {
+    for (const round of [1, 2, 3]) {
+      for (let seed = 1; seed <= 30; seed++) {
+        const plan = planShaft(round, seed);
+        let out = PAD_DOOR;
+        plan.sections.forEach((s, i) => {
+          const rows = plan.parts[plan.sections.length - i]!.grid.map((r) => r.slice(WALL_COLS, -WALL_COLS));
+          const doors = doorsOf(rows)!;
+          expect(inSight(out, doors.low, worstPace(round)), `round ${round}, seed ${seed}, ${s.name}`).toBe(true);
+          expect(jointFill(out, doors.low, worstPace(round))).toBe(0);
+          out = doors.high;
+        });
+      }
+    }
+  });
+
   it('places sections edge to edge from the pad up to the finish line', () => {
     const plan = planShaft(3, 5);
     const rows = plan.parts.reduce((n, p) => n + p.grid.length, 0);
@@ -200,11 +282,14 @@ describe('a round shaft', () => {
     expect(plan.finishY).toBe(SKY_ROWS * 64);
     expect(plan.floorY).toBeGreaterThan(plan.sections[0]!.bottom);
     expect(tierAt(plan, plan.sections.at(-1)!.top + 10)).toBe(plan.sections.at(-1)!.tier);
-    // Mirrored sections are the mirrored rows, walls added.
+    // Mirrored sections are the mirrored rows, walls added, over any open rows the joint needs.
     plan.sections.forEach((s, i) => {
       const part = plan.parts[plan.sections.length - i]!;
       const source = SECTIONS.find((x) => x.name === s.name)!;
-      expect(part.grid).toEqual(wrap(s.mirrored ? mirrorRows(source.rows) : source.rows));
+      const rows = wrap(s.mirrored ? mirrorRows(source.rows) : source.rows);
+      expect(part.grid.slice(0, SECTION_ROWS)).toEqual(rows);
+      for (const row of part.grid.slice(SECTION_ROWS)) expect(row).toBe(wrap(['.'.repeat(INNER_COLS)])[0]);
+      expect(s.bottom - s.top).toBe(part.grid.length * 64);
     });
   });
 });

@@ -4,7 +4,7 @@
 // built from test sections, so each rule is checked on its own.
 
 import { describe, expect, it } from 'vitest';
-import { cameraBounds, overlapsSolid } from '../../client/src/games/_platform-kit/index.ts';
+import { cameraBounds, overlapsSolid, removePlatform, tileAt } from '../../client/src/games/_platform-kit/index.ts';
 import {
   balloonBody,
   createDrift,
@@ -15,11 +15,10 @@ import {
   upIds,
 } from '../../client/src/games/balloon-drift/drift.ts';
 import type { Drift, DriftEvent } from '../../client/src/games/balloon-drift/drift.ts';
-import { INNER_COLS, WALL_COLS, assembleShaft, planShaft } from '../../client/src/games/balloon-drift/levels.ts';
+import { COLS, INNER_COLS, WALL_COLS, assembleShaft, planShaft } from '../../client/src/games/balloon-drift/levels.ts';
 import type { Section } from '../../client/src/games/balloon-drift/levels.ts';
 import { BODY_W, CRUISE_Y, LAST_ONE_PACE, PACE, PUFF_ACCEPT_MS } from '../../client/src/games/balloon-drift/rules.ts';
-import { STEP_MS } from '../../client/src/sdk/helpers.ts';
-
+import { STEP_MS, clamp, rectsOverlap } from '../../client/src/sdk/helpers.ts';
 
 const EMPTY = '.'.repeat(INNER_COLS);
 /** A test section: open, with some rows replaced. */
@@ -44,6 +43,119 @@ function screenY(d: Drift, id: string): number {
   const view = cameraBounds(d.cam);
   return ((balloonBody(d, id)!.y - view.y) * 1080) / view.h;
 }
+/**
+ * A simple pilot: it finds the first thing above its balloon (rock, spikes,
+ * a mover) and steers for a gap in it at least two cells wide, preferring
+ * one it can line up with while still inside the gap it is in now, and the
+ * side of it nearest a way through the next thing up. It never puffs.
+ * Enough to show a shaft can be climbed with the stick alone.
+ */
+export function autopilotFor(d: Drift): (id: string) => number {
+  const tile = d.level.tile;
+  const blocked = (col: number, row: number): boolean => {
+    const kind = tileAt(d.world, col, row).kind;
+    if (kind === 'solid' || kind === 'hazard') return true;
+    const cell = { x: col * tile, y: row * tile, w: tile, h: tile };
+    return d.world.state.platforms.some((p) => rectsOverlap(p, cell));
+  };
+  /** The gaps at least two cells wide through the thing at row `r`: their columns, and where a centre `half` wide fits. */
+  const gapsAt = (r: number, half: number) => {
+    const open = (c: number): boolean => [r - 1, r, r + 1].every((rr) => !blocked(c, rr));
+    const gaps: { c0: number; c1: number; a: number; b: number }[] = [];
+    for (let c = WALL_COLS; c < COLS - WALL_COLS; c++) {
+      if (!open(c) || open(c - 1)) continue;
+      let end = c;
+      while (open(end + 1)) end++;
+      if (end - c + 1 >= 2) gaps.push({ c0: c, c1: end, a: c * tile + half, b: Math.max(c * tile + half, (end + 1) * tile - half) });
+      c = end;
+    }
+    return gaps;
+  };
+  return (id) => {
+    const body = balloonBody(d, id);
+    if (!body) return 0;
+    const top = Math.floor((body.y - body.h / 2) / tile);
+    const bottom = Math.floor((body.y + body.h / 2) / tile);
+    const col = Math.floor(body.x / tile);
+    const half = body.w / 2 + 4;
+
+    // The gap it is in, or about to rise into: where its centre can go now.
+    const clear = (c: number, from: number): boolean => {
+      for (let r = from; r <= bottom; r++) if (blocked(c, r)) return false;
+      return true;
+    };
+    // Under a ledge, only the rows it is in count: it has to slide out.
+    const from = clear(col, top - 2) ? top - 2 : top;
+    let lo = col;
+    while (lo > 0 && clear(lo - 1, from)) lo--;
+    let hi = col;
+    while (hi < COLS - 1 && clear(hi + 1, from)) hi++;
+    let runLo = lo * tile + half;
+    let runHi = (hi + 1) * tile - half;
+    if (runLo > runHi) runLo = runHi = ((lo + hi + 1) / 2) * tile;
+
+    let target = clamp(body.x, runLo, runHi);
+    const c0 = Math.floor((body.x - body.w / 2) / tile);
+    const c1 = Math.floor((body.x + body.w / 2 - 1) / tile);
+    // The first thing above, as far up as a player sees (the balloon cruises a little over halfway down).
+    for (let r = top - 1; r >= top - 8; r--) {
+      let hit = false;
+      for (let c = c0; c <= c1; c++) if (blocked(c, r)) hit = true;
+      if (!hit) continue;
+      const gaps = gapsAt(r, half);
+      // The next thing up over any of those gaps, and its gaps.
+      let next: ReturnType<typeof gapsAt> = [];
+      for (let r2 = r - 2; r2 >= r - 12 && next.length === 0; r2--) {
+        if (gaps.some((g) => Array.from({ length: g.c1 - g.c0 + 1 }, (_, i) => g.c0 + i).some((c) => blocked(c, r2)))) next = gapsAt(r2, half);
+      }
+      // Something beside the top of the balloon makes a gap that way the long way round.
+      const sideways = (x: number): boolean => {
+        const to = Math.floor(x / tile);
+        for (let c = Math.min(col, to); c <= Math.max(col, to); c++) if (blocked(c, top) || blocked(c, top + 1)) return true;
+        return false;
+      };
+      let best = Infinity;
+      for (const { a, b } of gaps) {
+        // Where in this gap to be: nearest the next way through, else the middle.
+        let aim = (a + b) / 2;
+        let onward = 0;
+        if (next.length > 0) {
+          onward = Infinity;
+          for (const n of next) {
+            const lo2 = Math.max(a, n.a);
+            const hi2 = Math.min(b, n.b);
+            const here = lo2 <= hi2 ? (lo2 + hi2) / 2 : n.a > b ? b : a;
+            const gap = lo2 <= hi2 ? 0 : Math.abs(clamp(here, n.a, n.b) - here);
+            if (gap < onward) {
+              onward = gap;
+              aim = here;
+            }
+          }
+          // Not right at the edge, where it gets caught.
+          const inset = Math.min(32, (b - a) / 2);
+          aim = clamp(aim, a + inset, b - inset);
+        }
+        // The point it can reach without leaving the gap it is in, if any.
+        const meetLo = Math.max(a, runLo);
+        const meetHi = Math.min(b, runHi);
+        const inReach = meetLo <= meetHi;
+        const point = inReach ? clamp(aim, meetLo, meetHi) : clamp(clamp(body.x, a, b), runLo, runHi);
+        // What is left to cross after leaving this gap counts most: there is little time for it.
+        const beyond = inReach ? 0 : 1000 + 3 * Math.abs(clamp(point, a, b) - point);
+        const cost = Math.abs(point - body.x) + beyond + (sideways(point) ? 2000 : 0) + 0.5 * onward;
+        if (cost < best) {
+          best = cost;
+          target = point;
+        }
+      }
+      break;
+    }
+    // Where it would stop if it let go now: it brakes in time.
+    const coast = body.x + body.vx * 0.3;
+    return clamp((target - coast) / 3, -1, 1);
+  };
+}
+
 const pops = (events: DriftEvent[]) => events.filter((e): e is Extract<DriftEvent, { type: 'pop' }> => e.type === 'pop');
 
 describe('balloon drift world', () => {
@@ -155,5 +267,21 @@ describe('balloon drift world', () => {
       return players(4).flatMap((id) => [balloonBody(d, id)!.x, balloonBody(d, id)!.y]);
     };
     expect(play()).toEqual(play());
+  });
+
+  it('can be climbed to the sky by steering for the gaps, in every round, even by the last one up', () => {
+    for (const round of [1, 2, 3]) {
+      for (const seed of Array.from({ length: 20 }, (_, i) => i + 1)) {
+        // Two balloons, one gone: the last one up climbs at the steepest pace.
+        const d = createDrift(round, seed, ['p1', 'p2'], planShaft(round, seed));
+        removeBalloon(d, 'p2');
+        // Birds are dodged by timing, not by the shaft's shape: this pilot only steers.
+        for (const bird of d.birds.splice(0)) removePlatform(d.world, bird.id);
+        const events = run(d, 120_000, autopilotFor(d), (e) => e.some((x) => x.type === 'sky' || x.type === 'pop'));
+        const end = events.find((x) => x.type === 'sky' || x.type === 'pop');
+        const where = d.plan.sections[d.sectionsDone]?.name ?? 'the sky';
+        expect(end, `round ${round}, seed ${seed}, in ${where} ${JSON.stringify(end)} x ${Math.round(balloonBody(d, 'p1')?.x ?? 0)} y ${Math.round(screenY(d, 'p1'))} mirrored ${d.plan.sections[d.sectionsDone]?.mirrored}`).toEqual({ type: 'sky', ids: ['p1'] });
+      }
+    }
   });
 });

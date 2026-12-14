@@ -19,7 +19,7 @@
 import type { LegendEntry, LevelSource } from '../_platform-kit/index.ts';
 import { stitchLevels } from '../_platform-kit/index.ts';
 import { createRandom } from '../../sdk/helpers.ts';
-import { SECTIONS_PER_ROUND } from './rules.ts';
+import { BODY_H, BODY_W, CRUISE_Y, LAST_ONE_PACE, PACE, SECTIONS_PER_ROUND, STEER_RATE, STEER_SPEED } from './rules.ts';
 
 /** Cells inside the walls, cells of wall each side, and the level's width. */
 export const INNER_COLS = 24;
@@ -104,7 +104,7 @@ export const SECTIONS: readonly Section[] = [
     rows: [
       '........................',
       '........................',
-      '................########',
+      '..................######',
       '........................',
       '...*....................',
       '........................',
@@ -207,8 +207,8 @@ export const SECTIONS: readonly Section[] = [
       '........................',
       '........................',
       '........*...............',
-      '########.....###########',
-      'vvvvvvvv.....vvvvvvvvvvv',
+      '#########.....##########',
+      'vvvvvvvvv.....vvvvvvvvvv',
       '((((((((((((((((((((((((',
       '........................',
       '........................',
@@ -266,8 +266,8 @@ export const SECTIONS: readonly Section[] = [
     rows: [
       '........................',
       '........................',
-      '#########...############',
-      'vvvvvvvvv...vvvvvvvvvvvv',
+      '########...#############',
+      'vvvvvvvv...vvvvvvvvvvvvv',
       '........................',
       '....*...................',
       '........................',
@@ -329,8 +329,8 @@ export const SECTIONS: readonly Section[] = [
       '........................',
       '........................',
       '>..........*...........<',
-      '#######..########..#####',
-      'vvvvvvv..vvvvvvvv..vvvvv',
+      '#######...####...#######',
+      'vvvvvvv...vvvv...vvvvvvv',
       '>......................<',
       '>......................<',
       '........................',
@@ -491,6 +491,208 @@ export interface ShaftPlan {
   height: number;
 }
 
+// ---------------------------------------------------------------------------
+// Joints: where one section's way out meets the next one's way in
+// ---------------------------------------------------------------------------
+
+/** Characters a balloon cannot rise through (sliders and spike balls count, wherever they are). */
+const BLOCKING = new Set(['#', 'H', '=', '^', 'v', '<', '>', '%', 'o', '@', '[', ']']);
+/** A row with at least this many blocking cells is a doorway: a balloon has to line up with a gap in it. */
+const DOOR_CELLS = 6;
+
+/** A doorway's gaps, as ranges of inner columns, and how many open rows lie beyond it. */
+export interface Door {
+  gaps: [number, number][];
+  /** Open rows between the doorway and the section's edge (below the lowest, above the highest). */
+  clear: number;
+  /** Spikes on its underside (or spike balls in it): rising into it pops, so a balloon must line up first. */
+  deadly: boolean;
+}
+
+/** A doorway inside a section: its rows, top and bottom, and the gaps open through all of them. */
+export interface Doorway {
+  top: number;
+  bottom: number;
+  gaps: [number, number][];
+  deadly: boolean;
+}
+
+/** How many cells a mover in the legend travels (dx or dy). */
+function moverReach(ch: string, key: 'dx' | 'dy'): number {
+  const entry = LEGEND[ch];
+  return typeof entry === 'object' ? Number(entry.props?.[key] ?? 0) : 0;
+}
+
+/**
+ * Where things block over time: rock and spikes where drawn, spike balls
+ * over their whole bob, sliders over their whole slide (or, with `sliders:
+ * 'drawn'`, where drawn: a section's own route is timed to them). `deadly`
+ * marks the cells that pop: spike balls, and spikes pointing down.
+ */
+function blockingCells(rows: readonly string[], sliders: 'sweep' | 'drawn'): { blocked: boolean[][]; deadly: boolean[][]; balls: boolean[] } {
+  const blocked = rows.map((row) => Array.from(row, (ch) => BLOCKING.has(ch) && ch !== '@' && ch !== '[' && ch !== ']'));
+  const deadly = rows.map((row) => Array.from(row, (ch) => ch === 'v'));
+  const balls = rows.map(() => false);
+  rows.forEach((row, r) => {
+    for (let c = 0; c < row.length; c++) {
+      const ch = row[c]!;
+      if (ch === '[' || ch === ']') {
+        const dx = sliders === 'sweep' ? moverReach(ch, 'dx') : 0;
+        let end = c;
+        while (row[end + 1] === ch) end++;
+        for (let k = Math.min(c, c + dx); k <= Math.max(end, end + dx); k++) if (k >= 0 && k < row.length) blocked[r]![k] = true;
+        c = end;
+      } else if (ch === '@') {
+        const dy = moverReach(ch, 'dy');
+        for (let y = Math.min(r, r + dy); y <= Math.max(r, r + dy); y++) {
+          if (y < 0 || y >= rows.length) continue;
+          blocked[y]![c] = true;
+          deadly[y]![c] = true;
+          balls[y] = true;
+        }
+      }
+    }
+  });
+  return { blocked, deadly, balls };
+}
+
+/** A section's doorways, bottom up: runs of door rows, and the gaps open all the way through each. */
+export function doorwaysOf(rows: readonly string[], sliders: 'sweep' | 'drawn' = 'sweep'): Doorway[] {
+  const { blocked, deadly, balls } = blockingCells(rows, sliders);
+  // A doorway row: mostly blocked, or with spike balls bobbing through it.
+  const isDoor = (r: number): boolean => balls[r]! || blocked[r]!.filter(Boolean).length >= DOOR_CELLS;
+  const doorways: Doorway[] = [];
+  for (let r = rows.length - 1; r >= 0; r--) {
+    if (!isDoor(r)) continue;
+    let top = r;
+    while (top - 1 >= 0 && isDoor(top - 1)) top--;
+    const width = rows[r]!.length;
+    const open = (c: number): boolean => {
+      for (let y = top; y <= r; y++) if (blocked[y]![c]) return false;
+      return true;
+    };
+    const gaps: [number, number][] = [];
+    for (let c = 0; c < width; c++) {
+      if (!open(c)) continue;
+      let end = c;
+      while (end + 1 < width && open(end + 1)) end++;
+      gaps.push([c, end]);
+      c = end;
+    }
+    // Deadly from below: spikes on its underside, or spike balls anywhere in it.
+    let isDeadly = deadly[r]!.some(Boolean);
+    for (let y = top; y <= r; y++) if (balls[y]) isDeadly = true;
+    doorways.push({ top, bottom: r, gaps, deadly: isDeadly });
+    r = top;
+  }
+  return doorways;
+}
+
+/** A section's lowest doorway (its way in) and highest (its way out), as placed. */
+export function doorsOf(rows: readonly string[]): { low: Door; high: Door } | null {
+  const doorways = doorwaysOf(rows);
+  if (doorways.length === 0) return null;
+  const low = doorways[0]!;
+  const high = doorways[doorways.length - 1]!;
+  return {
+    low: { gaps: low.gaps, clear: rows.length - 1 - low.bottom, deadly: low.deadly },
+    high: { gaps: high.gaps, clear: high.top, deadly: high.deadly },
+  };
+}
+
+/**
+ * How far sideways a balloon has to travel from one doorway to the other,
+ * world units, to the nearest gap above. From `every` gap below (the default:
+ * where one section meets the next, the player could not see the way on when
+ * choosing a gap), or from the best one (`any`: inside a section, whose
+ * route is drawn to be seen whole).
+ */
+export function doorTravel(from: Door, to: Door, tile = 64, mode: 'every' | 'any' = 'every'): number {
+  // Where the balloon's centre can be in a gap.
+  const lo = (g0: number) => g0 * tile + BODY_W / 2;
+  const hi = (g1: number) => (g1 + 1) * tile - BODY_W / 2;
+  // A wall right across (only in tests): nothing to steer for.
+  if (from.gaps.length === 0 || to.gaps.length === 0) return 0;
+  /** From a point to the nearest place above it can rise through. */
+  const toNearest = (x: number): number => {
+    let best = Infinity;
+    for (const [b0, b1] of to.gaps) best = Math.min(best, Math.max(0, lo(b0) - x, x - hi(b1)));
+    return best;
+  };
+  if (mode === 'any') {
+    let best = Infinity;
+    for (const [a0, a1] of from.gaps) {
+      for (const [b0, b1] of to.gaps) best = Math.min(best, Math.max(0, lo(b0) - hi(a1), lo(a0) - hi(b1)));
+    }
+    return best;
+  }
+  // From anywhere in any gap below: the worst is at a gap's end, or halfway between two gaps above.
+  let worst = 0;
+  for (const [a0, a1] of from.gaps) {
+    const ends = [lo(a0), Math.max(lo(a0), hi(a1))];
+    const points = [...ends];
+    for (let i = 0; i + 1 < to.gaps.length; i++) {
+      const mid = (hi(to.gaps[i]![1]) + lo(to.gaps[i + 1]![0])) / 2;
+      if (mid > ends[0]! && mid < ends[1]!) points.push(mid);
+    }
+    for (const x of points) worst = Math.max(worst, toNearest(x));
+  }
+  return worst;
+}
+
+/** Seconds a balloon needs to steer `distance` sideways from still, at full stick. */
+export function crossingTime(distance: number): number {
+  // It speeds up towards STEER_SPEED at STEER_RATE: x(t) = V (t - (1 - e^(-kt)) / k).
+  const covered = (t: number) => STEER_SPEED * (t - (1 - Math.exp(-STEER_RATE * t)) / STEER_RATE);
+  let lo = 0;
+  let hi = distance / STEER_SPEED + 1 / STEER_RATE;
+  for (let i = 0; i < 40; i++) {
+    const mid = (lo + hi) / 2;
+    if (covered(mid) < distance) lo = mid;
+    else hi = mid;
+  }
+  return hi;
+}
+
+/**
+ * Open rows to add between two doorways so a balloon at full steer gets from
+ * one to the other while rising at `pace`: it clears the lower doorway with
+ * its basket, crosses, and must not reach the upper one with its envelope
+ * first. Only a deadly upper doorway counts: a plain ledge just holds it back.
+ */
+export function jointFill(from: Door, to: Door, pace: number, tile = 64, mode: 'every' | 'any' = 'every'): number {
+  if (!to.deadly) return 0;
+  const travel = doorTravel(from, to, tile, mode);
+  if (travel === 0) return 0;
+  const seconds = crossingTime(travel);
+  const room = (from.clear + to.clear) * tile - BODY_H;
+  const need = seconds * pace + tile / 2;
+  return Math.max(0, Math.ceil((need - room) / tile));
+}
+
+/** How far above a cruising balloon's envelope a player can see, less a margin: the most warning a doorway gives. */
+export const SIGHT = CRUISE_Y - BODY_H / 2 - 32;
+/** Seconds a player takes to see a doorway and start steering for it. */
+export const REACTION_S = 0.3;
+
+/**
+ * Can a player steer from anywhere in `from` to a gap in `to` once `to`
+ * comes into sight at the top of the screen, rising at `pace`? Rows can be
+ * added under a doorway to make room, but not to show it sooner.
+ */
+export function inSight(from: Door, to: Door | undefined, pace: number, tile = 64): boolean {
+  if (!to || !to.deadly) return true;
+  return (crossingTime(doorTravel(from, to, tile)) + REACTION_S) * pace <= SIGHT;
+}
+
+/** The pad's way out: balloons start spread right across it, above its open rows. */
+export const PAD_DOOR: Door = { gaps: [[0, INNER_COLS - 1]], clear: Math.floor((CRUISE_Y - BODY_H / 2) / 64), deadly: false };
+
+/** The steepest pace a shaft of round `round` is climbed at: one balloon left. */
+export function worstPace(round: number): number {
+  return PACE[Math.min(round, PACE.length) - 1]! * LAST_ONE_PACE;
+}
+
 /** Sections of a tier in a seeded order. */
 function tierOrder(tier: Tier, random: ReturnType<typeof createRandom>): Section[] {
   return random.shuffle(SECTIONS.filter((s) => s.tier === tier));
@@ -504,13 +706,56 @@ export function planShaft(round: number, seed: number, tile = 64): ShaftPlan {
   const random = createRandom((seed ^ Math.imul(round, 0x9e3779b1)) >>> 0);
   const mix = ROUND_MIX[round] ?? ROUND_MIX[3]!;
   // Bottom up: easier first.
+  const pace = worstPace(round);
+  const rowsOf = (section: Section, mirrored: boolean) => (mirrored ? mirrorRows(section.rows) : section.rows);
+  // Each slot's tier, bottom up (easier first), its tier's sections in a seeded order, and a coin for turning it round.
+  const slots = ([1, 2, 3] as const).flatMap((tier, i) => Array.from({ length: mix[i] }, () => tier));
+  const pools = new Map(([1, 2, 3] as const).map((tier) => [tier, tierOrder(tier, random)]));
+  const coins = slots.map(() => random.chance(0.5));
+
+  // The first order, in the shuffle, where every way in comes into sight in
+  // time from the way out below; each section turned whichever way needs
+  // fewer rows added. A search with a budget, then the best effort.
   const picked: { section: Section; mirrored: boolean }[] = [];
-  ([1, 2, 3] as const).forEach((tier, i) => {
-    for (const section of tierOrder(tier, random).slice(0, mix[i])) picked.push({ section, mirrored: random.chance(0.5) });
-  });
+  const used = new Set<Section>();
+  let budget = 4000;
+  const options = (slot: number, out: Door) =>
+    pools
+      .get(slots[slot]!)!
+      .filter((section) => !used.has(section))
+      .flatMap((section) =>
+        [coins[slot]!, !coins[slot]!]
+          .map((mirrored) => ({ section, mirrored, way: doorsOf(rowsOf(section, mirrored)) }))
+          .sort((a, b) => (a.way ? jointFill(out, a.way.low, pace, tile) : 0) - (b.way ? jointFill(out, b.way.low, pace, tile) : 0)),
+      );
+  const search = (slot: number, out: Door): boolean => {
+    if (slot === slots.length) return true;
+    for (const option of options(slot, out)) {
+      if (budget-- <= 0) return false;
+      if (!inSight(out, option.way?.low, pace, tile)) continue;
+      used.add(option.section);
+      picked.push({ section: option.section, mirrored: option.mirrored });
+      if (search(slot + 1, option.way?.high ?? PAD_DOOR)) return true;
+      picked.pop();
+      used.delete(option.section);
+    }
+    return false;
+  };
+  if (!search(0, PAD_DOOR)) {
+    picked.length = 0;
+    used.clear();
+    let out = PAD_DOOR;
+    for (let slot = 0; slot < slots.length; slot++) {
+      const all = options(slot, out);
+      const option = all.find((o) => inSight(out, o.way?.low, pace, tile)) ?? all[0]!;
+      used.add(option.section);
+      picked.push({ section: option.section, mirrored: option.mirrored });
+      out = option.way?.high ?? PAD_DOOR;
+    }
+  }
   const expected = SECTIONS_PER_ROUND[Math.min(round, SECTIONS_PER_ROUND.length) - 1]!;
   if (picked.length !== expected) throw new Error(`balloon-drift: round ${round} has ${picked.length} sections, not ${expected}`);
-  return assembleShaft(picked, tile);
+  return assembleShaft(picked, tile, pace);
 }
 
 /** A section by name (tests build shafts of chosen sections). */
@@ -520,22 +765,40 @@ export function sectionNamed(name: string): Section {
   return section;
 }
 
-/** A shaft of these sections, bottom up, between the pad and the sky. */
-export function assembleShaft(picked: readonly { section: Section; mirrored: boolean }[], tile = 64): ShaftPlan {
+/**
+ * A shaft of these sections, bottom up, between the pad and the sky. Where
+ * one section's way out is too far from the next one's way in to steer
+ * across at `pace`, open rows go in under the upper section (they count as
+ * part of it).
+ */
+export function assembleShaft(
+  picked: readonly { section: Section; mirrored: boolean }[],
+  tile = 64,
+  pace = worstPace(SECTIONS_PER_ROUND.length),
+): ShaftPlan {
   const part = (name: string, rows: readonly string[]): LevelSource => ({ name, tile, grid: rows, legend: LEGEND });
-  const topDown = picked.slice().reverse();
+  const placed = picked.map(({ section, mirrored }) => (mirrored ? mirrorRows(section.rows) : section.rows));
+  const filled = placed.map((rows, i) => {
+    const below = i > 0 ? (doorsOf(placed[i - 1]!)?.high ?? PAD_DOOR) : PAD_DOOR;
+    const here = doorsOf(rows)?.low;
+    const fill = here ? jointFill(below, here, pace, tile) : 0;
+    return [...rows, ...Array.from({ length: fill }, () => '.'.repeat(INNER_COLS))];
+  });
   const parts: LevelSource[] = [
     part('Sky', SKY_ROWS_DATA),
-    ...topDown.map(({ section, mirrored }) => part(section.name, wrap(mirrored ? mirrorRows(section.rows) : section.rows))),
+    ...filled.map((rows, i) => part(picked[i]!.section.name, wrap(rows))).reverse(),
     part('Pad', PAD_ROWS_DATA),
   ];
 
-  const rows = SKY_ROWS + picked.length * SECTION_ROWS + PAD_ROWS;
+  const rows = SKY_ROWS + filled.reduce((n, r) => n + r.length, 0) + PAD_ROWS;
   const height = rows * tile;
   const padTop = height - PAD_ROWS * tile;
+  let bottom = padTop;
   const sections: PlacedSection[] = picked.map(({ section, mirrored }, i) => {
-    const bottom = padTop - i * SECTION_ROWS * tile;
-    return { name: section.name, tier: section.tier, mirrored, top: bottom - SECTION_ROWS * tile, bottom };
+    const top = bottom - filled[i]!.length * tile;
+    const placedSection = { name: section.name, tier: section.tier, mirrored, top, bottom };
+    bottom = top;
+    return placedSection;
   });
   return { parts, sections, finishY: SKY_ROWS * tile, floorY: padTop + PAD_FLOOR_ROW * tile, height };
 }

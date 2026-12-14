@@ -17,7 +17,7 @@ export const PACE = [150, 175, 200] as const;
 /** The pace eases in over this long after a round starts. */
 export const PACE_EASE_MS = 1500;
 /** With two or more starting and one balloon left, the view climbs this much faster. */
-export const LAST_ONE_PACE = 1.4;
+export const LAST_ONE_PACE = 1.15;
 
 /** Where a balloon's centre settles, in stage y. */
 export const CRUISE_Y = 640;
@@ -51,8 +51,8 @@ export const CEILING = 200;
 export const THORN_REACH = 80;
 
 /** The balloon's box: envelope, ropes, basket and rider. */
-export const BODY_W = 72;
-export const BODY_H = 150;
+export const BODY_W = 82;
+export const BODY_H = 172;
 
 /** Bumps: share of the closing speed each balloon is pushed apart by, and the least push. */
 export const BUMP_SHARE = 0.6;

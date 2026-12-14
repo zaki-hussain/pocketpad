@@ -4,7 +4,7 @@ Hot-air balloons float up a tall rocky shaft that scrolls up by itself. Each bal
 
 - **Players:** 1–12. Everyone shares one shaft on one screen; the view always shows its whole width and rises at a set pace.
   - 1: a solo climb for points. 2–6: room to pick your own line. 7–12: a crowd, where balloons jostle through the gaps and stars are fought over.
-  - When two or more started and only one balloon is left, the shaft speeds up (×1.4), so nobody waits long.
+  - When two or more started and only one balloon is left, the shaft speeds up (×1.15), so nobody waits long.
 - **Rules:**
   - Three rounds. Each round is one shaft: a launch pad, then 7, 8 and 9 sections, then open sky. Each round climbs faster than the last.
   - A balloon floats up with the view by itself, settling back to its cruising height with a gentle bob. Steering is the game: the stick moves it left and right, with a floaty drift.
@@ -28,12 +28,12 @@ Hot-air balloons float up a tall rocky shaft that scrolls up by itself. Each bal
 - **Parts:** joystick, big button, status panel. The manifest replaces the planned card, which listed the joystick only.
 - **Tuning** (stage pixels and seconds; set by eye, to try on real phones):
   - Tiles 64 px; the level is 30 tiles wide, 24 inside the walls; a section is 14 tiles tall. The camera's zoom is 1.
-  - Pace: 150, 175, 200 px/s in rounds 1 to 3, eased in over 1.5 s after GO; ×1.4 with one balloon left. A round lasts about 45 s.
+  - Pace: 150, 175, 200 px/s in rounds 1 to 3, eased in over 1.5 s after GO; ×1.15 with one balloon left (more and the far crossings between sections can't be made in the warning the screen gives). A round lasts about 45 s.
   - Floating: cruising height at stage y 640. Below it a balloon rises back at up to 110 px/s faster than the view; above it, it sinks back at up to 70 px/s; vertical speed follows at a rate of 3/s. Bob ±10 px, every 2.2 s.
   - Puff: 520 px/s upward on top of the float (about 3 tiles of climb) and 300 px/s along the stick; 2000 ms cooldown.
   - Steering: top speed 440 px/s, reached at a rate of 3.2/s (about 1400 px/s² from rest).
   - Ceiling 200 px below the top of the view; thorns touch 80 px above its bottom.
-  - Balloon: envelope drawn 84 × 96, avatar 56; body 68 × 140; spikes hurt only 10 px into their cell, so near misses feel like misses.
+  - Balloon: drawn 1.15× its 150-tall layout (envelope about 100 × 110, rider 66, over the kit's 56 px floor); body 82 × 172; spikes hurt only 10 px into their cell, so near misses feel like misses.
   - Bumps: 0.6 of the closing speed, at least 140 px/s. Birds: 180, 230, 280 px/s by tier; swoopers ±1 tile. Gusts: 380 px/s at a pull of 1.8/s. Sliders: 110 px/s.
   - Points: section 1, star 1, sky 3. Break after a round: 2.6 s, then the round card.
 - **Joining:**
@@ -45,6 +45,7 @@ Hot-air balloons float up a tall rocky shaft that scrolls up by itself. Each bal
 - **Kit use:**
   - Level data: each section is a `LevelSource` with one shared legend: rock and spike tiles from the kit's legend, and the game's own markers: stars, birds (heading left or right, swooping or not), spike balls (bobbing up and down; hazard movers), sliding blocks (solid movers) and gusts (wind zones). 18 sections in three tiers of six (Breeze, Gusty, Storm) in `levels.ts`. Every section starts and ends with two clear rows, so any two stack.
   - A round's shaft is `stitchLevels` along y: the sky on top, then the sections picked by seeded random (harder higher up, no repeats, some mirrored), then the pad.
+  - Joints: a doorway is a row mostly blocked (sliders over their whole slide) or with spike balls bobbing through it; only one with spikes underneath or spike balls has to be lined up for. The planner orders and turns the sections so each spiked way in can be reached, from anywhere in the way out below, once it shows at the top of the screen (`inSight`), at the last balloon's pace. Where the crossing still needs more height, open rows go in under the upper section (`jointFill`; about 5 rows a shaft). A test pilot steering for gaps (never puffing) climbs 120 seeded shafts to the sky.
   - Bodies: one per balloon, `control: 'free'` with gravity 0, kind `other`; the game sets its velocity each step, and the kit moves it against tiles, movers, zones (gusts) and other balloons (`soft` contact).
   - Hazards: spike tiles, and movers flagged `hazard` with look `none` for birds (aimed each step by the game) and spike balls (on their own paths); all come back as `hazard` events.
   - Camera: `scroll` on y, upwards, following nobody, the game setting its `speed`; `holdInView` holds balloons under the ceiling.
