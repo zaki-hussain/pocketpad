@@ -343,7 +343,7 @@ export default defineGame<Saved>({
       if (view === 'wait' || role === undefined) return waitScreen();
       if (view === 'end') return endScreen(role, sideOf(role) === state.winner, endTitle());
       if (!alive(id)) {
-        const everyone = ctx.players.filter((p) => roleOf(p.id) !== undefined).map((p) => ({ id: p.id, role: roleOf(p.id)!, out: !alive(p.id) }));
+        const everyone = ctx.players.filter((p) => roleOf(p.id) !== undefined).map((p) => ({ id: p.id, name: p.name, role: roleOf(p.id)!, out: !alive(p.id) }));
         return ghostScreen(everyone, ghostPicks());
       }
       const card = cardFor(id);

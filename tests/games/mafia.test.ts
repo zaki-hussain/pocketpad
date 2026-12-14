@@ -603,9 +603,10 @@ describe('Mafia: the day', () => {
     expect(screen.prompt).toMatchObject({ icon: 'ghost', text: 'Out' });
     const list = listOf(screen);
     expect(list.locked).toBe(true);
-    expect(list.options.map((o) => o.playerId).sort()).toEqual(table.ids().sort());
+    expect(list.options.map((o) => o.id).sort()).toEqual(table.ids().sort());
     for (const option of list.options) {
       const role = table.role(option.id);
+      expect(option.label).toBe(table.name(option.id));
       expect(option.icon).toBe({ mafia: 'skull', doctor: 'shield', detective: 'eye', villager: 'heart' }[role]);
       expect(!!option.disabled).toBe(option.id === victim);
     }

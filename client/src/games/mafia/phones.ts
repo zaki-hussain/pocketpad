@@ -130,11 +130,12 @@ export function voteScreen(others: readonly PlayerId[], timer: TimerBarPart | un
  * An eliminated player's view: every role, the dead dimmed. They keep their
  * eyes open, so the picks being made show on it as they happen.
  */
-export function ghostScreen(everyone: readonly { id: PlayerId; role: Role; out: boolean }[], peerPicks?: Record<string, PlayerId[]>): FormScreen {
+export function ghostScreen(everyone: readonly { id: PlayerId; name: string; role: Role; out: boolean }[], peerPicks?: Record<string, PlayerId[]>): FormScreen {
   const order: Role[] = ['mafia', 'doctor', 'detective', 'villager'];
   const sorted = [...everyone].sort((a, b) => order.indexOf(a.role) - order.indexOf(b.role));
+  // The role's icon where a face would go (a player option shows only their face), and their name.
   const options: ChoiceOption[] = sorted.map((p) => {
-    const option: ChoiceOption = { id: p.id, playerId: p.id, icon: ROLE_ICON[p.role] };
+    const option: ChoiceOption = { id: p.id, label: p.name, icon: ROLE_ICON[p.role] };
     if (p.out) option.disabled = true;
     return option;
   });
