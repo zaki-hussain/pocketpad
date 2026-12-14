@@ -46,13 +46,13 @@ const pos = (t: Play, id: string): { x: number; y: number } => {
 };
 const onFloor = (t: Play, id: string): boolean => pos(t, id).y > SMALL.height / 2;
 
-/** Walks a player until their x passes `x`, then lets go of the stick. */
-function walkTo(t: Play, id: string, x: number, limitMs = 4000): void {
+/** Walks a player until their x passes `x` (at `speed` of the stick), then lets go of the stick. */
+function walkTo(t: Play, id: string, x: number, speed = 1, limitMs = 4000): void {
   const dir = Math.sign(x - pos(t, id).x);
-  t.link.axis(id, 'move', dir, 0);
-  for (let ms = 0; ms < limitMs && Math.sign(x - pos(t, id).x) === dir; ms += 50) t.run(50);
+  t.link.axis(id, 'move', dir * speed, 0);
+  for (let ms = 0; ms < limitMs && Math.sign(x - pos(t, id).x) === dir; ms += 1000 / 60) t.run(1000 / 60);
   t.link.axis(id, 'move', 0, 0);
-  t.run(250);
+  t.run(600);
 }
 
 /** Gap Yard (small): the middle of each gap in the floor and the ceiling, in world units. */
@@ -75,6 +75,25 @@ function walkIntoGap(t: Play, id: string): void {
   t.link.axis(id, 'move', Math.sign(target - p.x), 0);
   for (let ms = 0; ms < 5000 && hearts(t, id) === before && status(t, id).title !== 'Out'; ms += 50) t.run(50);
   t.link.axis(id, 'move', 0, 0);
+}
+
+/**
+ * Puts `a` on the ceiling just right of the middle slab, over the floor gap
+ * at columns 15-16, and `b` on the ceiling beside it, over the slab: when `b`
+ * flips, both fall, `b` onto the slab and `a` through the gap.
+ */
+function grabSetup(t: Play, a: string, b: string): void {
+  // a: up onto the slab's underside, then off its right end and up to the ceiling.
+  flip(t, a);
+  t.run(1200);
+  walkTo(t, a, 16.45 * TILE, 0.3);
+  expect(pos(t, a).y).toBeLessThan(2 * TILE);
+  expect(pos(t, a).x).toBeGreaterThan(16.4 * TILE);
+  expect(pos(t, a).x).toBeLessThan(16.6 * TILE);
+  // b: along the ceiling until touching a.
+  walkTo(t, b, 15.5 * TILE);
+  expect(pos(t, b).y).toBeLessThan(2 * TILE);
+  expect(pos(t, a).x - pos(t, b).x).toBeLessThan(0.8 * TILE + 19);
 }
 
 /** The two players of a two-player game: the one starting on the floor, then the one on the ceiling. */
@@ -107,20 +126,20 @@ describe('Gravity Grab', () => {
     expect(Math.abs(t.avatarOf(ceiling)!.options.rotation ?? 0)).toBeCloseTo(Math.PI, 1);
   });
 
-  it('sends a player to the other side on Flip, and rests the button', () => {
+  it('sends a player to the other side on Flip, upside down, and rests the button', () => {
     const t = start({ players: 2 });
     const [floor] = sides(t);
     const before = pos(t, floor);
     flip(t, floor);
-    t.run(1200);
-    expect(pos(t, floor).y).toBeLessThan(SMALL.height / 2);
-    expect(Math.abs(pos(t, floor).x - before.x)).toBeLessThan(TILE);
-    expect(t.sfx).toContain('whoosh');
-    // A second press while resting does nothing.
+    t.run(300);
+    // Pressed again while resting: nothing.
     flip(t, floor);
-    flip(t, floor);
-    t.run(FLIP_REST_MS - 300);
-    expect(pos(t, floor).y).toBeLessThan(SMALL.height / 2);
+    t.run(900);
+    // Column 13 has the middle slab above it: the flip lands on its underside.
+    expect(pos(t, floor).y).toBeLessThan(before.y - 2 * TILE);
+    expect(Math.abs(pos(t, floor).x - before.x)).toBeLessThan(TILE / 4);
+    expect(Math.abs(t.avatarOf(floor)!.options.rotation ?? 0)).toBeCloseTo(Math.PI, 1);
+    expect(t.sfx.filter((s) => s === 'whoosh')).toHaveLength(1);
   });
 
   it('costs a heart for walking into a gap, and brings the player back after a moment', () => {
@@ -141,13 +160,7 @@ describe('Gravity Grab', () => {
   it('takes a touching rival along on a flip, and drops them through a gap for a point', () => {
     const t = start({ players: 2 });
     const [a, b] = sides(t);
-    // a flips up to the ceiling and walks over the floor gap at columns 15-16; b walks up beside a, over solid floor.
-    flip(t, a);
-    t.run(1200);
-    walkTo(t, a, 15.8 * TILE);
-    walkTo(t, b, 14.7 * TILE);
-    expect(Math.abs(pos(t, a).x - pos(t, b).x)).toBeLessThan(TILE);
-    expect(pos(t, b).y).toBeLessThan(SMALL.height / 2);
+    grabSetup(t, a, b);
     flip(t, b);
     t.run(50);
     expect(t.sfx).toContain('push');
@@ -158,16 +171,15 @@ describe('Gravity Grab', () => {
     expect(hearts(t, a)).toBe(HEARTS - 1);
     expect(status(t, b).score).toBe(1);
     expect(t.hud.scores.at(-1)!.find((s) => s.playerId === b)!.value).toBe(1);
-    expect(pos(t, b).y).toBeGreaterThan(SMALL.height / 2);
+    // b landed on top of the slab, right way up.
+    expect(Math.abs(t.avatarOf(b)!.options.rotation ?? 0)).toBeCloseTo(0, 1);
+    expect(pos(t, b).y).toBeLessThan(5 * TILE);
   });
 
   it('lets a grabbed player flip back once the dizziness passes', () => {
     const t = start({ players: 2 });
     const [a, b] = sides(t);
-    flip(t, a);
-    t.run(1200);
-    walkTo(t, a, 15.8 * TILE);
-    walkTo(t, b, 14.7 * TILE);
+    grabSetup(t, a, b);
     flip(t, b);
     t.run(DIZZY_MS + 40);
     flip(t, a);
