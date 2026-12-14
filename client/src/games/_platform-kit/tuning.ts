@@ -135,7 +135,7 @@ export interface Tuning {
   cornerSlip: number;
   /** (body) */
   pushSpeed: number;
-  /** How two bodies meet when the `contact` hook says nothing: pass through by default. Boxes are always `solid`. */
+  /** How two bodies meet when the `contact` hook says nothing: pass through by default. Boxes are `solid` unless the hook says otherwise. */
   bodyContact: ContactMode;
   softPush: number;
   hazardInset: number;

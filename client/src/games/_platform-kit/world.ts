@@ -102,13 +102,17 @@ export interface WorldHooks {
    * Called a lot: keep it cheap.
    */
   solidFor?(body: Body, tile: TileType, col: number, row: number): TileKind | undefined;
-  /** How two bodies meet; undefined means `tuning.bodyContact`. Boxes are always solid. */
+  /**
+   * How two bodies meet; undefined means `solid` if either is a box, else
+   * `tuning.bodyContact`. Called both ways round: answer the same for (a, b)
+   * and (b, a). Called a lot: keep it cheap.
+   */
   contact?(a: Body, b: Body): ContactMode | undefined;
   /** Before movement each step: add accelerations with addForce (magnets, thrust, a game's own wind). */
   forces?(world: World, dtMs: number): void;
   /** After the kit's links each step: move bodies to meet constraints of the game's own. */
   constrain?(world: World, dtMs: number): void;
-  /** May this body push this box? Default yes (heavy-only crates say no to light players). */
+  /** May this body push this pushable body? Default yes (heavy-only crates say no to light players). */
   canPush?(body: Body, box: Body): boolean;
 }
 
@@ -123,7 +127,7 @@ export type WorldEvent =
   | { type: 'hazard'; body: string; cell: Cell | null; zone: string | null; platform: string | null }
   /** Two bodies started touching. */
   | { type: 'touch'; a: string; b: string }
-  /** Pushed by a crushing platform (onBlock 'crush') or a box into something solid. */
+  /** Squeezed by a crushing platform (onBlock 'crush') with nowhere to go; again each step it stays squeezed. */
   | { type: 'crush'; body: string; by: string }
   /** Found inside something solid for it at the start of a step (a tile set on it, a lamp flipped); moved out. */
   | { type: 'stuck'; body: string }
@@ -366,6 +370,7 @@ function buildThing(world: World, thing: Thing): void {
       running: p.running !== false,
       kind,
       hazard: p.hazard === true,
+      onBlock: p.onBlock === 'crush' ? 'crush' : 'stop',
       look,
       ...(tag ? { tag } : {}),
     });
