@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 
-import game, { ROUND_MS, ROUNDS, STORM_MS, placementsOf } from '../../client/src/games/pillow-brawl/host.ts';
+import game, { ROUND_MS, ROUNDS, STORM_MS, placementsOf, spreadTags } from '../../client/src/games/pillow-brawl/host.ts';
 import type { Saved } from '../../client/src/games/pillow-brawl/host.ts';
 import { CENTRE, RAFT_ORDER, WATER, makeRaft, nearestEdge, outside, spawnSpots, viewZoom, waterAt } from '../../client/src/games/pillow-brawl/rafts.ts';
 import type { RaftKind } from '../../client/src/games/pillow-brawl/rafts.ts';
@@ -703,6 +703,28 @@ describe('Pillow Brawl', () => {
       expect(t.sfx).toContain('round-end');
     });
   }
+
+  it('spreads name tags that would overlap, and leaves the rest alone', () => {
+    const tags = [
+      { x: 1290, y: 630, w: 230, h: 48 },
+      { x: 1400, y: 636, w: 230, h: 48 },
+      { x: 1320, y: 640, w: 120, h: 48 },
+      { x: 400, y: 640, w: 200, h: 48 },
+    ];
+    const shifts = spreadTags(tags);
+    expect(shifts[3]).toBe(0);
+    const moved = tags.map((t, i) => ({ ...t, y: t.y + shifts[i]! }));
+    for (let i = 0; i < moved.length; i++) {
+      for (let j = i + 1; j < moved.length; j++) {
+        const a = moved[i]!;
+        const b = moved[j]!;
+        const apart = Math.abs(a.x - b.x) >= (a.w + b.w) / 2 || Math.abs(a.y - b.y) >= (a.h + b.h) / 2;
+        expect(apart).toBe(true);
+      }
+    }
+    // The one that was higher stays higher.
+    expect(moved[0]!.y).toBeLessThan(moved[1]!.y);
+  });
 
   it('takes a kicked player out at once, and plays on', () => {
     const t = start({ players: 3 });

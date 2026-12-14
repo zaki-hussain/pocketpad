@@ -69,6 +69,39 @@ export function placementsOf(players: readonly { id: PlayerId; splashes: number;
   return placements;
 }
 
+/** A name tag's box, centred on (x, y). */
+export interface TagBox {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+/**
+ * How far to move each tag up (negative) or down so that none overlap: where
+ * two would, the higher goes up and the lower down, a few passes over all.
+ */
+export function spreadTags(tags: readonly TagBox[]): number[] {
+  const want = tags.map(() => 0);
+  for (let pass = 0; pass < 8; pass++) {
+    for (let i = 0; i < tags.length; i++) {
+      for (let j = i + 1; j < tags.length; j++) {
+        const a = tags[i]!;
+        const b = tags[j]!;
+        if (Math.abs(a.x - b.x) >= (a.w + b.w) / 2) continue;
+        const ay = a.y + want[i]!;
+        const by = b.y + want[j]!;
+        const gap = (a.h + b.h) / 2 - Math.abs(ay - by);
+        if (gap <= 0) continue;
+        const dir = ay <= by ? 1 : -1;
+        want[i] = want[i]! - (dir * (gap + 0.5)) / 2;
+        want[j] = want[j]! + (dir * (gap + 0.5)) / 2;
+      }
+    }
+  }
+  return want;
+}
+
 interface Seat {
   player: Player;
   splashes: number;
@@ -418,37 +451,21 @@ export default defineGame<Saved>({
           y: CENTRE.y + cam.dy + (b.y + (dry ? 36 : 40) - CENTRE.y) * cam.z,
           w: g.measureText(seat.player.name).width + size * 1.1 + 8,
           h: size * 1.5 + 6,
-          want: 0,
         };
       });
       g.restore();
-      for (let pass = 0; pass < 6; pass++) {
-        for (let i = 0; i < tags.length; i++) {
-          for (let j = i + 1; j < tags.length; j++) {
-            const a = tags[i]!;
-            const b = tags[j]!;
-            if (Math.abs(a.x - b.x) >= (a.w + b.w) / 2) continue;
-            const ay = a.y + a.want;
-            const by = b.y + b.want;
-            const gap = (a.h + b.h) / 2 - Math.abs(ay - by);
-            if (gap <= 0) continue;
-            // The higher one goes up and the lower one down.
-            const dir = ay <= by ? 1 : -1;
-            a.want -= (dir * gap) / 2;
-            b.want += (dir * gap) / 2;
-          }
-        }
-      }
+      const wants = spreadTags(tags);
       const dt = clamp((now - tagsAt) / 1000, 0, 0.1);
       tagsAt = now;
-      for (const tag of tags) {
+      tags.forEach((tag, i) => {
         const id = tag.seat.player.id;
-        const shift = damp(tagShift.get(id) ?? tag.want, tag.want, 14, dt);
+        const want = wants[i]!;
+        const shift = damp(tagShift.get(id) ?? want, want, 14, dt);
         tagShift.set(id, shift);
         const x = clamp(tag.x, tag.w / 2 + 8, ctx.stage.width - tag.w / 2 - 8);
         const y = clamp(tag.y + shift, 150 + tag.h / 2, ctx.stage.height - tag.h / 2 - 6);
         ctx.hud.nameTag(g, tag.seat.player, x, y, { scale });
-      }
+      });
     };
 
     return {

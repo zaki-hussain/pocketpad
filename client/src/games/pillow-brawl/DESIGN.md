@@ -37,25 +37,32 @@ knock-back that grows with hits taken; no lives, timed rounds scored by splashes
 - `gamepad`: joystick walks; **Swing** (primary, icon `throw` until a pillow icon
   exists, `chargeMs` 900, `cooldownMs` 380); **Dash** (secondary, `dash`, `cooldownMs`
   1400). Status: splashes (`score`).
-- In the water: Swing disabled, status **Splash** with "by Sam" if scored, tone `warn`.
+- In the water: Swing disabled, Dash becomes **Paddle** (primary), status **Splash** with
+  "by Sam" if scored, tone `warn`. Asleep in a ring: the same, without the Splash.
 - Buzz `hit` when hit, `lose` on falling in, `tap` on scoring. Between rounds:
   `message`, title **Time**, splashes and current place.
 
 ## TV
 
-- Water fills the stage (`world-void`, drifting `world-line` ripples); the raft is lashed
-  logs (`world-ground`, `world-ground-2`, ropes `world-wall-edge`), its low side dipping.
+- Water fills the stage: no theme has a water colour, so it is `team-2` (a muted blue in
+  every theme) over `world-bg`, deepening to `world-void` at the edges; foam, ripples and
+  swells in `world-item`. The raft is lashed logs (`world-ground`, `world-ground-2`,
+  ropes `world-wall-edge`), its low side dipping. Thick strokes follow `outline-width`.
+- With fewer than nine players the view zooms in on the smaller raft (up to 1.35×), so
+  bodies and tags are bigger; swimmers stay in the water the screen shows.
 - Pillows in each player's colour; bop and wallop arcs as smears; feathers burst on hits.
   Dizzy stars (`warn`) orbit heads and wind-up wedges show where wallops land, so who
   is fragile and who is dangerous reads at a glance.
 - Splash ring, "+1" in the scorer's colour; swimmers are heads in a ripple ring;
-  climbers blink while safe. Score strip: splashes. HUD round timer. Banners: "Storm",
-  and at each round's end "Sam leads" or "Tied".
+  climbers blink while safe. Name tags at least 0.72, larger when zoomed, nudged apart
+  where they would overlap. Score strip: splashes, redrawn when a phone drops or comes
+  back. HUD round timer. Banners: "Storm", and at each round's end "Sam leads" (or
+  "wins"), or "Tied" when splashes are level; the raft glides down clear of it.
 
 ## Results
 
-- Placements by total splashes (ties above). Awards when earned: **Most bops** (pillow
-  hits landed), **Wallops** (full-charge hits landed).
+- Placements by total splashes (ties above). Awards when earned: **Most bops** (quick
+  bops landed, not wallops), **Wallops** (full-charge hits landed).
 
 ## Parts
 
