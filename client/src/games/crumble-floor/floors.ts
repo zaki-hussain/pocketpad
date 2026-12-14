@@ -101,8 +101,9 @@ export function makeFloor(kind: FloorKind, players: number): Floor {
 
 /**
  * One start per player, evenly round an ellipse about the middle, each on the
- * nearest free tile. The first player starts on the left; the angles are
- * symmetric about the middle row, so a two-player board is a mirror image.
+ * nearest free tile, with whole floor all round it where there is any (so the
+ * first step is never into a hole). The first player starts on the left; the
+ * angles are symmetric about the middle row, so a two-player board is a mirror image.
  */
 function spawnSpots(tiles: Uint8Array, cols: number, rows: number, players: number): { x: number; y: number }[] {
   const mx = cols / 2;
@@ -111,16 +112,19 @@ function spawnSpots(tiles: Uint8Array, cols: number, rows: number, players: numb
   const ry = rows * 0.32;
   const taken = new Set<number>();
   const spots: { x: number; y: number }[] = [];
+  const whole = (c: number, r: number): boolean => c >= 0 && c < cols && r >= 0 && r < rows && tiles[r * cols + c] === 1;
+  const clear = (c: number, r: number): boolean => {
+    for (let dr = -1; dr <= 1; dr++) for (let dc = -1; dc <= 1; dc++) if (!whole(c + dc, r + dr)) return false;
+    return true;
+  };
   // Every tile, nearest first, is searched for each spot: boards are small.
-  for (let i = 0; i < players; i++) {
-    const a = Math.PI + (i * Math.PI * 2) / players + (players % 2 === 0 && players > 2 ? Math.PI / players : 0);
-    const want = { x: mx + Math.cos(a) * rx, y: my + Math.sin(a) * ry };
+  const nearest = (want: { x: number; y: number }, roomy: boolean): number => {
     let best = -1;
     let bestD = Infinity;
     for (let r = 0; r < rows; r++) {
       for (let c = 0; c < cols; c++) {
         const k = r * cols + c;
-        if (!tiles[k] || taken.has(k)) continue;
+        if (!tiles[k] || taken.has(k) || (roomy && !clear(c, r))) continue;
         // Keep a tile's room: never right next to another start.
         if (spots.some((s) => Math.abs(s.x - (c + 0.5)) < 1.5 && Math.abs(s.y - (r + 0.5)) < 1.5)) continue;
         const d = (c + 0.5 - want.x) ** 2 + (r + 0.5 - want.y) ** 2;
@@ -130,6 +134,13 @@ function spawnSpots(tiles: Uint8Array, cols: number, rows: number, players: numb
         }
       }
     }
+    return best;
+  };
+  for (let i = 0; i < players; i++) {
+    const a = Math.PI + (i * Math.PI * 2) / players + (players % 2 === 0 && players > 2 ? Math.PI / players : 0);
+    const want = { x: mx + Math.cos(a) * rx, y: my + Math.sin(a) * ry };
+    let best = nearest(want, true);
+    if (best < 0) best = nearest(want, false);
     if (best < 0) throw new Error('no room to start');
     taken.add(best);
     spots.push({ x: (best % cols) + 0.5, y: Math.floor(best / cols) + 0.5 });

@@ -129,6 +129,21 @@ describe('Crumble Floor boards', () => {
     }
   });
 
+  it('never starts anyone next to a hole', () => {
+    const misses: string[] = [];
+    for (const kind of FLOOR_KINDS) {
+      for (const n of COUNTS) {
+        const f = makeFloor(kind, n);
+        for (const s of f.spawns) {
+          const c = Math.floor(s.x);
+          const r = Math.floor(s.y);
+          for (let dr = -1; dr <= 1; dr++) for (let dc = -1; dc <= 1; dc++) if (f.tiles[(r + dr) * f.cols + c + dc] !== 1) misses.push(`${kind} ${n} (${c},${r})`);
+        }
+      }
+    }
+    expect(misses).toEqual([]);
+  });
+
   it('starts two players as mirror images', () => {
     for (const kind of FLOOR_KINDS) {
       const [a, b] = makeFloor(kind, 2).spawns;
