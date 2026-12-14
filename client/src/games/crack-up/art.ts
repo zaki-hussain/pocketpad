@@ -149,9 +149,12 @@ export function drawFloor(g: G, t: ThemeTokens, v: FloorView): void {
       if (state === HOLE) continue;
       let x = geo.x + c * s + gap;
       let y = geo.y + r * s + gap;
+      const doomed = state === CRACKED && v.doomed(i);
       if (amp > 0) {
-        x += Math.sin(now * 0.09 + i * 1.7) * amp;
-        y += Math.cos(now * 0.11 + i * 2.3) * amp;
+        // Tiles the quake will break shake twice as hard.
+        const k = doomed ? amp * 2 : amp;
+        x += Math.sin(now * 0.09 + i * 1.7) * k;
+        y += Math.cos(now * 0.11 + i * 2.3) * k;
       }
       const w = s - gap * 2;
       const h = s - gap * 2 - lip;
@@ -173,11 +176,11 @@ export function drawFloor(g: G, t: ThemeTokens, v: FloorView): void {
           // The quake will crack it: hairlines first.
           g.beginPath();
           for (const line of crackShape(i).lines) tracePath(g, line, x, y, w, h);
-          g.lineWidth = Math.max(1.5, s * 0.025);
+          g.lineWidth = Math.max(2, s * 0.03);
           g.lineJoin = 'round';
           g.lineCap = 'round';
           g.strokeStyle = t['world-wall-edge'];
-          g.globalAlpha = 0.35 + 0.5 * v.shudder;
+          g.globalAlpha = 0.45 + 0.5 * v.shudder;
           g.stroke();
           g.globalAlpha = 1;
         }
@@ -204,12 +207,16 @@ export function drawFloor(g: G, t: ThemeTokens, v: FloorView): void {
       g.lineWidth = Math.max(4, s * 0.075);
       g.strokeStyle = t['world-void'];
       g.stroke();
-      if (v.doomed(i)) {
+      if (doomed) {
+        // About to break: washed and ringed in the danger colour, pulsing.
         g.beginPath();
-        g.roundRect(x - 1, y - 1, w + 2, h + 2, radius);
-        g.lineWidth = Math.max(4, s * 0.06);
+        g.roundRect(x, y, w, h, radius);
+        g.fillStyle = t.bad;
+        g.globalAlpha = 0.2 + 0.25 * pulse;
+        g.fill();
+        g.lineWidth = Math.max(5, s * 0.08);
         g.strokeStyle = t.bad;
-        g.globalAlpha = pulse;
+        g.globalAlpha = 0.6 + 0.4 * pulse;
         g.stroke();
         g.globalAlpha = 1;
       }
