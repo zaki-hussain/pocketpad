@@ -1,0 +1,527 @@
+# Building a Pocketpad game
+
+This guide is for whoever builds one game for the library: a person, or an agent
+starting fresh with no other context. With this guide, the plan's entry for your game
+(`PLAN.md` section 6) and the code, you have everything you need.
+
+Read first: `PLAN.md` sections 3 (how games plug in), 5 (look and feel), your game's
+entry in 6, and 6.10 (the rules every game follows); `README.md` for commands and code
+conventions. The SDK's types are in `client/src/sdk/types.ts`, and the controller
+screens are in `shared/controller.ts`. The code is the reference. This guide explains it.
+
+Four games are already built on the SDK. Copy from them:
+
+| Game | Shows |
+|------|-------|
+| `client/src/games/playground/` | The smallest whole game, annotated in section 8 below. Kept for development only |
+| `client/src/games/flutter-rush/` | Rounds, hearts, knock-outs, placements with ties, awards, a tap-zone phone |
+| `client/src/games/tank-tussle/` | The gamepad template, rules kept in their own testable module, a seeded generated arena |
+| `client/src/games/timer/` | A utility: no scoring, clickable controls on the host screen, late joiners |
+
+## 1. Ground rules
+
+- **Your game is a folder.** Everything goes in `client/src/games/<id>/`, plus one line in
+  `client/src/games/index.ts` and your tests in `tests/games/<id>.test.ts`. Change
+  nothing else.
+- **SDK version 1 is frozen.** Write against it as it is. If you need something it lacks
+  (an SDK feature, a controller part, a sound, an icon), stop and report the gap to
+  the coordinator. Do not work around it: no DOM of your own on the phone, no
+  networking, no fixed colours, no sounds of your own. "Frozen" means the SDK
+  only grows. Additions are optional and nothing changes meaning.
+  `tests/sdk/surface.test.ts` holds the frozen surface, so any change shows up there.
+- **The game runs on the host.** It never talks to the network and never draws on a
+  phone. It describes controller screens, and the kit on the phone draws them. It
+  reads input, draws the TV picture, and reports placements at the end.
+- **Code conventions:** erasable TypeScript only (no `enum`, `namespace` or
+  constructor parameter properties), relative imports ending in `.ts`, `import type`
+  for types, no new dependencies.
+- **Words on screen:** a few at most. Labels are one or two words. No sentences, no
+  helper text under controls.
+
+## 2. What a game is made of
+
+```
+client/src/games/<id>/
+  manifest.ts   what the library shows; loaded with the lobby, so keep it small
+  host.ts       the game: `export default defineGame({...})`, loaded when picked
+  ...           anything else the game needs: rules, art, data
+```
+
+**`manifest.ts`** exports a `GameManifest`:
+
+```ts
+export const manifest: GameManifest = {
+  id: 'tank-tussle',                 // the folder name: lowercase, digits, dashes
+  name: 'Tank Tussle',
+  pitch: 'Bounce shots, last tank wins',  // one line for the library card
+  category: 'arcade',                // 'arcade' | 'party' | 'drawing' | 'utility'
+  minPlayers: 2,
+  maxPlayers: 8,                     // 12 at most
+  minutes: 5,                        // typical length, for the card
+  parts: ['joystick', 'button', 'status'],  // controller parts used, shown as icons
+  howTo: ['Steer to drive and aim', 'Shots bounce 3 times', 'First to 3 rounds'],  // up to 3, a few words each
+  music: 'action',                   // 'bouncy' | 'action' | 'chill' | 'tense'
+  thumbnail: drawCard,               // (g, width, height, theme) => void, theme colours only
+  // options: [...]                  // see below
+};
+```
+
+`options` are settings the host chooses on the how-to-play screen. They arrive as
+`ctx.options[id]`:
+
+```ts
+options: [
+  { type: 'stepper', id: 'seconds', label: 'Seconds', min: 20, max: 90, step: 10, default: 30 },
+  { type: 'toggle', id: 'turbo', label: 'Turbo', default: false },
+  { type: 'choice', id: 'map', label: 'Map', choices: [{ id: 'small', label: 'Small' }, { id: 'big', label: 'Big' }], default: 'small' },
+],
+```
+
+A stepper's `min`, `max` and `default` can each be a function of the player count.
+
+**`host.ts`** default-exports `defineGame<Saved>({ manifest, create })`. `Saved` is
+the type of your checkpoint data (section 5).
+
+**Registering:** add one entry to `client/src/games/index.ts`:
+
+```ts
+{ manifest: tankTussle, load: () => import('./tank-tussle/host.ts') },
+```
+
+The library then shows the card. The placeholder card for a planned game in
+`client/src/host/library.ts` disappears by itself once a real game with that id exists.
+
+## 3. The life of a game
+
+1. **The host picks the game.** The runner loads `host.ts` and calls
+   `create(ctx, resume)`. Here you build the world and give every player a controller
+   (`ctx.controller.set`). `resume` is undefined unless the host page was refreshed
+   mid-game (section 5).
+2. **The runner shows the shared screens**: how-to-play with your options, ready-up,
+   and the countdown. You draw nothing for these. A `utility` skips all of them.
+3. **GO.** The runner calls `start()`, and the game clock starts.
+4. **The loop.** `update(dt)` runs at a fixed 60 steps a second, and `dt` is in
+   **seconds** (1/60). `render(g, alpha)` runs once per displayed frame. `g` is a
+   canvas context scaled to the 1920×1080 stage and already cleared. `alpha` (0–1)
+   is how far the frame is into the next step, if you want to smooth motion.
+5. **Pause.** The host can pause, and the game pauses by itself while the host is
+   offline. While paused, `update` stops and the game clock stands still. Timers you
+   made with `ctx.time` wait, and phone timer bars freeze. `paused(true/false)` tells
+   you, if you care.
+6. **The end.** Call `ctx.end({ placements, awards })` once. The runner shows the shared
+   podium and the leaderboard, then calls `destroy()`. `destroy` drops your references.
+   The stage and the controllers are cleared for you.
+
+If a game drops below `minPlayers` (people leave), the platform ends it with no
+scores. You don't handle that.
+
+## 4. The context
+
+Everything a game may touch is on `ctx`. The rest of the app is off limits.
+
+### Players
+
+- `ctx.players`: everyone taking part who is still in the room, in seat order. Each
+  `Player` has `id`, `index` (the seat, 0-based; it never changes), `name`, `avatar`,
+  `color` (a ramp: `base`, `dark` for outlines, `light`, and `on` for text on top),
+  and `connected`. The object stays the same while its fields update, so it is safe
+  to keep.
+- `ctx.player(id)` looks one up.
+- `ctx.on(event, handler)`:
+  - `playerLeft`: kicked or gone for good. Remove them from the game **now**: their
+    avatar, their place in turns, everything. Then check whether the round is over.
+  - `playerDisconnected` / `playerReconnected`: the phone locked or dropped. They
+    idle: their stick reads zero. Draw their avatar with `expression: 'asleep'` while
+    `!player.connected`. Their controller comes back by itself.
+  - `playerJoined`: utilities only. Someone arrived, so give them a controller. In a
+    game, late joiners wait for the next game.
+
+### Controllers (`ctx.controller`)
+
+You describe a screen from one of four templates. The kit on the phone draws it, sends
+it again after a reconnect, and keeps the state of parts that are still there when you
+send the same layout again.
+
+| Template | Phone held | Holds |
+|----------|-----------|-------|
+| `gamepad` | sideways | `left`: a `joystick` (or `tilt`); `right`: 1–3 `button`s, most important first; optional `status` |
+| `tap` | either way | `zone`: one whole-screen `tap` zone; optional `status` |
+| `form` | upright | optional `prompt` (text, icon, drawing), optional `timer`; `content`: one `choice`, `text`, `draw` or `card`; optional `action` button |
+| `message` | either way | `status`; optional `timer` and `action` |
+
+Parts you will use most (all fields are in `shared/controller.ts`):
+
+- `button`: `{ type: 'button', id, label, icon?, variant?, chargeMs?, cooldownMs?, cooldownUntil?, pips?, disabled? }`.
+  It sends `down`, then `up` with `ms`. `pips` are small markers on it, such as shots left.
+- `joystick`: `{ type: 'joystick', id, mode?: 'analog' | '8way' | 'horizontal', deadZone? }`. Read it with `ctx.input.axis`.
+- `tap`: `{ type: 'tap', id, label?, icon?, disabled? }`. It sends `down` and `up`.
+- `status`: `{ type: 'status', id, icon?, icons?, title?, text?, tone?, hearts?, pips?, score?, place?, busy? }`.
+  `icons` is a list of small icons after `icon`, such as the powers a player holds.
+  This is the player's own panel: hearts, points, their place, a word or two.
+- `timer`: build it with `ctx.time.timerBar(id, durationMs, leftMs?)`. It is a thin
+  bar, or `look: 'clock'` for a ring with digits. It follows the game clock, pauses included.
+
+Calls:
+
+- `set(who, screen)`: `who` is a player, an id, a list, or `'all'`; `null` clears the screen.
+- `patch(who, partId, props)` changes a few props of one part without resending the
+  screen. `null` removes a prop. Use it for frequent changes such as ammo, hearts,
+  score or an icon.
+- `buzz(who, pattern)`: `'tap' | 'hit' | 'win' | 'lose' | 'turn'`, a vibration plus a phone sound.
+- `get(who)` is the screen a player has now, patches included. Tests use it.
+
+Status `tone` is `'neutral' | 'good' | 'bad' | 'warn'`. Icons are the list `ICON_IDS` in
+`shared/controller.ts`. Not every part is built yet. Tap, button, joystick, status and
+timer are done. Tilt shows a joystick for now. Choice, text, draw and card are
+placeholders until their wave (`PLAN.md` 9.3).
+
+### Input (`ctx.input`)
+
+- `axis(who, partId)`: `{ x, y }`, each from -1 to 1, with x to the right and y down. It
+  reads (0, 0) at rest and while disconnected. Read it in `update`.
+- `held(who, partId)`, `pressed(who, partId)`, `released(who, partId)`: button state,
+  with pressed and released counted since the last `update`.
+- `on(partId, name?, handler)`: events in order, for example
+  `ctx.input.on('fire', 'down', (player) => ...)`. It returns a function that stops listening.
+
+Part ids are yours to choose. The same id on every player's screen is normal.
+
+### Time (`ctx.time`)
+
+- `now()`: game-clock milliseconds since GO. It stops while paused. Use it for every
+  timestamp in game state.
+- `after(ms, fn)` and `every(ms, fn)`: game-clock timers that return a cancel function.
+  Never use `setTimeout`, `setInterval`, `Date.now()` or `performance.now()` for game
+  logic: they keep running through a pause.
+- `timerBar(id, durationMs, leftMs?)`: a phone timer part tied to the game clock.
+
+### The HUD (`ctx.hud`)
+
+These are shared furniture, so every game looks related:
+
+- `scores(entries | null)`: the strip of players along the top. Each entry is
+  `{ playerId, value?, hearts?, out? }`, and `out` dims it. Call it whenever a value changes.
+- `timer({ endsAt, totalMs } | null)`: a countdown on the TV, with `endsAt` on the game clock.
+- `banner(text, { tone?, player?, ms? })`: a short message that slides in and leaves.
+  Examples: "Sam is out", "Sam wins", "Draw", "Closing in".
+- `interstitial(title, { subtitle?, ms? })`: a full-screen card between rounds. It
+  returns a promise. **It runs on real time**, so the game can be quit while it shows.
+  Guard what comes after (see the round loop in section 7).
+- `nameTag(g, player, x, y, { scale?, alpha? })`: the shared name tag on the canvas.
+  Draw tags after everything else, so a crowd never hides whose avatar is whose.
+
+### Drawing
+
+- The stage is always 1920×1080 logical pixels, scaled to fit the screen.
+  `ctx.stage.safe` is the area inside the 5% margin that every TV shows. Keep
+  anything that matters inside it, and leave the top strip (to about y 150) to the
+  score strip.
+- `ctx.drawAvatar(g, player, x, y, size, options)` draws a player. Options:
+  `expression` (`'idle' | 'happy' | 'hit' | 'asleep'` and the rest in `shared/avatar.ts`),
+  `rotation`, `scaleX`, `scaleY`, `flip`, `alpha`, `ring`, `shadow`. Players are
+  always drawn with this, in their own colour. Dress them for your world (in a tank,
+  with wings), but keep the face and colour clear.
+- `ctx.theme`: every colour that is not a player's comes from here, read each frame
+  (the theme can change). For the game world use `world-bg`, `world-ground`,
+  `world-ground-2`, `world-wall`, `world-wall-edge`, `world-void`, `world-line`,
+  `world-item` and `world-shadow`. Also `outline`, `good`, `bad`, `warn`,
+  `outline-width` and `radius-s/m/l`. The full list is in `shared/theme.ts`.
+- `ctx.stage.overlay` is a DOM layer over the canvas in the same 1920×1080
+  coordinates, and it can be clicked. Use it for host-screen controls (the Timer) or
+  text-heavy screens. Build with the helpers in `client/src/ui/` (`button`,
+  `textField`, `stepper`, ...). The class `pp-tv` sizes them for a TV.
+
+### Sound (`ctx.audio`)
+
+- `sfx(name, { color?, gain? })` plays a sound from the shared palette (`SFX_NAMES` in
+  `client/src/audio/`): `hit`, `pickup`, `score`, `jump`, `shoot`, `bounce`, `explode`,
+  `kick`, `goal`, `push`, `throw`, `fall`, `crumble`, `boost`, `lap`, `eliminated`,
+  `round-end`, `tick`, `timer-end` and more. Pass
+  `color: colorIndex(player.color.id)` (from `shared/palette.ts`) so a player's sound
+  plays their own note.
+- `music(mood | null)` switches the music. The runner already starts the manifest's mood.
+- `say(text)` speaks a line on the host. It is for narration (Mafia), not routine events.
+
+### Random (`ctx.random`)
+
+Seeded. Use it instead of `Math.random`, so tests can repeat a game. It offers
+`next`, `float`, `int`, `chance`, `sign`, `angle`, `pick`, `shuffle` and `fork`. For
+content you must rebuild after a refresh (a generated map), draw a seed, save it in
+the checkpoint, and build from `createRandom(seed)` (from `sdk/helpers.ts`).
+
+### Helpers (`client/src/sdk/helpers.ts`)
+
+Vectors, angles (`wrapAngle`, `angleDelta`, `approachAngle`), collision
+(`circleRectHit`, `circleCircleHit`, `pushOut`, `separateCircles`, `reflect`),
+easing, cameras and split screen (`frameCamera`, `followCamera`, `withCamera`,
+`splitViewports`), and `createRandom`. Use them before writing your own.
+
+## 5. Checkpoints and the end
+
+**`ctx.checkpoint(state)`** saves plain JSON. Call it at **every phase or round
+boundary**. After a host refresh, `create(ctx, resume)` receives the last checkpoint,
+the countdown runs again, and the game picks up from there. For an action game that
+means **the round starts over** with the earlier rounds' scores kept. Save what
+cannot be rebuilt (round number, points, stats for awards, seeds), not positions.
+
+```ts
+ctx.checkpoint({ round, seed, wins: { p1: 1, p2: 0 }, hits: { p1: 2, p2: 0 } });
+```
+
+Late joiners stay out after a refresh too: the platform remembers who was playing.
+
+**`ctx.end({ placements, awards })`**:
+
+- `placements` is a list of groups, best first. Players in a group share the place:
+  `[['p1'], ['p2', 'p3']]` puts p1 first and the others joint second. Points for the
+  leaderboard are worked out by the platform from the groups.
+- `awards` are cosmetic: `{ playerId, title, value? }`, with a title of a few words
+  ("Most hits") and a short value ("4"). Only give one that was earned (value above zero).
+- A utility ends with `{ placements: [] }`.
+
+## 6. The checklist
+
+The rules in `PLAN.md` 6.10, plus one learned since (the last line). Check each
+line by running the game, not only by reading the code.
+
+- [ ] Players are drawn with `ctx.drawAvatar` in their own colour, with `ctx.hud.nameTag`.
+- [ ] Every other colour and line style comes from `ctx.theme`. No hex values or
+      `rgb()` in the game, the thumbnail included.
+- [ ] Rounds with knock-outs stay under two minutes (add a time limit or something that
+      forces an end). A knocked-out phone shows clearly what happened: a `message`
+      screen with `title: 'Out'`, the `place`, `tone: 'bad'`, and a word or two on why.
+- [ ] A kicked player (`playerLeft`) leaves the game at once. A disconnected player
+      idles and is drawn asleep, and continues when back.
+- [ ] `ctx.checkpoint` is called at every phase or round boundary, and a refresh
+      resumes correctly.
+- [ ] It works at `minPlayers` and at `maxPlayers`.
+- [ ] Phones use only kit parts. Sounds come only from the shared palette. The intro,
+      countdown and results are the shared ones.
+- [ ] Text on either screen is a few words.
+- [ ] Nothing depends on real time: all timing uses `ctx.time`.
+
+## 7. Patterns from the first games
+
+**Keep the rules apart from the platform.** Tank Tussle's `world.ts` holds tanks,
+shots and the arena with no `ctx` at all. The host feeds it stick input and the game
+clock, and hears back through a small events interface (`knockOut`, `ammo`, `sound`).
+The rules can then be tested directly and exactly (`tests/games/tank-tussle.test.ts`).
+
+**The round loop** (Flutter Rush, Tank Tussle):
+
+```ts
+type Stage = 'playing' | 'break' | 'over';
+let stage: Stage = 'playing';
+let dead = false;                       // set in destroy()
+
+const beginRound = (): void => {
+  // reset the world, give everyone their controller, update the score strip
+  stage = 'playing';
+  ctx.checkpoint({ round, ...scores });
+};
+
+const finishRound = (winner: Seat | null): void => {
+  if (stage !== 'playing') return;      // two endings in one frame: only the first counts
+  stage = 'break';
+  ctx.hud.banner(winner ? `${winner.player.name} wins` : 'Draw', winner ? { player: winner.player, tone: 'good' } : {});
+  ctx.audio.sfx('round-end');
+  ctx.time.after(2600, () => {
+    if (dead) return;
+    if (gameOver()) return finishGame();
+    round += 1;
+    // The card runs on real time: the game may have been quit while it showed.
+    void ctx.hud.interstitial(`Round ${round}`).then(() => {
+      if (!dead && stage === 'break') beginRound();
+    });
+  });
+};
+```
+
+Check for the end of a round at the end of `update`, after everything has moved. Then
+two players knocked out in the same step end the round together (a shared place, or
+a draw) instead of one of them winning on update order.
+
+**Placements with ties:**
+
+```ts
+const ranked = seats.slice().sort((a, b) => b.points - a.points);
+const placements: PlayerId[][] = [];
+let last = Number.NaN;
+for (const s of ranked) {
+  if (s.points === last) placements[placements.length - 1]!.push(s.player.id);
+  else placements.push([s.player.id]);
+  last = s.points;
+}
+```
+
+**Phones during a round.** Send the full screen when the situation changes (round
+start, knocked out, round won). `patch` small things in between (hearts, ammo pips,
+score). The message templates the games use:
+
+```ts
+{ template: 'message', status: { type: 'status', id: 'state', title: 'Out', place: 3, text: 'by Sam', tone: 'bad' } }
+{ template: 'message', status: { type: 'status', id: 'state', icon: 'crown', title: 'Round win', tone: 'good' } }
+```
+
+**Fairness.** Spawn players symmetrically and test the rules from every corner. A
+check that rounds a position down to a tile treats the bottom-right differently from
+the top-left. Tank Tussle measures "caught by the closing arena" against the open
+rectangle for that reason.
+
+**Seats and lists.** Keep your own `Map<PlayerId, Seat>` with the `Player` object, the
+scores and the game state. Draw in seat order (`player.index`) so the picture is
+stable, and sort by y when things overlap.
+
+## 8. An annotated example: Playground
+
+`client/src/games/playground/host.ts` is the smallest whole game: everyone runs around
+one arena collecting stars for a set time. It is out of the library in real builds but
+present in development, so you can play it on the dev wall. The main parts, with notes:
+
+```ts
+export default defineGame<Saved>({        // Saved: { stars: Record<string, number>; leftMs: number }
+  manifest,
+  create(ctx, resume) {
+    // Options arrive as plain values, keyed by option id.
+    const totalMs = Number(ctx.options.seconds) * 1000;
+
+    // The arena keeps clear of the TV's edges and of the score strip.
+    const arena = { x: ctx.stage.safe.x, y: ctx.stage.safe.y + 130, w: ctx.stage.safe.w, h: ctx.stage.safe.h - 130 };
+
+    // One record per player. Earlier scores come back from the checkpoint after a refresh.
+    const runners = new Map<string, Runner>();
+    ctx.players.forEach((player, i) => {
+      runners.set(player.id, { player, x: ..., y: ..., stars: resume?.stars[player.id] ?? 0, ... });
+    });
+
+    // Controllers are given in create, before the countdown, so phones are ready at GO.
+    for (const r of runners.values()) {
+      ctx.controller.set(r.player, {
+        template: 'gamepad',
+        left: { type: 'joystick', id: 'move' },
+        right: [{ type: 'button', id: 'hop', label: 'Hop', icon: 'flap' }],
+        status: { type: 'status', id: 'stars', score: r.stars },
+      });
+    }
+
+    // A button press is an event. A player's own note plays, and their phone buzzes.
+    ctx.input.on('hop', 'down', (player) => {
+      const r = runners.get(player.id);
+      if (!r || r.hop > 0) return;
+      r.hop = HOP_SECONDS;
+      ctx.audio.sfx('jump', { color: colorIndex(player.color.id) });
+      ctx.controller.buzz(player, 'tap');
+    });
+
+    // Kicked: gone from the game at once.
+    ctx.on('playerLeft', (player) => {
+      runners.delete(player.id);
+      showScores();
+    });
+
+    // Placements are groups, best first, so equal scores share a place.
+    const finish = (): void => {
+      ctx.end({ placements: groupedByStars(), awards: [{ playerId: ..., title: 'Most hops', value: '7' }] });
+    };
+
+    return {
+      start() {
+        // GO: save the resume point, start the TV timer, schedule the end on the game clock.
+        const leftMs = resume?.leftMs ?? totalMs;
+        ctx.checkpoint({ stars: ..., leftMs });
+        ctx.hud.timer({ endsAt: ctx.time.now() + leftMs, totalMs });
+        showScores();
+        ctx.time.every(900, addStar);
+        ctx.time.after(leftMs, finish);
+      },
+
+      update(dt) {
+        // dt is in seconds. Sticks are read every step.
+        for (const r of runners.values()) {
+          const stick = ctx.input.axis(r.player, 'move');
+          r.x = clamp(r.x + stick.x * speed * dt, ...);
+          r.y = clamp(r.y + stick.y * speed * dt, ...);
+          // ...picking up a star:
+          //   ctx.controller.patch(r.player, 'stars', { score: r.stars });  only the score changes
+          //   ctx.hud.banner(`${name} leads`, { player });                    a few words
+        }
+      },
+
+      render(g) {
+        // Theme colours for the world, the shared avatar for players, name tags last.
+        const t = ctx.theme;
+        g.fillStyle = t['world-ground'];
+        // ...
+        for (const r of order) ctx.drawAvatar(g, r.player, r.x, r.y, SIZE, { expression: r.player.connected ? 'idle' : 'asleep' });
+        for (const r of order) ctx.hud.nameTag(g, r.player, r.x, r.y + SIZE * 0.7);
+      },
+
+      destroy() {
+        runners.clear();
+      },
+    };
+  },
+});
+```
+
+Read the real file for the parts left out here. For rounds, knock-outs and phones that
+change mid-game, read Flutter Rush and Tank Tussle next.
+
+## 9. Testing
+
+**Unit tests** for your rules module, if you have one. Build the world directly and
+step it with a fake clock (see the "world" tests in `tests/games/tank-tussle.test.ts`).
+
+**Game tests** with the harness in `tests/games/harness.ts`. It runs your game on the
+real session with a fake room. There is no browser, and the canvas does nothing.
+
+```ts
+import game from '../../client/src/games/my-game/host.ts';
+import { playGame, settle } from './harness.ts';
+
+const t = playGame(game, { players: 4 /* or a list */, options: {}, seed: 7, resume: undefined });
+t.go();                                    // past the countdown to GO
+t.link.axis('p1', 'move', 1, 0);           // a phone pushes its stick right
+t.link.event('p1', 'fire', { n: 'down' }); // a phone presses Fire
+t.run(1000);                               // one second of game time
+t.screen('p1');                            // that phone's screen, patches included
+t.avatarOf('p1');                          // where p1's avatar was drawn last frame, with its options
+t.hud.scores.at(-1); t.hud.banners;        // what the HUD was asked to show
+t.sfx; t.saved();                          // sounds played; the last checkpoint
+await t.runUntil(() => t.session.state === 'ended', 300_000);  // lets promises (interstitials) run
+await settle(); t.ended[0];                // { type: 'finished', result: { placements, awards } }
+t.link.remove('p2'); t.link.disconnect('p3'); t.link.reconnect('p3');
+```
+
+Use `runUntil` rather than `run` whenever an interstitial sits between rounds. A
+long `run` does not let promise callbacks in. Every game should test at least these:
+the controllers it sends; a full game at `minPlayers` and at `maxPlayers` that ends
+with sensible placements; a checkpoint, then a resume from it; a kicked player
+removed; a disconnected player shown asleep.
+
+**Looking at it.** Tests do not show what it looks like. Run the dev server and the
+headless look script, then open the screenshots:
+
+```
+PORT=3301 VITE_PORT=5301 corepack pnpm dev        # pick free ports; the defaults are 3000 and 5173
+node scripts/look.mjs my-game --url http://localhost:5301 --bots 7 --phones 1 --at 3,15,40 --chrome-port 9401
+```
+
+`look.mjs` opens the dev wall, starts a room, adds the phones and bots, starts your
+game, and saves screenshots of the whole wall (the TV and the simulated phones) at
+those seconds. It prints the runner state and the score strip each time, then any
+page errors. Look at every screenshot, including the phone: are things readable at
+TV distance, does the knocked-out phone say what happened, is anything drawn outside
+the safe area. Bots press buttons and steer at random. The dev wall at `/wall.html`
+is also what a person uses to try your game from a laptop.
+
+**Before you hand back:** `corepack pnpm typecheck`, `corepack pnpm test` and
+`corepack pnpm build` all pass, and the checklist in section 6 holds.
+
+## 10. Handing back
+
+Commit on your own branch, in your own working copy, and never push. Report in a few lines:
+
+- what you built, and anything that differs from your game's entry in `PLAN.md` section 6, with the reason;
+- any SDK or kit gap you hit (what you needed, and what you did meanwhile);
+- the tuning numbers worth trying on real phones (speeds, timings, sizes).

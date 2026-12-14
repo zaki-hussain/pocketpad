@@ -1,0 +1,109 @@
+/*
+ * Timer's controls, on the game stage's overlay: lengths are stage pixels
+ * (1920 x 1080), nothing under 28px, everything inside the 5% margin.
+ * The controls sit on the platform's dark backdrop, so they use its colours.
+ */
+
+.tmr {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  color: var(--on-bg);
+}
+
+.tmr > * {
+  pointer-events: auto;
+}
+
+.tmr__back {
+  position: absolute;
+  left: 96px;
+  top: 54px;
+}
+
+.tmr__controls {
+  position: absolute;
+  left: 96px;
+  right: 96px;
+  top: 790px;
+  bottom: 54px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 24px;
+}
+
+.tmr__presets {
+  display: flex;
+  align-items: center;
+  gap: 24px;
+}
+
+.tmr__presets[hidden] {
+  display: none;
+}
+
+.tmr__segments {
+  display: inline-flex;
+  padding: 6px;
+  gap: 6px;
+  background: var(--well);
+  border: var(--ow) solid var(--soft-edge);
+  border-radius: var(--radius-pill);
+}
+
+.tmr__preset {
+  min-height: 64px;
+  padding: 0 28px;
+  font-family: var(--font-display);
+  font-weight: var(--weight-display);
+  font-size: 30px;
+  line-height: 1;
+  color: var(--on-bg-soft);
+  background: none;
+  border: 0;
+  border-radius: var(--radius-pill);
+  cursor: pointer;
+  transition:
+    background var(--dur-fast) var(--ease-out),
+    color var(--dur-fast) var(--ease-out);
+}
+
+.tmr__preset[aria-checked='true'] {
+  color: var(--ink);
+  background: var(--surface);
+}
+
+.tmr__preset:focus-visible {
+  outline: var(--ow) solid var(--on-bg);
+  outline-offset: 2px;
+}
+
+.tmr__field.pp-field {
+  width: 200px;
+  min-height: 82px;
+  text-align: center;
+}
+
+.tmr__field.is-wrong {
+  border-color: var(--bad);
+  animation: tmr-shake var(--dur) var(--ease-out);
+}
+
+.tmr__actions {
+  display: flex;
+  gap: 28px;
+}
+
+@keyframes tmr-shake {
+  25% {
+    transform: translateX(-12px);
+  }
+  50% {
+    transform: translateX(10px);
+  }
+  75% {
+    transform: translateX(-6px);
+  }
+}

@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="en" data-theme="cute">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Pocketpad audio</title>
+    <style>
+      body {
+        margin: 0;
+        padding: 24px;
+        background: var(--bg);
+        color: var(--on-bg);
+        font: 16px/1.4 var(--font-body);
+      }
+      h1,
+      h2 {
+        font-family: var(--font-display);
+        margin: 24px 0 8px;
+      }
+      h1 {
+        margin-top: 0;
+      }
+      .row {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        align-items: center;
+      }
+      button,
+      select,
+      input[type='text'] {
+        font: inherit;
+        padding: 8px 14px;
+        border-radius: var(--radius-m);
+        border: var(--outline-width) solid var(--outline);
+        background: var(--surface);
+        color: var(--ink);
+        cursor: pointer;
+      }
+      button.on {
+        background: var(--accent);
+        color: var(--on-accent);
+      }
+      input[type='text'] {
+        flex: 1;
+        min-width: 240px;
+        cursor: text;
+      }
+      label {
+        display: inline-flex;
+        gap: 8px;
+        align-items: center;
+      }
+      table {
+        border-collapse: collapse;
+        font: 13px/1.3 ui-monospace, monospace;
+      }
+      td,
+      th {
+        padding: 2px 10px;
+        text-align: right;
+      }
+      td:first-child,
+      th:first-child {
+        text-align: left;
+      }
+      .bad {
+        color: var(--bad);
+        font-weight: bold;
+      }
+      pre {
+        white-space: pre-wrap;
+        font-size: 13px;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Audio</h1>
+    <div class="row">
+      <label>Set <select id="set"></select></label>
+      <label>Sound <input id="sfx-volume" type="range" min="0" max="1" step="0.01" /></label>
+      <label>Music <input id="music-volume" type="range" min="0" max="1" step="0.01" /></label>
+      <button id="mute">Mute</button>
+    </div>
+
+    <h2>Music</h2>
+    <div class="row" id="moods"></div>
+
+    <h2>Sounds</h2>
+    <div class="row">
+      <label>Colour <input id="color" type="range" min="0" max="13" step="1" value="0" /></label>
+      <button id="lobby">Lobby</button>
+      <button id="countdown">Countdown</button>
+    </div>
+    <div class="row" id="sounds" style="margin-top: 8px"></div>
+
+    <h2>Voice</h2>
+    <div class="row">
+      <input id="line" type="text" value="Everyone, close your eyes." />
+      <button id="say">Say</button>
+      <span id="voice"></span>
+    </div>
+
+    <h2>Levels</h2>
+    <div class="row"><button id="measure">Measure</button></div>
+    <div id="report"></div>
+
+    <script type="module" src="/src/dev/audio-test.ts"></script>
+  </body>
+</html>
