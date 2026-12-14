@@ -183,6 +183,8 @@ export function mountHost(root: HTMLElement, options: HostOptions = {}): { dispo
   let lobby: Lobby | null = null;
   /** The library screen, over the lobby when it is open (library-screen.ts). */
   let library: LibraryScreen | null = null;
+  /** A game got under way from the library: back in the lobby, Games has the focus. */
+  let gamesAfterPlay = false;
   let settings: SettingsPanel | null = null;
   let blocker: ModalHandle | null = null;
   let noticeTimer: ReturnType<typeof setTimeout> | undefined;
@@ -236,8 +238,12 @@ export function mountHost(root: HTMLElement, options: HostOptions = {}): { dispo
     inLobby = true;
     boot.hidden = true;
     lobbyLayer.hidden = false;
-    // Back from a game: the library is where it was left, the game just played in focus.
-    library?.restore();
+    // Back from a game that never started (it couldn't load): the library is as it was left.
+    // Back from one that did: the lobby, with Games ready to open the library on the game just played.
+    if (gamesAfterPlay) {
+      gamesAfterPlay = false;
+      focusGames();
+    } else library?.restore();
     audio.music(LOBBY_MUSIC);
   }
 
@@ -277,11 +283,15 @@ export function mountHost(root: HTMLElement, options: HostOptions = {}): { dispo
     library.open();
   }
 
-  function closeLibrary(): void {
+  function closeLibrary(focus = true): void {
     if (!library || !lobby || !library.isOpen) return;
     library.close();
     lobby.el.hidden = false;
-    lobby.el.querySelector<HTMLElement>('[data-action="library"]')?.focus({ preventScroll: true });
+    if (focus) focusGames();
+  }
+
+  function focusGames(): void {
+    lobby?.el.querySelector<HTMLElement>('.host-games')?.focus({ preventScroll: true });
   }
 
   function showSettings(): void {
@@ -321,6 +331,10 @@ export function mountHost(root: HTMLElement, options: HostOptions = {}): { dispo
     // Card art is drawn in the theme's colours: cards made under the old theme are drawn again.
     if (restyle) library?.restyle();
     library?.render(room);
+    if (room.phase !== 'lobby' && library?.isOpen) {
+      closeLibrary(false);
+      gamesAfterPlay = true;
+    }
     settings?.sync(room);
   }
   cleanup.push(

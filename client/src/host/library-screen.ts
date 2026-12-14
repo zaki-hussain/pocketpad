@@ -34,7 +34,7 @@ const FADE_BOTTOM = 96;
 const SOLID = 'fill="currentColor" stroke-width="1.6"';
 const dot = (cx: number, cy: number, r: number): string => `<circle cx="${cx}" cy="${cy}" r="${r}" fill="currentColor" stroke="none"/>`;
 /** An upright sword, turned either way for the crossed pair. */
-const SWORD = `<path ${SOLID} d="M12 1.8l1.7 2.3v10.3h-3.4V4.1z"/><path d="M8.2 14.6h7.6M12 14.8v4"/>${dot(12, 20.4, 1.5)}`;
+const SWORD = `<path ${SOLID} stroke-width="1.2" d="M12 2.2l1.2 1.8v11h-2.4V4z"/><path d="M7.6 15.2h8.8M12 15.4v3.6"/>${dot(12, 20.6, 1.6)}`;
 
 const GLYPHS = {
   arcade:
@@ -93,7 +93,7 @@ export interface LibraryScreen {
   close(): void;
   /** Takes the players, the code and the lock from a room snapshot. */
   render(room: RoomSnapshot): void;
-  /** The page is showing again (after a game): puts the scroll and the focus back. */
+  /** The page is showing again (back from a game that didn't start): puts the scroll and the focus back. */
   restore(): void;
   /** The theme changed: redraws the card art. */
   restyle(): void;
@@ -456,11 +456,21 @@ export function createLibraryScreen(options: LibraryScreenOptions): LibraryScree
     if (isOpen && category) scrollTops.set(category, shelf.scrollTop);
   });
 
+  /** Whether a card's middle is in view on the shelf as it is scrolled now (yes, if it isn't laid out). */
+  const inView = (id: string): boolean => {
+    const view = shelf.clientHeight - FADE_BOTTOM;
+    if (view <= 0) return true;
+    const card = cards.get(id)!.el;
+    const middle = card.offsetTop + card.offsetHeight / 2;
+    return middle >= shelf.scrollTop && middle <= shelf.scrollTop + view;
+  };
+
   const putBack = (): void => {
     if (!category) return;
     scrollTo(scrollTops.get(category) ?? 0, false);
     const remembered = lastCard.get(category);
-    if (remembered && shown.includes(remembered)) focusCard(remembered, false);
+    // Scrolled on by wheel or touch since: the view stays as it was left, and the focus comes into it.
+    if (remembered && shown.includes(remembered) && inView(remembered)) focusCard(remembered, false);
     else if (shown.length > 0) focusCard(firstInView(), false);
     else focusTab();
   };

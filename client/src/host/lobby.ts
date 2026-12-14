@@ -89,7 +89,7 @@ export interface LobbyOptions {
   onRefuse?(entry: GameManifest): void;
   onSettings(): void;
   onFullscreen(): void;
-  /** Opens the library screen (library-screen.ts). Given, the top bar has a Games button. */
+  /** Opens the library (library-screen.ts). Given, the top bar has a Games button. */
   onLibrary?(): void;
 }
 
@@ -122,8 +122,8 @@ export function createLobby(options: LobbyOptions): Lobby {
   let kickModal: { close(): void; playerId: PlayerId } | null = null;
 
   // --- Top bar ---
-  const games = options.onLibrary ? button({ label: 'Games', iconEnd: 'arrow-right', size: 's', onPress: options.onLibrary }) : null;
-  games?.setAttribute('data-action', 'library');
+  const games = options.onLibrary ? button({ label: 'Games', variant: 'primary', size: 's', onPress: options.onLibrary }) : null;
+  games?.classList.add('host-games');
   const top = h(
     'header',
     { class: 'host-top' },

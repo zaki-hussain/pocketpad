@@ -540,6 +540,30 @@ describe('library screen', () => {
     expect(focused()).toBe('a4');
   });
 
+  it('keeps a view scrolled by wheel or touch, bringing the focus into it', () => {
+    make();
+    screen.render(room(3));
+    // Laid out as on the TV: rows of cards 420 apart on a shelf 600 high.
+    Object.defineProperty(shelf(), 'clientHeight', { configurable: true, value: 600 });
+    for (const el of screen.el.querySelectorAll<HTMLElement>('.host-game')) {
+      Object.defineProperty(el, 'offsetHeight', { configurable: true, value: 380 });
+      Object.defineProperty(el, 'offsetTop', { configurable: true, get: () => Math.floor(shownCards().indexOf(el.dataset.game!) / 3) * 420 });
+    }
+    screen.open();
+    expect(focused()).toBe('a1');
+    shelf().scrollTop = 384;
+    shelf().dispatchEvent(new Event('scroll'));
+    screen.close();
+    screen.open();
+    expect(shelf().scrollTop).toBe(384);
+    expect(focused()).toBe('a4');
+    key('ArrowRight');
+    screen.close();
+    screen.open();
+    expect(shelf().scrollTop).toBe(384);
+    expect(focused()).toBe('a6');
+  });
+
   it('draws the cards again for a new theme, keeping order, dimming and focus', () => {
     make();
     screen.render(room(3));
@@ -668,7 +692,7 @@ describe('library in the host shell', () => {
     const host = await mount();
     const lobby = host.root.querySelector<HTMLElement>('.host-lobby')!;
     const browse = host.root.querySelector<HTMLElement>('.host-browse')!;
-    const games = host.root.querySelector<HTMLElement>('[data-action="library"]')!;
+    const games = host.root.querySelector<HTMLElement>('.host-games')!;
     expect(games.textContent).toBe('Games');
     expect(lobby.dataset.library).toBe('no');
     expect(browse.hidden).toBe(true);
@@ -682,9 +706,9 @@ describe('library in the host shell', () => {
     host.dispose();
   });
 
-  it('hands a pick to the runner, and is where it was left when the game is over', async () => {
+  it('hands a pick to the runner, and is as it was left if the game never got going', async () => {
     const host = await mount();
-    host.root.querySelector<HTMLElement>('[data-action="library"]')!.click();
+    host.root.querySelector<HTMLElement>('.host-games')!.click();
     key('ArrowRight');
     key('ArrowDown');
     expect(focused()).toBe('a6');
@@ -704,6 +728,25 @@ describe('library in the host shell', () => {
     host.root.querySelector<HTMLElement>('.host-game[data-game="mafia"]')!.click();
     expect(host.startGame).toHaveBeenCalledTimes(1);
     expect(host.audio.sfx).toHaveBeenCalledWith('error');
+    host.dispose();
+  });
+
+  it('after a game, comes back to the lobby with Games in focus, opening again on the game just played', async () => {
+    const host = await mount();
+    const games = host.root.querySelector<HTMLElement>('.host-games')!;
+    games.click();
+    key('ArrowRight');
+    key('ArrowDown');
+    (document.activeElement as HTMLElement).click();
+    const [, shell] = host.startGame.mock.calls[0]! as [GameManifest, HostShell];
+    shell.leaveLobby();
+    host.rooms.set(room(3, { phase: 'intro', game: { id: 'a6', name: 'a6' } }));
+    shell.backToLobby();
+    expect(host.root.querySelector<HTMLElement>('.host-browse')!.hidden).toBe(true);
+    expect(host.root.querySelector<HTMLElement>('.host-lobby')!.hidden).toBe(false);
+    expect(document.activeElement).toBe(games);
+    games.click();
+    expect(focused()).toBe('a6');
     host.dispose();
   });
 
