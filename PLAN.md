@@ -28,7 +28,7 @@ Nothing is blocking. These were open and are now settled.
 
 Last updated 2026-12-14. All work is on the branch `phase-1-platform`; `main` holds only the first version of this plan.
 
-**Phase 1 (platform): built, in its final pass.** Type-check is clean, 486 tests pass, and the production build succeeds.
+**Phase 1 (platform): built and checked; not yet tried on real devices.** Type-check is clean, 488 tests pass, the production build succeeds, a clean clone builds and starts from the documented commands, and the full loop (join by QR link, customise, a Playground round, results, refreshes on both sides, a server restart) was driven in headless Chrome against the production build.
 
 | Piece | Where | State |
 |-------|-------|-------|
@@ -42,11 +42,32 @@ Last updated 2026-12-14. All work is on the branch `phase-1-platform`; `main` ho
 | Phone app | `client/src/phone/` | Done |
 | Host lobby and game runner | `client/src/host/` | Done |
 | Playground | `client/src/games/playground/` | A temporary test game (joystick, one button, stars) that proves the whole chain. Not part of the library; remove or hide it once real games exist |
-| Dev wall | `client/wall.html` | Host view plus simulated phones, bots and keyboard control |
+| Dev wall | `client/wall.html` | Host view plus simulated phones, bots and keyboard control. Included in the production build at `/wall.html`, not linked from the app |
+| Deployment | `deploy/`, README "Deploying" | Commands for any host, Render settings, and setup and update scripts for a Linux box. The scripts have only been syntax-checked |
 
-**Final pass, in progress:** a full run against the production build, the small fixes builders reported, and deployment scripts.
+**Never verified, because it needs real devices or a real host:**
 
-**Not yet done for Phase 1:** nothing has been tried on a real phone or a real TV, and nothing has been deployed. The "done when" in 9.1 needs the user's test.
+- Anything on a real iPhone or Android phone: touch feel of the joystick and buttons, full screen, the screen staying awake, vibration, the numeric keypad, safe areas, sound starting after the Join tap.
+- How the sounds and music actually sound. Levels were measured in a headless browser; nobody has listened.
+- Readability on a real TV from across a room, and how well the 14 colours separate there.
+- Entering full screen on the host, and the narration voice outside Chrome.
+- HTTPS, WebSockets through a real proxy, the `TRUSTED_PROXIES` values, the deploy scripts on a real server, the Render settings, and whether Render's free tier accepts a custom subdomain.
+- Input lag over the internet. If action games feel soft, tune the games' tolerances first; a direct phone-to-host link is the larger fix and lives in the network layer.
+
+**Known rough edges and choices worth knowing:**
+
+- The library scrolls: eleven cards cannot fit at once with text readable from a distance.
+- Long names are cut short on the lobby seat once scores show.
+- The shared icon set has no gear, joystick, button, tap or people icon; the host library draws five small ones locally in `client/src/host/library.ts`. The `flap` icon is weak.
+- Avatars: horns sit awkwardly on the drop and star bodies, and faces are small at 48 px on the star body.
+- Name tags in a crowded arena can still cover a neighbour's feet.
+- After a host refresh, an action game replays its round from the round-start checkpoint (Playground restarts with zero stars). That is the planned behaviour for action games.
+- A phone that leaves while it has no connection waits four seconds for the link; if it does not return, the player stays in the room, asleep, until kicked.
+- A first join lands in the avatar customiser; a rejoin lands on the waiting screen. The customiser is available in the lobby only.
+- Mute and Leave are on the phone's own screens, not over a live controller.
+- Midnight, Arcade and Sketchbook have token names and sound-set ids but no values yet; their sound sets are simple variants of Cute.
+- Host volume and theme are saved in the browser; a player's mute is saved on the phone.
+- In development builds the host exposes `window.__pocketpad` and `window.__pocketpadRunner()` for driving a live room from the console or from a script.
 
 **Next, in order:**
 
@@ -684,7 +705,16 @@ Each game builder is a **fresh** sub-agent, not a copy of the coordinator's conv
 - **On a computer:** the dev wall (`/wall.html`) shows the host view with a wall of simulated phones in one browser window, with bots to fill a room and keyboard control for one phone. Good for rules, flow and looks.
 - **Phones without a deployment:** phones on the same wifi can join over plain HTTP at an address they can reach, so tilt and wake-lock will not work. Open the host page at that same address, not `localhost`, so the QR code points somewhere the phone can reach.
 - **On real phones, fully:** a deployment on a subdomain. It is the real setup, with HTTPS, so tilt and wake-lock work.
-- **Checkpoints for you:** end of Phase 1 (join, customise, lock and refresh, kick), after each game in Phase 2, after each wave in Phase 3, then the full pass in Phase 4. None of these blocks the build; they are the points where trying it is most useful.
+- **Phase 1 checklist**, on the deployed site with two or more phones (or `/wall.html` for a no-phones check):
+  1. *Join:* press Start a game, scan the QR code, enter names. Each phone appears on the big screen in a different colour.
+  2. *Customise:* change colour, body, face and hat. The big screen updates, and a colour someone else holds shows a lock.
+  3. *Phone lock and refresh:* lock a phone for ten seconds, then refresh its page. It returns as the same player without asking for a name.
+  4. *Host refresh:* refresh the laptop page in the lobby. Same code, same players, same scores.
+  5. *Lock room:* Settings, Lock room, then try to join from another phone. It sees "Locked". Unlock afterwards.
+  6. *Playground round:* pick Playground, press Ready on every phone, play. The countdown is in step on TV and phones, avatars follow the sticks, then podium, leaderboard, and scores in the lobby.
+  7. *Refresh mid-game:* refresh a phone (same player and controller return), then the laptop (the round restarts after a new countdown).
+  8. *Kick:* click a player on the big screen, press Kick. That phone shows "Removed" and the seat is gone.
+- **Checkpoints for you:** end of Phase 1 (the checklist above), after each game in Phase 2, after each wave in Phase 3, then the full pass in Phase 4. None of these blocks the build; they are the points where trying it is most useful.
 - **Reporting to the user:** one summary at each milestone, or when a decision is needed or something has gone wrong. Not a running commentary as each builder finishes.
 
 ### 9.7 Git
