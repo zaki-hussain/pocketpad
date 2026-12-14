@@ -608,6 +608,31 @@ The coordinator builds any new kit parts **before** the wave that needs them. Ea
 - Real-device pass on an iPhone and an Android phone with a TV: touch feel, orientation, tilt, sound balance, readability from the sofa.
 - Deployment to a subdomain.
 
+### 9.5 What must be in order and what can overlap
+
+**Strictly in order:**
+
+- The platform comes before any game.
+- The SDK freeze (end of Phase 2) comes before sub-agents write game code. A game written against an interface that is still moving gets rewritten.
+
+**Can overlap:**
+
+- Inside Phase 1, the server, the design system (with avatars and sound) and the dev tools do not depend on each other. Sub-agents build them side by side and the coordinator joins them up.
+- During Phases 1 and 2, in the background: game content that needs no code. Word and prompt lists for the drawing games, the Mafia narration script, arena, beam-map and track layouts as data, and starting balance numbers.
+- After the freeze, the waves in 9.3 overlap: kit parts for a later wave are built while the earlier wave's games are in progress.
+
+### 9.6 How you test
+
+- **On a computer:** the dev page shows the host view with a wall of simulated phones in one browser window, with bots to fill a room. Good for rules, flow and looks.
+- **On real phones:** needs an HTTPS address the phones can reach. Either a temporary tunnel (a throwaway link), or a test deployment on a subdomain. The test deployment is the better check because it is the real setup.
+- **Checkpoints for you:** end of Phase 1 (join, customise, lock and refresh, kick), after each game in Phase 2, after each wave in Phase 3, then the full pass in Phase 4.
+
+### 9.7 Git
+
+- The default branch is `main`. Nothing is built directly on it.
+- One branch per phase (`phase-1-platform`, …). In Phase 3 each sub-agent works on its own branch and working copy, one per game.
+- A branch is merged into `main` when its "done when" is met and you have tried it.
+
 ---
 
 ## 10. Scope
