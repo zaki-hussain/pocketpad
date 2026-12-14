@@ -181,17 +181,20 @@ describe('levels', () => {
     }
   });
 
-  it('never puts a plank within hop reach above another plank or floor in the same columns', () => {
+  it('never puts a plank within a hop of a lower surface: planks are reached by swinging', () => {
     for (const source of LEVELS) {
       const level = parseLevel(source, tiles);
-      const at = (col: number, row: number): string => level.tiles.types[level.cells[row * level.cols + col]!]!.name;
+      const at = (col: number, row: number): string =>
+        col < 0 || col >= level.cols || row < 0 || row >= level.rows ? 'out' : level.tiles.types[level.cells[row * level.cols + col]!]!.name;
+      const open = (col: number, row: number): boolean => row < 0 || at(col, row) === 'empty';
+      const standable = (col: number, row: number): boolean => ['ground', 'slick', 'platform'].includes(at(col, row)) && open(col, row - 1);
       for (let row = 0; row < level.rows; row++) {
         for (let col = 0; col < level.cols; col++) {
-          if (at(col, row) !== 'platform') continue;
-          // A standable surface exactly one row below the plank's top (a 1-tile hop up) is the only thing to rule out.
-          const below = row + 1 < level.rows ? at(col, row + 1) : 'empty';
-          const surface = row + 2 < level.rows ? at(col, row + 2) : 'empty';
-          expect(below === 'empty' && (surface === 'platform' || surface === 'ground'), `${source.name} ${col},${row}`).toBe(false);
+          if (at(col, row) !== 'platform' || !standable(col, row)) continue;
+          // A hop rises 1.5 tiles and carries about 3 across: a surface one row lower and that close reaches it.
+          for (let c = col - 3; c <= col + 3; c++) {
+            expect(standable(c, row + 1), `${source.name}: plank ${col},${row} from ${c},${row + 1}`).toBe(false);
+          }
         }
       }
     }
@@ -212,7 +215,7 @@ const PLAY: LevelSource = {
     '........|...',
     '.CCC....|.x.',
     '####....|...',
-    '......o.|...',
+    '.....o..|...',
     '........|...',
     '.SSSS..##...',
     '############',

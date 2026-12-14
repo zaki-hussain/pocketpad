@@ -75,7 +75,7 @@ export const NO_PAD: Readonly<Pad> = { x: 0, y: 0, grab: false };
 /**
  *   peg     a peg (id: the peg's thing id)
  *   hook    the hook on its wire (id: the kit mover's id)
- *   rock    a rock tile beside, above or below (col, row)
+ *   rock    a rock tile beside or above (col, row)
  *   ground  braced on whatever it stands on (id: a mover's id when it stands on one)
  */
 export type HoldKind = 'peg' | 'hook' | 'rock' | 'ground';
@@ -85,7 +85,7 @@ export interface Hold {
   id: string | null;
   col: number;
   row: number;
-  /** Which side of the body the rock is on: -1 left, 1 right, 0 above or below. */
+  /** Which side of the body the rock is on: -1 left, 1 right, 0 above. */
   side: -1 | 0 | 1;
   /** World ms it was taken. */
   at: number;
@@ -433,8 +433,10 @@ function control(climb: Climb, c: Climber, body: Body, pad: Pad, up: boolean, dt
     return;
   }
 
-  // Grab and let go.
-  if (pad.grab && !c.hold) takeHold(climb, c, body, events);
+  // A hop from the ground wins over bracing there: Grab held catches whatever is in reach on the way up.
+  const hop = up && !c.upWas && body.ground && (!c.hold || c.hold.kind === 'ground');
+  if (hop && c.hold) letGo(climb, c, body, NO_PAD, events);
+  else if (pad.grab && !c.hold && !hop) takeHold(climb, c, body, events);
   else if (!pad.grab && c.hold) letGo(climb, c, body, pad, events);
 
   if (c.hold) {
@@ -545,7 +547,7 @@ function takeHold(climb: Climb, c: Climber, body: Body, events: ClimbEvent[]): v
   const hand =
     rock.side !== 0
       ? { x: rock.side < 0 ? body.x - body.w / 2 : body.x + body.w / 2, y: body.y - body.h * 0.25 }
-      : { x: body.x, y: rock.above ? body.y - body.h / 2 : body.y + body.h / 2 };
+      : { x: body.x, y: body.y - body.h / 2 };
   c.hold = { kind: 'rock', id: null, col: rock.col, row: rock.row, side: rock.side, at: now, hand };
   body.pinned = true;
   body.attachedTo = null;
@@ -653,13 +655,13 @@ export function rockInReach(world: World, body: Body, reach: number): RockReach 
       const gapY = Math.max(cy0 - y1, y0 - (cy0 + t), 0);
       if (gapX > reach || gapY > reach) continue;
       const d = Math.hypot(gapX, gapY);
-      // Beside you (overlapping your height) or straight above or below.
+      // Beside you (overlapping your height) or straight above. Rock underfoot is
+      // not a hold in the air: landing with Grab held braces on the ground.
       const side: -1 | 0 | 1 = gapY === 0 && gapX >= 0 && cx0 >= x1 - 1 ? 1 : gapY === 0 && cx0 + t <= x0 + 1 ? -1 : 0;
       const above = side === 0 && cy0 + t <= y0 + 1;
-      const below = side === 0 && cy0 >= y1 - 1;
-      if (side === 0 && !above && !below) continue;
+      if (side === 0 && !above) continue;
       if (!best || d < best.d) {
-        best = { col, row, side, above, dx: side * gapX, dy: above ? -gapY : below ? gapY : 0, d };
+        best = { col, row, side, above, dx: side * gapX, dy: above ? -gapY : 0, d };
       }
     }
   }

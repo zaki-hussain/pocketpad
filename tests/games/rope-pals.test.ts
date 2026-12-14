@@ -1,0 +1,208 @@
+// Rope Pals on the platform: phones, crews, the level clock, points and
+// placements, checkpoints and resuming, kicks and sleepers.
+
+import { afterEach, describe, expect, it } from 'vitest';
+
+import game from '../../client/src/games/rope-pals/host.ts';
+import type { Saved } from '../../client/src/games/rope-pals/host.ts';
+import { LEVEL_MS } from '../../client/src/games/rope-pals/tuning.ts';
+import type { GamepadScreen, MessageScreen, StatusPanelPart } from '../../shared/controller.ts';
+import { playGame, settle } from './harness.ts';
+
+type Play = ReturnType<typeof playGame<Saved>>;
+const active: Play[] = [];
+
+function start(o: Parameters<typeof playGame<Saved>>[1] = {}): Play {
+  const t = playGame(game, o);
+  active.push(t);
+  t.go();
+  return t;
+}
+
+afterEach(() => {
+  for (const t of active.splice(0)) t.session.destroy();
+});
+
+const ids = (n: number): string[] => Array.from({ length: n }, (_, i) => `p${i + 1}`);
+const status = (t: Play, id: string): StatusPanelPart => {
+  const screen = t.screen(id)!;
+  return screen.template === 'gamepad' ? screen.status! : (screen as MessageScreen).status;
+};
+
+/** A checkpoint to resume from: level `level` of the game, crews as given, nobody up yet. */
+function saved(crews: string[][], more: Partial<Saved> = {}): Saved {
+  return {
+    level: 0,
+    solo: crews.length === 1,
+    crews,
+    camps: crews.map(() => -1),
+    up: crews.map(() => null),
+    leftMs: LEVEL_MS,
+    hurry: false,
+    tallies: {},
+    ...more,
+  };
+}
+
+describe('Rope Pals', () => {
+  it('gives every phone a stick, Grab and Reset, and the level count', () => {
+    const t = start({ players: 2 });
+    for (const id of ['p1', 'p2']) {
+      const screen = t.screen(id) as GamepadScreen;
+      expect(screen.template).toBe('gamepad');
+      expect(screen.left).toMatchObject({ type: 'joystick', id: 'move' });
+      expect(screen.right.map((b) => b.id)).toEqual(['grab', 'reset']);
+      expect(screen.status).toMatchObject({ score: 0, pips: { filled: 1, total: 6 } });
+    }
+    expect(t.hud.timers.at(-1)).toMatchObject({ totalMs: LEVEL_MS });
+    expect(t.hud.scores.at(-1)).toEqual([
+      { playerId: 'p1', value: 0, out: false },
+      { playerId: 'p2', value: 0, out: false },
+    ]);
+  });
+
+  it('ties 2 to 4 players as one crew, and splits 5 to 12 into even crews', () => {
+    const sizes = (n: number): number[] => start({ players: n }).saved()!.crews.map((c) => c.length);
+    expect(sizes(2)).toEqual([2]);
+    expect(sizes(4)).toEqual([4]);
+    expect(sizes(5)).toEqual([3, 2]);
+    expect(sizes(7)).toEqual([4, 3]);
+    expect(sizes(10)).toEqual([4, 3, 3]);
+    expect(sizes(12)).toEqual([4, 4, 4]);
+    // Every player is in exactly one crew.
+    expect(start({ players: 12 }).saved()!.crews.flat().sort()).toEqual(ids(12).sort());
+  });
+
+  it('shows every avatar at least 56 px tall, even with three crews side by side', () => {
+    for (const n of [2, 4, 8, 12]) {
+      const t = start({ players: n });
+      t.run(100);
+      for (const id of ids(n)) {
+        const at = t.avatarOf(id);
+        expect(at, `${n} players: ${id}`).toBeDefined();
+        expect(at!.size, `${n} players: ${id}`).toBeGreaterThanOrEqual(56);
+      }
+    }
+  });
+
+  it('runs a whole game of one crew to the end: everyone shares first place', async () => {
+    const t = start({ players: 2, options: { levels: 3 } });
+    await t.runUntil(() => t.ended.length > 0, 3 * (LEVEL_MS + 10_000));
+    expect(t.hud.interstitials).toEqual(['Level 2', 'Level 3']);
+    expect(t.sfx).toContain('round-end');
+    const outcome = t.ended[0]!;
+    expect(outcome.placements).toEqual([['p1', 'p2']]);
+    // Phones at the end of a level that wasn't climbed say Time.
+    expect(status(t, 'p1')).toMatchObject({ title: 'Time' });
+  });
+
+  it('scores a three-crew race 3, 2 and 1 in the order crews got up, and places by points', async () => {
+    const crews = [
+      ['p1', 'p2', 'p3', 'p4'],
+      ['p5', 'p6', 'p7', 'p8'],
+      ['p9', 'p10', 'p11', 'p12'],
+    ];
+    // The last level, with crew 3 already up and crew 1 up after it; crew 2 is still climbing.
+    const resume = saved(crews, { level: 2, up: [40_000, null, 20_000], hurry: true, leftMs: 5_000 });
+    const t = start({ players: 12, options: { levels: 3 }, resume });
+    // Those up already see Top on their phones.
+    expect(status(t, 'p9')).toMatchObject({ title: 'Top', place: 1 });
+    expect(status(t, 'p1')).toMatchObject({ title: 'Top', place: 2 });
+    expect((t.screen('p5') as GamepadScreen).template).toBe('gamepad');
+    await t.runUntil(() => t.ended.length > 0, 20_000);
+    const groups = t.ended[0]!.placements;
+    expect(groups).toEqual([crews[2]!, crews[0]!, crews[1]!].map((c) => [...c].sort((a, b) => ids(12).indexOf(a) - ids(12).indexOf(b))));
+  });
+
+  it('ends the level at once when every crew is up', () => {
+    const crews = [
+      ['p1', 'p2'],
+      ['p3', 'p4'],
+    ];
+    const one = start({ players: 4, resume: saved(crews, { up: [10_000, null] }) });
+    one.run(500);
+    expect(one.sfx).not.toContain('round-end');
+    const both = start({ players: 4, resume: saved(crews, { up: [10_000, 12_000] }) });
+    both.run(100);
+    expect(both.sfx).toContain('round-end');
+  });
+
+  it('checkpoints at the start of a level and resumes with the clock where it was', () => {
+    const t = start({ players: 3 });
+    t.run(1000);
+    const first = t.saved()!;
+    expect(first.level).toBe(0);
+    expect(first.crews).toHaveLength(1);
+    expect(first.camps).toEqual([-1]);
+    expect(first.leftMs).toBeGreaterThan(LEVEL_MS - 1000);
+
+    const again = start({ players: 3, resume: { ...first, level: 1, leftMs: 50_000, camps: [0] } });
+    const timer = again.hud.timers.at(-1)!;
+    expect(timer.endsAt - again.ctx.time.now()).toBeCloseTo(50_000, -2);
+    expect(again.saved()!.level).toBe(1);
+    expect(again.saved()!.camps).toEqual([0]);
+    expect(status(again, 'p1')).toMatchObject({ pips: { filled: 2, total: 6 } });
+  });
+
+  it('takes a kicked player out at once and closes the rope; the crew plays on', () => {
+    const t = start({ players: 3 });
+    t.run(300);
+    t.link.remove('p2');
+    t.run(100);
+    expect(t.avatarOf('p2')).toBeUndefined();
+    expect(t.avatarOf('p1')).toBeDefined();
+    expect(t.hud.scores.at(-1)!.map((s) => s.playerId)).toEqual(['p1', 'p3']);
+    expect(t.session.state).toBe('running');
+    expect(t.saved()!.crews.flat().sort()).toEqual(['p1', 'p3']);
+  });
+
+  it('sends a player left alone in a crew to wait, and deals fresh crews at the next level', async () => {
+    const crews = [
+      ['p1', 'p2', 'p3'],
+      ['p4', 'p5'],
+    ];
+    const t = start({ players: 5, options: { levels: 3 }, resume: saved(crews, { leftMs: 2_000 }) });
+    t.run(200);
+    t.link.remove('p5');
+    t.run(100);
+    expect(status(t, 'p4')).toMatchObject({ title: 'Wait' });
+    await t.runUntil(() => t.hud.interstitials.length > 0, 10_000);
+    await settle();
+    t.run(100);
+    const next = t.saved()!;
+    expect(next.level).toBe(1);
+    expect(next.crews.map((c) => c.length)).toEqual([4]);
+    expect((t.screen('p4') as GamepadScreen).template).toBe('gamepad');
+  });
+
+  it('stops when fewer than two players are left', () => {
+    const t = start({ players: 3 });
+    t.run(300);
+    t.link.remove('p3');
+    t.link.remove('p2');
+    t.run(100);
+    expect(t.session.state).toBe('ended');
+  });
+
+  it('shows a player whose phone has gone as asleep, and awake again when back', () => {
+    const t = start({ players: 2 });
+    t.link.disconnect('p2');
+    t.run(100);
+    expect(t.avatarOf('p2')!.options.expression).toBe('asleep');
+    t.link.reconnect('p2');
+    t.run(100);
+    expect(t.avatarOf('p2')!.options.expression).not.toBe('asleep');
+  });
+
+  it('resets the crew to its camp when the awake majority holds Reset', () => {
+    const t = start({ players: 3 });
+    t.run(300);
+    t.link.event('p1', 'reset', { n: 'down' });
+    t.run(1100);
+    expect(t.link.patchesTo('p2').some((p) => p.partId === 'reset')).toBe(true);
+    expect(t.sfx).not.toContain('whoosh');
+    t.link.event('p2', 'reset', { n: 'down' });
+    t.run(1100);
+    expect(t.sfx).toContain('whoosh');
+  });
+});
