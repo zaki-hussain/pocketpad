@@ -676,7 +676,7 @@ describe('Paint Grab', () => {
     for (const a of outcome.result.awards ?? []) {
       expect(a.value).toMatch(/^\d+%$/);
       // Shares of the floor: never past the whole of it.
-      expect(Number(a.value.slice(0, -1)), a.title).toBeLessThanOrEqual(100);
+      expect(Number(a.value?.slice(0, -1)), a.title).toBeLessThanOrEqual(100);
     }
     expect(t.sfx).toContain('explode');
   });
