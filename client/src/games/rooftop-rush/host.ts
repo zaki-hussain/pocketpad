@@ -509,7 +509,8 @@ export default defineGame<Saved>({
           r.state === 'run'
             ? { x: lerp(r.body.px, r.body.x, alpha), y: lerp(r.body.py, r.body.y, alpha) }
             : floatPos(r, now);
-        const lift = r.state === 'run' ? BODY_H * 0.95 : BODY_H * 1.9;
+        // Over a floater's umbrella, not across it.
+        const lift = r.state === 'run' ? BODY_H * 0.95 : BODY_H * 3.1;
         const slot = Math.max(0, order.indexOf(r.player.id));
         const s = worldToStage(view.camera, view.viewport, { x: p.x, y: p.y - lift - (slot % rows) * 36 });
         ctx.hud.nameTag(g, r.player, s.x, s.y, { scale });

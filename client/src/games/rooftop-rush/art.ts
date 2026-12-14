@@ -82,7 +82,7 @@ function drawRoof(g: CanvasRenderingContext2D, t: ThemeTokens, sky: SkyCells, co
   buildingEdges(g, t, sky, col, row, r);
   // The cap: the walkable top, sticking out a little where the building ends.
   const k = r.w / 60;
-  const cap = 16 * k;
+  const cap = 22 * k;
   const line = t['outline-width'] * 1.5;
   const endLeft = !isBuilding(at(sky, col - 1, row)) || sky.building[col - 1] !== sky.building[col];
   const endRight = !isBuilding(at(sky, col + 1, row)) || sky.building[col + 1] !== sky.building[col];
@@ -282,7 +282,7 @@ export function drawUmbrella(g: CanvasRenderingContext2D, t: ThemeTokens, color:
   g.save();
   g.translate(x, y);
   g.rotate(tilt);
-  const top = -size * 0.95;
+  const top = -size * 0.7;
   g.lineWidth = Math.max(3, size * 0.05);
   g.strokeStyle = t['world-wall-edge'];
   g.beginPath();
@@ -393,16 +393,16 @@ export function drawCard(g: CanvasRenderingContext2D, width: number, height: num
       drawRoofCell(g, t, sky, col, row, { x: shift + col * tile, y: row * tile, w: tile, h: tile });
     }
   }
-  const size = tile * 1.7;
+  const size = tile * 2.4;
   const roofA = 8 * tile;
   const roofB = 7 * tile;
   const runner = { color: 'lime', body: 'bean', face: 'cheeky', extra: 'cap' } as const;
   const leaper = { color: 'tangerine', body: 'round', face: 'beam', extra: 'none' } as const;
   const floater = { color: 'sky', body: 'drop', face: 'wide', extra: 'none' } as const;
-  drawAvatar(g, runner, shift + tile * 2.2, roofA - size * 0.45, size, { expression: 'happy' });
-  drawAvatar(g, leaper, shift + tile * 9.4, roofB - tile * 2.4, size, { expression: 'happy', rotation: -0.2, scaleX: 0.9, scaleY: 1.12 });
-  const fx = shift + tile * 15.2;
-  const fy = roofB - tile * 3.4;
-  drawUmbrella(g, t, playerColor(floater.color), fx, fy - size * 0.3, size * 1.3, 0.08);
+  drawAvatar(g, runner, shift + tile * 2.4, roofA - size * 0.45, size, { expression: 'happy' });
+  drawAvatar(g, leaper, shift + tile * 9.4, roofB - tile * 2.2, size, { expression: 'happy', rotation: -0.2, scaleX: 0.9, scaleY: 1.12 });
+  const fx = shift + tile * 15.4;
+  const fy = tile * 3.6;
+  drawUmbrella(g, t, playerColor(floater.color), fx, fy - size * 0.3, size * 1.25, 0.08);
   drawAvatar(g, floater, fx, fy, size, { expression: 'idle' });
 }
