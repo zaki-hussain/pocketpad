@@ -179,6 +179,11 @@ export interface Body {
   hazard: boolean;
   /** Wholly outside the level's grid. */
   outside: boolean;
+  /**
+   * A link holds it: a taut rope, a rod, a spring. In the air it then swings
+   * freely: plain gravity (no fallGravity) and no air braking.
+   */
+  tethered: boolean;
   /** Which way it last ran along the run axis, for drawing. */
   facing: 1 | -1;
 
@@ -243,6 +248,7 @@ export function addBody(world: World, def: BodyDef): Body {
     submerged: 0,
     hazard: false,
     outside: false,
+    tethered: false,
     facing: def.facing ?? 1,
     landedAt: -1e9,
     landSpeed: 0,
