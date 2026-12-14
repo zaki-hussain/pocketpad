@@ -529,7 +529,7 @@ function moverReach(ch: string, key: 'dx' | 'dy'): number {
  * 'drawn'`, where drawn: a section's own route is timed to them). `deadly`
  * marks the cells that pop: spike balls, and spikes pointing down.
  */
-function blockingCells(rows: readonly string[], sliders: 'sweep' | 'drawn'): { blocked: boolean[][]; deadly: boolean[][]; balls: boolean[] } {
+function blockingCells(rows: readonly string[], sliders: Sliders): { blocked: boolean[][]; deadly: boolean[][]; balls: boolean[] } {
   const blocked = rows.map((row) => Array.from(row, (ch) => BLOCKING.has(ch) && ch !== '@' && ch !== '[' && ch !== ']'));
   const deadly = rows.map((row) => Array.from(row, (ch) => ch === 'v'));
   const balls = rows.map(() => false);
@@ -540,7 +540,9 @@ function blockingCells(rows: readonly string[], sliders: 'sweep' | 'drawn'): { b
         const dx = sliders === 'sweep' ? moverReach(ch, 'dx') : 0;
         let end = c;
         while (row[end + 1] === ch) end++;
-        for (let k = Math.min(c, c + dx); k <= Math.max(end, end + dx); k++) if (k >= 0 && k < row.length) blocked[r]![k] = true;
+        if (sliders !== 'away') {
+          for (let k = Math.min(c, c + dx); k <= Math.max(end, end + dx); k++) if (k >= 0 && k < row.length) blocked[r]![k] = true;
+        }
         c = end;
       } else if (ch === '@') {
         const dy = moverReach(ch, 'dy');
@@ -556,29 +558,43 @@ function blockingCells(rows: readonly string[], sliders: 'sweep' | 'drawn'): { b
   return { blocked, deadly, balls };
 }
 
+/**
+ * Sliders in a doorway: blocking over their whole slide (`sweep`, the gaps
+ * always open), where drawn (`drawn`), or out of the way (`away`, every gap
+ * they ever leave).
+ */
+export type Sliders = 'sweep' | 'drawn' | 'away';
+
+/** The gaps open all the way through rows `top` to `bottom`. */
+function gapsThrough(blocked: readonly boolean[][], top: number, bottom: number): [number, number][] {
+  const width = blocked[top]!.length;
+  const open = (c: number): boolean => {
+    for (let y = top; y <= bottom; y++) if (blocked[y]![c]) return false;
+    return true;
+  };
+  const gaps: [number, number][] = [];
+  for (let c = 0; c < width; c++) {
+    if (!open(c)) continue;
+    let end = c;
+    while (end + 1 < width && open(end + 1)) end++;
+    gaps.push([c, end]);
+    c = end;
+  }
+  return gaps;
+}
+
 /** A section's doorways, bottom up: runs of door rows, and the gaps open all the way through each. */
-export function doorwaysOf(rows: readonly string[], sliders: 'sweep' | 'drawn' = 'sweep'): Doorway[] {
+export function doorwaysOf(rows: readonly string[], sliders: Sliders = 'sweep'): Doorway[] {
   const { blocked, deadly, balls } = blockingCells(rows, sliders);
-  // A doorway row: mostly blocked, or with spike balls bobbing through it.
-  const isDoor = (r: number): boolean => balls[r]! || blocked[r]!.filter(Boolean).length >= DOOR_CELLS;
+  // A doorway row: mostly blocked (sliders over their slide), or with spike balls bobbing through it.
+  const sweep = sliders === 'sweep' ? blocked : blockingCells(rows, 'sweep').blocked;
+  const isDoor = (r: number): boolean => balls[r]! || sweep[r]!.filter(Boolean).length >= DOOR_CELLS;
   const doorways: Doorway[] = [];
   for (let r = rows.length - 1; r >= 0; r--) {
     if (!isDoor(r)) continue;
     let top = r;
     while (top - 1 >= 0 && isDoor(top - 1)) top--;
-    const width = rows[r]!.length;
-    const open = (c: number): boolean => {
-      for (let y = top; y <= r; y++) if (blocked[y]![c]) return false;
-      return true;
-    };
-    const gaps: [number, number][] = [];
-    for (let c = 0; c < width; c++) {
-      if (!open(c)) continue;
-      let end = c;
-      while (end + 1 < width && open(end + 1)) end++;
-      gaps.push([c, end]);
-      c = end;
-    }
+    const gaps = gapsThrough(blocked, top, r);
     // Deadly from below: spikes on its underside, or spike balls anywhere in it.
     let isDeadly = deadly[r]!.some(Boolean);
     for (let y = top; y <= r; y++) if (balls[y]) isDeadly = true;
@@ -588,12 +604,17 @@ export function doorwaysOf(rows: readonly string[], sliders: 'sweep' | 'drawn' =
   return doorways;
 }
 
-/** A section's lowest doorway (its way in) and highest (its way out), as placed. */
+/**
+ * A section's lowest doorway (its way in) and highest (its way out), as
+ * placed. Going in, only the gaps sliders always leave count; coming out, a
+ * balloon may have slipped through anywhere a slider ever leaves.
+ */
 export function doorsOf(rows: readonly string[]): { low: Door; high: Door } | null {
-  const doorways = doorwaysOf(rows);
-  if (doorways.length === 0) return null;
-  const low = doorways[0]!;
-  const high = doorways[doorways.length - 1]!;
+  const ins = doorwaysOf(rows, 'sweep');
+  const outs = doorwaysOf(rows, 'away');
+  if (ins.length === 0) return null;
+  const low = ins[0]!;
+  const high = outs[outs.length - 1]!;
   return {
     low: { gaps: low.gaps, clear: rows.length - 1 - low.bottom, deadly: low.deadly },
     high: { gaps: high.gaps, clear: high.top, deadly: high.deadly },
