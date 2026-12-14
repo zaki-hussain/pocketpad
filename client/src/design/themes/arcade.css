@@ -1,7 +1,25 @@
 @import '@fontsource/pixelify-sans/latin-500.css';
+@import '@fontsource/pixelify-sans/latin-600.css';
 @import '@fontsource/pixelify-sans/latin-700.css';
 @import '@fontsource/chakra-petch/latin-500.css';
+@import '@fontsource/chakra-petch/latin-600.css';
 @import '@fontsource/chakra-petch/latin-700.css';
+
+/*
+ * Pixelify Sans draws 5 like an S and 2 like a mirrored S: too close to read
+ * on a score, a clock or a join code across a room. Digits and the colon of a
+ * time come from Chakra Petch instead, wherever the display font is used
+ * (canvas included), by putting this face first in --font-display.
+ */
+@font-face {
+  font-family: 'Arcade Digits';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 900;
+  src: url('../../../../node_modules/@fontsource/chakra-petch/files/chakra-petch-latin-700-normal.woff2') format('woff2');
+  unicode-range: U+0030-003A;
+  size-adjust: 94%;
+}
 
 /*
  * Arcade theme (PLAN 7.6). Loud and retro: black background, neon outlines with glow, a pixel display font.
@@ -11,64 +29,332 @@
  * needs, such as a backdrop treatment or a glow, go here too, each scoped to
  * [data-theme='arcade'] and using tokens only. No art made for one game.
  *
- * Seeded with Cute's values; the fonts are installed and imported above.
+ * How the colours split:
+ *   - One neon, cyan, belongs to the platform: card and part edges
+ *     (`surface-edge`), the call to action (`accent`), the walls' edges and the
+ *     glow. Everything else the platform draws is black, near-black or white.
+ *   - `outline` stays a near-black ink, as in Cute: it is the line round
+ *     avatars and game objects and the icon colour on pickups, all of which sit
+ *     on colour or on white. The neon edges come from the rules further down.
+ *   - Player colours are the only other vivid colours. On the black floor each
+ *     avatar gets a pale rim and a glow in its own colour (avatar/canvas.ts,
+ *     driven by the `glow` token), so even the darkest colour stands out.
  */
 
 [data-theme='arcade'] {
   /* Platform neutrals */
-  --bg: #2a1f4e;
-  --bg-2: #46327f;
-  --on-bg: #fff7e8;
-  --on-bg-soft: #b9b2d6;
-  --surface: #fff7e8;
-  --surface-2: #f3e7cf;
-  --surface-edge: #dccaa6;
-  --ink: #2b2140;
-  --ink-soft: #6f688c;
-  --outline: #2b2140;
-  --accent: #3b2f63;
-  --accent-edge: #1e1638;
-  --on-accent: #fff7e8;
-  --good: #4f9d78;
-  --bad: #b8566a;
-  --warn: #c99a3c;
-  --team-1: #d9785c;
-  --team-2: #4f86b5;
-  --overlay: rgba(24, 16, 48, 0.74);
+  --bg: #07060f;
+  --bg-2: #2c0f5c;
+  --on-bg: #f3f1ff;
+  --on-bg-soft: #a9a3d6;
+  --surface: #0f0d21;
+  --surface-2: #1b1838;
+  --surface-edge: #2d93b8;
+  --ink: #eef0ff;
+  --ink-soft: #a3a1cf;
+  --outline: #07060f;
+  --accent: #22e0ff;
+  --accent-edge: #0c87ad;
+  --on-accent: #04121c;
+  --good: #54d394;
+  --bad: #f2687e;
+  --warn: #f0bb4c;
+  --team-1: #e07c63;
+  --team-2: #5f93e3;
+  --overlay: rgba(3, 2, 10, 0.84);
 
-  /* Game worlds: a pale board on the dark backdrop, so outlined players pop */
-  --world-bg: #2a1f4e;
-  --world-ground: #f6ecd4;
-  --world-ground-2: #eadcbc;
-  --world-wall: #4c4468;
-  --world-wall-edge: #2b2140;
-  --world-void: #171031;
-  --world-line: #cfbf9a;
-  --world-item: #ffffff;
-  --world-shadow: rgba(43, 33, 64, 0.2);
+  /* Game worlds: a dark floor over a black void, walls edged in neon */
+  --world-bg: #07060f;
+  --world-ground: #1b1840;
+  --world-ground-2: #252152;
+  --world-wall: #232a6e;
+  --world-wall-edge: #8f9bff;
+  --world-void: #000000;
+  --world-line: #6b4cc4;
+  --world-item: #f4f1ff;
+  --world-shadow: rgba(0, 0, 0, 0.5);
 
   /* Shape */
-  --radius-s: 10px;
-  --radius-m: 16px;
-  --radius-l: 24px;
-  --radius-pill: 999px;
-  --outline-width: 3px;
-  --lip: 6px;
+  --radius-s: 4px;
+  --radius-m: 6px;
+  --radius-l: 10px;
+  --radius-pill: 12px;
+  --outline-width: 2px;
+  --lip: 4px;
   --wobble: 0;
-  --glow: 0px;
-  --shadow-soft: 0 10px 28px rgba(16, 10, 36, 0.28);
+  --glow: 10px;
+  --shadow-soft: 0 0 22px rgba(34, 224, 255, 0.28);
 
   /* Type */
-  --font-display: 'Pixelify Sans', ui-monospace, monospace;
+  --font-display: 'Arcade Digits', 'Pixelify Sans', 'Chakra Petch', ui-monospace, monospace;
   --font-body: 'Chakra Petch', system-ui, sans-serif;
   --weight-display: 600;
-  --weight-body: 600;
-  --weight-bold: 800;
+  --weight-body: 500;
+  --weight-bold: 700;
 
-  /* Motion */
-  --dur-fast: 150ms;
-  --dur: 250ms;
-  --dur-slow: 450ms;
-  --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
-  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  /* Motion: snappier than Cute */
+  --dur-fast: 100ms;
+  --dur: 180ms;
+  --dur-slow: 340ms;
+  --ease-spring: cubic-bezier(0.3, 1.7, 0.5, 1);
+  --ease-out: cubic-bezier(0.2, 1, 0.3, 1);
+}
+
+/* ------------------------------------------------------------------------- */
+/* Rules for shared parts. Most of Cute's shapes assume a pale surface and a  */
+/* dark outline; these turn them into neon edges on black. Each selector is   */
+/* one step more specific than the rule it changes, because this file loads   */
+/* before base.css and the part styles.                                        */
+/* ------------------------------------------------------------------------- */
+
+/* Glow radius, scaled with the context like the other shape tokens. The
+   avatars' eye whites and shine take a light paper: the surface is black. */
+:root[data-theme='arcade'],
+[data-theme='arcade'] .pp-tv {
+  --gw: calc(var(--glow) * var(--scale));
+  --avatar-paper: var(--on-bg);
+}
+
+/* The call to action is the neon accent everywhere, the backdrop included, and
+   quieter parts on the backdrop are dark panels with a neon edge, as on a card. */
+:root[data-theme='arcade'],
+[data-theme='arcade'] .pp-backdrop {
+  --cta-fill: var(--accent);
+  --cta-edge: var(--accent-edge);
+  --cta-ink: var(--on-accent);
+  --soft-fill: var(--surface-2);
+  --soft-edge: var(--surface-edge);
+}
+
+/* ---- Backdrop: black, a violet horizon, a neon floor grid, faint scanlines ---- */
+
+[data-theme='arcade'] .pp-backdrop {
+  background:
+    repeating-linear-gradient(to bottom, color-mix(in srgb, var(--on-bg) 3%, transparent) 0 1px, transparent 1px 4px),
+    radial-gradient(80% 42% at 50% 100%, var(--bg-2) 0%, transparent 72%),
+    radial-gradient(60% 30% at 50% 0%, color-mix(in srgb, var(--bg-2) 55%, transparent) 0%, transparent 70%),
+    var(--bg);
+}
+
+[data-theme='arcade'] .pp-drift::before {
+  content: '';
+  position: absolute;
+  left: -60%;
+  right: -60%;
+  bottom: -2%;
+  height: 44%;
+  background-image:
+    linear-gradient(to bottom, color-mix(in srgb, var(--accent) 55%, var(--bg-2)) 2px, transparent 2px),
+    linear-gradient(to right, color-mix(in srgb, var(--accent) 55%, var(--bg-2)) 2px, transparent 2px);
+  background-size: 96px 96px;
+  background-position: center top;
+  transform: perspective(360px) rotateX(62deg);
+  transform-origin: 50% 100%;
+  -webkit-mask-image: linear-gradient(to top, #000 0%, transparent 92%);
+  mask-image: linear-gradient(to top, #000 0%, transparent 92%);
+  opacity: 0.5;
+  animation: arcade-grid 2.4s linear infinite;
+}
+
+@keyframes arcade-grid {
+  to {
+    background-position: center 96px;
+  }
+}
+
+/* The drifting shapes become hollow pixel blocks. */
+[data-theme='arcade'] .pp-drift > i,
+[data-theme='arcade'] .pp-drift > i:nth-child(3n) {
+  border-radius: 0;
+  background: none;
+  border: max(2px, 0.5vmin) solid var(--on-bg);
+  opacity: 0.07;
+}
+
+/* ---- Neon titles ---- */
+
+[data-theme='arcade'] .host-logo,
+[data-theme='arcade'] .host-landing__logo,
+[data-theme='arcade'] .run-title,
+[data-theme='arcade'] .run-pause__title,
+[data-theme='arcade'] .run-hud__card-title {
+  text-shadow:
+    0 0 calc(var(--gw) * 0.8) color-mix(in srgb, var(--accent) 75%, transparent),
+    0 0 calc(var(--gw) * 2.4) color-mix(in srgb, var(--accent) 40%, transparent);
+}
+
+/* ---- Buttons: flat fills, neon edges; the call to action glows ---- */
+
+[data-theme='arcade'] .pp-btn {
+  box-shadow:
+    0 var(--lp) 0 var(--_edge),
+    0 0 var(--gw) color-mix(in srgb, var(--_fill) 45%, transparent);
+}
+
+[data-theme='arcade'] .pp-btn:active,
+[data-theme='arcade'] .pp-btn.is-pressed {
+  box-shadow:
+    0 0 0 var(--_edge),
+    0 0 calc(var(--gw) * 1.8) color-mix(in srgb, var(--_fill) 70%, transparent);
+}
+
+[data-theme='arcade'] .pp-btn--soft {
+  box-shadow: 0 var(--lp) 0 var(--_edge);
+}
+
+[data-theme='arcade'] .pp-btn--soft:active,
+[data-theme='arcade'] .pp-btn--soft.is-pressed {
+  box-shadow: 0 0 0 var(--_edge);
+}
+
+[data-theme='arcade'] .pp-btn--ghost,
+[data-theme='arcade'] .pp-btn--ghost:active,
+[data-theme='arcade'] .pp-btn--ghost.is-pressed {
+  box-shadow: none;
+}
+
+/* Cute darkens these edges with ink, which is pale here: darken with the backdrop instead. */
+[data-theme='arcade'] .pp-btn--danger {
+  --_edge: color-mix(in srgb, var(--bad) 55%, var(--bg));
+}
+
+[data-theme='arcade'] .ph-ready.is-on {
+  --_edge: color-mix(in srgb, var(--good) 55%, var(--bg));
+}
+
+[data-theme='arcade'] .pp-toggle[aria-checked='true'] .pp-toggle__track {
+  border-color: color-mix(in srgb, var(--good) 55%, var(--bg));
+}
+
+[data-theme='arcade'] .ph-bar.is-sideways .pp-btn {
+  box-shadow: calc(var(--lp) * -1) 0 0 var(--_edge);
+}
+
+[data-theme='arcade'] .ph-bar.is-sideways .pp-btn:active,
+[data-theme='arcade'] .ph-bar.is-sideways .ph-ready.is-on {
+  box-shadow: 0 0 0 var(--_edge);
+}
+
+/* ---- Edges that were the dark outline: neon on black ---- */
+
+[data-theme='arcade'] .pp-field,
+[data-theme='arcade'] .pp-toast,
+[data-theme='arcade'] .host-offline,
+[data-theme='arcade'] .ph-code__box,
+[data-theme='arcade'] .run-pad,
+[data-theme='arcade'] .run-pad__part {
+  border-color: var(--surface-edge);
+}
+
+[data-theme='arcade'] .pp-toggle__knob {
+  background: var(--ink);
+  border-color: var(--surface);
+}
+
+[data-theme='arcade'] .host-range::-webkit-slider-thumb {
+  background: var(--ink);
+  border-color: var(--surface);
+  box-shadow: 0 0 var(--gw) var(--accent);
+}
+
+[data-theme='arcade'] .host-range::-moz-range-thumb {
+  background: var(--ink);
+  border-color: var(--surface);
+  box-shadow: 0 0 var(--gw) var(--accent);
+}
+
+[data-theme='arcade'] .ph-swatch.is-on {
+  box-shadow:
+    0 0 0 var(--ow) var(--surface),
+    0 0 0 calc(var(--ow) * 2.2) var(--ink),
+    0 0 var(--gw) var(--sw);
+}
+
+/* A QR code must stay dark on light to scan. */
+[data-theme='arcade'] .host-join__qr {
+  color: var(--bg);
+  background: var(--on-bg);
+}
+
+/* ---- Timers and meters ---- */
+
+[data-theme='arcade'] .pp-timerbar__fill {
+  box-shadow: none;
+}
+
+/* ---- Countdown: white pixel digits in a neon tube ---- */
+
+[data-theme='arcade'] .run-count__n {
+  color: var(--on-bg);
+  -webkit-text-stroke: 24px var(--accent);
+  text-shadow:
+    0 18px 0 var(--accent-edge),
+    0 0 70px color-mix(in srgb, var(--accent) 70%, transparent);
+}
+
+[data-theme='arcade'] .run-count__ring {
+  border-color: var(--accent);
+  box-shadow:
+    0 0 var(--gw) var(--accent),
+    inset 0 0 var(--gw) var(--accent);
+}
+
+[data-theme='arcade'] .ph-count__num {
+  color: var(--on-bg);
+  -webkit-text-stroke: calc(var(--ow) * 3) var(--accent);
+  text-shadow:
+    0 0.05em 0 var(--accent-edge),
+    0 0 0.25em color-mix(in srgb, var(--accent) 70%, transparent);
+}
+
+/* ---- Controller kit ---- */
+
+[data-theme='arcade'] .ppk-btn {
+  box-shadow:
+    0 var(--lp) 0 var(--_edge),
+    0 0 var(--gw) color-mix(in srgb, var(--_fill) 55%, transparent);
+}
+
+[data-theme='arcade'] .ppk-btn.is-pressed,
+[data-theme='arcade'] .ppk-btn.is-cooling {
+  box-shadow:
+    0 0 0 var(--_edge),
+    0 0 calc(var(--gw) * 2) color-mix(in srgb, var(--_fill) 80%, transparent);
+}
+
+[data-theme='arcade'] .ppk-btn--secondary {
+  box-shadow: 0 var(--lp) 0 var(--_edge);
+}
+
+[data-theme='arcade'] .ppk-btn--secondary.is-pressed {
+  box-shadow: 0 0 0 var(--_edge);
+}
+
+[data-theme='arcade'] .ppk-stick__knob {
+  border-color: var(--player-light);
+  box-shadow:
+    0 calc(var(--lp) * 0.7) 0 var(--player-dark),
+    0 0 var(--gw) var(--player);
+}
+
+/* The tap face is a dark disc in a neon ring of the player's (or team's) colour. */
+[data-theme='arcade'] .ppk-tap__face {
+  background: color-mix(in srgb, var(--player) 24%, var(--surface));
+  box-shadow:
+    0 0 calc(var(--gw) * 1.6) var(--player),
+    inset 0 0 var(--gw) color-mix(in srgb, var(--player) 60%, transparent);
+}
+
+/* ---- Avatars: dark lines as in Cute, but eye whites and shine stay light ---- */
+
+[data-theme='arcade'] .pp-avatar {
+  --surface: var(--avatar-paper);
+}
+
+/* Big avatars straight on black get the canvas's pale rim and a glow in their colour. */
+[data-theme='arcade'] .ph-room__face .pp-avatar,
+[data-theme='arcade'] .ph-custom__preview .pp-avatar,
+[data-theme='arcade'] .pp-chip--stack .pp-chip__face .pp-avatar {
+  filter: drop-shadow(0 0 1px var(--on-bg)) drop-shadow(0 0 1px var(--on-bg))
+    drop-shadow(0 0 calc(var(--gw) * 0.8) color-mix(in srgb, var(--player) 80%, transparent));
 }
