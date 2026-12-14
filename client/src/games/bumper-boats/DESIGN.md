@@ -44,7 +44,7 @@ the rim is a ring of tyres that can't knock you out, only spring you back in.
 
 - The pool fills the stage below the score strip: water (`world-ground`), spiral current
   lines (`world-line`) turning faster near the middle, the eye a dark spiral
-  (`world-void`), the foam ring dashed and pulsing, and tyres (`world-wall`,
+  (`world-void`), and tyres (`world-wall`,
   `world-wall-edge`) that squash when hit, on a `world-ground-2` deck.
 - The foam ring is a ring of bobbing bubbles, ringed in `warn` while it grows.
 - Boats: an inflatable ring in the player's colour with their avatar inside facing the
