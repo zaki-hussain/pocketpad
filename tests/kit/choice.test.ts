@@ -824,7 +824,7 @@ describe('choice list: fitting', () => {
     // 430 x 932 upright: two columns, every name whole and readable.
     const tall = fitChoices(12, 392, 540, 18.7, 'list', true, names)!;
     expect([tall.cols, tall.scroll, tall.labelsFit]).toEqual([2, false, true]);
-    expect(Math.min(...tall.labels)).toBeGreaterThanOrEqual(CHOICE_FIT.textGood * 18.7 * 0.85);
+    expect(Math.min(...tall.labels)).toBeGreaterThanOrEqual(CHOICE_FIT.textGood * 18.7 * 0.8);
     // Short names keep the full size; only the long ones step down.
     expect(tall.labels[LONG.indexOf('Jo')]).toBeCloseTo(tall.text);
     // 844 x 390 sideways: fewer, wider columns than plain names get, and still no scroll.

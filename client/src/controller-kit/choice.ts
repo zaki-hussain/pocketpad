@@ -28,10 +28,13 @@
 //
 // Fitting: the options are laid out from the space the part is given, so twelve
 // players fit a 360 x 640 phone without scrolling: list rows flow into two or
-// three columns, and a grid takes the column count that gives the biggest cells.
+// more columns, and a grid takes the column count that gives the biggest cells.
+// Labels are measured in their own font and kept whole: a long one steps down
+// in size or wraps at a space (never inside a word), and a column count that
+// would cut one is not used. A grid that only fits as rows is drawn as rows.
 // Only when even the smallest comfortable row does not fit does the list scroll,
 // inside itself and by drag, since the page blocks the browser's own touch
-// scrolling (lockPhone).
+// scrolling (lockPhone); its rows are sized so part of one shows at the foot.
 //
 // Colour: options are neutral; the selected ones take the player's colour.
 
@@ -190,9 +193,10 @@ export function faceAndText(
   if (layout === 'list') {
     let face = clamp(Math.min(fit.cellH - 1.0 * em, fit.cols > 1 ? fit.cellW * 0.32 : Infinity), 1.6 * em, 3.8 * em);
     const text = clamp(fit.cellH * 0.3, CHOICE_FIT.textGood * em, 1.6 * em);
-    // In a narrow column the face gives way first, so the longest name keeps a good size.
+    // In a narrow column the face gives way, so the longest name keeps a good
+    // size: nearly the full one, the rest from that name stepping down a little.
     if (fit.cols > 1) {
-      const need = Math.max(0, ...labels.filter((m) => m.face).map(needOf)) * CHOICE_FIT.textGood * em;
+      const need = Math.max(0, ...labels.filter((m) => m.face).map(needOf)) * CHOICE_FIT.textGood * 0.85 * em;
       face = Math.max(1.6 * em, Math.min(face, fit.cellW - CHROME.listFace * em - need));
     }
     return { face, text };
