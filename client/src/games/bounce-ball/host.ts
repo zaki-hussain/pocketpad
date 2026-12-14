@@ -380,7 +380,7 @@ export default defineGame<Saved>({
             const m = game.movers.get(p.id);
             const rect = { x: lerp(p.px, p.x, alpha), y: lerp(p.py, p.y, alpha), w: p.w, h: p.h };
             const shake = m && m.goneAt === null ? clamp((now - m.at) / CRUMBLE_MS.c, 0, 1) : 0;
-            drawMover(g, t, rect, { shake, grow: 1, time: now, seed: p.x }, m?.goneAt != null && now - m.goneAt < REGROW_MS);
+            drawMover(g, t, rect, { shake, grow: 1, time: now, seed: p.stops[0]!.x }, m?.goneAt != null && now - m.goneAt < REGROW_MS);
           }
           for (const pad of game.pads.values()) drawPad(g, t, pad.rect, pad.until - now, now - pad.at);
           drawCrumbs(g, t, crumbs);

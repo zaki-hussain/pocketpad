@@ -223,6 +223,33 @@ describe('Bounce Ball round', () => {
     expect(events.some((e) => e.type === 'regrow')).toBe(true);
   });
 
+  it('carries a ball on a moving slab, which shakes, lets it through, and comes back', () => {
+    const round = new BounceRound({ seed: 3, players: ids(1) });
+    run(round, 200);
+    const mover = round.world.state.platforms.find((p) => p.tag === 'slab')!;
+    expect(mover).toBeDefined();
+    const body = round.body('p1')!;
+    teleport(body, mover.x + mover.w / 2, mover.y - body.h / 2 - 20);
+    const events = settle(round, 'p1');
+    expect(body.support).toBe('platform');
+    expect(body.supportId).toBe(mover.id);
+    expect(round.movers.has(mover.id)).toBe(true);
+    const x0 = mover.x;
+    const y0 = mover.y;
+    const on = body.y - mover.y;
+    run(round, 600, events);
+    expect(Math.hypot(mover.x - x0, mover.y - y0)).toBeGreaterThan(TILE / 4);
+    expect(body.y - mover.y).toBeCloseTo(on, 0);
+    run(round, CRUMBLE_MS.c - 600 + 50, events);
+    expect(events.some((e) => e.type === 'crumble' && e.slab === mover.id && e.mover !== null)).toBe(true);
+    expect(mover.kind).toBe('none');
+    run(round, 300, events);
+    expect(body.active && body.support === 'platform' && body.supportId === mover.id).toBe(false);
+    run(round, REGROW_MS + 1500, events);
+    expect(mover.kind).toBe('solid');
+    expect(events.some((e) => e.type === 'regrow' && e.mover === mover.id)).toBe(true);
+  });
+
   // Waits on the kit's contact hook ('stand' contact), its next pass.
   it.skip('boings off a head from a real fall, squashing the one below', () => {
     const round = new BounceRound({ seed: 3, players: ids(2) });
