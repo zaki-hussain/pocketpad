@@ -285,7 +285,7 @@ export default defineGame<Saved>({
         const checking = view === 'pick' && step === 'detective' && confirmed.has(id) ? (picks.get(id) ?? null) : lastCheck();
         const target = checking ? ctx.player(checking) : undefined;
         const side = checking ? roleOf(checking) : undefined;
-        if (target && side) return resultCard(target.id, target.name, sideOf(side));
+        if (target && side) return resultCard(target.id, sideOf(side));
       }
       const mates = role === 'mafia' ? ctx.players.filter((p) => p.id !== id && roleOf(p.id) === 'mafia').map((p) => p.id) : [];
       return roleCard(role, mates);

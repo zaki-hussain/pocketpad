@@ -47,14 +47,15 @@ const PROMPT = {
 
 /** The card that says who you are. Mafia players also see the rest of the Mafia on it. */
 export function roleCard(role: Role, mates: readonly PlayerId[] = []): PrivateCardPart {
-  const card: PrivateCardPart = { type: 'card', id: 'role', title: 'You are', text: ROLE_NAME[role], icon: ROLE_ICON[role], reveal: 'hold' };
+  const card: PrivateCardPart = { type: 'card', id: 'role', title: 'You are', text: ROLE_NAME[role], icon: ROLE_ICON[role], tone: role === 'mafia' ? 'bad' : 'good', reveal: 'hold' };
   if (role === 'mafia' && mates.length > 0) card.players = [...mates];
   return card;
 }
 
 /** The Detective's answer: whose side someone is on. It stays on their card until the next check. */
-export function resultCard(checked: PlayerId, name: string, side: Side): PrivateCardPart {
-  return { type: 'card', id: 'role', title: name, text: SIDE_NAME[side], icon: SIDE_ICON[side], players: [checked], reveal: 'hold' };
+export function resultCard(checked: PlayerId, side: Side): PrivateCardPart {
+  // Their face and name on the card, under the side they are on.
+  return { type: 'card', id: 'role', text: SIDE_NAME[side], icon: SIDE_ICON[side], tone: side === 'mafia' ? 'bad' : 'good', players: [checked], reveal: 'hold' };
 }
 
 function action(id: string, label: string, icon: IconId, pressed: boolean, variant: ButtonPart['variant'] = 'primary'): ButtonPart {

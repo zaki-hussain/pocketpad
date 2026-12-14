@@ -495,7 +495,7 @@ describe('Mafia: the night', () => {
     const detective = table.ids('detective')[0]!;
     const checked = table.ids('mafia')[0]!;
     const card = cardOf(table.t.screen(detective));
-    expect(card).toMatchObject({ title: table.name(checked), text: 'Mafia', players: [checked], reveal: 'hold' });
+    expect(card).toMatchObject({ text: 'Mafia', tone: 'bad', players: [checked], reveal: 'hold' });
     await table.toPhase('dawn');
     expect(table.saved!.nights[0]!.checked).toBe(checked);
     // The answer stays on the Detective's card through the day.
