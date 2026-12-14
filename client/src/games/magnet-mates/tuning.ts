@@ -38,11 +38,18 @@ export const WORLD_TUNING: Partial<Tuning> = {
 // --- The magnet ---
 
 /** Two magnets feel each other inside this distance: centre to centre, or centre to a plate's surface. */
-export const MAGNET_RANGE = 3.5 * TILE;
+export const MAGNET_RANGE = 4.5 * TILE;
 /** The force between two magnets, as the acceleration it gives a body of mass 1 (a player): 1.5 g. */
 export const MAGNET_FORCE = 1.5 * GRAVITY;
 /** A crate weighs two players: one magnet slides it, two lift it. */
 export const CRATE_MASS = 2;
+/**
+ * A held player (pulled by a rooted mate or a plate, off the ground) has no
+ * gravity and this much drag, per second: a tow glides in at about
+ * MAGNET_FORCE / HOLD_DRAG (490 px/s) and settles instead of swinging.
+ */
+export const HOLD_DRAG = 8;
+export const HELD_TUNE: Partial<Tuning> = { gravity: 0, drag: HOLD_DRAG };
 
 /** Stick travel that still counts as "at rest" for rooting. */
 export const ROOT_DEAD_ZONE = 0.2;

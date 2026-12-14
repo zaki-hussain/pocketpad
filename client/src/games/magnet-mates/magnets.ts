@@ -9,6 +9,10 @@
 //            plates of one pole counts as one magnet, measured to its nearest
 //            point, so a long ceiling of plates pulls like one plate.
 //
+// Held: a free magnet pulled by an anchor (a rooted player or a plate) is held.
+// The room turns a held player's gravity off and slows them, so a tow glides
+// straight in to the anchor instead of dropping short of a ledge.
+//
 // Pure: no ctx, no kit calls. The room (room.ts) feeds it the bodies each step
 // and adds the accelerations it returns with the kit's addForce.
 
@@ -62,6 +66,8 @@ export interface FieldResult {
   /** Per body, every source acting on it (players only need this, for the awards). */
   sources: Map<string, Contribution[]>;
   links: FieldLink[];
+  /** Free magnets pulled by an anchor: a rooted player or a plate. */
+  held: Set<string>;
 }
 
 export interface FieldOptions {
@@ -94,9 +100,11 @@ export function computeField(magnets: readonly Magnet[], strips: readonly Strip[
   const accel = new Map<string, Vec2>();
   const sources = new Map<string, Contribution[]>();
   const links: FieldLink[] = [];
+  const held = new Set<string>();
 
-  const give = (m: Magnet, from: string, kind: 'push' | 'pull', ux: number, uy: number): void => {
+  const give = (m: Magnet, from: string, kind: 'push' | 'pull', ux: number, uy: number, anchor: boolean): void => {
     if (!m.free) return;
+    if (kind === 'pull' && anchor) held.add(m.id);
     const k = force / Math.max(m.mass, 1e-6);
     const a = accel.get(m.id) ?? { x: 0, y: 0 };
     a.x += ux * k;
@@ -120,8 +128,8 @@ export function computeField(magnets: readonly Magnet[], strips: readonly Strip[
       const kind = a.pole === b.pole ? 'push' : 'pull';
       // Push: b goes along (a -> b), a the other way. Pull: towards each other.
       const s = kind === 'push' ? 1 : -1;
-      give(b, a.id, kind, ux * s, uy * s);
-      give(a, b.id, kind, -ux * s, -uy * s);
+      give(b, a.id, kind, ux * s, uy * s, !a.free);
+      give(a, b.id, kind, -ux * s, -uy * s, !b.free);
       links.push({ kind, a: a.id, b: b.id, strip: false, ax: a.x, ay: a.y, bx: b.x, by: b.y });
     }
   }
@@ -134,12 +142,12 @@ export function computeField(magnets: readonly Magnet[], strips: readonly Strip[
       const uy = (m.y - near.y) / near.d;
       const kind = m.pole === strip.pole ? 'push' : 'pull';
       const s = kind === 'push' ? 1 : -1;
-      give(m, strip.id, kind, ux * s, uy * s);
+      give(m, strip.id, kind, ux * s, uy * s, true);
       links.push({ kind, a: m.id, b: strip.id, strip: true, ax: m.x, ay: m.y, bx: near.x, by: near.y });
     }
   }
 
-  return { accel, sources, links };
+  return { accel, sources, links, held };
 }
 
 /**

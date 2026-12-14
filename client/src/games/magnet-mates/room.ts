@@ -35,6 +35,7 @@ import {
   CREDIT_DISTANCE,
   EXIT_HOLD_MS,
   FLIP_COOLDOWN_MS,
+  HELD_TUNE,
   HOP_STICK,
   MAGNET_FORCE,
   MAGNET_RANGE,
@@ -106,6 +107,8 @@ export class Room {
   flippedAt: Record<PlayerId, number> = {};
   /** Players who are rooted this step: standing, stick at rest. */
   rooted = new Set<PlayerId>();
+  /** Players held by an anchor's pull this step (DESIGN.md "Rules"). */
+  held = new Set<string>();
   /** Standing in the exit now. */
   inside = new Set<PlayerId>();
   /** Reset votes: who, and the world ms the vote runs out. */
@@ -302,9 +305,17 @@ export class Room {
     }
     const field = computeField(magnets, this.strips, this.field);
     this.links = field.links;
+    this.held = field.held;
     for (const [id, a] of field.accel) {
       const body = world.state.bodies.find((b) => b.id === id);
       if (body) addForce(body, a.x, a.y);
+    }
+    // Held players glide: no gravity, some drag, until they land or let go.
+    for (const b of world.state.bodies) {
+      if (b.kind !== 'player') continue;
+      const held = b.active && !b.ground && field.held.has(b.id);
+      if (!held) b.tune = null;
+      else if (!b.tune) b.tune = { ...HELD_TUNE };
     }
     // For the awards: what each airborne mate felt, and from whom.
     for (const [id, list] of field.sources) {
