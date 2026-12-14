@@ -14,7 +14,7 @@ import type { ControllerScreen } from '../../../../shared/controller.ts';
 import { defineGame } from '../../sdk/game.ts';
 import { TAU, circleRectHit, clamp } from '../../sdk/helpers.ts';
 import type { Player } from '../../sdk/types.ts';
-import { TOWER_WIDTH, drawGround, drawSky, drawTower } from './art.ts';
+import { TOWER_WIDTH, drawGround, drawSky, drawStreak, drawTower } from './art.ts';
 import { manifest } from './manifest.ts';
 
 export interface Saved {
@@ -56,8 +56,10 @@ export const TOWER_SPACING = 640;
 /** No round lasts longer: whoever is still flying then shares the win. */
 export const ROUND_LIMIT_S = 110;
 const BREAK_MS = 2600;
-/** How long a trail dot takes to fade. */
-const TRAIL_MS = 500;
+/** How long a flyer's trail lasts behind it. */
+const TRAIL_MS = 420;
+/** The trail's width where it leaves the flyer. */
+const TRAIL_WIDTH = 24;
 
 /** How fast the world moves and how big the gaps are, `t` seconds into a round. */
 export function difficulty(t: number): { speed: number; gap: number } {
@@ -130,7 +132,6 @@ export default defineGame<Saved>({
     let stage: Stage = 'flying';
     let roundStart = 0;
     let scroll = 0;
-    let trailClock = 0;
     /** How many started this round: with one, there is nobody to outlast. */
     let roundSize = 0;
     let dead = false;
@@ -427,14 +428,10 @@ export default defineGame<Saved>({
           }
         }
 
-        trailClock += dt;
-        if (trailClock >= 0.05) {
-          trailClock = 0;
-          const time = ctx.time.now();
-          for (const f of flyers.values()) {
-            f.trail.unshift({ y: f.y, at: scroll, time });
-            if (f.trail.length > 10) f.trail.length = 10;
-          }
+        const time = ctx.time.now();
+        for (const f of flyers.values()) {
+          f.trail.unshift({ y: f.y, at: scroll, time });
+          while (f.trail.length > 0 && time - f.trail[f.trail.length - 1]!.time > TRAIL_MS) f.trail.pop();
         }
 
         checkRoundEnd();
@@ -455,22 +452,16 @@ export default defineGame<Saved>({
         drawGround(g, t, width, GROUND_Y, height, scroll);
 
         const list = sorted();
-        // Trails: a fading line of dots in each flyer's colour, left in the air where
-        // it was and carried off with the world, so they glide rather than jump.
+        // Trails: one smooth streak in each flyer's colour, left in the air where it
+        // was and carried off with the world, thinning and fading towards its end.
         const now = ctx.time.now();
         for (const f of list) {
-          if (f.out) continue;
-          g.fillStyle = f.player.color.base;
-          for (const dot of f.trail) {
-            const k = 1 - (now - dot.time) / TRAIL_MS;
-            if (k <= 0) continue;
-            g.globalAlpha = 0.55 * k;
-            g.beginPath();
-            g.arc(FLYER_X - 34 - (scroll - dot.at), dot.y + 8, 6 + 12 * k, 0, TAU);
-            g.fill();
-          }
+          if (f.out || f.trail.length < 2) continue;
+          const head = { x: FLYER_X - 20, y: f.y + f.vy * alpha * (1 / 60) + 8, k: 1 };
+          const points = [head, ...f.trail.map((p) => ({ x: FLYER_X - 20 - (scroll - p.at), y: p.y + 8, k: 1 - (now - p.time) / TRAIL_MS }))].filter((p) => p.k > 0);
+          if (points.length < 2) continue;
+          drawStreak(g, points, f.player.color.base, TRAIL_WIDTH);
         }
-        g.globalAlpha = 1;
 
         for (const f of list) if (f.out && f.y < height + FLYER_SIZE) drawFlyer(g, f, alpha);
         for (const f of list) if (!f.out) drawFlyer(g, f, alpha);

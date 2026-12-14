@@ -22,7 +22,8 @@ import { CODE, FakeFrames, FakeLink, MemoryStorage, player } from '../sdk/fakes.
 
 /**
  * A canvas context that accepts every call and draws nothing. `measureText`
- * gives each character a fixed width, so layout code still has numbers to use.
+ * gives each character a fixed width, so layout code still has numbers to use,
+ * and gradients take their colour stops.
  */
 export function nullContext(): CanvasRenderingContext2D & { calls: number } {
   const state: Record<string | symbol, unknown> = { calls: 0 };
@@ -31,6 +32,10 @@ export function nullContext(): CanvasRenderingContext2D & { calls: number } {
       if (key in target) return target[key];
       if (key === 'measureText') return (text: string) => ({ width: String(text).length * 10 });
       if (key === 'getTransform') return () => ({ a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 });
+      // Gradients and patterns: something that takes colour stops and draws nothing.
+      if (key === 'createLinearGradient' || key === 'createRadialGradient' || key === 'createConicGradient' || key === 'createPattern') {
+        return () => ({ addColorStop: () => {}, setTransform: () => {} });
+      }
       return () => {
         (target.calls as number) += 1;
       };

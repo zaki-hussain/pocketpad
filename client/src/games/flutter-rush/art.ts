@@ -123,3 +123,54 @@ export function drawCard(g: CanvasRenderingContext2D, width: number, height: num
   g.restore();
   drawGround(g, t, width, ground, height, 140);
 }
+
+/** A point on a trail: `k` is 1 where it leaves the flyer and falls to 0 at its end. */
+export interface StreakPoint {
+  x: number;
+  y: number;
+  k: number;
+}
+
+/** A player colour (`#rrggbb`) with some see-through. */
+function withAlpha(hex: string, alpha: number): string {
+  const m = /^#([0-9a-f]{6})$/i.exec(hex);
+  if (!m) return hex;
+  const n = parseInt(m[1]!, 16);
+  return `rgba(${n >> 16}, ${(n >> 8) & 255}, ${n & 255}, ${alpha})`;
+}
+
+/**
+ * A flyer's trail: one smooth streak through `points`, newest first. It is
+ * `width` wide at the flyer and thins and fades to nothing at its end.
+ */
+export function drawStreak(g: CanvasRenderingContext2D, points: readonly StreakPoint[], color: string, width: number): void {
+  const top: [number, number][] = [];
+  const bottom: [number, number][] = [];
+  points.forEach((p, i) => {
+    const a = points[Math.max(0, i - 1)]!;
+    const b = points[Math.min(points.length - 1, i + 1)]!;
+    const len = Math.hypot(b.x - a.x, b.y - a.y) || 1;
+    const nx = -(b.y - a.y) / len;
+    const ny = (b.x - a.x) / len;
+    const half = (width / 2) * Math.max(0, p.k);
+    top.push([p.x + nx * half, p.y + ny * half]);
+    bottom.push([p.x - nx * half, p.y - ny * half]);
+  });
+  const head = points[0]!;
+  const tail = points[points.length - 1]!;
+  g.beginPath();
+  g.moveTo(top[0]![0], top[0]![1]);
+  for (const [x, y] of top.slice(1)) g.lineTo(x, y);
+  for (const [x, y] of bottom.reverse()) g.lineTo(x, y);
+  g.closePath();
+  if (Math.abs(head.x - tail.x) < 1) {
+    // Not moving sideways (the world is still): no direction to fade along.
+    g.fillStyle = withAlpha(color, 0.3);
+  } else {
+    const fade = g.createLinearGradient(head.x, 0, tail.x, 0);
+    fade.addColorStop(0, withAlpha(color, 0.55));
+    fade.addColorStop(1, withAlpha(color, 0));
+    g.fillStyle = fade;
+  }
+  g.fill();
+}
