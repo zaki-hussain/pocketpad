@@ -15,7 +15,7 @@ Build it before the flood. Side view, working together. Each player carries one 
     - Crew of 2: one A and one B, each holding all of their kind.
     - Crew of 3: A, B, A. The two A holders split A's stock; the B holder has all of B.
     - Crew of 4: A, B, A, B. Each kind's stock is split between its two holders.
-  - Kinds rotate every level, so everyone plays both roles. Each level needs more of each kind than one holder carries, so every member has to place blocks.
+  - Kinds rotate every level, so everyone plays both roles. Every level needs both of its kinds, so nobody can finish one alone. On levels 1, 2, 3 and 6, one holder's share of a split kind is also too few, so in crews of 3 and 4 both of its holders have to place. A solver test checks both.
   - The water rises steadily from the bottom of the level to the door's sill.
     - **Cleared:** every awake member stands at the door at the same moment.
     - **Flooded:** the water touches an awake member, or reaches the sill. The blocks crumble and the crew tries again with full stock, the water drained and the flood a little slower.
@@ -28,22 +28,22 @@ Build it before the flood. Side view, working together. Each player carries one 
   - The icon set has no block shapes, so the kind buttons carry labels only. Four shape icons would be an optional addition, through the lead.
 - **TV:**
   - **Layout:** one crew's level fills the stage below the score strip. Two crews: two copies side by side. Three crews: a 2×2 grid, with the race board in the fourth cell. There are never four copies.
-  - **The level:** each copy frames its whole level (18×10 tiles). The ground is drawn from the theme. The door sits on a porch, a dashed flood line marks the sill, and the water rises below it with a wavy surface.
+  - **The level:** each copy frames its whole level (18×10 tiles). The ground is drawn from the theme. The door stands on the highest ledge, a dashed flood line marks its sill, and the kit's water rises below it.
   - **Blocks:** drawn in the colour of whoever placed them and marked by kind (plank grain, brick joint, post bands), so a finished bridge is a patchwork of the crew.
-  - **Avatars:** each holds a small block of its kind over its head, with the number left. A ghost outline in the player's colour sits where their next block would land, or a soft cross when there is no room.
+  - **Avatars:** the kit's, never under 56 px on screen, with name tags above. Beside each avatar, on the side away from where it faces, a chip shows its kind's shape in the player's colour and the number left; the chip is at least 30 px tall in any split. A dashed ghost in the player's colour sits where their next block would land, or a soft cross when there is no room.
   - **At a glance:**
-    - Each copy has its level number and six level dots in a corner. A reset vote shows as an `undo` mark over the voter.
+    - Each copy has a corner badge: "Crew 2" when there are several crews, then six level dots (cleared ones filled, the current one ringed), then "Reset 1/2" while a vote is open.
     - Score strip: each player's crew's levels cleared. HUD timer: the 8 minutes.
     - Race board (three crews only): one row per crew, with its avatars and level dots, the leader first.
-  - **Moments:** on a clear, the door glows, the crew cheers and "Cleared" shows over the copy. On a flood, a splash, avatars wear `hit` and "Flooded" shows. The flood line blinks for the last 10 s of a flood.
-  - **Sounds:** `bounce` in the player's note when a block lands, `jump` for a lift, `error` for no room, `select` for a vote, `crumble` for a reset, `fall` for a flood, `tick` for the flood's last 10 s, `goal` for a clear, `win` at the end.
+  - **Moments:** on a clear, the door opens, the crew cheers and "Cleared" shows over the copy. On a flood, avatars wear `hit` and "Flooded" shows; a reset shows "Reset".
+  - **Sounds:** `bounce` in the player's note when a block lands, `jump` for a lift, `error` for no room, `select` for a vote, `crumble` for a reset, `fall` for a flood, `tick` for the game's last 10 s, `whoosh` when a sleeper is bubbled, `goal` for a clear, `win` at the end.
 - **Results:** crews are ranked as above, and members share their crew's place. One crew: everyone shares first. Awards: Most blocks and Most lifts, each only if earned.
-- **Parts:** joystick, button, status.
+- **Parts:** joystick, button (the library card's). The phone also has a status strip.
 - **Tuning** (starting values):
-  - A tile is one avatar wide, and a level is 18×10 tiles. Walking is 4.5 tiles/s, and a step climb takes 0.2 s.
+  - A tile is one avatar wide, and a level is 18×10 tiles. Walking is 4.5 tiles/s; the kit's step-up is one tile.
   - Place has a 0.35 s cooldown, and a block is drawn falling at 30 tiles/s.
-  - The flood reaches the sill in 50 s on level 1, rising to 80 s on level 6. Each retry adds 15%, up to 45%.
-  - Stock is what the level needs, plus 1 or 2 spare of each kind.
+  - The water takes 60–100 s from its start to the sill (Puddles 80, Ditch 90, Cave 100, Stilts 60, Shelf 90, Summit 100). It starts about two and a half rows below the start area, so a crew that stands still is caught after roughly half that. Each retry adds 15%, up to 45%.
+  - Stock is what the scripted build needs, plus 0 or 1 of each kind.
   - Reset is a 1 s hold, and a vote lasts 10 s. The pause is 2.5 s after a clear and 2 s after a flood. The game cap is 8 minutes.
 - **Joining:**
   - Late joiners wait for the next game. Stock is dealt among the awake members at the start of every try.
@@ -53,17 +53,17 @@ Build it before the flood. Side view, working together. Each player carries one 
 - **Secrets:** none.
 - **Kit use:**
   - **From the kit:** the level data format, ground tiles drawn from theme tokens, tile collisions, and gravity for walking bodies.
-  - **Needed from the kit:**
-    - Tiles set and cleared at run time, as solid tiles that the game draws itself. Placed blocks are these tiles.
-    - Rising water: a level per world, a touch test, and drawing from tokens.
-    - One world per crew, each drawn into its own viewport with a fixed camera that frames the whole level.
-    - A one-tile step-up, or a jump the game can trigger.
+  - **Also from the kit:**
+    - `setTile` of a custom solid tile: placed blocks are these tiles, drawn by the game.
+    - A rising water zone (`rise`, `riseTo`, `liquid`, `hazard`) and its `hazard` event.
+    - One world per crew, each drawn into its own viewport by a `fit` camera from `splitViews`.
+    - `tune.stepUp` of one tile, and body contact `none`.
   - **Not used:** moving platforms, gravity flip and scrolling.
   - **In this folder:** the block kinds, the drop and ghost rule, lifts, the deal and stock, votes, crews and the race, flood timing per try, the art for blocks, the door, ghosts and water marks, the phone screens and the scoring.
 - **Levels:** hand-built for crews of 2–4. A scripted run per level checks that it can be solved by each crew size. Bigger groups play the same levels with the same stock, one copy per crew.
-  1. Puddles (Plank, Brick): three two-wide puddles in a row, then a bank two tiles up to the door.
-  2. Ditch (Post, Brick): one wide, deep ditch. Posts stand in it and bricks fill the gaps between them.
-  3. Cliff (Steps, Brick): a cliff four tiles high, climbed by a staircase of steps and bricks.
-  4. Stilts (Plank, Post): a deep lake with two rocks in it. Posts on the rocks hold up the planks.
-  5. Shelf (Post, Steps): the door on a high shelf beyond a narrow shaft. A post dropped on a crewmate lifts them three tiles.
-  6. Summit (Plank, Steps): a gap, a climb, a second gap, and the door at the top right, with the longest flood.
+  1. Puddles (Plank, Brick): three two-wide puddles, planked over, then bricks up three tiles to the door.
+  2. Ditch (Post, Brick): a flooded ditch five wide. Posts stand in it flush with the banks, then bricks up to the door.
+  3. Cave (Steps, Brick): a low tunnel with a hole in its floor that only bricks fit, then a cliff four high, climbed with two steps facing each other.
+  4. Stilts (Plank, Post): a wide lake. Posts stand on its bottom and planks rest on them.
+  5. Shelf (Post, Steps): a deep ditch four wide, filled with posts, then the door on a shelf three up, reached by steps.
+  6. Summit (Plank, Steps): two gaps to plank, then a cliff four high, with no spare blocks.

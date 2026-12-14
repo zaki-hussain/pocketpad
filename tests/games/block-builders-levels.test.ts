@@ -58,6 +58,15 @@ describe('levels on the grid model', () => {
   it.each(LEVELS.map((l, i) => [i + 1, l] as const))('level %i: neither kind alone can finish it', (_, l) => {
     for (const k of l.kinds) expect(soloSolvable(l.source, { [k]: l.stock[k] }, l.water)).toBe(false);
   }, 60_000);
+  // In a crew of 3 or 4 a kind is split between two holders; here one holder's
+  // larger share of either kind, with all of the other, is too few.
+  it.each([1, 2, 3, 6].map((n) => [n, LEVELS[n - 1]!] as const))('level %i: one holder\'s share of either kind is too few', (_, l) => {
+    for (const k of l.kinds) {
+      const other = l.kinds.find((x) => x !== k)!;
+      const share = Math.ceil(l.stock[k]! / 2);
+      expect(soloSolvable(l.source, { [k]: share, [other]: l.stock[other] }, l.water)).toBe(false);
+    }
+  }, 120_000);
 });
 
 // ---------------------------------------------------------------------------

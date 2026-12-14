@@ -14,7 +14,7 @@ import { defineGame } from '../../sdk/game.ts';
 import { STEP_MS, worldToStage } from '../../sdk/helpers.ts';
 import type { Rect } from '../../sdk/helpers.ts';
 import type { Player } from '../../sdk/types.ts';
-import { createCamera, drawScene, formTeams, getBody, splitViews, viewOf } from '../_platform-kit/index.ts';
+import { PLAY_AREA, createCamera, drawScene, formTeams, getBody, splitViews, viewOf } from '../_platform-kit/index.ts';
 import type { Backdrop, CameraState, View } from '../_platform-kit/index.ts';
 import { chipHeight, drawBadge, drawBlock, drawBoard, drawBubble, drawDoor, drawGhost, drawHeld, drawNoRoom, drawSill, drawWord } from './art.ts';
 import type { BoardRow } from './art.ts';
@@ -120,7 +120,8 @@ export default defineGame<Saved>({
 
     const level0 = levelOf(0);
     const aspect = level0.width / level0.height;
-    const rects = splitViews(copies.length === 3 ? 4 : copies.length, aspect);
+    // Three crews: a 2x2 grid, pulled in from the right so the HUD timer clears the second copy's door.
+    const rects = copies.length === 3 ? splitViews(4, aspect, { ...PLAY_AREA, w: PLAY_AREA.w - 130 }) : splitViews(copies.length, aspect);
     const boardRect: Rect | null = copies.length === 3 ? rects[3]! : null;
     const cams: CameraState[] = copies.map((c, i) => createCamera(c.world, { mode: 'fit', viewport: rects[i]! }));
 

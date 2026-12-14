@@ -278,7 +278,7 @@ function levelDots(g: G, t: ThemeTokens, x: number, cy: number, r: number, clear
 
 /**
  * A copy's corner badge: the crew (when there are several), the levels as
- * dots, and live reset votes.
+ * dots, and live reset votes. Bottom left of the view.
  */
 export function drawBadge(
   g: G,
@@ -300,8 +300,9 @@ export function drawBadge(
   const votesText = votes ? `Reset ${votes.have}/${votes.need}` : '';
   const votesW = votes ? g.measureText(votesText).width + 18 : 0;
   const w = pad * 2 + labelW + dotsW + votesW;
+  // Bottom left, over the bedrock every level has: never over the build.
   const x = view.x + 12;
-  const y = view.y + 12;
+  const y = view.y + view.h - h - 10;
   pill(g, t, x, y, w, h);
   g.textAlign = 'left';
   g.textBaseline = 'middle';
