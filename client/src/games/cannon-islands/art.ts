@@ -92,13 +92,15 @@ function runs(top: readonly number[]): [number, number][] {
   return out;
 }
 
+/** An island's outline: the ground above the sea, and a base that flares out under it. */
 function landPath(g: G, top: readonly number[], a: number, b: number): void {
+  const flare = 26;
   g.beginPath();
-  g.moveTo(a * COL_W, STAGE_H + 10);
-  g.lineTo(a * COL_W, SEA_Y);
+  g.moveTo(a * COL_W - flare, SEA_Y + 60);
+  g.quadraticCurveTo(a * COL_W - 2, SEA_Y + 30, a * COL_W, SEA_Y);
   for (let i = a; i <= b; i++) g.lineTo(colX(i), top[i]!);
   g.lineTo((b + 1) * COL_W, SEA_Y);
-  g.lineTo((b + 1) * COL_W, STAGE_H + 10);
+  g.quadraticCurveTo((b + 1) * COL_W + 2, SEA_Y + 30, (b + 1) * COL_W + flare, SEA_Y + 60);
   g.closePath();
 }
 
@@ -136,7 +138,7 @@ export function drawLand(g: G, t: ThemeTokens, top: readonly number[], flash: re
     // Edges about to crumble.
     if (flash.length > 0) {
       g.fillStyle = t.warn;
-      g.globalAlpha = 0.3 + 0.3 * (0.5 + 0.5 * Math.sin(now / 110));
+      g.globalAlpha = 0.35 + 0.45 * (0.5 + 0.5 * Math.sin(now / 110));
       for (const f of flash) g.fillRect(f.x0, SEA_Y - 300, f.x1 - f.x0, 300);
       g.globalAlpha = 1;
     }
@@ -395,12 +397,12 @@ export function drawShot(g: G, t: ThemeTokens, x: number, y: number, path: reado
 export function drawPath(g: G, path: readonly number[], color: Ink): void {
   g.save();
   g.fillStyle = color.base;
-  g.globalAlpha = 0.45;
-  for (let i = 0; i + 1 < path.length; i += 2) {
+  g.globalAlpha = 0.4;
+  for (let i = 0; i + 1 < path.length; i += 4) {
     const y = path[i + 1]!;
     if (y < SKY_TOP) continue;
     g.beginPath();
-    g.arc(path[i]!, y, 4, 0, TAU);
+    g.arc(path[i]!, y, 3.5, 0, TAU);
     g.fill();
   }
   g.restore();

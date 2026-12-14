@@ -20,9 +20,10 @@ export const COLS = STAGE_W / COL_W;
 export const FIELD_W = 1728;
 export const MAX_SPACING = 480;
 /** An island's width at the waterline, as a share of the spacing. */
-export const ISLAND_SHARE = 0.72;
+export const ISLAND_SHARE = 0.8;
 export const MAX_HALF = 150;
-export const HEIGHT_RANGE: readonly [number, number] = [120, 230];
+/** Island heights: from 1.1 to 2 times the half-width, but always within these. */
+export const HEIGHT_RANGE: readonly [number, number] = [70, 230];
 
 export const GRAVITY = 380;
 /** Shot speed at full power. */
@@ -60,7 +61,7 @@ export const LAST_VOLLEY = CRUMBLE_FROM + CRUMBLE_SLICES - 1;
 
 /** Avatars (and with them the cannons and islands' details) shrink as the row fills. */
 export function avatarSize(count: number): number {
-  return Math.max(56, Math.min(84, 84 - (count - 4) * 3.5));
+  return Math.max(64, Math.min(96, 96 - (count - 4) * 4));
 }
 
 // ---------------------------------------------------------------------------
@@ -88,14 +89,19 @@ export interface Layout {
 export const colX = (i: number): number => i * COL_W + COL_W / 2;
 export const colOf = (x: number): number => Math.floor(x / COL_W);
 
+/** The flat top of an island, as a share of its half-width. */
+const PLATEAU = 0.36;
+
 /** One island per seat, evenly along the row, of seeded heights. */
 export function makeLayout(count: number, random: Random): Layout {
   const spacing = Math.min(FIELD_W / count, MAX_SPACING);
   const first = STAGE_W / 2 - (spacing * count) / 2 + spacing / 2;
   const half = Math.min(MAX_HALF, (spacing * ISLAND_SHARE) / 2);
+  const low = Math.max(HEIGHT_RANGE[0], Math.round(half * 1.1));
+  const high = Math.min(HEIGHT_RANGE[1], Math.round(half * 2));
   const islands: Island[] = [];
   for (let i = 0; i < count; i++) {
-    islands.push({ cx: first + i * spacing, half, height: random.int(HEIGHT_RANGE[0], HEIGHT_RANGE[1]) });
+    islands.push({ cx: first + i * spacing, half, height: random.int(low, high) });
   }
   const top = new Array<number>(COLS).fill(SEA_Y);
   for (const island of islands) {
@@ -104,8 +110,8 @@ export function makeLayout(count: number, random: Random): Layout {
       const u = Math.abs(colX(i) - island.cx) / island.half;
       if (u >= 1) continue;
       // A flat top for the cannon, rounded shoulders, and a few rocks on the slopes.
-      const shape = u <= 0.42 ? 1 : 0.5 + 0.5 * Math.cos((Math.PI * (u - 0.42)) / 0.58);
-      const rough = u <= 0.42 ? 0 : bumps.float(-4, 4) * shape;
+      const shape = u <= PLATEAU ? 1 : 0.5 + 0.5 * Math.cos((Math.PI * (u - PLATEAU)) / (1 - PLATEAU));
+      const rough = u <= PLATEAU ? 0 : bumps.float(-4, 4) * shape;
       top[i] = Math.min(SEA_Y, Math.round(SEA_Y - island.height * shape + rough));
     }
   }
