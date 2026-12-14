@@ -8,7 +8,7 @@ import type { Rect } from '../../sdk/helpers.ts';
 import { TAU } from '../../sdk/helpers.ts';
 import { playerColor } from '../../../../shared/palette.ts';
 import { drawAvatar } from '../../avatar/index.ts';
-import { CURTAIN_WIDTH, NET_Y, ROOF_BOTTOM } from './rules.ts';
+import { CURTAIN_WIDTH, NET_Y } from './rules.ts';
 
 export const RING_RADIUS = 21;
 
@@ -270,48 +270,49 @@ export function drawPop(g: CanvasRenderingContext2D, color: string, x: number, y
   g.restore();
 }
 
-/** The library card: the tent roof, rings on chains, one acrobat swinging and one flying, the net below. */
+/**
+ * The library card (a wide strip, 776 by 184): the tent roof, rings on chains,
+ * one acrobat swinging and one flying off with a streak, a star, the net.
+ */
 export function drawCard(g: CanvasRenderingContext2D, width: number, height: number, t: ThemeTokens): void {
   g.fillStyle = t['world-bg'];
   g.fillRect(0, 0, width, height);
   g.save();
-  const k = height / 640;
+  const k = height / 184;
   g.scale(k, k);
   const W = width / k;
-  drawTentWall(g, t, { x: 0, y: 0, w: W, h: 640 }, 0);
-  const cell = 60;
-  const roofRows = 2;
-  for (let col = 0; col * cell < W; col++) {
-    for (let row = 0; row < roofRows; row++) drawRoofCell(g, t, { x: col * cell, y: row * cell - 40, w: cell, h: cell }, col, row === roofRows - 1);
-  }
-  const roofBottom = roofRows * cell - 40;
-  const netY = 560;
+  drawTentWall(g, t, { x: 0, y: 0, w: W, h: 184 }, 0);
+  const cell = 40;
+  for (let col = 0; col * cell < W; col++) drawRoofCell(g, t, { x: col * cell, y: -14, w: cell, h: cell }, col, true);
   g.save();
-  g.translate(0, netY - NET_Y);
-  drawNet(g, t, 0, W, NET_Y + 200);
+  g.translate(0, 168 - NET_Y);
+  drawNet(g, t, 0, W, NET_Y + 60);
   g.restore();
+  const roofBottom = 26;
   const rings = [
-    { x: W * 0.2, y: 210 },
-    { x: W * 0.52, y: 190 },
-    { x: W * 0.84, y: 230 },
+    { x: W * 0.17, y: 62 },
+    { x: W * 0.53, y: 50 },
+    { x: W * 0.88, y: 66 },
   ];
   for (const r of rings) {
     drawChain(g, t, r.x, roofBottom, r.y);
     drawRing(g, t, r.x, r.y);
   }
-  drawStar(g, t, W * 0.69, 270, 26, 0.2);
-  // One swinging from the middle ring, one flying off the first.
-  const swing = { x: rings[1]!.x + 150, y: rings[1]!.y + 190 };
+  drawStar(g, t, W * 0.73, 96, 17, 0.2);
+  // One swinging up from the middle ring, one flying off the first.
+  const size = 104;
+  const swing = { x: rings[1]!.x + 70, y: 118 };
+  const turn = Math.atan2(rings[1]!.x - swing.x, -(rings[1]!.y - swing.y));
   const sky = playerColor('sky');
-  drawRope(g, sky.base, sky.dark, swing.x - 10, swing.y - 40, rings[1]!.x, rings[1]!.y);
-  drawAvatar(g, { color: 'sky', body: 'round', face: 'beam', extra: 'cap' }, swing.x, swing.y, 150, { expression: 'happy', rotation: -0.65 });
-  const fly = { x: W * 0.33, y: 330 };
+  drawRope(g, sky.base, sky.dark, swing.x + Math.sin(turn) * size * 0.4, swing.y - Math.cos(turn) * size * 0.4, rings[1]!.x, rings[1]!.y);
+  drawAvatar(g, { color: 'sky', body: 'round', face: 'beam', extra: 'cap' }, swing.x, swing.y, size, { expression: 'happy', rotation: turn });
+  const fly = { x: W * 0.33, y: 92 };
   drawStreak(
     g,
     playerColor('tangerine').base,
-    [0, 1, 2, 3, 4, 5].map((i) => ({ x: fly.x - 40 - i * 34, y: fly.y + 20 + i * i * 4, k: 1 - i / 5 })),
-    26,
+    [0, 1, 2, 3, 4, 5].map((i) => ({ x: fly.x - 36 - i * 26, y: fly.y + 14 + i * i * 2.4, k: 1 - i / 5 })),
+    20,
   );
-  drawAvatar(g, { color: 'tangerine', body: 'bean', face: 'wide', extra: 'bow' }, fly.x, fly.y, 140, { expression: 'happy', rotation: 0.35 });
+  drawAvatar(g, { color: 'tangerine', body: 'bean', face: 'wide', extra: 'bow' }, fly.x, fly.y, size * 0.92, { expression: 'happy', rotation: 0.35 });
   g.restore();
 }
