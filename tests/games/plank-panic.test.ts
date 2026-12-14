@@ -702,14 +702,19 @@ describe('Plank Panic', () => {
     const t = start({ players: 2 });
     t.link.axis('p2', 'move', 1, 0);
     t.run(100);
+    const strips = t.hud.scores.length;
     t.link.disconnect('p2');
     t.run(600);
+    // The strip is given the scores again, so it can draw p2 asleep.
+    expect(t.hud.scores.length).toBeGreaterThan(strips);
     const asleep = t.avatarOf('p2')!;
     expect(asleep.options.expression).toBe('asleep');
     t.run(300);
     expect(Math.abs(t.avatarOf('p2')!.x - asleep.x)).toBeLessThan(1);
+    const before = t.hud.scores.length;
     t.link.reconnect('p2');
     t.run(100);
+    expect(t.hud.scores.length).toBeGreaterThan(before);
     expect(t.avatarOf('p2')!.options.expression).not.toBe('asleep');
     expect(t.screen('p2')!.template).toBe('gamepad');
   });

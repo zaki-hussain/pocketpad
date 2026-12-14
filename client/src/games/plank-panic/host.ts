@@ -330,6 +330,10 @@ export default defineGame<Saved>({
       world.push(walker, ctx.time.now());
     });
 
+    // The score strip draws a sleeping face only when it is given the scores, so give them again.
+    ctx.on('playerDisconnected', () => showScores());
+    ctx.on('playerReconnected', () => showScores());
+
     ctx.on('playerLeft', (player) => {
       if (!seats.delete(player.id)) return;
       world?.removeWalker(player.id);
