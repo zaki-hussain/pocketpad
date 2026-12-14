@@ -825,8 +825,10 @@ describe('choice list: fitting', () => {
     const tall = fitChoices(12, 392, 540, 18.7, 'list', true, names)!;
     expect([tall.cols, tall.scroll, tall.labelsFit]).toEqual([2, false, true]);
     expect(Math.min(...tall.labels)).toBeGreaterThanOrEqual(CHOICE_FIT.textGood * 18.7 * 0.8);
-    // Short names keep the full size; only the long ones step down.
-    expect(tall.labels[LONG.indexOf('Jo')]).toBeCloseTo(tall.text);
+    // Short names step down with them, to within the spread, so the names read as one set.
+    const jo = tall.labels[LONG.indexOf('Jo')]!;
+    expect(jo).toBeLessThan(tall.text);
+    expect(jo).toBeCloseTo(Math.min(...tall.labels) * CHOICE_FIT.textSpread);
     // 844 x 390 sideways: fewer, wider columns than plain names get, and still no scroll.
     const wide = fitChoices(12, 780, 175, 17, 'list', true, names)!;
     expect(wide.labelsFit).toBe(true);
@@ -847,6 +849,23 @@ describe('choice list: fitting', () => {
     // On one line the longest would not fit at that size: it is on two.
     const width = fit.cellW - 4.1 * EM;
     expect(titles[1]!.words.reduce((a, b) => a + b, 0) * fit.labels[1]!).toBeGreaterThan(width);
+  });
+
+  it('keeps the labels on one screen close in size: a short one does not tower over a long one', () => {
+    const titles = words([
+      'a sock escaping the washing machine', 'an elephant hiding behind a tree', 'a tractor pulling a giant carrot',
+      'an astronaut golfing on the moon', 'a dragon toasting marshmallows', 'grandma on a skateboard',
+      'a caterpillar putting on shoes', 'a squirrel with a treasure map', 'a lighthouse with a disco ball',
+      'a rain cloud following a person', 'a dolphin jumping through a hoop', 'a window cleaner on a skyscraper',
+    ]);
+    for (const [w, h] of [[W, H], [329, 365], [810, 235]] as const) {
+      const fit = fitChoices(12, w, h, EM, 'grid', false, titles)!;
+      expect(fit.labelsFit).toBe(true);
+      expect(Math.max(...fit.labels)).toBeLessThanOrEqual(Math.min(...fit.labels) * CHOICE_FIT.textSpread + 1e-9);
+    }
+    // Short names all fit at the top size, so nothing changes for them.
+    const names = fitChoices(12, W, H, EM, 'list', true, people(['Sam', 'Priya', 'Jo', 'Mateo', 'Aiko', 'Lena', 'Omar', 'Tunde', 'Freya', 'Kai', 'Noor', 'Bea']))!;
+    expect(new Set(names.labels).size).toBe(1);
   });
 
   it('never breaks inside a word: it steps down, or takes fewer columns', () => {

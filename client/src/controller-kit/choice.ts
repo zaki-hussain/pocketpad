@@ -30,8 +30,8 @@
 // players fit a 360 x 640 phone without scrolling: list rows flow into two or
 // more columns, and a grid takes the column count that gives the biggest cells.
 // Labels are measured in their own font and kept whole: a long one steps down
-// in size or wraps at a space (never inside a word), and a column count that
-// would cut one is not used. A grid that only fits as rows is drawn as rows.
+// in size or wraps at a space (never inside a word), the others staying close
+// to it in size, and a column count that would cut one is not used. A grid that only fits as rows is drawn as rows.
 // Only when even the smallest comfortable row does not fit does the list scroll,
 // inside itself and by drag, since the page blocks the browser's own touch
 // scrolling (lockPhone); its rows are sized so part of one shows at the foot.
@@ -84,6 +84,8 @@ export const CHOICE_FIT = {
   textLast: 0.62,
   /** Labels this size or bigger read well; smaller ones count against a layout. */
   textGood: 1.0,
+  /** No label is bigger than this times the smallest on the screen, so they read as one set. */
+  textSpread: 1.2,
   /** A label's line height, as in choice.css. */
   lineHeight: 1.1,
   /** A list that scrolls shows this much of a row at its foot, so it reads as more below. */
@@ -237,7 +239,8 @@ function sized(cell: Cell, scroll: boolean, em: number, layout: 'list' | 'grid',
     }
     return size.px;
   });
-  return { layout, ...cell, scroll, face, text, labels: sizes, labelsFit };
+  const most = Math.min(...sizes) * CHOICE_FIT.textSpread;
+  return { layout, ...cell, scroll, face, text, labels: sizes.map((px) => Math.min(px, most)), labelsFit };
 }
 
 /** Rows of `min` or more that fill `height` with `peek` of one more showing at the foot. */
