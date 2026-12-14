@@ -198,7 +198,8 @@ export class GameSession<C = unknown> {
       link.onPlayerMessage((from, payload) => this.onMessage(from, payload)),
       link.room.subscribe((snapshot) => this.onRoom(snapshot)),
       link.connection.subscribe((state) => this.onLink(state.status === 'open')),
-      link.onReconnected(() => this.deck.resendDirty()),
+      // Whatever phones sent while the host was away was lost: every screen again reopens an unanswered answer.
+      link.onReconnected(() => this.deck.resendAll()),
       stage.onResize(() => this.renderNow()),
     );
 
@@ -236,6 +237,8 @@ export class GameSession<C = unknown> {
     this.input.endStep(); // presses made while practising are not presses in the game
     if (this.manifest.music) this.o.services.audio.music(this.manifest.music);
     this.sync();
+    // An answer sent while practising did not count: every screen again reopens it on the phone.
+    this.deck.resendAll();
     this.guard(() => this.instance?.start?.());
   }
 

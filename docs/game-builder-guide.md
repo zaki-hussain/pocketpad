@@ -187,7 +187,10 @@ really changes (round start, knocked out, round won, the answer locked).
 
 A screen you `set` in `create` is on the phones during the how-to card, under a Ready
 button, for players to try. Nothing a phone sends reaches the game before GO, so
-practice input and early answers never count.
+practice input and early answers never count. At GO, and whenever the host's own link
+comes back, every phone gets its screen again, unchanged: an answer the game never
+received reopens on the phone, and stays shut only where the game patched it
+`locked: true`. Events from the copy it replaced still count.
 
 Any screen may add `quiet: true`: the phone then makes no sound and no vibration while
 it is up (taps, parts and `buzz` alike). Use it where a sound would give a secret away,
