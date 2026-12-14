@@ -28,7 +28,7 @@ import {
 import { LEVELS, TILES, poleOfTag } from './levels.ts';
 import type { Pole } from './levels.ts';
 import { computeField, findStrips, flipped, startPoles } from './magnets.ts';
-import type { FieldLink, Magnet, Strip } from './magnets.ts';
+import type { FieldLink, FieldOptions, Magnet, Strip } from './magnets.ts';
 import { votesNeeded } from './race.ts';
 import {
   CRATE_RESPAWN_MS,
@@ -36,6 +36,8 @@ import {
   EXIT_HOLD_MS,
   FLIP_COOLDOWN_MS,
   HOP_STICK,
+  MAGNET_FORCE,
+  MAGNET_RANGE,
   RESPAWN_MS,
   ROOT_DEAD_ZONE,
   VOTE_MS,
@@ -111,6 +113,8 @@ export class Room {
   /** The furthest flag a mate has touched, as an index into `flags`; -1 for the start. */
   flag = -1;
   cleared = false;
+  /** The magnet's reach and strength; tests may try other numbers. */
+  field: FieldOptions = { range: MAGNET_RANGE, force: MAGNET_FORCE };
 
   private readonly seed: number;
   private readonly spawns: Thing[];
@@ -296,7 +300,7 @@ export class Room {
         magnets.push({ id: b.id, x: b.x, y: b.y, pole, mass: b.mass, free: true });
       }
     }
-    const field = computeField(magnets, this.strips);
+    const field = computeField(magnets, this.strips, this.field);
     this.links = field.links;
     for (const [id, a] of field.accel) {
       const body = world.state.bodies.find((b) => b.id === id);

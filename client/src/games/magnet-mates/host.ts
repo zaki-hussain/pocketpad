@@ -390,10 +390,10 @@ export default defineGame<Saved>({
           }
         },
         bodies: {
-          size: scale,
+          size: AVATAR_SCALE,
+          minPx: MIN_AVATAR_PX,
           expression: (body) => (room.inside.has(body.id) ? 'happy' : undefined),
         },
-        tags: { scale: single() ? 0.8 : 0.66 },
       });
     };
 
