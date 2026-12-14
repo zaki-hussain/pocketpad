@@ -11,7 +11,7 @@ import { LEVELS } from '../../client/src/games/colour-gates/levels.ts';
 import type { CrewSize } from '../../client/src/games/colour-gates/levels.ts';
 import { createCopy, stepCopy } from '../../client/src/games/colour-gates/rules.ts';
 import type { Copy, CopyEvent } from '../../client/src/games/colour-gates/rules.ts';
-import { TILE, createWorld, getBody, makeTileset, parseLevel, requestJump, sendPlatform, stepWorld } from '../../client/src/games/_platform-kit/index.ts';
+import { TILE, getBody, requestJump } from '../../client/src/games/_platform-kit/index.ts';
 import { STEP_MS } from '../../client/src/sdk/helpers.ts';
 
 type Who = 'A' | 'B' | 'C' | 'D';
@@ -79,22 +79,6 @@ const SLOT: Record<Who, number> = { A: 1, B: 2, C: 3, D: 4 };
 const ARRIVE = 8;
 const MOVE_LIMIT_MS = 15_000;
 
-/** Whether the kit's movers move yet (they land in the kit's next pass). */
-function moversMove(): boolean {
-  const level = parseLevel(
-    { grid: ['#####', '#...#', '#...#', '#LLL#', '#####'], legend: { L: { thing: 'platform', merge: true, props: { dy: -1, running: false } } } },
-    makeTileset(),
-  );
-  const world = createWorld(level);
-  const p = world.state.platforms[0];
-  if (!p) return false;
-  const y0 = p.y;
-  sendPlatform(p, 1);
-  for (let i = 0; i < 60; i += 1) stepWorld(world, STEP_MS);
-  return p.y < y0 - 10;
-}
-const MOVERS = moversMove();
-
 interface Run {
   copy: Copy;
   now: number;
@@ -159,9 +143,8 @@ function solve(levelIndex: number, size: CrewSize, moves: readonly Move[]): Run 
 
 describe('Colour Gates levels can be solved, and need everyone', () => {
   LEVELS.forEach((set, levelIndex) => {
-    const needsMovers = ([2, 3, 4] as const).some((size) => (set.sizes[size].grid.join('').match(/[LMNO]/) ?? []).length > 0);
     for (const size of [2, 3, 4] as const) {
-      it.skipIf(needsMovers && !MOVERS)(`${set.name} for ${size}`, () => {
+      it(`${set.name} for ${size}`, () => {
         const script = SOLUTIONS[set.name]?.[size];
         expect(script, 'a script').toBeDefined();
         const run = solve(levelIndex, size, script!);
