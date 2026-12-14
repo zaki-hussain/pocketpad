@@ -6,10 +6,11 @@
 @import '@fontsource/chakra-petch/latin-700.css';
 
 /*
- * Pixelify Sans draws 5 like an S and 2 like a mirrored S: too close to read
- * on a score, a clock or a join code across a room. Digits and the colon of a
- * time come from Chakra Petch instead, wherever the display font is used
- * (canvas included), by putting this face first in --font-display.
+ * Pixelify Sans draws 5 like an S, 2 like a mirrored S, Z like a 2, and a capital B so
+ * round it reads as G ("Bot it" as "Got it", "Back" as "Gack"): too close to
+ * read on a score, a join code or a button across a room. Digits, the colon of
+ * a time, B and Z come from Chakra Petch instead, wherever the display font is
+ * used (canvas included), by putting this face first in --font-display.
  */
 @font-face {
   font-family: 'Arcade Digits';
@@ -17,8 +18,42 @@
   font-display: swap;
   font-weight: 100 900;
   src: url('../../../../node_modules/@fontsource/chakra-petch/files/chakra-petch-latin-700-normal.woff2') format('woff2');
-  unicode-range: U+0030-003A;
+  unicode-range: U+0030-003A, U+0042, U+005A;
   size-adjust: 94%;
+}
+
+/*
+ * Pixelify Sans joins "fi", "fl" and "ffi" into ligatures that read as other
+ * letters ("Mafia" as "MaRa"). The CSS rule below turns ligatures off in the
+ * page, but canvas text (name tags, game worlds) ignores it. So the letter f
+ * comes from its own face, the same file: a ligature never forms across two
+ * faces, in the page or on a canvas.
+ */
+@font-face {
+  font-family: 'Arcade F';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 500;
+  src: url('../../../../node_modules/@fontsource/pixelify-sans/files/pixelify-sans-latin-500-normal.woff2') format('woff2');
+  unicode-range: U+0066;
+}
+
+@font-face {
+  font-family: 'Arcade F';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 600;
+  src: url('../../../../node_modules/@fontsource/pixelify-sans/files/pixelify-sans-latin-600-normal.woff2') format('woff2');
+  unicode-range: U+0066;
+}
+
+@font-face {
+  font-family: 'Arcade F';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 700;
+  src: url('../../../../node_modules/@fontsource/pixelify-sans/files/pixelify-sans-latin-700-normal.woff2') format('woff2');
+  unicode-range: U+0066;
 }
 
 /*
@@ -86,7 +121,7 @@
   --shadow-soft: 0 0 22px rgba(34, 224, 255, 0.28);
 
   /* Type */
-  --font-display: 'Arcade Digits', 'Pixelify Sans', 'Chakra Petch', ui-monospace, monospace;
+  --font-display: 'Arcade Digits', 'Arcade F', 'Pixelify Sans', 'Chakra Petch', ui-monospace, monospace;
   --font-body: 'Chakra Petch', system-ui, sans-serif;
   --weight-display: 600;
   --weight-body: 500;
@@ -113,6 +148,12 @@
 [data-theme='arcade'] .pp-tv {
   --gw: calc(var(--glow) * var(--scale));
   --avatar-paper: var(--on-bg);
+}
+
+/* No ligatures anywhere in the page, TV and phone (see 'Arcade F' above for canvas). */
+:root[data-theme='arcade'],
+[data-theme='arcade'] * {
+  font-variant-ligatures: none;
 }
 
 /* The call to action is the neon accent everywhere, the backdrop included, and
