@@ -509,8 +509,9 @@ export default defineGame<Saved>({
           r.state === 'run'
             ? { x: lerp(r.body.px, r.body.x, alpha), y: lerp(r.body.py, r.body.y, alpha) }
             : floatPos(r, now);
-        // Over a floater's umbrella, not across it.
-        const lift = r.state === 'run' ? BODY_H * 0.95 : BODY_H * 3.1;
+        // Just over the head (the kit stands avatars on the box's floor), or over a floater's umbrella.
+        const size = BODY_H * AVATAR_SCALE;
+        const lift = r.state === 'run' ? size - BODY_H / 2 + 20 : BODY_H * 3.1;
         const slot = Math.max(0, order.indexOf(r.player.id));
         const s = worldToStage(view.camera, view.viewport, { x: p.x, y: p.y - lift - (slot % rows) * 36 });
         ctx.hud.nameTag(g, r.player, s.x, s.y, { scale });
