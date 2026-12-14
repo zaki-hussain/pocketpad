@@ -27,7 +27,7 @@ export const CAP_W = 220;
 export const TRACK: Rect = { x: BAR.x + CAP_W + 16, y: BAR.y + 12, w: BAR.w - CAP_W * 2 - 32, h: 56 };
 /** The row of faces under the track: its middle, and a face's size. */
 export const FACES_Y = 158;
-export const FACE = 40;
+export const FACE = 46;
 /** The box the floor is fitted into, inside the TV-safe area and under the faces. */
 export const AREA: Rect = { x: 112, y: 206, w: 1696, h: 808 };
 /** The wall round the floor. */
@@ -463,8 +463,8 @@ export function drawBlaster(g: G, t: ThemeTokens, x: number, y: number, size: nu
   g.rotate(a);
   // Upside down when pointing left, so the tank stays on top.
   if (Math.cos(a) < 0) g.scale(1, -1);
-  const len = size * 0.5;
-  const th = size * 0.2;
+  const len = size * 0.6;
+  const th = size * 0.24;
   g.lineJoin = 'round';
   // Nozzle.
   roundRect(g, len * 0.42, -th * 0.28, len * 0.3, th * 0.56, th * 0.2);

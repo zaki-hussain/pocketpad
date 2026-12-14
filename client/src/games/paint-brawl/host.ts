@@ -524,7 +524,7 @@ export default defineGame<Saved>({
           if (w.safe(p, now)) drawBubble(g, t, x, y, size, p.safeUntil - now, now);
         }
 
-        for (const b of w.blobs) drawBlob(g, t, toX(b.x), toY(b.y) - size * 0.1, b.vx, b.vy, Math.max(6, BLOB_RADIUS * 1.25 * z), b.side);
+        for (const b of w.blobs) drawBlob(g, t, toX(b.x), toY(b.y) - size * 0.1, b.vx, b.vy, Math.max(6, BLOB_RADIUS * z), b.side);
         for (const b of w.bursts) drawBurst(g, t, toX(b.x), toY(b.y), b.radius * z, b.side, now - b.at, b.kind);
 
         // Flung home: up and over on an arc, spinning, with a trail of dots.
@@ -540,12 +540,18 @@ export default defineGame<Saved>({
           drawDrips(g, t, at.x, at.y, sz, otherSide(s.side), p.seat, 1 - k * 0.6);
         }
 
+        // Name tags above the head, or under the feet along the top wall, clear of the faces under the bar.
         const tag = { scale: Math.min(0.85, 0.36 + z * 0.014) };
-        for (const s of standing) ctx.hud.nameTag(g, s.player, toX(s.painter!.x), toY(s.painter!.y) - size * 0.72, tag);
+        for (const s of standing) {
+          const x = toX(s.painter!.x);
+          const y = toY(s.painter!.y);
+          const above = y - size * 0.72;
+          ctx.hud.nameTag(g, s.player, x, above < view.y + size * 0.1 ? y + size * 0.8 : above, tag);
+        }
         for (const s of flying) {
           const p = s.painter!;
           const at = flight(p, (now - p.downAt - SPLAT_MS) / FLY_MS);
-          ctx.hud.nameTag(g, s.player, at.x, at.y - size * 0.66, tag);
+          ctx.hud.nameTag(g, s.player, at.x, Math.max(view.y + size * 0.1, at.y - size * 0.66), tag);
         }
 
         drawSideBar(g, t, barSide(g, 1), barSide(g, 2));

@@ -57,7 +57,7 @@ export const SPLASH_GROW_MS = 320;
 /** A bucket never lands this close to a painter, if it can help it. */
 export const BUCKET_CLEARANCE = 6;
 /** A base's radius, as a share of the floor's rows. */
-export const BASE_SHARE = 0.17;
+export const BASE_SHARE = 0.2;
 
 /**
  * Columns by player count; rows are always half. From 44×22 cells for two to
@@ -453,6 +453,17 @@ export interface Burst {
 
 export type HitHow = 'blob' | 'bucket';
 
+/** Where a blob ended in a step: a splat to paint, and maybe a rival to send home. */
+interface Landing {
+  x: number;
+  y: number;
+  radius: number;
+  side: Side;
+  by: Painter;
+  kind: 'blob' | 'hit';
+  victim?: Painter;
+}
+
 export interface RuleEvents {
   fire(p: Painter): void;
   /** Blobs in the blaster changed. */
@@ -587,11 +598,14 @@ export class World {
       p.dirX = p.stickX / len;
       p.dirY = p.stickY / len;
     }
+    // It leaves from the nozzle, or from the body if the nozzle is in a block.
+    const muzzle = { x: p.x + p.dirX * BODY, y: p.y + p.dirY * BODY };
+    const from = this.solidAt(muzzle.x, muzzle.y) ? { x: p.x, y: p.y } : muzzle;
     this.blobs.push({
       owner: p,
       side: p.side,
-      x: p.x,
-      y: p.y,
+      x: from.x,
+      y: from.y,
       vx: p.dirX * BLOB_SPEED,
       vy: p.dirY * BLOB_SPEED,
       left: BLOB_RANGE,
@@ -682,7 +696,10 @@ export class World {
 
   /** Painters push each other apart, then out of blocks and back inside the floor. */
   private bump(): void {
+    // Every push is worked out from where everyone was, then applied together,
+    // so the order painters are listed in never decides anything.
     const list = this.painters.filter((p) => !this.down(p));
+    const moves = list.map(() => ({ x: 0, y: 0 }));
     for (let i = 0; i < list.length; i++) {
       for (let j = i + 1; j < list.length; j++) {
         const a = list[i]!;
@@ -696,16 +713,19 @@ export class World {
           dx = 0;
           dy = 1;
           d = 1;
-          a.y -= 0.01;
         }
-        const push = (BODY * 2 - d) / 2;
-        a.x -= (dx / d) * push;
-        a.y -= (dy / d) * push;
-        b.x += (dx / d) * push;
-        b.y += (dy / d) * push;
+        const push = (BODY * 2 - Math.min(d, BODY * 2)) / 2;
+        moves[i]!.x -= (dx / d) * push;
+        moves[i]!.y -= (dy / d) * push;
+        moves[j]!.x += (dx / d) * push;
+        moves[j]!.y += (dy / d) * push;
       }
     }
-    for (const p of list) this.keepIn(p);
+    list.forEach((p, i) => {
+      p.x += moves[i]!.x;
+      p.y += moves[i]!.y;
+      this.keepIn(p);
+    });
   }
 
   /** Pushes a body out of the blocks and keeps it on the floor. */
@@ -781,6 +801,7 @@ export class World {
 
   private flyBlobs(dt: number, now: number): void {
     const kept: Blob[] = [];
+    const landings: Landing[] = [];
     for (const b of this.blobs) {
       const step = Math.min(b.left, BLOB_SPEED * dt);
       const from = { x: b.x, y: b.y };
@@ -801,35 +822,49 @@ export class World {
       }
       if (victim) {
         if (this.safe(victim, now)) {
-          this.land(b, victim.x, victim.y, now);
+          landings.push({ x: victim.x, y: victim.y, radius: b.splat, side: b.side, by: b.owner, kind: 'blob' });
           this.events.shielded(victim);
         } else {
-          const radius = HIT_SPLAT * this.splatScale(b.side);
-          this.sendHome(victim, b.owner, 'blob', now);
-          this.splatAt(victim.x, victim.y, radius, b.side, b.owner);
-          this.bursts.push({ x: victim.x, y: victim.y, radius, side: b.side, at: now, kind: 'hit' });
+          landings.push({ x: victim.x, y: victim.y, radius: HIT_SPLAT * this.splatScale(b.side), side: b.side, by: b.owner, kind: 'hit', victim });
         }
         continue;
       }
       // A block or the edge: it splats just short of it.
       if (this.solidAt(to.x, to.y)) {
-        this.land(b, from.x, from.y, now);
+        landings.push({ x: from.x, y: from.y, radius: b.splat, side: b.side, by: b.owner, kind: 'blob' });
         continue;
       }
       b.x = to.x;
       b.y = to.y;
       if (b.left <= 1e-9) {
-        this.land(b, b.x, b.y, now);
+        landings.push({ x: b.x, y: b.y, radius: b.splat, side: b.side, by: b.owner, kind: 'blob' });
         continue;
       }
       kept.push(b);
     }
     this.blobs = kept;
-  }
+    if (landings.length === 0) return;
 
-  private land(b: Blob, x: number, y: number, now: number): void {
-    this.splatAt(x, y, b.splat, b.side, b.owner);
-    this.bursts.push({ x, y, radius: b.splat, side: b.side, at: now, kind: 'blob' });
+    // Hits first, all at once: two rivals who hit each other in the same step both go home.
+    for (const l of landings) if (l.victim) this.sendHome(l.victim, l.by, 'blob', now);
+    // Then the paint. A cell under two rival splats goes to the nearer centre (a
+    // dead heat leaves it), so neither side wins a tie by being listed first.
+    for (const l of landings) {
+      let turned = 0;
+      this.floor.disc(l.x, l.y, l.radius, (c, r) => {
+        const cx = c + 0.5;
+        const cy = r + 0.5;
+        const mine = (cx - l.x) ** 2 + (cy - l.y) ** 2;
+        for (const o of landings) {
+          if (o.side === l.side) continue;
+          const theirs = (cx - o.x) ** 2 + (cy - o.y) ** 2;
+          if (theirs <= o.radius * o.radius && theirs <= mine) return;
+        }
+        if (this.floor.set(c, r, l.side, l.by.seat)) turned += 1;
+      });
+      l.by.painted += turned;
+      this.bursts.push({ x: l.x, y: l.y, radius: l.radius, side: l.side, at: now, kind: l.kind });
+    }
   }
 
   /** Caught by a rival's paint: splatted where they stand, then flung home. */
@@ -872,6 +907,9 @@ export class World {
         if (d < best) {
           best = d;
           taker = p;
+        } else if (d === best && taker && taker.side !== p.side) {
+          // Rivals dead level: nobody this step.
+          taker = null;
         }
       }
       if (taker) {
