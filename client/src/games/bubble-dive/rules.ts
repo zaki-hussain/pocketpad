@@ -53,7 +53,7 @@ export function streamFlow(pace: number, dir: 1 | -1): number {
 
 /** Pace at the start of cave 1, 2, 3, units/s; it gains PACE_ACCEL every second. */
 export const PACE_START = [210, 230, 250] as const;
-export const PACE_ACCEL = 1.25;
+export const PACE_ACCEL: number = 1.25;
 
 export function paceStart(cave: number): number {
   return PACE_START[Math.min(PACE_START.length, Math.max(1, cave)) - 1]!;
