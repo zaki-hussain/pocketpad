@@ -194,13 +194,27 @@ export function drawBeam(g: G, t: ThemeTokens, c: LightColors, lamp: Lamp, cols:
   const ly = lamp.thing.row * tile;
   const half = tile / 2;
   g.save();
-  g.fillStyle = c.light;
+  const vertical = lamp.dir === 'down' || lamp.dir === 'up';
+  // Brightest at the lamp, fading along the beam.
+  const ends = lamp.lanes.flatMap((l) => [cell(l.from), cell(l.to)]);
+  const reach =
+    lamp.dir === 'down'
+      ? Math.max(...ends.map((p) => p.y)) + tile
+      : lamp.dir === 'up'
+        ? Math.min(...ends.map((p) => p.y))
+        : lamp.dir === 'right'
+          ? Math.max(...ends.map((p) => p.x)) + tile
+          : Math.min(...ends.map((p) => p.x));
+  const [r, gr, b] = parseColor(c.light) ?? [255, 255, 255, 1];
+  const fade = vertical ? g.createLinearGradient(0, ly + half, 0, reach) : g.createLinearGradient(lx + half, 0, reach, 0);
+  const rgba = (a: number): string => `rgba(${r}, ${gr}, ${b}, ${Math.min(1, a)})`;
+  fade.addColorStop(0, rgba(0.42 + 0.3 * flash));
+  fade.addColorStop(1, rgba(0.1 + 0.2 * flash));
+  g.fillStyle = fade;
   if (t.glow > 0) {
     g.shadowColor = c.light;
     g.shadowBlur = t.glow * 2;
   }
-  g.globalAlpha = 0.2 + 0.25 * flash;
-  const vertical = lamp.dir === 'down' || lamp.dir === 'up';
   g.beginPath();
   for (const lane of lamp.lanes) {
     const a = cell(lane.from);
@@ -356,29 +370,45 @@ export function drawLamp(g: G, t: ThemeTokens, c: LightColors, lamp: Lamp, tile:
 /** A lever on the floor: a base and a stick tipped left (at rest) or right (thrown). `swing` eases the stick between. */
 export function drawLever(g: G, t: ThemeTokens, c: LightColors, x: number, floorY: number, tile: number, swing: number, ready: boolean): void {
   const line = Math.max(2, t['outline-width']);
-  const angle = (-0.6 + 1.2 * swing) * 1;
+  const angle = -0.65 + 1.3 * swing;
+  const pivotY = floorY - tile * 0.2;
+  const tipX = x + Math.sin(angle) * tile * 0.55;
+  const tipY = pivotY - Math.cos(angle) * tile * 0.55;
+  const knob = tile * 0.16;
   g.save();
-  g.lineWidth = line;
-  g.strokeStyle = t['world-wall-edge'];
-  // Stick.
+  g.lineCap = 'round';
+  // Someone can throw it: a ring of light round the knob.
+  if (ready) {
+    g.beginPath();
+    g.arc(tipX, tipY, knob * 2, 0, TAU);
+    g.fillStyle = c.light;
+    g.globalAlpha = 0.28;
+    g.fill();
+    g.globalAlpha = 1;
+  }
+  // Stick: a light bar in a dark outline, readable on lit and dark ground alike.
   g.beginPath();
-  g.moveTo(x, floorY - tile * 0.14);
-  const tipX = x + Math.sin(angle) * tile * 0.5;
-  const tipY = floorY - tile * 0.14 - Math.cos(angle) * tile * 0.5;
+  g.moveTo(x, pivotY);
   g.lineTo(tipX, tipY);
-  g.lineWidth = Math.max(line, tile * 0.08);
+  g.strokeStyle = c.dark;
+  g.lineWidth = tile * 0.13 + line * 2;
   g.stroke();
-  g.lineWidth = line;
+  g.strokeStyle = t['world-item'];
+  g.lineWidth = tile * 0.13;
+  g.stroke();
   g.beginPath();
-  g.arc(tipX, tipY, tile * 0.12, 0, TAU);
+  g.arc(tipX, tipY, knob, 0, TAU);
   g.fillStyle = ready ? c.light : t['world-item'];
   g.fill();
+  g.lineWidth = line;
+  g.strokeStyle = c.dark;
   g.stroke();
   // Base.
   g.beginPath();
-  g.roundRect(x - tile * 0.3, floorY - tile * 0.2, tile * 0.6, tile * 0.2, Math.min(t['radius-s'], tile * 0.1));
+  g.roundRect(x - tile * 0.36, floorY - tile * 0.24, tile * 0.72, tile * 0.24, Math.min(t['radius-s'], tile * 0.12));
   g.fillStyle = t['world-wall'];
   g.fill();
+  g.strokeStyle = c.dark;
   g.stroke();
   g.restore();
 }

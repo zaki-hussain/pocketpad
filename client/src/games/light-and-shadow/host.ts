@@ -252,7 +252,6 @@ export default defineGame<Saved>({
       save();
       ctx.hud.timer({ endsAt, totalMs: LEVEL_MS });
       ctx.audio.music('chill');
-      for (const seat of seats.values()) ctx.controller.set(seat.player, padScreen(seat));
       showScores();
       ctx.hud.banner(LEVELS[levelIndex]!.name ?? `Level ${levelIndex + 1}`);
     };
@@ -501,6 +500,8 @@ export default defineGame<Saved>({
     };
 
     setUpLevel();
+    // Phones are ready before the countdown (later levels get theirs before their card).
+    for (const seat of seats.values()) ctx.controller.set(seat.player, padScreen(seat));
 
     // --- Drawing ---
 
