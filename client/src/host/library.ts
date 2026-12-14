@@ -13,8 +13,9 @@ import { AVATAR_EXTRAS, AVATAR_BODIES, AVATAR_FACES } from '../../../shared/avat
 import { drawAvatar } from '../avatar/index.ts';
 import { iconMarkup, themeTokens } from '../design/index.ts';
 import { availability, createRegistry } from '../sdk/game.ts';
-import type { GameManifest, GameRegistry } from '../sdk/types.ts';
+import type { GameManifest, GameOption, GameRegistry, StepperOption } from '../sdk/types.ts';
 import { h } from '../ui/index.ts';
+import './library-card.css';
 
 /** "2–8", or "4" when the range is one number. */
 export function playerRange(manifest: GameManifest): string {
@@ -112,6 +113,22 @@ const PART_MARKS: Partial<Record<PartType, { glyph?: GlyphId; icon?: IconId; lab
   draw: { icon: 'pencil', label: 'Drawing' },
   card: { icon: 'eye', label: 'Secret' },
 };
+
+const MINUTES_OPTION = /^min(ute)?s?$/i;
+
+/**
+ * How long a game runs, for its card: the range of a Minutes option the host
+ * can set (a stepper named so, with fixed bounds), else the typical `minutes`.
+ */
+export function minutesLabel(entry: GameManifest): string | null {
+  const isMinutes = (option: GameOption): option is StepperOption =>
+    option.type === 'stepper' && (MINUTES_OPTION.test(option.id) || MINUTES_OPTION.test(option.label));
+  const option = entry.options?.find(isMinutes);
+  if (option && typeof option.min === 'number' && typeof option.max === 'number') {
+    return option.min === option.max ? `${option.min} min` : `${option.min}–${option.max} min`;
+  }
+  return entry.minutes === undefined ? null : `${entry.minutes} min`;
+}
 
 export function partMarkup(part: PartType): string {
   const mark = PART_MARKS[part];
@@ -211,12 +228,14 @@ export function libraryCard(entry: GameManifest, onPick: (manifest: GameManifest
     players.append(playerRange(entry));
     meta.append(players);
   }
-  if (entry.minutes !== undefined) {
+  const minutes = minutesLabel(entry);
+  if (minutes) {
     const time = h('span', { class: 'host-game__time' });
     time.innerHTML = iconMarkup('clock', { label: 'Minutes' });
-    time.append(`${entry.minutes} min`);
+    time.append(minutes);
     meta.append(time);
   }
+  // Each part once: a part listed twice (two buttons) is for the how-to-play diagram.
   const marks = [...new Set(entry.parts)].map(partMarkup).join('');
   if (marks) {
     const parts = h('span', { class: 'host-game__parts' });

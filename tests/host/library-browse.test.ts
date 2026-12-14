@@ -5,6 +5,7 @@
 // and how the host shell opens it from the lobby.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { Mock } from 'vitest';
 import { COLOR_IDS } from '../../shared/palette.ts';
 import type { PlayerPublic, RoomSnapshot } from '../../shared/protocol.ts';
 import { Store } from '../../client/src/net/clients.ts';
@@ -13,7 +14,7 @@ import { createRegistry } from '../../client/src/sdk/game.ts';
 import type { GameCategory, GameManifest } from '../../client/src/sdk/types.ts';
 import { mountHost } from '../../client/src/host/index.ts';
 import type { HostAudioLike, HostClientLike, HostShell } from '../../client/src/host/index.ts';
-import { DEMO_MANIFESTS } from '../../client/src/host/library.ts';
+import { DEMO_MANIFESTS, libraryCard, minutesLabel } from '../../client/src/host/library.ts';
 import {
   ALL_FILTER,
   CATEGORY_ORDER,
@@ -238,6 +239,28 @@ describe('arrow keys', () => {
 // The screen
 // ---------------------------------------------------------------------------
 
+describe('library card', () => {
+  const minutes = (min: number, max: number) => ({ type: 'stepper' as const, id: 'minutes', label: 'Minutes', min, max, default: min });
+
+  it('shows how long a game runs: the range of a Minutes option, else the typical length', () => {
+    expect(minutesLabel(game('a', 'arcade', 2, 12, { minutes: 4 }))).toBe('4 min');
+    expect(minutesLabel(game('a', 'arcade', 2, 12, { minutes: 4, options: [minutes(1, 5)] }))).toBe('1–5 min');
+    expect(minutesLabel(game('a', 'arcade', 2, 12, { options: [{ ...minutes(3, 3), id: 'length', label: 'Mins' }] }))).toBe('3 min');
+    // Bounds that follow the player count, or an option about something else: the typical length.
+    expect(minutesLabel(game('a', 'arcade', 2, 12, { minutes: 4, options: [{ ...minutes(1, 5), max: (n: number) => n }] }))).toBe('4 min');
+    expect(minutesLabel(game('a', 'arcade', 2, 12, { minutes: 4, options: [{ ...minutes(1, 5), id: 'goals', label: 'Goals' }] }))).toBe('4 min');
+    expect(minutesLabel(game('a', 'arcade', 2, 12, {}))).toBeNull();
+    const card = libraryCard(game('a', 'arcade', 2, 12, { minutes: 4, options: [minutes(1, 5)] }), () => {});
+    expect(card.el.querySelector('.host-game__time')!.textContent).toBe('1–5 min');
+  });
+
+  it('shows each part once, leaving out the passive ones', () => {
+    const card = libraryCard(game('a', 'arcade', 2, 12, { parts: ['joystick', 'button', 'button', 'choice', 'text', 'card', 'status', 'timer'] }), () => {});
+    const labels = [...card.el.querySelectorAll('.host-game__parts svg')].map((svg) => svg.getAttribute('aria-label'));
+    expect(labels).toEqual(['Joystick', 'Buttons', 'Choices', 'Typing', 'Secret']);
+  });
+});
+
 function player(id: string, connected = true): PlayerPublic {
   const n = Number(id.slice(1));
   return {
@@ -296,9 +319,9 @@ const focused = (): string | undefined => {
 
 describe('library screen', () => {
   let screen: LibraryScreen;
-  let onPick: ReturnType<typeof vi.fn>;
-  let onRefuse: ReturnType<typeof vi.fn>;
-  let onClose: ReturnType<typeof vi.fn>;
+  let onPick: Mock<(entry: GameManifest) => void>;
+  let onRefuse: Mock<(entry: GameManifest) => void>;
+  let onClose: Mock<() => void>;
 
   function make(extra: Partial<LibraryScreenOptions> = {}, entries = ENTRIES): LibraryScreen {
     onPick = vi.fn();
