@@ -448,7 +448,7 @@ export default defineGame<Saved>({
         }
 
         // The share bar: live, covered for the final seconds, and back once the reveal has filled.
-        const hidden = (stage === 'playing' && roundEnd - now <= FINAL_MS) || (stage === 'reveal' && now < whistleAt + HUSH_MS + SWEEP_MS);
+        const hidden = (stage === 'playing' && roundEnd > 0 && roundEnd - now <= FINAL_MS) || (stage === 'reveal' && now < whistleAt + HUSH_MS + SWEEP_MS);
         drawShareBar(g, t, barEntries(g), hidden, now);
 
         if (stage === 'playing') {
