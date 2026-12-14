@@ -659,8 +659,8 @@ export function drawCard(g: G, width: number, height: number, t: ThemeTokens): v
   drawAvatar(g, { color: 'cherry', body: 'bean', face: 'cheeky', extra: 'cap' }, ax, 340, 300, { expression: 'happy' });
   drawAvatar(g, { color: 'sky', body: 'round', face: 'wide', extra: 'none' }, bx, 330, 290, { expression: 'hit', rotation: 0.35 });
   g.save();
-  g.translate(bx, 150);
-  g.scale(2, 2);
+  g.translate(bx, 130);
+  g.scale(3, 3);
   drawStars(g, t, 0, 0, 3, 900);
   g.restore();
   const feathers: [number, number, number][] = [
@@ -690,7 +690,7 @@ export function drawCard(g: G, width: number, height: number, t: ThemeTokens): v
   g.beginPath();
   g.rect(sx - 200, 0, 400, sy + 20);
   g.clip();
-  drawAvatar(g, { color: 'clover', body: 'drop', face: 'dots', extra: 'none' }, sx, sy - 20, 230, { expression: 'hit' });
+  drawAvatar(g, { color: 'clover', body: 'round', face: 'wide', extra: 'none' }, sx, sy - 20, 230, { expression: 'hit' });
   g.restore();
   g.strokeStyle = t['world-item'];
   g.lineWidth = 12;
