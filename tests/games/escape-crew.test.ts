@@ -10,7 +10,7 @@ import game, { BREAK_MS, HANDOVER_MS, HINT_HOLD_MS, HINT_MS, JAM_MS, LAST_CALL_M
 import type { Saved } from '../../client/src/games/escape-crew/host.ts';
 import { manifest } from '../../client/src/games/escape-crew/manifest.ts';
 import { clockText, crewCount, fewestCrews, formCrews, mostCrews, rankCrews } from '../../client/src/games/escape-crew/crews.ts';
-import { SCENE, panelRects, sceneBox } from '../../client/src/games/escape-crew/art.ts';
+import { SCENE, SIDE_LABEL_W, panelRects, sceneBox } from '../../client/src/games/escape-crew/art.ts';
 import { safeArea } from '../../client/src/sdk/helpers.ts';
 import { dressLock, ruleText } from '../../client/src/games/escape-crew/puzzle.ts';
 import type { Lock, Sym } from '../../client/src/games/escape-crew/puzzle.ts';
@@ -150,12 +150,28 @@ describe('Escape Crew TV layout', () => {
       expect(box.x).toBeGreaterThanOrEqual(r.x - 0.01);
       expect(box.x + SCENE.w * box.k).toBeLessThanOrEqual(r.x + r.w + 0.01);
       expect(box.y + SCENE.h * box.k).toBeLessThanOrEqual(r.y + r.h + 0.01);
+      // A side label has its room on the outer side of the scene.
+      if (r.side === 'left') expect(box.x - r.x).toBeGreaterThanOrEqual(SIDE_LABEL_W - 0.01);
+      if (r.side === 'right') expect(r.x + r.w - (box.x + SCENE.w * box.k)).toBeGreaterThanOrEqual(SIDE_LABEL_W - 0.01);
     }
     for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) {
       const a = rects[i]!;
       const b = rects[j]!;
       expect(a.x + a.w <= b.x || b.x + b.w <= a.x || a.y + a.h <= b.y || b.y + b.h <= a.y).toBe(true);
     }
+  });
+
+  it('four copies: labels beside the panels make each scene bigger than with labels above', () => {
+    const safe = safeArea();
+    const rects = panelRects(4, safe);
+    expect(rects.map((r) => r.side)).toEqual(['left', 'right', 'left', 'right']);
+    const beside = sceneBox(rects[0]!, true).k;
+    const above = sceneBox({ ...rects[0]!, side: 'top' }, true).k;
+    expect(beside).toBeGreaterThan(above * 1.1);
+    // Each pair of scenes meets in the middle of the stage.
+    const left = sceneBox(rects[0]!, true);
+    const right = sceneBox(rects[1]!, true);
+    expect(right.x - (left.x + SCENE.w * left.k)).toBeCloseTo(24, 5);
   });
 });
 

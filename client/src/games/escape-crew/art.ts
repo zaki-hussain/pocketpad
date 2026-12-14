@@ -63,20 +63,46 @@ export interface Drawers {
 // ---------------------------------------------------------------------------
 
 /** One copy fills the stage; 2 and 3 sit side by side; 4 make a 2 x 2 grid. */
-export function panelRects(count: number, safe: Rect): Rect[] {
-  const area = { x: safe.x, y: TOP, w: safe.w, h: safe.y + safe.h - TOP };
-  if (count <= 1) return [area];
-  if (count <= 3) {
-    const w = (area.w - GAP * (count - 1)) / count;
-    return Array.from({ length: count }, (_, i) => ({ x: area.x + i * (w + GAP), y: area.y, w, h: area.h }));
-  }
-  const w = (area.w - GAP) / 2;
-  const h = (area.h - GAP) / 2;
-  return Array.from({ length: count }, (_, i) => ({ x: area.x + (i % 2) * (w + GAP), y: area.y + Math.floor(i / 2) * (h + GAP), w, h }));
+/** Where a panel's crew label goes: above it, or beside it on the outer side. */
+export type LabelSide = 'top' | 'left' | 'right';
+
+/** A crew's panel on the stage, and where its label goes. */
+export interface PanelRect extends Rect {
+  side: LabelSide;
 }
 
-/** Where the scene sits in a panel: as big as fits, centred, leaving room for the crew label. */
-export function sceneBox(rect: Rect, labelled: boolean): { x: number; y: number; k: number } {
+/** Room left beside a scene for a side label. */
+export const SIDE_LABEL_W = 150;
+
+export function panelRects(count: number, safe: Rect): PanelRect[] {
+  const area = { x: safe.x, y: TOP, w: safe.w, h: safe.y + safe.h - TOP };
+  if (count <= 1) return [{ ...area, side: 'top' }];
+  if (count <= 3) {
+    // Width is what limits these, so a label above costs nothing.
+    const w = (area.w - GAP * (count - 1)) / count;
+    return Array.from({ length: count }, (_, i) => ({ x: area.x + i * (w + GAP), y: area.y, w, h: area.h, side: 'top' as const }));
+  }
+  // A 2×2 grid is limited by height: labels go beside the panels, on the outer side,
+  // and each scene keeps to the middle of the stage.
+  const w = (area.w - GAP) / 2;
+  const h = (area.h - GAP) / 2;
+  return Array.from({ length: count }, (_, i) => ({
+    x: area.x + (i % 2) * (w + GAP),
+    y: area.y + Math.floor(i / 2) * (h + GAP),
+    w,
+    h,
+    side: i % 2 === 0 ? ('left' as const) : ('right' as const),
+  }));
+}
+
+/** Where the scene sits in a panel: as big as fits, leaving room for the crew label. */
+export function sceneBox(rect: PanelRect, labelled: boolean): { x: number; y: number; k: number } {
+  if (labelled && rect.side !== 'top') {
+    const k = Math.min((rect.w - SIDE_LABEL_W) / SCENE.w, rect.h / SCENE.h);
+    const w = SCENE.w * k;
+    const h = SCENE.h * k;
+    return { x: rect.side === 'left' ? rect.x + rect.w - w : rect.x, y: rect.y + (rect.h - h) / 2, k };
+  }
   const labelH = labelled ? 48 : 0;
   const k = Math.min(rect.w / SCENE.w, (rect.h - labelH) / SCENE.h);
   const w = SCENE.w * k;
@@ -612,7 +638,7 @@ export function drawBackdrop(g: G, t: ThemeTokens, width: number, height: number
   g.fillRect(0, 0, width, height);
 }
 
-export function drawPanel(g: G, t: ThemeTokens, rect: Rect, v: PanelView, now: number, draw: Drawers): void {
+export function drawPanel(g: G, t: ThemeTokens, rect: PanelRect, v: PanelView, now: number, draw: Drawers): void {
   const s = sceneBox(rect, v.label !== null);
   const solved = Math.min(3, v.lockIndex);
   const out = v.escapeAge >= 0;
@@ -713,10 +739,16 @@ export function drawPanel(g: G, t: ThemeTokens, rect: Rect, v: PanelView, now: n
   // The crew's label, and its time once out.
   if (v.label) {
     g.font = font(t, 32);
-    g.textAlign = 'left';
     g.textBaseline = 'middle';
     g.fillStyle = t['on-bg'];
-    g.fillText(v.label, s.x + 6, s.y - 26);
+    if (rect.side === 'top') {
+      g.textAlign = 'left';
+      g.fillText(v.label, s.x + 6, s.y - 26);
+    } else {
+      // Beside the scene, level with its top, on the side away from the middle.
+      g.textAlign = rect.side === 'left' ? 'right' : 'left';
+      g.fillText(v.label, rect.side === 'left' ? s.x - 18 : s.x + SCENE.w * s.k + 18, s.y + 24);
+    }
   }
   if (out && v.time) {
     const pop = clamp(v.escapeAge / 300, 0, 1);
