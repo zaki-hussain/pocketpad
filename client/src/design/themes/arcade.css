@@ -67,7 +67,7 @@
   --world-bg: #07060f;
   --world-ground: #1b1840;
   --world-ground-2: #252152;
-  --world-wall: #232a6e;
+  --world-wall: #2a3488;
   --world-wall-edge: #8f9bff;
   --world-void: #000000;
   --world-line: #6b4cc4;
@@ -159,6 +159,12 @@
 @keyframes arcade-grid {
   to {
     background-position: center 96px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-theme='arcade'] .pp-drift::before {
+    animation: none;
   }
 }
 
