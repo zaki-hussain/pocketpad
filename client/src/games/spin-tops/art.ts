@@ -1,0 +1,331 @@
+// Spin Tops' drawing: the bowl, the tops with their spin rings, sparks and the
+// library card. Every colour that is not a player's comes from the theme.
+
+import { playerColor } from '../../../../shared/palette.ts';
+import type { PlayerColor } from '../../../../shared/palette.ts';
+import type { ThemeTokens } from '../../../../shared/theme.ts';
+import { drawAvatar } from '../../avatar/index.ts';
+import { TAU, clamp } from '../../sdk/helpers.ts';
+import { SPIN_MAX, TOP_RADIUS, WOBBLE_BELOW, wobbleOf } from './world.ts';
+
+type G = CanvasRenderingContext2D;
+
+/** The rim's width outside the bowl's edge. */
+export const RIM_WIDTH = 26;
+/** The spin ring sits this far out from the top's middle. */
+export const RING_RADIUS = TOP_RADIUS + 13;
+export const RING_WIDTH = 9;
+
+export interface Scrape {
+  angle: number;
+  at: number;
+}
+
+// ---------------------------------------------------------------------------
+// The bowl
+// ---------------------------------------------------------------------------
+
+/**
+ * The bowl centred on (cx, cy): bands that get deeper toward the middle, rings
+ * and ticks for the slope, and the rim. Scrapes flash on the rim; in wind down
+ * the rim glows `warn`.
+ */
+export function drawBowl(g: G, t: ThemeTokens, cx: number, cy: number, radius: number, now: number, scrapes: readonly Scrape[], windDown: boolean): void {
+  const outer = radius + RIM_WIDTH;
+  // The drop beyond the rim.
+  g.beginPath();
+  g.arc(cx, cy, outer + 30, 0, TAU);
+  g.fillStyle = t['world-void'];
+  g.fill();
+
+  // The rim: a thick lip with an edge either side.
+  g.beginPath();
+  g.arc(cx, cy, outer, 0, TAU);
+  g.fillStyle = t['world-wall'];
+  g.fill();
+  g.lineWidth = t['outline-width'] * 1.5;
+  g.strokeStyle = t['world-wall-edge'];
+  g.stroke();
+
+  // The floor: bands from the rim in.
+  const bands = 5;
+  for (let i = 0; i < bands; i++) {
+    g.beginPath();
+    g.arc(cx, cy, radius * (1 - i / bands), 0, TAU);
+    g.fillStyle = i % 2 === 0 ? t['world-ground-2'] : t['world-ground'];
+    g.fill();
+  }
+  // The edge where the floor meets the rim.
+  g.beginPath();
+  g.arc(cx, cy, radius, 0, TAU);
+  g.lineWidth = t['outline-width'] * 2;
+  g.strokeStyle = t['world-wall-edge'];
+  g.stroke();
+
+  // Rings and ticks: the slope down to the middle.
+  g.strokeStyle = t['world-line'];
+  g.lineWidth = 3;
+  g.globalAlpha = 0.55;
+  for (const k of [0.25, 0.5, 0.75]) {
+    g.beginPath();
+    g.arc(cx, cy, radius * k, 0, TAU);
+    g.stroke();
+  }
+  g.lineCap = 'round';
+  g.lineWidth = 4;
+  const ticks = 32;
+  for (let i = 0; i < ticks; i++) {
+    const a = (i / ticks) * TAU;
+    const from = radius * (i % 2 === 0 ? 0.82 : 0.88);
+    g.beginPath();
+    g.moveTo(cx + Math.cos(a) * from, cy + Math.sin(a) * from);
+    g.lineTo(cx + Math.cos(a) * (radius - 10), cy + Math.sin(a) * (radius - 10));
+    g.stroke();
+  }
+  g.globalAlpha = 1;
+  // The dimple in the middle.
+  g.beginPath();
+  g.arc(cx, cy, 16, 0, TAU);
+  g.fillStyle = t['world-line'];
+  g.globalAlpha = 0.5;
+  g.fill();
+  g.globalAlpha = 1;
+
+  // Wind down: the rim glows.
+  if (windDown) {
+    g.beginPath();
+    g.arc(cx, cy, radius + RIM_WIDTH / 2, 0, TAU);
+    g.lineWidth = RIM_WIDTH - 6;
+    g.strokeStyle = t.warn;
+    g.globalAlpha = 0.3 + 0.25 * (0.5 + 0.5 * Math.sin(now / 160));
+    g.stroke();
+    g.globalAlpha = 1;
+  }
+
+  // Scrapes: a flash on the rim where a top met it.
+  g.lineCap = 'round';
+  for (const s of scrapes) {
+    const age = (now - s.at) / 450;
+    if (age < 0 || age >= 1) continue;
+    g.beginPath();
+    g.arc(cx, cy, radius + RIM_WIDTH / 2, s.angle - 0.16, s.angle + 0.16);
+    g.lineWidth = RIM_WIDTH - 4;
+    g.strokeStyle = t.warn;
+    g.globalAlpha = 1 - age;
+    g.stroke();
+  }
+  g.globalAlpha = 1;
+  g.lineCap = 'butt';
+}
+
+// ---------------------------------------------------------------------------
+// Tops
+// ---------------------------------------------------------------------------
+
+export interface TopLook {
+  /** Stripe angle, radians. */
+  turn: number;
+  spin: number;
+  seat: number;
+  /** Squash for toppling: 1 upright, smaller lying over. */
+  lean?: number;
+  scale?: number;
+  alpha?: number;
+  /** Streaks behind a dash, along this direction. */
+  dash?: { x: number; y: number } | null;
+}
+
+/** The offset of a wobbling top from where it really is. */
+export function wobbleOffset(spin: number, seat: number, now: number): { x: number; y: number } {
+  const w = wobbleOf(spin);
+  if (w === 0) return { x: 0, y: 0 };
+  const a = now / 85 + seat * 1.7;
+  return { x: Math.cos(a) * 7 * w, y: Math.sin(a) * 7 * w };
+}
+
+/** One top from above: a disc in the player's colour with curved stripes that turn with its spin. */
+export function drawTop(g: G, t: ThemeTokens, x: number, y: number, color: PlayerColor, look: TopLook, now: number): void {
+  const r = TOP_RADIUS * (look.scale ?? 1);
+  const alpha = look.alpha ?? 1;
+  const lean = look.lean ?? 1;
+  const w = wobbleOf(look.spin);
+  g.save();
+  g.globalAlpha = alpha;
+
+  // A dash leaves streaks.
+  if (look.dash) {
+    const len = Math.hypot(look.dash.x, look.dash.y) || 1;
+    const dx = look.dash.x / len;
+    const dy = look.dash.y / len;
+    g.strokeStyle = t['world-item'];
+    g.lineCap = 'round';
+    g.lineWidth = 6;
+    g.globalAlpha = alpha * 0.75;
+    for (const side of [-0.6, 0, 0.6]) {
+      const sx = x - dx * r * 1.1 - dy * r * side;
+      const sy = y - dy * r * 1.1 + dx * r * side;
+      const l = r * (side === 0 ? 1.4 : 0.9);
+      g.beginPath();
+      g.moveTo(sx, sy);
+      g.lineTo(sx - dx * l, sy - dy * l);
+      g.stroke();
+    }
+    g.globalAlpha = alpha;
+  }
+
+  // The shadow under the tip.
+  g.beginPath();
+  g.ellipse(x + 5, y + 10, r * 0.95, r * 0.75 * lean, 0, 0, TAU);
+  g.fillStyle = t['world-shadow'];
+  g.fill();
+
+  g.translate(x, y);
+  // A wobbling top leans as it circles its tip.
+  const tilt = 1 - 0.14 * w;
+  const lean2 = lean * tilt;
+  const phi = now / 85 + look.seat * 1.7;
+  g.rotate(phi);
+  g.scale(1, lean2);
+  g.rotate(-phi);
+
+  g.beginPath();
+  g.arc(0, 0, r, 0, TAU);
+  g.fillStyle = color.base;
+  g.fill();
+  g.lineWidth = Math.max(3, t['outline-width'] * 1.2);
+  g.strokeStyle = color.dark;
+  g.stroke();
+
+  // Stripes: three curved blades. Fast tops leave faint copies behind.
+  const blades = (turn: number, a: number): void => {
+    g.globalAlpha = alpha * a;
+    g.strokeStyle = color.light;
+    g.lineWidth = r * 0.17;
+    g.lineCap = 'round';
+    for (let k = 0; k < 3; k++) {
+      const at = turn + (k * TAU) / 3;
+      g.beginPath();
+      g.moveTo(Math.cos(at) * r * 0.5, Math.sin(at) * r * 0.5);
+      g.quadraticCurveTo(Math.cos(at - 0.15) * r * 0.82, Math.sin(at - 0.15) * r * 0.82, Math.cos(at - 0.55) * r * 0.86, Math.sin(at - 0.55) * r * 0.86);
+      g.stroke();
+    }
+  };
+  const fast = clamp((look.spin - 35) / 65, 0, 1);
+  if (fast > 0) {
+    blades(look.turn - 0.22, 0.35 * fast);
+    blades(look.turn - 0.44, 0.15 * fast);
+  }
+  blades(look.turn, 1);
+  g.globalAlpha = alpha;
+
+  // The hub the rider sits on.
+  g.beginPath();
+  g.arc(0, 0, r * 0.44, 0, TAU);
+  g.fillStyle = color.dark;
+  g.fill();
+  g.restore();
+}
+
+/**
+ * The spin gauge round a top: a ring filled clockwise from twelve o'clock in the
+ * player's colour, over a dark track. It blinks when spin is low.
+ */
+export function drawSpinRing(g: G, t: ThemeTokens, x: number, y: number, spin: number, color: PlayerColor, now: number): void {
+  const share = clamp(spin / SPIN_MAX, 0, 1);
+  g.save();
+  g.lineCap = 'round';
+  g.beginPath();
+  g.arc(x, y, RING_RADIUS, 0, TAU);
+  g.lineWidth = RING_WIDTH + 4;
+  g.strokeStyle = t['world-shadow'];
+  g.globalAlpha = 0.7;
+  g.stroke();
+  g.globalAlpha = spin < WOBBLE_BELOW ? 0.4 + 0.6 * (0.5 + 0.5 * Math.sin(now / 70)) : 1;
+  if (share > 0) {
+    const from = -Math.PI / 2;
+    const to = from + share * TAU;
+    g.beginPath();
+    g.arc(x, y, RING_RADIUS, from, to);
+    g.lineWidth = RING_WIDTH + 4;
+    g.strokeStyle = color.dark;
+    g.stroke();
+    g.beginPath();
+    g.arc(x, y, RING_RADIUS, from, to);
+    g.lineWidth = RING_WIDTH - 1;
+    g.strokeStyle = color.base;
+    g.stroke();
+  }
+  g.restore();
+}
+
+// ---------------------------------------------------------------------------
+// Sparks
+// ---------------------------------------------------------------------------
+
+export interface Spark {
+  x: number;
+  y: number;
+  at: number;
+  /** 0 to 1: how hard the clash was. */
+  power: number;
+  colors: string[];
+}
+
+export const SPARK_MS = 380;
+
+export function drawSpark(g: G, t: ThemeTokens, s: Spark, now: number): void {
+  const p = (now - s.at) / SPARK_MS;
+  if (p < 0 || p >= 1) return;
+  const count = 10;
+  const reach = 22 + 46 * s.power;
+  g.save();
+  g.lineCap = 'round';
+  g.globalAlpha = 1 - p;
+  for (let i = 0; i < count; i++) {
+    const a = (i / count) * TAU + s.at * 0.37;
+    const inner = reach * (0.2 + 0.8 * p);
+    const outer = inner + 14 + 12 * s.power * (1 - p);
+    g.beginPath();
+    g.moveTo(s.x + Math.cos(a) * inner, s.y + Math.sin(a) * inner);
+    g.lineTo(s.x + Math.cos(a) * outer, s.y + Math.sin(a) * outer);
+    g.lineWidth = 6 - 3 * p;
+    g.strokeStyle = i % 3 === 0 ? t['world-item'] : (s.colors[i % s.colors.length] ?? t['world-item']);
+    g.stroke();
+  }
+  g.beginPath();
+  g.arc(s.x, s.y, 12 * (1 - p) + 4, 0, TAU);
+  g.fillStyle = t['world-item'];
+  g.fill();
+  g.restore();
+}
+
+// ---------------------------------------------------------------------------
+// The library card
+// ---------------------------------------------------------------------------
+
+/** Two tops clashing in a bowl, with sparks. */
+export function drawCard(g: G, width: number, height: number, t: ThemeTokens): void {
+  g.fillStyle = t['world-bg'];
+  g.fillRect(0, 0, width, height);
+  const k = height / 640;
+  g.save();
+  g.scale(k, k);
+  const W = width / k;
+  const cx = W / 2;
+  const cy = 340;
+  drawBowl(g, t, cx, cy, 380, 0, [], false);
+  const red = playerColor('cherry');
+  const blue = playerColor('sky');
+  g.save();
+  g.translate(cx, cy);
+  g.scale(2, 2);
+  drawTop(g, t, -62, -14, red, { turn: 0.4, spin: 90, seat: 0, dash: { x: 1, y: 0.2 } }, 0);
+  drawSpinRing(g, t, -62, -14, 90, red, 0);
+  drawTop(g, t, 60, 12, blue, { turn: 2.1, spin: 45, seat: 1 }, 0);
+  drawSpinRing(g, t, 60, 12, 45, blue, 0);
+  g.restore();
+  drawAvatar(g, { color: 'cherry', body: 'bean', face: 'cheeky', extra: 'cap' }, cx - 124, cy - 36, 92, { expression: 'happy' });
+  drawAvatar(g, { color: 'sky', body: 'round', face: 'wide', extra: 'none' }, cx + 120, cy + 16, 92, { expression: 'hit' });
+  drawSpark(g, t, { x: cx - 2, y: cy - 4, at: -130, power: 1, colors: [red.base, blue.base] }, 0);
+  g.restore();
+}
