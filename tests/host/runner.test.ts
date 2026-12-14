@@ -148,7 +148,7 @@ interface Setup {
   stage: FakeStage & { destroyed: number };
   store: CheckpointStore;
   /** `views`: which lobby view each return to the lobby asked for (floor or library). */
-  log: { sfx: string[]; music: (string | null)[]; toasts: string[]; lobby: number; left: number; views: string[] };
+  log: { sfx: string[]; music: (string | null)[]; toasts: string[]; lobby: number; left: number; views: string[]; hushed: number };
   views(): HTMLElement;
 }
 
@@ -160,7 +160,7 @@ function setup(options: { players?: PlayerPublic[]; manifest?: Partial<GameManif
   document.body.append(root);
   const hostStage = createHostStage(root);
   const screen = hostStage.layer('screen');
-  const log: Setup['log'] = { sfx: [], music: [], toasts: [], lobby: 0, left: 0, views: [] };
+  const log: Setup['log'] = { sfx: [], music: [], toasts: [], lobby: 0, left: 0, views: [], hushed: 0 };
   const frames = new FakeFrames();
   const stage = Object.assign(new FakeStage(), { destroyed: 0, destroy: () => void (stage.destroyed += 1) });
   const store = new CheckpointStore(new MemoryStorage());
@@ -168,7 +168,7 @@ function setup(options: { players?: PlayerPublic[]; manifest?: Partial<GameManif
 
   const shell = {
     client: host,
-    audio: { sfx: (name: string) => void log.sfx.push(name), music: (mood: string | null) => void log.music.push(mood), say: () => Promise.resolve() },
+    audio: { sfx: (name: string) => void log.sfx.push(name), music: (mood: string | null) => void log.music.push(mood), say: () => Promise.resolve(), stopSpeech: () => void (log.hushed += 1) },
     registry,
     stage: hostStage,
     screen,
@@ -426,9 +426,12 @@ describe('pause', () => {
     const s = setup();
     await toPlaying(s);
     key(' ');
+    const hushed = s.log.hushed;
     buttonNamed(s.views(), 'Quit').click();
     expect(s.log.lobby).toBe(1);
     expect(s.log.views).toEqual(['library']);
+    // A narrator cut off mid-line stops talking.
+    expect(s.log.hushed).toBeGreaterThan(hushed);
     expect(s.probe.destroys).toBe(1);
     expect(currentRunner()?.state).toBe('idle');
     // Keys are the lobby's again.
