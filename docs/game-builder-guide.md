@@ -103,7 +103,8 @@ The library then shows the card. The placeholder card for a planned game in
    (`ctx.controller.set`). `resume` is undefined unless the host page was refreshed
    mid-game (section 5).
 2. **The runner shows the shared screens**: how-to-play with your options, ready-up,
-   and the countdown. You draw nothing for these. A `utility` skips all of them.
+   and the countdown. They sit over your stage, and `render` already runs under the
+   countdown, so what `create` builds shows behind it. A `utility` skips all of them.
 3. **GO.** The runner calls `start()`, and the game clock starts.
 4. **The loop.** `update(dt)` runs at a fixed 60 steps a second, and `dt` is in
    **seconds** (1/60). `render(g, alpha)` runs once per displayed frame. `g` is a
@@ -174,7 +175,9 @@ Calls:
 
 - `set(who, screen)`: `who` is a player, an id, a list, or `'all'`; `null` clears the screen.
 - `patch(who, partId, props)` changes a few props of one part without resending the
-  screen. `null` removes a prop. Use it for frequent changes such as ammo, hearts,
+  screen. `null` removes a prop. The part must be on that player's screen: a patch
+  for one that isn't throws in development and tests, and is skipped with a warning
+  in production. Use it for frequent changes such as ammo, hearts,
   score or an icon.
 - `buzz(who, pattern)`: `'tap' | 'hit' | 'win' | 'lose' | 'turn'`, a vibration plus a phone sound.
 - `get(who)` is the screen a player has now, patches included. Tests use it.
