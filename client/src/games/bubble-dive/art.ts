@@ -60,15 +60,19 @@ export function drawWater(
     for (const [x0, w, phase] of SHAFTS) {
       const x = vp.x + band + x0 + Math.sin(time / 2600 + phase) * 30;
       if (x + w * 3 + lean < vp.x || x - w > vp.x + vp.w) continue;
-      faded(g, 0.05 + 0.02 * Math.sin(time / 1900 + phase), () => {
-        g.beginPath();
-        g.moveTo(x, vp.y);
-        g.lineTo(x + w, vp.y);
-        g.lineTo(x + w * 2.4 + lean, vp.y + vp.h);
-        g.lineTo(x + lean, vp.y + vp.h);
-        g.closePath();
-        g.fill();
-      });
+      // Two layers, the upper half brighter, so the light fades with depth.
+      const glow = 0.022 + 0.008 * Math.sin(time / 1900 + phase);
+      for (const depth of [1, 0.5]) {
+        faded(g, glow, () => {
+          g.beginPath();
+          g.moveTo(x, vp.y);
+          g.lineTo(x + w, vp.y);
+          g.lineTo(x + w + (w * 1.4 + lean) * depth, vp.y + vp.h * depth);
+          g.lineTo(x + lean * depth, vp.y + vp.h * depth);
+          g.closePath();
+          g.fill();
+        });
+      }
     }
   }
 
