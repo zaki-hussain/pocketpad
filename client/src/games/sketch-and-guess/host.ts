@@ -80,9 +80,13 @@ export const TENSE_FROM_S = 10;
 /** Shown in the empty guess box after a close guess. */
 export const CLOSE_NOTE = 'Close!';
 
-/** Where everything goes on the TV. The score strip wraps onto two rows past eight players. */
+/**
+ * Where everything goes on the TV. From seven players the score strip may wrap
+ * onto a second row (sooner with a wide theme font, such as Arcade's), so
+ * everything starts lower.
+ */
 export function layout(playerCount: number): { board: Rect; hint: Rect; artist: Rect; feed: Rect; row: Rect } {
-  const top = playerCount > 8 ? 250 : 196;
+  const top = playerCount > 6 ? 250 : 196;
   const bottom = 1016;
   const size = bottom - top;
   const board = { x: 110, y: top, w: size, h: size };
