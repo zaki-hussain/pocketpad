@@ -72,7 +72,8 @@ export interface Room {
 // ---------------------------------------------------------------------------
 // 1. Hold Open: a gate wired to a plate on the near side and a high switch on
 // the far side. H holds the plate, L runs through and holds the switch, then
-// H follows. 3: a second lamp, fed by a high switch on either side. 4: a third
+// H follows. One-way steps, two tiles up, lead to the ledges: easy for L, out
+// of H's reach. 3: a second lamp, fed by a high switch on either side. 4: a third
 // lamp, fed by a plate on either side.
 // ---------------------------------------------------------------------------
 
@@ -88,7 +89,7 @@ const HOLD_OPEN: Room = {
       '#........2.........#',
       '#..m.....1..k...n..#',
       '#.HHH....G.HHH.HHH.#',
-      '#........G......EE.#',
+      '#=.......G=.....EE.#',
       '#SSSSa..bG...c..EE.#',
       '####################',
     ],
