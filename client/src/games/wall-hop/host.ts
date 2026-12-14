@@ -322,7 +322,7 @@ export default defineGame<Saved>({
       const r1 = Math.min(level.rows - 1, Math.ceil(bottom / TILE_PX));
       for (let row = r0; row <= r1; row++) {
         for (const col of [0, level.cols - 1]) {
-          if (climb.world.state.cells[row * level.cols + col] === slick) drawSlick(g, t, cellRect(climb.world, col, row), now, row + col);
+          if (climb.world.state.cells[row * level.cols + col] === slick) drawSlick(g, t, cellRect(climb.world, col, row), now, row + col, col === 0 ? 1 : -1);
         }
       }
       // Sliders.

@@ -196,24 +196,33 @@ export function drawSlider(g: CanvasRenderingContext2D, t: ThemeTokens, r: Rect,
   g.stroke();
 }
 
-/** Wet sheen over a slick cell: two pale streaks and a drop running down. World coordinates. */
-export function drawSlick(g: CanvasRenderingContext2D, t: ThemeTokens, r: Rect, timeMs: number, seed: number): void {
+/** A slick cell: a wet sheen on its face toward the shaft (`face` 1: the right side), and a drop running down. World coordinates. */
+export function drawSlick(g: CanvasRenderingContext2D, t: ThemeTokens, r: Rect, timeMs: number, seed: number, face: 1 | -1): void {
+  // Inside the cell, so the sheen never looks like more room than there is.
+  const w = 16;
+  const x = face > 0 ? r.x + r.w - w : r.x;
+  g.fillStyle = t['world-item'];
+  withAlpha(g, 0.85, () => g.fillRect(x, r.y, w, r.h));
+  g.fillStyle = t['world-wall-edge'];
+  g.fillRect(face > 0 ? x - 3 : x + w, r.y, 3, r.h);
   g.strokeStyle = t['world-line'];
   g.lineCap = 'round';
-  withAlpha(g, 0.7, () => {
-    g.lineWidth = 5;
+  g.lineWidth = 3;
+  withAlpha(g, 0.6, () => {
     g.beginPath();
-    g.moveTo(r.x + r.w * 0.3, r.y + 4);
-    g.lineTo(r.x + r.w * 0.3, r.y + r.h - 4);
-    g.moveTo(r.x + r.w * 0.66, r.y + 10);
-    g.lineTo(r.x + r.w * 0.66, r.y + r.h - 12);
+    g.moveTo(x + w / 2, r.y + 8 + (seed % 3) * 6);
+    g.lineTo(x + w / 2, r.y + r.h - 14);
     g.stroke();
   });
-  const k = ((timeMs + seed * 397) % 900) / 900;
-  g.fillStyle = t['world-line'];
+  const k = ((timeMs + seed * 397) % 1100) / 1100;
+  const dy = r.y + k * r.h;
   g.beginPath();
-  g.arc(r.x + r.w * (seed % 2 === 0 ? 0.3 : 0.66), r.y + k * r.h, 5, 0, TAU);
+  g.arc(x + w / 2 + face * (w / 2 + 3), dy, 5, 0, TAU);
+  g.fillStyle = t['world-item'];
   g.fill();
+  g.lineWidth = 2;
+  g.strokeStyle = t['world-wall-edge'];
+  g.stroke();
 }
 
 /** A marker line across the shaft's open width. World coordinates. */
