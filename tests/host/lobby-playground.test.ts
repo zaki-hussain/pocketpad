@@ -15,11 +15,11 @@ import { createRegistry } from '../../client/src/sdk/game.ts';
 import type { GameManifest } from '../../client/src/sdk/types.ts';
 import { mountHost } from '../../client/src/host/index.ts';
 import type { HostAudioLike, HostClientLike, HostShell } from '../../client/src/host/index.ts';
-import { createFloor } from '../../client/src/host/floor.ts';
+import { createFloor, spreadTags } from '../../client/src/host/floor.ts';
 import type { FrameClock } from '../../client/src/host/floor.ts';
 import { createLobby } from '../../client/src/host/lobby.ts';
 import type { Lobby } from '../../client/src/host/lobby.ts';
-import { BALL_RADIUS, BODY_RADIUS, MAX_SPEED, Playground } from '../../client/src/host/playground.ts';
+import { BALL_RADIUS, BODY_RADIUS, MAX_SPEED, Playground, TAG_HEIGHT } from '../../client/src/host/playground.ts';
 import { Bot } from '../../client/src/dev/wall-bots.ts';
 import type { BotClient } from '../../client/src/dev/wall-bots.ts';
 import type { PlaygroundEvent } from '../../client/src/host/playground.ts';
@@ -27,6 +27,8 @@ import type { PlaygroundEvent } from '../../client/src/host/playground.ts';
 const STEP = 1 / 60;
 const W = 1212;
 const H = 866;
+/** Where the floor draws an avatar's feet, below its centre (AVATAR_SIZE × 0.34). */
+const AVATAR_FEET = 51;
 
 function run(world: Playground, seconds: number, each?: () => void): PlaygroundEvent[] {
   const events: PlaygroundEvent[] = [];
@@ -53,6 +55,34 @@ function closestPair(world: Playground): number {
     for (let j = i + 1; j < list.length; j++) best = Math.min(best, Math.hypot(list[i]!.x - list[j]!.x, list[i]!.y - list[j]!.y));
   }
   return best;
+}
+
+/** A player going for the ball the way people do: round to the side away from `goal`, then into it. */
+function chase(world: Playground, body: { id: PlayerId; x: number; y: number }, goal: { x: number; y: number }): void {
+  const ball = world.ball;
+  let ax = ball.x - goal.x;
+  let ay = ball.y - goal.y;
+  const al = Math.hypot(ax, ay) || 1;
+  ax /= al;
+  ay /= al;
+  const behindX = ball.x + ax * 90;
+  const behindY = ball.y + ay * 90;
+  let hx = ball.x - body.x;
+  let hy = ball.y - body.y;
+  if (Math.hypot(behindX - body.x, behindY - body.y) > 40) {
+    hx = behindX - body.x;
+    hy = behindY - body.y;
+    const toBall = Math.hypot(ball.x - body.x, ball.y - body.y);
+    if (toBall < 110) {
+      // Step round it rather than into it.
+      const sx = (ball.x - body.x) / toBall;
+      const sy = (ball.y - body.y) / toBall;
+      hx += -sy * 120 - sx * 60;
+      hy += sx * 120 - sy * 60;
+    }
+  }
+  const l = Math.hypot(hx, hy) || 1;
+  world.setStick(body.id, hx / l, hy / l);
 }
 
 function inside(world: Playground): boolean {
@@ -183,10 +213,147 @@ describe('the playground world', () => {
     run(world, 12);
     expect(world.ball.vx).toBe(0);
     expect(world.ball.vy).toBe(0);
-    expect(world.ball.x).toBeGreaterThanOrEqual(BALL_RADIUS);
-    expect(world.ball.x).toBeLessThanOrEqual(W - BALL_RADIUS);
-    expect(world.ball.y).toBeGreaterThanOrEqual(BALL_RADIUS);
-    expect(world.ball.y).toBeLessThanOrEqual(H - BALL_RADIUS);
+    const room = world.ballRoom();
+    expect(world.ball.x).toBeGreaterThanOrEqual(room.left);
+    expect(world.ball.x).toBeLessThanOrEqual(room.right);
+    expect(world.ball.y).toBeGreaterThanOrEqual(room.top);
+    expect(world.ball.y).toBeLessThanOrEqual(room.bottom);
+  });
+
+  it('keeps the ball where an avatar can always get behind it', () => {
+    const world = new Playground(W, H);
+    const walk = world.walk();
+    const room = world.ballRoom();
+    expect(room.left - walk.left).toBeGreaterThanOrEqual(BODY_RADIUS);
+    expect(walk.right - room.right).toBeGreaterThanOrEqual(BODY_RADIUS);
+    expect(room.top - walk.top).toBeGreaterThanOrEqual(BODY_RADIUS);
+    expect(walk.bottom - room.bottom).toBeGreaterThanOrEqual(BODY_RADIUS);
+    // Hard knocks every way: it never leaves its room.
+    for (let i = 0; i < 16; i++) {
+      const angle = (i / 16) * Math.PI * 2;
+      world.ball.vx = Math.cos(angle) * 1150;
+      world.ball.vy = Math.sin(angle) * 1150;
+      for (let t = 0; t < 3; t += STEP) {
+        world.step(STEP);
+        expect(world.ball.x).toBeGreaterThanOrEqual(room.left);
+        expect(world.ball.x).toBeLessThanOrEqual(room.right);
+        expect(world.ball.y).toBeGreaterThanOrEqual(room.top);
+        expect(world.ball.y).toBeLessThanOrEqual(room.bottom);
+      }
+    }
+  });
+
+  it('lets a ball left against a wall drift back out onto the open floor', () => {
+    const world = new Playground(W, H);
+    const room = world.ballRoom();
+    const corners = [
+      [room.left, room.top],
+      [room.right, room.top],
+      [room.left, room.bottom],
+      [room.right, room.bottom],
+      [W / 2, room.top],
+      [room.left, (room.top + room.bottom) / 2],
+    ] as const;
+    for (const [x, y] of corners) {
+      Object.assign(world.ball, { x, y, vx: 0, vy: 0 });
+      run(world, 3);
+      const fromWall = Math.min(world.ball.x - room.left, room.right - world.ball.x, world.ball.y - room.top, room.bottom - world.ball.y);
+      expect(fromWall).toBeGreaterThanOrEqual(40);
+      // And it settles there.
+      run(world, 3);
+      expect(world.ball.vx).toBe(0);
+      expect(world.ball.vy).toBe(0);
+    }
+  });
+
+  it('lets one player knock the ball out of any corner', () => {
+    const world = new Playground(W, H);
+    world.sync(roster(1));
+    const room = world.ballRoom();
+    const middle = { x: W / 2, y: (room.top + room.bottom) / 2 };
+    for (const [x, y] of [
+      [room.left, room.top],
+      [room.right, room.top],
+      [room.left, room.bottom],
+      [room.right, room.bottom],
+    ] as const) {
+      Object.assign(world.ball, { x, y, vx: 0, vy: 0 });
+      const body = world.body('p0')!;
+      Object.assign(body, { x: middle.x, y: middle.y, homeX: middle.x, homeY: middle.y, vx: 0, vy: 0 });
+      let freed = false;
+      for (let t = 0; t < 6 && !freed; t += STEP) {
+        chase(world, body, middle);
+        world.step(STEP);
+        freed = Math.hypot(world.ball.x - x, world.ball.y - y) > 200;
+      }
+      expect(freed).toBe(true);
+    }
+  });
+
+  it('never leaves the ball stuck at a wall in twenty minutes of play', () => {
+    // The checker's long game: twelve players strolling, half their strolls straight at the ball.
+    let seed = 1;
+    const random = (): number => (seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296;
+    const world = new Playground(W, H);
+    world.sync(roster(12));
+    const room = world.ballRoom();
+    const plans = world.bodies.map(() => ({ until: 0, strolling: false, heading: Number.NaN }));
+    let still = 0;
+    let stillAlone = 0;
+    let worst = 0;
+    let worstAlone = 0;
+    let kicks = 0;
+    for (let i = 0; i < 20 * 60 * 60; i++) {
+      const t = i / 60;
+      world.bodies.forEach((body, k) => {
+        const plan = plans[k]!;
+        if (t < plan.until) return;
+        plan.strolling = !plan.strolling && random() < 0.75;
+        plan.until = t + (plan.strolling ? 0.7 + random() * 1.3 : 0.6 + random() * 3.6);
+        if (!plan.strolling) return world.setStick(body.id, 0, 0);
+        if (random() < 0.5) plan.heading = Math.atan2(world.ball.y - body.y, world.ball.x - body.x);
+        else plan.heading = Number.isNaN(plan.heading) ? random() * Math.PI * 2 : plan.heading + Math.PI + (random() * 2.6 - 1.3);
+        const strength = 0.55 + random() * 0.45;
+        world.setStick(body.id, Math.cos(plan.heading) * strength, Math.sin(plan.heading) * strength);
+      });
+      for (const event of world.step(STEP)) if (event.type === 'kick') kicks++;
+      const ball = world.ball;
+      expect(ball.x >= room.left && ball.x <= room.right && ball.y >= room.top && ball.y <= room.bottom).toBe(true);
+      const atWall = Math.min(ball.x - room.left, room.right - ball.x, ball.y - room.top, room.bottom - ball.y) < 40;
+      const resting = atWall && Math.hypot(ball.vx, ball.vy) < 5;
+      const touched = world.bodies.some((b) => Math.hypot(b.x - ball.x, b.y - ball.y) < BODY_RADIUS + BALL_RADIUS + 1);
+      still = resting ? still + 1 : 0;
+      stillAlone = resting && !touched ? stillAlone + 1 : 0;
+      worst = Math.max(worst, still);
+      worstAlone = Math.max(worstAlone, stillAlone);
+    }
+    // Held only while someone stands on it (a stroller pauses up to 4.2 s); alone it drifts off at once.
+    expect(worst / 60).toBeLessThan(5);
+    expect(worstAlone / 60).toBeLessThan(1);
+    expect(kicks).toBeGreaterThan(200);
+  });
+
+  it('plays no kick while someone leans the ball into a wall', () => {
+    for (const [dx, dy] of [
+      [1, 0],
+      [-1, 0],
+      [0, -1],
+      [0, 1],
+      [Math.SQRT1_2, Math.SQRT1_2],
+    ] as const) {
+      const world = new Playground(W, H);
+      world.sync(roster(1));
+      const room = world.ballRoom();
+      const bx = dx > 0 ? room.right : dx < 0 ? room.left : W / 2;
+      const by = dy > 0 ? room.bottom : dy < 0 ? room.top : (room.top + room.bottom) / 2;
+      Object.assign(world.ball, { x: bx, y: by, vx: 0, vy: 0 });
+      Object.assign(world.body('p0')!, { x: bx - dx * 150, y: by - dy * 150, homeX: bx - dx * 150, homeY: by - dy * 150 });
+      const events = run(world, 4, () => world.setStick('p0', dx, dy));
+      expect(events.filter((e) => e.type === 'kick')).toEqual([]);
+      // Pressed together, not through each other, and the ball stays put.
+      expect(Math.hypot(world.ball.x - world.body('p0')!.x, world.ball.y - world.body('p0')!.y)).toBeGreaterThan(BODY_RADIUS + BALL_RADIUS - 1);
+      expect(Math.hypot(world.ball.x - bx, world.ball.y - by)).toBeLessThan(1);
+    }
   });
 
   it('bounces the ball off the walls', () => {
@@ -220,16 +387,47 @@ describe('the playground world', () => {
     expect(crowd.body('p2')!.spot).toBe(0);
   });
 
-  it('finds the clearest place when every spot is taken', () => {
+  it('finds room for more when the two rows are full, and the clearest place when nothing is free', () => {
     const world = new Playground(W, H);
     world.sync(roster(12));
-    // Thirteen cannot happen in a real room, but the floor must still cope with a crowd.
+    // More than twelve cannot happen in a real room, but the floor must still cope with a crowd.
     world.sync([...roster(12), { id: 'extra', connected: true }]);
-    expect(world.body('extra')!.spot).toBe(-1);
+    expect(world.body('extra')!.spot).toBeGreaterThanOrEqual(12);
+    world.sync(roster(24));
+    expect(world.bodies.some((b) => b.spot === -1)).toBe(true);
     expect(inside(world)).toBe(true);
     run(world, 2);
     expect(inside(world)).toBe(true);
-    expect(closestPair(world)).toBeGreaterThan(BODY_RADIUS * 2 - 2);
+  });
+
+  it('spaces newcomers so their name tags can be read side by side', () => {
+    for (const wide of [200, 260, 340]) {
+      const world = new Playground(W, H);
+      for (let i = 0; i < 12; i++) world.sync(Array.from({ length: i + 1 }, (_, k) => ({ id: `p${k}`, connected: true, tag: wide })));
+      expect(inside(world)).toBe(true);
+      // Those placed on a spot have room for their tags beside each other.
+      const clean = world.bodies.filter((b) => b.spot >= 0);
+      expect(clean.length).toBeGreaterThanOrEqual(6);
+      for (const a of clean) {
+        for (const b of clean) {
+          if (a === b || Math.abs(a.y - b.y) >= TAG_HEIGHT) continue;
+          expect(Math.abs(world.tagCentre(a.x, wide) - world.tagCentre(b.x, wide))).toBeGreaterThanOrEqual(wide);
+        }
+      }
+      // The rest are squeezed in; standing, their tags part up and down until all can be read.
+      const tags = world.bodies.map((b) => ({ x: world.tagCentre(b.x, wide), y: b.y + AVATAR_FEET + 26, half: wide / 2, still: true }));
+      const shifts = spreadTags(tags, TAG_HEIGHT / 2 + 4, H - 8 - TAG_HEIGHT / 2 - 4);
+      for (let i = 0; i < tags.length; i++) {
+        for (let j = i + 1; j < tags.length; j++) {
+          const covered = Math.abs(tags[i]!.x - tags[j]!.x) < wide && Math.abs(tags[i]!.y + shifts[i]! - (tags[j]!.y + shifts[j]!)) < TAG_HEIGHT;
+          expect(covered, `${wide}: tags ${i} and ${j}`).toBe(false);
+        }
+      }
+    }
+    // Short names keep the two rows of six.
+    const short = new Playground(W, H);
+    short.sync(roster(12).map((p) => ({ ...p, tag: 90 })));
+    expect(short.bodies.map((b) => b.spot)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
   });
 
   it('takes a player who left off the floor at once, and hands back where they were', () => {
@@ -443,6 +641,38 @@ describe('the floor', () => {
     expect(floor.playground.bodies).toHaveLength(1);
   });
 
+  it('slides the tags of avatars standing side by side apart, up and down, inside the mat', () => {
+    const tags = [
+      { x: 500, y: 300, half: 150, still: true },
+      { x: 600, y: 310, half: 150, still: true },
+      { x: 1000, y: 300, half: 60, still: true },
+      { x: 560, y: 305, half: 60, still: false },
+    ];
+    const shifts = spreadTags(tags, 30, 840);
+    const a = tags[0]!.y + shifts[0]!;
+    const b = tags[1]!.y + shifts[1]!;
+    expect(Math.abs(a - b)).toBeGreaterThanOrEqual(TAG_HEIGHT);
+    // The lower one went down, the upper one up, by the same amount.
+    expect(shifts[0]!).toBeLessThan(0);
+    expect(shifts[1]!).toBeGreaterThan(0);
+    expect(shifts[0]! + shifts[1]!).toBeCloseTo(0, 6);
+    // One with room to spare, and one passing by, stay where they are.
+    expect(shifts[2]).toBe(0);
+    expect(shifts[3]).toBe(0);
+    // At the bottom of the mat the upper one moves up instead.
+    const low = spreadTags(
+      [
+        { x: 500, y: 830, half: 150, still: true },
+        { x: 600, y: 832, half: 150, still: true },
+      ],
+      30,
+      840,
+    );
+    expect(830 + low[0]!).toBeLessThanOrEqual(840);
+    expect(832 + low[1]!).toBeLessThanOrEqual(840);
+    expect(Math.abs(830 + low[0]! - (832 + low[1]!))).toBeGreaterThanOrEqual(TAG_HEIGHT);
+  });
+
   it('stops by itself when taken off the page', () => {
     const clock = manualClock();
     const floor = createFloor({ clock });
@@ -639,7 +869,7 @@ describe('the host screen and the lobby sticks', () => {
     host.dispose();
   });
 
-  it('stops for a game and starts again back in the lobby, on the floor', async () => {
+  it('stops for a game, and comes back on the library when the host asked for it', async () => {
     const host = mount();
     await host.opened();
     const lobby = host.lobby();
@@ -648,11 +878,25 @@ describe('the host screen and the lobby sticks', () => {
     host.root.querySelector<HTMLElement>('.host-game[data-game="solo"]')!.click();
     expect(host.startGame).toHaveBeenCalledTimes(1);
     expect(lobby.floor.running).toBe(false);
-    // The room moves on to the game; the lobby comes back to its floor afterwards.
     host.rooms.set(room({ phase: 'intro', game: { id: 'solo', name: 'solo' } }));
-    expect(lobby.view).toBe('floor');
     expect(lobby.floor.running).toBe(false);
+    // Library on the leaderboard, Back on how to play, Quit: the library, floor stopped.
+    host.shell().backToLobby('library');
+    expect(lobby.view).toBe('library');
+    expect(lobby.floor.running).toBe(false);
+    lobby.setView('floor');
+    expect(lobby.floor.running).toBe(true);
+  });
+
+  it('comes back on the floor when a game ended by itself', async () => {
+    const host = mount();
+    await host.opened();
+    const lobby = host.lobby();
+    lobby.setView('library');
+    host.root.querySelector<HTMLElement>('.host-game[data-game="solo"]')!.click();
+    host.rooms.set(room({ phase: 'playing', game: { id: 'solo', name: 'solo' } }));
     host.shell().backToLobby();
+    expect(lobby.view).toBe('floor');
     expect(lobby.floor.running).toBe(true);
     host.dispose();
   });
