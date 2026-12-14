@@ -28,13 +28,21 @@ export const DASH_GRACE_MS = 250;
 /** A dash that touches someone this close (gap between bodies) stuns them. */
 export const DASH_REACH = 0.4;
 export const STUN_MS = 1300;
-/** After a stun, safe from another for this long, so nobody is stunned over and over. */
-export const GUARD_MS = 1000;
+/**
+ * After waking from a stun, safe from another for this long. Longer than the
+ * dash cooldown, so the one who stunned you cannot do it again straight away.
+ */
+export const GUARD_MS = 3200;
 /** How far a stun knocks the victim, and over how long. */
 export const KNOCK = 3.5;
 export const KNOCK_MS = 220;
-/** A splat paints a circle covering about this share of the floor. */
-export const SPLAT_SHARE = 0.075;
+/**
+ * A splat paints a circle as big as this share of one player's fair share of the
+ * floor (the floor over the player count), but never more than `SPLAT_MAX` of the
+ * whole floor. About 6 cells across the radius at every count.
+ */
+export const SPLAT_FAIR = 0.4;
+export const SPLAT_MAX = 0.1;
 export const SPLAT_GROW_MS = 320;
 export const PICKUP_RADIUS = 1.2;
 export const PICKUP_FIRST_MS = 8000;
@@ -56,13 +64,13 @@ export const ARENAS: Readonly<Record<number, readonly [number, number]>> = {
   2: [48, 23],
   3: [51, 24],
   4: [56, 26],
-  5: [59, 29],
+  5: [60, 29],
   6: [63, 30],
-  7: [67, 31],
+  7: [66, 32],
   8: [68, 32],
   9: [72, 33],
   10: [75, 36],
-  11: [75, 37],
+  11: [76, 37],
   12: [80, 36],
 };
 
@@ -71,10 +79,27 @@ export function arenaSize(players: number): { cols: number; rows: number } {
   return { cols, rows };
 }
 
-/** A splat's radius on a floor of this size. */
-export function splatRadius(cols: number, rows: number): number {
-  return Math.sqrt((SPLAT_SHARE * cols * rows) / Math.PI);
+/** The share of the floor a splat covers, for this many players. */
+export function splatShare(players: number): number {
+  return Math.min(SPLAT_MAX, SPLAT_FAIR / Math.max(1, players));
 }
+
+/** A splat's radius on a floor of this size, for this many players. */
+export function splatRadius(cols: number, rows: number, players: number): number {
+  return Math.sqrt((splatShare(players) * cols * rows) / Math.PI);
+}
+
+/**
+ * Where the rows go don't divide the floor quite evenly for some counts, so
+ * those rows get a height weight and a horizontal spread found by search (1 and 1
+ * for the rest). With these, no start has more than 1.2% more floor nearest to
+ * it than another.
+ */
+const SPAWN_ROWS: Readonly<Record<number, { weight: readonly number[]; spread: readonly number[] }>> = {
+  5: { weight: [1, 0.96], spread: [0.87, 1.02] },
+  7: { weight: [1, 0.86], spread: [0.99, 1.04] },
+  11: { weight: [1, 1.21, 1], spread: [1.06, 0.88, 1.06] },
+};
 
 /**
  * Where painters start, one spot per player. Players go in rows (one row up to
@@ -87,14 +112,18 @@ export function spawnSpots(cols: number, rows: number, n: number): Vec2[] {
   // Players per row. With three rows the top and bottom match, so it is symmetric up and down too.
   const outer = Math.round(n / 3);
   const per = n <= 3 ? [n] : n <= 8 || n === 10 ? [Math.ceil(n / 2), Math.floor(n / 2)] : [outer, n - outer * 2, outer];
+  const tune = SPAWN_ROWS[n];
+  const weight = (row: number): number => tune?.weight[row] ?? 1;
+  const spread = (row: number): number => tune?.spread[row] ?? 1;
+  const total = per.reduce((sum, count, row) => sum + count * weight(row), 0);
   const spots: Vec2[] = [];
   let top = 0;
-  for (const count of per) {
-    const height = (rows * count) / n;
+  per.forEach((count, row) => {
+    const height = (rows * count * weight(row)) / total;
     const y = top + height / 2;
-    for (let i = 0; i < count; i++) spots.push({ x: (cols * (i + 0.5)) / count, y });
+    for (let i = 0; i < count; i++) spots.push({ x: cols / 2 + ((cols * (i + 0.5)) / count - cols / 2) * spread(row), y });
     top += height;
-  }
+  });
   return spots;
 }
 
@@ -136,6 +165,8 @@ export class Floor {
   readonly chunkRows: number;
   /** Chunks changed since the renderer last looked. */
   readonly dirty: Uint8Array;
+  /** For each cell, a bit per seat that has stolen it this round: each cell counts once towards "stolen". */
+  readonly stolenBy: Uint16Array;
   /** Set when everything changed at once (a new round). */
   allDirty = true;
 
@@ -148,6 +179,7 @@ export class Floor {
     this.chunkCols = Math.ceil(cols / CHUNK);
     this.chunkRows = Math.ceil(rows / CHUNK);
     this.dirty = new Uint8Array(this.chunkCols * this.chunkRows);
+    this.stolenBy = new Uint16Array(cols * rows);
   }
 
   get size(): number {
@@ -182,6 +214,7 @@ export class Floor {
 
   clear(): void {
     this.owner.fill(0);
+    this.stolenBy.fill(0);
     this.counts.fill(0);
     this.counts[0] = this.size;
     this.allDirty = true;
@@ -232,7 +265,7 @@ export interface Painter {
   knockX: number;
   knockY: number;
   knockUntil: number;
-  /** Cells taken from other players this round. */
+  /** Cells taken from other players this round, each cell counted once: at most the whole floor. */
   stolen: number;
 }
 
@@ -251,6 +284,8 @@ export interface Splat {
   from: number;
   /** Cells it has turned to its painter's colour so far. */
   cells: number;
+  /** Cells it has already reached: each is settled once, so a rival standing inside cannot make it flicker. */
+  reached: Uint8Array;
 }
 
 export interface RuleEvents {
@@ -282,11 +317,12 @@ export class World {
   /** Cells fading away after their painter left, with the seat they belonged to. */
   private fading: { seat: number; cells: number[]; perStep: number }[] = [];
 
-  constructor(cols: number, rows: number, random: Random, events: RuleEvents = NO_EVENTS, now = 0) {
+  /** `players` is how many the floor was sized for: it sets the splat size. */
+  constructor(cols: number, rows: number, random: Random, events: RuleEvents = NO_EVENTS, now = 0, players = 2) {
     this.floor = new Floor(cols, rows);
     this.random = random;
     this.events = events;
-    this.splatRadius = splatRadius(cols, rows);
+    this.splatRadius = splatRadius(cols, rows, players);
     this.nextPickupAt = now + PICKUP_FIRST_MS;
   }
 
@@ -512,7 +548,14 @@ export class World {
   private take(p: Painter, c: number, r: number): boolean {
     const was = this.floor.set(c, r, p.seat);
     if (was === p.seat) return false;
-    if (was !== 0 && this.live[was] === 1) p.stolen += 1;
+    if (was !== 0 && this.live[was] === 1) {
+      const i = r * this.floor.cols + c;
+      const bit = 1 << p.seat;
+      if ((this.floor.stolenBy[i]! & bit) === 0) {
+        this.floor.stolenBy[i] = this.floor.stolenBy[i]! | bit;
+        p.stolen += 1;
+      }
+    }
     return true;
   }
 
@@ -522,6 +565,9 @@ export class World {
       // Out fast, then settling: an ease-out.
       const radius = s.radius * (1 - (1 - k) * (1 - k));
       this.floor.disc(s.x, s.y, radius, (c, r) => {
+        const i = r * this.floor.cols + c;
+        if (s.reached[i] === 1) return;
+        s.reached[i] = 1;
         if (this.take(s.painter, c, r)) s.cells += 1;
       });
     }
@@ -548,7 +594,7 @@ export class World {
       if (taker) {
         this.pickup = null;
         this.nextPickupAt = now + this.random.int(PICKUP_GAP_MS[0], PICKUP_GAP_MS[1]);
-        this.splats.push({ painter: taker, x: pickup.x, y: pickup.y, radius: this.splatRadius, from: now, cells: 0 });
+        this.splats.push({ painter: taker, x: pickup.x, y: pickup.y, radius: this.splatRadius, from: now, cells: 0, reached: new Uint8Array(this.floor.size) });
         this.events.pickupTaken(taker, pickup);
       } else if (now - pickup.born >= PICKUP_LIFE_MS) {
         this.pickup = null;

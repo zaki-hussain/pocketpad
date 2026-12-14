@@ -20,6 +20,7 @@ import {
   PICKUP_LIFE_MS,
   ROUND_POINTS,
   SPEED,
+  SPLAT_GROW_MS,
   STUN_MS,
   World,
   arenaSize,
@@ -28,6 +29,7 @@ import {
   rankRound,
   spawnSpots,
   splatRadius,
+  splatShare,
 } from '../../client/src/games/paint-grab/rules.ts';
 import type { RuleEvents } from '../../client/src/games/paint-grab/rules.ts';
 import { createRandom } from '../../client/src/sdk/helpers.ts';
@@ -79,9 +81,9 @@ describe('Paint Grab floor', () => {
       expect(spots).toHaveLength(n);
       const shares = nearestShares(cols, rows, spots);
       const ratio = Math.max(...shares) / Math.min(...shares);
-      // Exactly even for even counts; odd counts leave a row short, and stay within 15%.
-      if (n % 2 === 0) expect(ratio, `${n} players`).toBe(1);
-      else expect(ratio, `${n} players`).toBeLessThan(1.15);
+      // Exactly even for most counts; the rest within 1.5%.
+      if (n % 2 === 0 || n === 3 || n === 5 || n === 9) expect(ratio, `${n} players`).toBe(1);
+      else expect(ratio, `${n} players`).toBeLessThan(1.015);
     }
   });
 
@@ -109,9 +111,10 @@ describe('Paint Grab floor', () => {
 // ---------------------------------------------------------------------------
 
 const DT = 1 / 60;
+const clampTo = (v: number, lo: number, hi: number): number => Math.min(hi, Math.max(lo, v));
 const STEP = 1000 / 60;
 
-function makeWorld(cols = 48, rows = 23) {
+function makeWorld(cols = 48, rows = 23, players = 2) {
   const log = { dash: [] as string[], stun: [] as { victim: string; by: string }[], recover: [] as string[], shown: 0, taken: [] as string[], splat: [] as { id: string; cells: number }[] };
   const events: RuleEvents = {
     dash: (p) => log.dash.push(p.id),
@@ -121,7 +124,7 @@ function makeWorld(cols = 48, rows = 23) {
     pickupTaken: (p) => log.taken.push(p.id),
     splat: (p, cells) => log.splat.push({ id: p.id, cells }),
   };
-  const world = new World(cols, rows, createRandom(3), events, 0);
+  const world = new World(cols, rows, createRandom(3), events, 0, players);
   let now = 0;
   const clock = {
     get now() {
@@ -272,14 +275,33 @@ describe('Paint Grab rules', () => {
     expect(world.stunned(b, clock.now)).toBe(false);
     expect(log.recover).toEqual(['b']);
     expect(b.y).toBeGreaterThan(y);
-    // Safe for a moment: a second dash straight away does not stun again.
+    // Safe for a while: a second dash straight away does not stun again.
     world.steer(a, (b.x - a.x) / Math.hypot(b.x - a.x, b.y - a.y), (b.y - a.y) / Math.hypot(b.x - a.x, b.y - a.y));
     world.steer(b, 0, 0);
     a.readyAt = 0;
     world.dash(a, clock.now);
     clock.run(DASH_MS);
     expect(log.stun).toHaveLength(1);
-    expect(GUARD_MS).toBeGreaterThan(DASH_MS);
+  });
+
+  it('cannot keep one player stunned: after waking they are safe for longer than the dash cooldown', () => {
+    expect(GUARD_MS).toBeGreaterThan(DASH_COOLDOWN_MS);
+    const { world, log, clock } = makeWorld();
+    const a = world.add('a', 1, 10, 10);
+    const b = world.add('b', 2, 14, 10);
+    // a chases an idle b, dashing at them every time Dash is ready, for half a minute.
+    let stunnedFor = 0;
+    clock.run(30_000, () => {
+      const dx = b.x - a.x;
+      const dy = b.y - a.y;
+      const d = Math.hypot(dx, dy) || 1;
+      world.steer(a, dx / d, dy / d);
+      world.dash(a, clock.now);
+      if (world.stunned(b, clock.now)) stunnedFor += STEP;
+    });
+    // Each stun is followed by the whole guard: at most STUN in every STUN + GUARD.
+    expect(log.stun.length).toBeGreaterThan(2);
+    expect(stunnedFor / 30_000).toBeLessThanOrEqual(STUN_MS / (STUN_MS + GUARD_MS) + 0.02);
   });
 
   it('stuns both in a head-on dash', () => {
@@ -313,16 +335,90 @@ describe('Paint Grab rules', () => {
     expect(log.taken).toEqual(['a']);
     expect(world.pickup).toBeNull();
     const radius = world.splatRadius;
-    expect(radius).toBeCloseTo(splatRadius(48, 23), 5);
+    expect(radius).toBeCloseTo(splatRadius(48, 23, 2), 5);
     expect(log.splat).toHaveLength(1);
     // It turned most of a circle of that radius to a's colour (a's own brush had the middle already).
+    let disc = 0;
+    world.floor.disc(pickup.x, pickup.y, radius, () => (disc += 1));
     const cells = log.splat[0]!.cells;
-    expect(cells).toBeGreaterThan(Math.PI * radius * radius * 0.75);
-    expect(cells).toBeLessThan(Math.PI * (radius + 1) ** 2);
+    expect(cells).toBeGreaterThan(disc * 0.75);
+    expect(cells).toBeLessThanOrEqual(disc);
     expect(a.stolen).toBeGreaterThanOrEqual(9);
     // Everything within the radius is a's now.
     world.floor.disc(pickup.x, pickup.y, radius - 0.01, (c, r) => expect(world.floor.at(c, r)).toBe(1));
-    expect(world.floor.counts[1]).toBeGreaterThan(Math.PI * radius * radius * 0.95);
+    expect(world.floor.counts[1]).toBeGreaterThanOrEqual(disc);
+  });
+
+  it('settles each cell of a splat once, so a rival standing in it neither flickers nor pads the counts', () => {
+    for (const rivals of [1, 3]) {
+      const { world, log, clock } = makeWorld();
+      const a = world.add('a', 1, 4, 4);
+      clock.run(PICKUP_FIRST_MS + STEP);
+      const pickup = world.pickup!;
+      // Rivals standing (and painting) inside where the splat will land.
+      const inside = [];
+      for (let i = 0; i < rivals; i++) inside.push(world.add(`r${i}`, 2 + i, clampTo(pickup.x + (i - 1) * 2.5, 2, 46), clampTo(pickup.y + 2, 2, 21)));
+      clock.run(200);
+      a.x = pickup.x;
+      a.y = pickup.y;
+      let flips = 0;
+      const before = [...world.floor.owner];
+      let last = before;
+      clock.run(SPLAT_GROW_MS + 100, () => {
+        const now = [...world.floor.owner];
+        // A cell going back to a rival after the splat took it is a flicker.
+        for (let i = 0; i < now.length; i++) if (last[i] === 1 && now[i] !== 1 && now[i] !== 0) flips += 1;
+        last = now;
+      });
+      let disc = 0;
+      world.floor.disc(pickup.x, pickup.y, world.splatRadius, () => (disc += 1));
+      expect(log.splat).toHaveLength(1);
+      // Never more than the cells in the circle, and the stealing counted once a cell.
+      expect(log.splat[0]!.cells, `${rivals} rivals`).toBeLessThanOrEqual(disc);
+      expect(a.stolen, `${rivals} rivals`).toBeLessThanOrEqual(disc);
+      // The rivals' own brushes take back what is under them, once: no more than they cover.
+      expect(flips, `${rivals} rivals`).toBeLessThanOrEqual(rivals * 9 * 2);
+      for (const r of inside) expect(r.stolen).toBeLessThanOrEqual(9 * 2);
+    }
+  });
+
+  it('counts a stolen cell once a round, however often it changes hands', () => {
+    const { world, clock } = makeWorld();
+    // Two painters run back and forth past each other on rows close enough that their brushes overlap.
+    const a = world.add('a', 1, 5, 10);
+    const b = world.add('b', 2, 43, 12.6);
+    let t = 0;
+    let handovers = 0;
+    let last = [...world.floor.owner];
+    clock.run(20_000, () => {
+      t += STEP;
+      const dir = Math.floor(t / 3500) % 2 === 0 ? 1 : -1;
+      world.steer(a, dir, 0);
+      world.steer(b, -dir, 0);
+      const now = [...world.floor.owner];
+      for (let i = 0; i < now.length; i++) if (last[i] === 2 && now[i] === 1) handovers += 1;
+      last = now;
+    });
+    // Cells went back and forth many times, but each counts once for a round.
+    expect(a.stolen).toBeGreaterThan(4);
+    expect(handovers).toBeGreaterThanOrEqual(a.stolen * 2);
+    let reachable = 0;
+    for (let r = 0; r < 23; r++) for (let c = 0; c < 48; c++) if (r >= 8 && r <= 14) reachable += 1;
+    expect(a.stolen).toBeLessThanOrEqual(reachable);
+    expect(b.stolen).toBeLessThanOrEqual(reachable);
+  });
+
+  it('sizes the splat to the player count: a bigger slice of a fair share with more players, up to a cap', () => {
+    for (let n = 2; n <= MAX_SEATS; n++) {
+      const { cols, rows } = arenaSize(n);
+      const radius = splatRadius(cols, rows, n);
+      // About the same size in cells at every count, so it looks the same.
+      expect(radius, `${n} players`).toBeGreaterThan(5);
+      expect(radius, `${n} players`).toBeLessThan(7);
+      // Never more than half a fair share of the floor.
+      expect(splatShare(n) * n, `${n} players`).toBeLessThanOrEqual(0.5);
+    }
+    expect(splatShare(2)).toBeLessThan(splatShare(12) * 6);
   });
 
   it('takes a splat nobody wants away again, and drops another later', () => {

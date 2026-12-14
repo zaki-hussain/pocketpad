@@ -19,8 +19,9 @@ import type { PlayerColor } from '../../../../shared/palette.ts';
 import type { ControllerScreen, MessageScreen } from '../../../../shared/controller.ts';
 import type { PlayerId } from '../../../../shared/protocol.ts';
 import { defineGame } from '../../sdk/game.ts';
+import { clamp } from '../../sdk/helpers.ts';
 import type { Player } from '../../sdk/types.ts';
-import { PaintLayer, drawCountdown, drawDizzy, drawFrame, drawPickup, drawReveal, drawShareBar, drawSplatBurst, viewFor } from './art.ts';
+import { BAR, PaintLayer, drawCountdown, drawDizzy, drawFrame, drawPickup, drawReveal, drawShareBar, drawSplatBurst, viewFor } from './art.ts';
 import type { BarEntry, Podium, View } from './art.ts';
 import { manifest } from './manifest.ts';
 import { BODY, DASH_COOLDOWN_MS, PICKUP_LIFE_MS, World, arenaSize, rankGame, rankRound, spawnSpots } from './rules.ts';
@@ -35,7 +36,7 @@ export interface Saved {
   points: Record<PlayerId, number>;
   /** Floor held at the ends of rounds, added up: splits equal points. */
   floor: Record<PlayerId, number>;
-  /** Cells taken from other players, for the award. */
+  /** Cells taken from other players, each counted once a round, added up over the rounds: for the award. */
   stolen: Record<PlayerId, number>;
   /** Each player's biggest splat, in cells, for the award. */
   splat: Record<PlayerId, number>;
@@ -58,6 +59,8 @@ const PODIUM_MS = 700;
 const BREAK_MS = 6200;
 /** A painter is drawn this many cells across: the avatar art has room round the body. */
 const DRAWN = BODY * 2.7;
+/** A name tag's height at scale 1 (the HUD's tags are 28 px text in a pill 1.5 times that). */
+const NAME_TAG_HEIGHT = 42;
 
 interface Seat {
   player: Player;
@@ -70,9 +73,12 @@ interface Seat {
   splat: number;
   /** This round's result, once it is over. */
   result: RoundResult | null;
-  /** The share bar's segment, eased towards the real share: where it starts, and how long. */
   /** The share the bar shows, easing towards the real one. */
   barShare: number;
+  /** Dash stays locked on the phone until this game time: after a pause or a reconnect, until the host would take it. */
+  lockUntil: number;
+  /** Whether the phone's Dash is locked (disabled) now, as last sent. */
+  locked: boolean;
 }
 
 type Stage = 'playing' | 'reveal' | 'over';
@@ -99,6 +105,8 @@ export default defineGame<Saved>({
         splat: resume?.splat[player.id] ?? 0,
         result: null,
         barShare: 0,
+        lockUntil: 0,
+        locked: false,
       });
     }
     /** Each seat's colour, kept after a player leaves so their paint can fade in it. */
@@ -175,16 +183,16 @@ export default defineGame<Saved>({
         if (s) {
           ctx.audio.sfx('hit', note(s));
           ctx.controller.buzz(s.player, 'hit');
-          ctx.controller.patch(s.player, 'dash', { disabled: true });
           ctx.controller.patch(s.player, 'state', { title: 'Stunned', tone: 'bad' });
+          syncDash(s);
         }
         if (hitter) ctx.controller.buzz(hitter.player, 'tap');
       },
       recover(p) {
         const s = seatOf(p);
         if (!s || stage !== 'playing') return;
-        ctx.controller.patch(s.player, 'dash', { disabled: null });
         ctx.controller.patch(s.player, 'state', { title: null, tone: null });
+        syncDash(s);
       },
       pickupShown() {
         ctx.audio.sfx('bounce', { gain: 0.6 });
@@ -202,11 +210,32 @@ export default defineGame<Saved>({
       },
     };
 
+    /**
+     * Dash is locked on the phone while its player is stunned, and after a pause
+     * or a reconnect until the host would take a press: the phone's own ring runs
+     * on its own clock and would show it ready too soon.
+     */
+    function syncDash(s: Seat): void {
+      if (stage !== 'playing' || !world || !s.painter) return;
+      const now = ctx.time.now();
+      const lock = world.stunned(s.painter, now) || now < s.lockUntil;
+      if (lock === s.locked) return;
+      s.locked = lock;
+      ctx.controller.patch(s.player, 'dash', { disabled: lock ? true : null });
+    }
+
+    /** Holds a seat's Dash until it is really ready again. */
+    const lockUntilReady = (s: Seat): void => {
+      if (!s.painter) return;
+      s.lockUntil = s.painter.readyAt;
+      syncDash(s);
+    };
+
     // --- Rounds ---
 
     /** A fresh floor, everyone on a start spot (a different one each round). */
     const setUpRound = (): void => {
-      world = new World(cols, rows, ctx.random.fork(), events, ctx.time.now());
+      world = new World(cols, rows, ctx.random.fork(), events, ctx.time.now(), size);
       const list = sorted();
       const spots = ctx.random.shuffle(spawnSpots(cols, rows, list.length));
       list.forEach((s, i) => {
@@ -225,7 +254,11 @@ export default defineGame<Saved>({
       roundEnd = ctx.time.now() + ROUND_MS;
       lastTick = 0;
       ctx.checkpoint(saved());
-      for (const s of seats.values()) ctx.controller.set(s.player, playScreen(s));
+      for (const s of seats.values()) {
+        ctx.controller.set(s.player, playScreen(s));
+        s.lockUntil = 0;
+        s.locked = false;
+      }
       ctx.hud.timer({ endsAt: roundEnd, totalMs: ROUND_MS });
       if (round > 1) ctx.audio.music('action');
       showScores();
@@ -237,6 +270,8 @@ export default defineGame<Saved>({
       stage = 'reveal';
       world.frozen = true;
       whistleAt = ctx.time.now();
+      // The scorers pop up only once this round's reveal has filled.
+      shownAt = 0;
       const results = rankRound(sorted().map((s) => ({ id: s.player.id, cells: world!.floor.counts[s.seat]! })));
       for (const r of results) {
         const s = seats.get(r.id)!;
@@ -295,7 +330,9 @@ export default defineGame<Saved>({
       const best = (key: 'stolen' | 'splat'): Seat | undefined => list.slice().sort((a, b) => b[key] - a[key] || a.player.index - b.player.index)[0];
       const awards = [];
       const thief = best('stolen');
-      if (thief && thief.stolen > 0) awards.push({ playerId: thief.player.id, title: 'Most floor stolen', value: percent(thief.stolen / (cols * rows)) });
+      // Shown as the floor stolen in an average round: each cell counts once a round, so never past 100%.
+      const played = Math.max(1, Math.min(round - 1, ROUNDS));
+      if (thief && thief.stolen > 0) awards.push({ playerId: thief.player.id, title: 'Most floor stolen', value: percent(thief.stolen / (played * cols * rows)) });
       const splatter = best('splat');
       if (splatter && splatter.splat > 0) awards.push({ playerId: splatter.player.id, title: 'Biggest splat', value: percent(splatter.splat / (cols * rows)) });
       ctx.end({ placements, awards });
@@ -307,6 +344,12 @@ export default defineGame<Saved>({
       const p = seats.get(player.id)?.painter;
       if (!p || !world || stage !== 'playing') return;
       world.dash(p, ctx.time.now());
+    });
+
+    // A phone that comes back has lost its Dash ring: keep the button locked until the host would take a press.
+    ctx.on('playerReconnected', (player) => {
+      const s = seats.get(player.id);
+      if (s) lockUntilReady(s);
     });
 
     ctx.on('playerLeft', (player) => {
@@ -352,6 +395,11 @@ export default defineGame<Saved>({
         beginRound();
       },
 
+      paused(on) {
+        // The phones' Dash rings kept running through the pause; the game clock did not.
+        if (!on) for (const s of seats.values()) lockUntilReady(s);
+      },
+
       update(dt) {
         if (stage === 'over' || !world) return;
         const now = ctx.time.now();
@@ -363,6 +411,7 @@ export default defineGame<Saved>({
           }
         }
         world.step(dt, now);
+        for (const s of seats.values()) syncDash(s);
 
         // The share bar eases towards the real shares.
         const rate = Math.min(1, dt * 9);
@@ -429,7 +478,10 @@ export default defineGame<Saved>({
           }
           const step = p.pace > 0.1 && !stunned ? Math.sin(now / 75 + s.seat) : 0;
           const winner = stage === 'reveal' && shownAt > 0 && s.result?.place === 1;
+          // Safe from stuns for a while after waking: drawn see-through, pulsing.
+          const guarded = !stunned && now < p.guardUntil && stage === 'playing';
           ctx.drawAvatar(g, s.player, x, y - Math.abs(step) * size * 0.06, size, {
+            alpha: guarded ? 0.6 + 0.25 * Math.cos(now / 90) : 1,
             expression: !s.player.connected ? 'asleep' : stunned ? 'hit' : winner || dashing ? 'happy' : 'idle',
             flip: p.dirX < 0,
             rotation: stunned ? Math.sin(now / 70) * 0.28 : dashing ? p.dashX * 0.22 : step * 0.06,
@@ -438,13 +490,13 @@ export default defineGame<Saved>({
           });
           if (stunned) drawDizzy(g, t, x, y - size * 0.55, size, now);
         }
-        // Names last, so a crowd never hides whose avatar is whose. At the top wall a name goes underneath, clear of the share bar.
-        const tag = Math.min(0.85, 0.36 + z * 0.014);
+        // Names last, so a crowd never hides whose avatar is whose. Each sits over its
+        // own avatar; at the top wall it slides down over the head, clear of the share bar.
+        const tag = clamp(0.3 + z * 0.02, 0.74, 0.9);
+        const highest = BAR.y + BAR.h + 6 + (NAME_TAG_HEIGHT * tag) / 2;
         for (const s of order) {
           const p = s.painter!;
-          const above = toY(p.y) - size * 0.62;
-          const y = above - 21 * tag < view.y ? toY(p.y) + size * 0.62 : above;
-          ctx.hud.nameTag(g, s.player, toX(p.x), y, { scale: tag });
+          ctx.hud.nameTag(g, s.player, toX(p.x), Math.max(highest, toY(p.y) - size * 0.62), { scale: tag });
         }
 
         // The share bar: live, covered for the final seconds, and back once the reveal has filled.
@@ -470,7 +522,7 @@ export default defineGame<Saved>({
                 share: s.result!.cells / total,
                 points: s.result!.points,
                 place: s.result!.place,
-                face: (x: number, y: number, sz: number, happy: boolean) => ctx.drawAvatar(g, s.player, x, y, sz, { expression: happy ? 'happy' : 'idle' }),
+                face: (x: number, y: number, sz: number, happy: boolean, alpha: number) => ctx.drawAvatar(g, s.player, x, y, sz, { expression: happy ? 'happy' : 'idle', alpha }),
               }));
             const fade = Math.min(1, (since + HUSH_MS * 0.5) / 300);
             const leaving = Math.min(1, Math.max(0, (now - whistleAt - (BREAK_MS - 400)) / 400));

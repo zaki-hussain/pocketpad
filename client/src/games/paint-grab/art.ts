@@ -59,8 +59,59 @@ function roundRect(g: G, x: number, y: number, w: number, h: number, r: number):
 
 /** A painted cell is a round blob a little bigger than the cell, so paint looks like paint, not tiles. */
 const BLOB = 0.74;
-/** And an edge in the player's dark shade, so pale colours (Snow) still show on a pale floor. */
+/** And an edge in the player's dark shade. */
 const RIM = 0.1;
+/**
+ * A colour too close to the floor under it (Snow on a cream floor) would read as
+ * bare floor from across the room. Such paint gets a thick edge and speckles in
+ * whichever of its shades stands out from the floor.
+ */
+const MARKED_RIM = 0.24;
+const SPECKLE = 0.2;
+/** Colours nearer than this (straight-line RGB distance) count as the same from the sofa. */
+const CLOSE = 60;
+
+/** Red, green and blue of a theme or palette colour; null for anything that is not a plain colour. */
+function rgbOf(color: string): [number, number, number] | null {
+  const hex = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(color.trim());
+  if (hex) {
+    const v = hex[1]!;
+    const full = v.length === 3 ? [...v].map((d) => d + d).join('') : v;
+    return [parseInt(full.slice(0, 2), 16), parseInt(full.slice(2, 4), 16), parseInt(full.slice(4, 6), 16)];
+  }
+  const rgb = /^rgba?\(\s*([\d.]+)[\s,]+([\d.]+)[\s,]+([\d.]+)/i.exec(color.trim());
+  return rgb ? [Number(rgb[1]), Number(rgb[2]), Number(rgb[3])] : null;
+}
+
+function distance(a: string, b: string): number {
+  const x = rgbOf(a);
+  const y = rgbOf(b);
+  if (!x || !y) return Infinity;
+  return Math.hypot(x[0] - y[0], x[1] - y[1], x[2] - y[2]);
+}
+
+/**
+ * The shade to mark a player's paint with when it is close to any of
+ * `backgrounds`, or null when it stands out by itself.
+ */
+export function markFor(color: PlayerColor, backgrounds: readonly string[]): string | null {
+  if (!backgrounds.some((b) => distance(color.base, b) < CLOSE)) return null;
+  const far = (shade: string): number => Math.min(...backgrounds.map((b) => distance(shade, b)));
+  return far(color.dark) >= far(color.light) ? color.dark : color.light;
+}
+
+/** Speckles over a rectangle (the caller clips): the same mark as on the floor, for the bars. */
+function speckle(g: G, mark: string, x: number, y: number, w: number, h: number, gap: number): void {
+  g.fillStyle = mark;
+  g.beginPath();
+  for (let row = 0, sy = y + gap / 2; sy < y + h + gap; row++, sy += gap) {
+    for (let sx = x + (row % 2 === 0 ? gap / 2 : 0); sx < x + w + gap; sx += gap) {
+      g.moveTo(sx + gap * 0.2, sy);
+      g.arc(sx, sy, gap * 0.2, 0, TAU);
+    }
+  }
+  g.fill();
+}
 /** Unpainted floor has big tiles of this many cells, in the theme's two floor colours. */
 const TILE = 3;
 
@@ -82,6 +133,8 @@ export class PaintLayer {
   private rows = 0;
   private key = '';
   private failed = false;
+  /** By seat: the mark for paint too close to the floor, or null. */
+  private marks: (string | null)[] = [];
 
   constructor(make: CanvasMaker) {
     this.make = make;
@@ -99,6 +152,7 @@ export class PaintLayer {
     const key = [t['world-ground'], t['world-ground-2'], ...colors.map((c) => c?.base ?? '')].join('|');
     if (key !== this.key) {
       this.key = key;
+      this.marks = colors.map((c) => (c ? markFor(c, [t['world-ground'], t['world-ground-2']]) : null));
       floor.allDirty = true;
     }
     if (floor.allDirty) {
@@ -162,8 +216,8 @@ export class PaintLayer {
     const lo = { c: Math.max(0, c0 - 1), r: Math.max(0, r0 - 1) };
     const hi = { c: Math.min(floor.cols, c1 + 1), r: Math.min(floor.rows, r1 + 1) };
     for (const pass of ['dark', 'base'] as const) {
-      const radius = (pass === 'dark' ? BLOB + RIM : BLOB) * s;
       let current = -1;
+      let radius = 0;
       for (let r = lo.r; r < hi.r; r++) {
         for (let c = lo.c; c < hi.c; c++) {
           const seat = floor.owner[r * floor.cols + c]!;
@@ -172,7 +226,14 @@ export class PaintLayer {
           if (seat !== current) {
             if (current >= 0) g.fill();
             current = seat;
-            g.fillStyle = color[pass];
+            const mark = this.marks[seat] ?? null;
+            if (pass === 'dark') {
+              g.fillStyle = mark ?? color.dark;
+              radius = (BLOB + (mark ? MARKED_RIM : RIM)) * s;
+            } else {
+              g.fillStyle = color.base;
+              radius = BLOB * s;
+            }
             g.beginPath();
           }
           const x = (c + 0.5) * s;
@@ -183,6 +244,29 @@ export class PaintLayer {
       }
       if (current >= 0) g.fill();
     }
+
+    // Speckles on paint that is close to the floor colour, on every other cell.
+    // A cell's centre is only ever covered by its own blob, so they stay inside it.
+    let current = -1;
+    const dot = SPECKLE * s;
+    for (let r = r0; r < r1; r++) {
+      for (let c = c0 + ((c0 + r) % 2); c < c1; c += 2) {
+        const seat = floor.owner[r * floor.cols + c]!;
+        const mark = seat === 0 ? null : (this.marks[seat] ?? null);
+        if (!mark) continue;
+        if (seat !== current) {
+          if (current >= 0) g.fill();
+          current = seat;
+          g.fillStyle = mark;
+          g.beginPath();
+        }
+        const x = (c + 0.5) * s;
+        const y = (r + 0.5) * s;
+        g.moveTo(x + dot, y);
+        g.arc(x, y, dot, 0, TAU);
+      }
+    }
+    if (current >= 0) g.fill();
     g.restore();
   }
 }
@@ -218,6 +302,9 @@ export interface BarEntry {
  * Each colour's share of the floor along the top, biggest first, with the
  * unpainted floor as the bar's own track. `hidden` covers it for the last seconds.
  */
+/** The share bar's numbers: the smallest text the TV shows. */
+const BAR_TEXT = 28;
+
 export function drawShareBar(g: G, t: ThemeTokens, entries: readonly BarEntry[], hidden: boolean, now: number): void {
   const { x, y, w, h } = BAR;
   const line = num(t['outline-width'], 3);
@@ -253,6 +340,15 @@ export function drawShareBar(g: G, t: ThemeTokens, entries: readonly BarEntry[],
       if (sw < 0.5) continue;
       g.fillStyle = e.color.base;
       g.fillRect(sx, y, sw, h);
+      const mark = markFor(e.color, [t['surface-2']]);
+      if (mark) {
+        g.save();
+        g.beginPath();
+        g.rect(sx, y, sw, h);
+        g.clip();
+        speckle(g, mark, sx, y, sw, h, 14);
+        g.restore();
+      }
       g.fillStyle = e.color.dark;
       g.fillRect(sx + sw - line, y, line, h);
     }
@@ -273,11 +369,11 @@ export function drawShareBar(g: G, t: ThemeTokens, entries: readonly BarEntry[],
     const sw = e.share * w;
     const sx = x + e.from * w;
     const pct = `${Math.round(e.share * 100)}%`;
-    if (sw >= 104) {
+    if (sw >= 118) {
       e.face(sx + h * 0.62, y + h / 2, h * 1.05);
-      label(g, t, pct, sx + h * 1.2 + (sw - h * 1.2) / 2, y + h / 2, h * 0.68, e.color.on);
-    } else if (sw >= 60) {
-      label(g, t, pct, sx + sw / 2, y + h / 2, h * 0.6, e.color.on);
+      label(g, t, pct, sx + h * 1.2 + (sw - h * 1.2) / 2, y + h / 2, BAR_TEXT, e.color.on);
+    } else if (sw >= 66) {
+      label(g, t, pct, sx + sw / 2, y + h / 2, BAR_TEXT, e.color.on);
     } else if (sw >= 30) {
       e.face(sx + sw / 2, y + h / 2, Math.min(h, sw) * 0.95);
     }
@@ -337,7 +433,8 @@ export interface Podium {
   share: number;
   points: number;
   place: number;
-  face(x: number, y: number, size: number, happy: boolean): void;
+  /** Draws the player's face; `alpha` is the panel's, so it fades with it. */
+  face(x: number, y: number, size: number, happy: boolean, alpha: number): void;
 }
 
 /**
@@ -388,6 +485,15 @@ export function drawReveal(g: G, t: ThemeTokens, view: View, fade: number, entri
     if (sw <= 0) continue;
     g.fillStyle = e.color.base;
     g.fillRect(sx, by, sw, bh);
+    const mark = markFor(e.color, [t['surface-2']]);
+    if (mark) {
+      g.save();
+      g.beginPath();
+      g.rect(sx, by, sw, bh);
+      g.clip();
+      speckle(g, mark, sx, by, sw, bh, 26);
+      g.restore();
+    }
     g.fillStyle = e.color.dark;
     g.fillRect(sx + sw - line, by, line, bh);
   }
@@ -418,7 +524,7 @@ export function drawReveal(g: G, t: ThemeTokens, view: View, fade: number, entri
     g.save();
     g.translate(cx, cy);
     g.scale(s, s);
-    e.face(-58, 0, 112, e.place === 1);
+    e.face(-58, 0, 112, e.place === 1, clamp(fade, 0, 1));
     // Two places that round to the same number get a decimal, so the order makes sense.
     const twin = podium.some((o) => o.place !== e.place && Math.round(o.share * 100) === Math.round(e.share * 100));
     label(g, t, `${(e.share * 100).toFixed(twin ? 1 : 0)}%`, 6, -22, 42, t.ink, 'left');
