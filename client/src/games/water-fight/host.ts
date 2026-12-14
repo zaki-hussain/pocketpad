@@ -103,6 +103,8 @@ export default defineGame<Saved>({
     let rainSince = -1;
     /** Players soaked in the same moment share the best of their places. */
     let together: { at: number; seats: Seat[] } = { at: -1, seats: [] };
+    /** Who was soaked this step: named once the step is over, unless the round ended with it. */
+    let soakedNote: Seat | null = null;
     let dead = false;
 
     const sorted = (): Seat[] => [...seats.values()].sort((a, b) => a.player.index - b.player.index);
@@ -179,7 +181,7 @@ export default defineGame<Saved>({
       const text = how === 'rain' ? 'Rain' : shooter ? `by ${shooter.player.name}` : undefined;
       ctx.controller.set(seat.player, outScreen(seat, text));
       ctx.controller.buzz(seat.player, 'lose');
-      if (left >= 2) ctx.hud.banner(`${seat.player.name} is soaked`, { player: seat.player, tone: 'bad', ms: 1500 });
+      soakedNote = seat;
       showScores();
     };
 
@@ -229,6 +231,7 @@ export default defineGame<Saved>({
         seat.lastBuzzAt = -1e9;
       });
       together = { at: -1, seats: [] };
+      soakedNote = null;
       rainSince = -1;
       stage = 'ready';
       for (const seat of seats.values()) ctx.controller.set(seat.player, playScreen(seat));
@@ -267,7 +270,9 @@ export default defineGame<Saved>({
         ctx.controller.buzz(winner.player, 'win');
         ctx.hud.banner(`${winner.player.name} wins`, { player: winner.player, tone: 'good' });
       } else {
-        for (const seat of dry()) ctx.controller.set(seat.player, endScreen(seat, false));
+        // Still dry at the backstop, or the last ones soaked in the same moment.
+        const drawn = dry().length > 0 ? dry() : together.seats.filter((s) => seats.has(s.player.id));
+        for (const seat of drawn) ctx.controller.set(seat.player, endScreen(seat, false));
         ctx.hud.banner('Draw');
       }
       ctx.audio.sfx('round-end');
@@ -291,10 +296,14 @@ export default defineGame<Saved>({
     };
 
     const checkRoundEnd = (): void => {
-      if (stage !== 'playing') return;
-      const left = dry();
-      if (left.length <= 1 && (roundSize >= 2 || left.length === 0)) finishRound(left[0] ?? null);
-      else if (ctx.time.now() - roundStart >= ROUND_LIMIT_S * 1000) finishRound(null);
+      if (stage === 'playing') {
+        const left = dry();
+        if (left.length <= 1 && (roundSize >= 2 || left.length === 0)) finishRound(left[0] ?? null);
+        else if (ctx.time.now() - roundStart >= ROUND_LIMIT_S * 1000) finishRound(null);
+      }
+      const named = soakedNote;
+      soakedNote = null;
+      if (named && stage === 'playing') ctx.hud.banner(`${named.player.name} is soaked`, { player: named.player, tone: 'bad', ms: 1500 });
     };
 
     const finishGame = (): void => {

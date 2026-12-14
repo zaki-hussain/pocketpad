@@ -153,7 +153,7 @@ describe('Water Fight', () => {
   });
 
   it('rains at a minute and ends a round of idlers as a draw by about 95 s', async () => {
-    const t = start({ players: 2 });
+    const t = start({ players: 3 });
     t.run(RAIN_AT_S * 1000 - 500);
     expect(t.hud.banners).not.toContain('Rain');
     t.run(1000);
@@ -162,7 +162,9 @@ describe('Water Fight', () => {
     expect(t.music).toContain('tense');
     const spent = await t.runUntil(() => t.hud.banners.includes('Draw'), 40_000);
     expect(RAIN_AT_S * 1000 - 500 + 1000 + spent).toBeLessThan(96_000);
-    for (const id of ['p1', 'p2']) expect(status(t, id)).toMatchObject({ title: 'Out', text: 'Rain', place: 1 });
+    // Soaked together: one Draw, no "is soaked" on top of it.
+    for (const id of ['p1', 'p2', 'p3']) expect(status(t, id)).toMatchObject({ title: 'Draw' });
+    expect(t.hud.banners.filter((b) => b.endsWith('is soaked'))).toEqual([]);
   });
 
   it('saves each round with its garden, and a refresh replays it with the scores kept', async () => {
