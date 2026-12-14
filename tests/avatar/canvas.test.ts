@@ -130,9 +130,10 @@ describe('canvas avatar: theme ring and glow', () => {
     const off = recorder();
     drawAvatar(off.ctx, spec, 100, 100, 96, { ring: false });
     expect(off.calls).toHaveLength(bare);
+    // ring: true draws in the theme's ring colour when it sets one, else the paper.
     const on = recorder();
     drawAvatar(on.ctx, spec, 100, 100, 96, { ring: true });
-    expect(on.calls.slice(0, sil.length).map((c) => c.strokeStyle)).toEqual(sil.map(() => '#eef1f6'));
+    expect(on.calls.slice(0, sil.length).map((c) => c.strokeStyle)).toEqual(sil.map(() => '#d9dee8'));
 
     theme('cute', { '--outline': '#2b2140', '--surface': '#fff7e8', '--glow': '0px' });
     const plain = recorder();
