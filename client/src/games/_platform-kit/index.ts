@@ -32,6 +32,11 @@
 //   render   drawScene(g, ctx, world, viewOf(cam, alpha), alpha, { backdrop: 'hills', under: drawMyThings });
 //   save     ctx.checkpoint({ ..., world: saveWorld(world) })  ->  createWorld(level, { state: resume.world })
 //
+// Room on the TV: PLAY_AREA is the TV-safe area under a one-row score strip.
+// From about 9 players (sooner with wide cells, such as hearts) the strip wraps
+// to more rows: use playArea({ players: ctx.players.length }) instead, for
+// splitViews or a viewport, so nothing is drawn under the strip.
+//
 // Generic pieces the kit runs itself: bodies, gravity and jumping, tiles and
 // collision, crumbling, movers, boxes, body contact, zones, links, cameras,
 // drawing. Hooks the game fills in (WorldHooks in world.ts): solidFor

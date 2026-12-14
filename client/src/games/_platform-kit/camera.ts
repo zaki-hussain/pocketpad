@@ -39,8 +39,58 @@ import type { World } from './world.ts';
 
 /** The whole stage. The default viewport: the world runs under the score strip. */
 export const FULL_VIEW: Readonly<Rect> = { x: 0, y: 0, w: STAGE_WIDTH, h: STAGE_HEIGHT };
-/** Inside the TV-safe margin and below the score strip: where split views go by default. */
+/**
+ * Inside the TV-safe margin and below a one-row score strip: where split views
+ * go by default. A strip that wraps to more rows needs playArea().
+ */
 export const PLAY_AREA: Readonly<Rect> = { x: 96, y: 150, w: 1728, h: 876 };
+
+/**
+ * The score strip's layout, from the host's runner.css: it starts 54 down,
+ * runs from x 96 to 290 short of the right edge, and wraps its cells into rows
+ * 12 apart; cells are 80 tall, or 68 when there are more than 8 players.
+ */
+const STRIP = { top: 54, left: 96, right: 290, gap: 12, tall: 80, short: 68, many: 8 } as const;
+/** Room left under the strip (its cells' drop shadow, and a little air). */
+const STRIP_CLEAR = 16;
+/** A cell's width with a number of up to two digits: normal, and with more than 8 players. */
+export const SCORE_CELL_WIDTH = 170;
+export const SCORE_CELL_WIDTH_SMALL = 140;
+
+export interface PlayAreaOptions {
+  /** Players in the strip: works out its rows, as cells of `cellWidth` wrap. */
+  players?: number;
+  /** Rows in the strip, if the game knows them (0: no strip shown); wins over `players`. */
+  rows?: number;
+  /** Width of one cell, for cells wider than a two-digit number (hearts, long values). */
+  cellWidth?: number;
+}
+
+/**
+ * Inside the TV-safe margin and clear of the score strip, however many rows it
+ * wraps to: pass it to splitViews, or use it as a viewport. One row (up to 8
+ * players with plain numbers) gives PLAY_AREA.
+ *
+ *   splitViews(teams.length, level.width / level.height, playArea({ players: ctx.players.length }))
+ *   playArea({ players: n, cellWidth: 260 })   // cells with three hearts each
+ */
+export function playArea(options: PlayAreaOptions = {}): Rect {
+  const players = Math.max(0, Math.floor(options.players ?? 1));
+  let rows = options.rows;
+  const small = players > STRIP.many;
+  if (rows === undefined) {
+    const cell = options.cellWidth ?? (small ? SCORE_CELL_WIDTH_SMALL : SCORE_CELL_WIDTH);
+    const width = STAGE_WIDTH - STRIP.left - STRIP.right;
+    const perRow = Math.max(1, Math.floor((width + STRIP.gap) / (cell + STRIP.gap)));
+    rows = players === 0 ? 0 : Math.ceil(players / perRow);
+  }
+  rows = Math.max(0, Math.floor(rows));
+  const bottom = PLAY_AREA.y + PLAY_AREA.h;
+  if (rows === 0) return { x: PLAY_AREA.x, y: STRIP.top, w: PLAY_AREA.w, h: bottom - STRIP.top };
+  const tall = small ? STRIP.short : STRIP.tall;
+  const top = Math.max(PLAY_AREA.y, STRIP.top + rows * tall + (rows - 1) * STRIP.gap + STRIP_CLEAR);
+  return { x: PLAY_AREA.x, y: top, w: PLAY_AREA.w, h: bottom - top };
+}
 
 export type CameraMode = 'fit' | 'follow' | 'scroll';
 

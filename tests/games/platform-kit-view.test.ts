@@ -23,6 +23,7 @@ import {
   isBehind,
   makeTileset,
   parseLevel,
+  playArea,
   readPad,
   requestJump,
   shakeCamera,
@@ -194,6 +195,23 @@ describe('platform kit split views', () => {
       });
     }
   }
+
+  it('keeps the play area clear of the score strip as it wraps', () => {
+    const bottom = PLAY_AREA.y + PLAY_AREA.h;
+    // One row: PLAY_AREA, up to 8 players with plain numbers.
+    expect(playArea()).toEqual(PLAY_AREA);
+    expect(playArea({ players: 8 })).toEqual(PLAY_AREA);
+    expect(playArea({ rows: 1 })).toEqual(PLAY_AREA);
+    // More than 8: smaller cells (68 tall), two rows from runner.css: 54 + 68 + 12 + 68, then clearance.
+    expect(playArea({ players: 12 })).toEqual({ x: 96, y: 218, w: 1728, h: bottom - 218 });
+    // Wide cells wrap sooner: 7 players with hearts in two rows of 80-tall cells.
+    expect(playArea({ players: 7, cellWidth: 260 })).toEqual({ x: 96, y: 242, w: 1728, h: bottom - 242 });
+    expect(playArea({ players: 12, cellWidth: 260 }).y).toBe(54 + 3 * 68 + 2 * 12 + 16);
+    // No strip: the whole TV-safe area.
+    expect(playArea({ rows: 0 })).toEqual({ x: 96, y: 54, w: 1728, h: bottom - 54 });
+    // Split views inside it stay clear of the strip.
+    for (const v of splitViews(3, 16 / 9, playArea({ players: 12 }))) expect(v.y).toBeGreaterThanOrEqual(218);
+  });
 
   it('puts tall levels side by side, wide ones in a stack, and four squares in a grid', () => {
     const tall = splitViews(2, 0.5);
