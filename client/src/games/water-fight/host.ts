@@ -16,7 +16,7 @@ import type { PlayerId } from '../../../../shared/protocol.ts';
 import { defineGame } from '../../sdk/game.ts';
 import { createRandom } from '../../sdk/helpers.ts';
 import type { Player } from '../../sdk/types.ts';
-import { drawDrips, drawDrop, drawGarden, drawHearts, drawPuddle, drawRain, drawSplash, drawSquirter, drawTankDots, drawTowel } from './art.ts';
+import { drawDrips, drawDrop, drawGarden, drawMeters, drawPuddle, drawRain, drawSplash, drawSquirter, drawTowel } from './art.ts';
 import { makeGarden } from './garden.ts';
 import { manifest } from './manifest.ts';
 import { HEARTS, PIPS, SOAK_OUT, SOAK_PER_HEART, TANK, TOWEL_LIFE_MS, World, heartsOf, pipsOf } from './world.ts';
@@ -55,8 +55,10 @@ export const TOWEL_GAP_MS: readonly [number, number] = [12_000, 16_000];
 export const HIT_BUZZ_MS = 600;
 const BREAK_MS = 2600;
 const AVATAR = 52;
+/** Half the width of the meters under a player. */
+const METERS_HALF = 60;
 /** Space at the top of the stage for the score strip and the clock. */
-const TOP = 176;
+const TOP = 204;
 
 interface Seat {
   player: Player;
@@ -438,8 +440,10 @@ export default defineGame<Saved>({
           if (!behind) drawSquirter(g, t, hands.x, hands.y, soaker.facing, color, full, soaker.squirting, now);
           if (wet > 0) drawDrips(g, t, soaker.x, soaker.y - bob, wet, now, s.player.index);
           // Under each player: their tank as dots, and how dry they still are as hearts.
-          drawTankDots(g, t, soaker.x, soaker.y + 42, pipsOf(soaker), PIPS, color);
-          drawHearts(g, t, soaker.x, soaker.y + 62, (SOAK_OUT - soaker.soak) / SOAK_PER_HEART, HEARTS, color, now);
+          // Kept inside the garden: near the bottom edge they go above the name tag.
+          const mx = Math.max(METERS_HALF, Math.min(garden.w - METERS_HALF, soaker.x));
+          const my = soaker.y > garden.h - 76 ? soaker.y - 112 : soaker.y + 42;
+          drawMeters(g, t, mx, my, pipsOf(soaker), PIPS, (SOAK_OUT - soaker.soak) / SOAK_PER_HEART, HEARTS, color, now);
         }
 
         for (const splash of world.splashes) drawSplash(g, t, splash, now, splash.owner ? (seats.get(splash.owner)?.player.color ?? null) : null);

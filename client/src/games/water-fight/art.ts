@@ -40,44 +40,71 @@ export function drawGarden(g: G, t: ThemeTokens, garden: Garden, now: number): v
 
 function drawHedges(g: G, t: ThemeTokens, garden: Garden): void {
   const isHedge = (c: number, r: number): boolean => c >= 0 && r >= 0 && c < garden.cols && r < garden.rows && cellAt(garden, c, r) === HEDGE;
-  const tiles: { x: number; y: number; c: number; r: number }[] = [];
-  for (let r = 0; r < garden.rows; r++) for (let c = 0; c < garden.cols; c++) if (isHedge(c, r)) tiles.push({ x: c * TILE, y: r * TILE, c, r });
-  const bush = TILE * 0.3;
-  const off = TILE * 0.22;
-  // Each tile is a clump of round leafy bunches; neighbours' clumps run together into one hedge.
-  const clump = (x: number, y: number, dy: number, grow: number): void => {
-    g.beginPath();
-    for (const [ox, oy] of [
-      [-off, -off],
-      [off, -off],
-      [-off, off],
-      [off, off],
-    ] as const) {
-      g.moveTo(x + TILE / 2 + ox + bush + grow, y + TILE / 2 + oy + dy);
-      g.arc(x + TILE / 2 + ox, y + TILE / 2 + oy + dy, bush + grow, 0, TAU);
+  const tiles: { c: number; r: number }[] = [];
+  for (let r = 0; r < garden.rows; r++) for (let c = 0; c < garden.cols; c++) if (isHedge(c, r)) tiles.push({ c, r });
+  const inset = TILE * 0.1;
+  const bump = TILE * 0.2;
+  /**
+   * One tile of hedge: a block that runs into its neighbours, with a scalloped
+   * edge of round bushy bumps wherever it meets the lawn. `dy` shifts it down
+   * (for the shadow and the dark underside); `grow` fattens it.
+   */
+  const tile = (c: number, r: number, dy: number, grow: number): void => {
+    const x = c * TILE;
+    const y = r * TILE + dy;
+    const left = !isHedge(c - 1, r);
+    const right = !isHedge(c + 1, r);
+    const up = !isHedge(c, r - 1);
+    const down = !isHedge(c, r + 1);
+    const x0 = x + (left ? inset - grow : 0);
+    const x1 = x + TILE - (right ? inset - grow : 0);
+    const y0 = y + (up ? inset - grow : 0);
+    const y1 = y + TILE - (down ? inset - grow : 0);
+    g.rect(x0, y0, x1 - x0, y1 - y0);
+    const circle = (cx: number, cy: number): void => {
+      g.moveTo(cx + bump + grow, cy);
+      g.arc(cx, cy, bump + grow, 0, TAU);
+    };
+    for (const k of [0.27, 0.73]) {
+      if (up) circle(x + k * TILE, y0 + grow);
+      if (down) circle(x + k * TILE, y1 - grow);
+      if (left) circle(x0 + grow, y + k * TILE);
+      if (right) circle(x1 - grow, y + k * TILE);
     }
-    g.rect(x + TILE * 0.12, y + TILE * 0.12 + dy, TILE * 0.76, TILE * 0.76);
+  };
+  const fill = (dx: number, dy: number, grow: number): void => {
+    g.beginPath();
+    for (const { c, r } of tiles) {
+      g.save();
+      g.translate(dx, 0);
+      tile(c, r, dy, grow);
+      g.restore();
+    }
     g.fill();
   };
   // Shadow on the lawn, the dark underside, then the leafy top.
   g.fillStyle = t['world-shadow'];
-  for (const p of tiles) clump(p.x + 4, p.y, 14, 0);
+  fill(5, 14, 0);
   g.fillStyle = t['world-wall-edge'];
-  for (const p of tiles) clump(p.x, p.y, 8, t['outline-width'] * 0.5);
+  fill(0, 9, t['outline-width'] * 0.6);
   g.fillStyle = t['world-wall'];
-  for (const p of tiles) clump(p.x, p.y, 0, 0);
-  // Leaves catching the light.
-  g.fillStyle = t['world-ground-2'];
-  g.globalAlpha = 0.28;
-  for (const p of tiles) {
-    const seed = (p.c * 7 + p.r * 13) % 5;
-    for (let i = 0; i < 3; i++) {
-      const a = seed + i * 2.1;
-      g.beginPath();
-      g.ellipse(p.x + TILE / 2 + Math.cos(a) * TILE * 0.22, p.y + TILE / 2 + Math.sin(a) * TILE * 0.2 - 6, 7, 4, a, 0, TAU);
-      g.fill();
+  fill(0, 0, 0);
+  // Leafy marks: small curls, scattered the same way every time.
+  g.strokeStyle = t['world-wall-edge'];
+  g.lineWidth = t['outline-width'] * 0.8;
+  g.lineCap = 'round';
+  g.globalAlpha = 0.45;
+  g.beginPath();
+  for (const { c, r } of tiles) {
+    for (let i = 0; i < 2; i++) {
+      const s = (c * 31 + r * 17 + i * 13) % 11;
+      const px = c * TILE + TILE * (0.25 + 0.5 * ((s % 4) / 3)) ;
+      const py = r * TILE + TILE * (0.3 + 0.4 * i) + ((s % 3) - 1) * 4;
+      g.moveTo(px - 7, py - 2);
+      g.quadraticCurveTo(px - 2, py + 5, px + 6, py - 3);
     }
   }
+  g.stroke();
   g.globalAlpha = 1;
 }
 
@@ -319,6 +346,22 @@ export function drawHearts(g: G, t: ThemeTokens, x: number, y: number, dry: numb
     g.restore();
   }
   g.restore();
+}
+
+/**
+ * Under (or over) a player: their tank as dots and how dry they are as hearts,
+ * on a soft pill so both read over a hedge as well as the lawn. (x, y) is the
+ * middle of the dots.
+ */
+export function drawMeters(g: G, t: ThemeTokens, x: number, y: number, pips: number, totalPips: number, dry: number, hearts: number, color: Ramp, now: number): void {
+  g.beginPath();
+  g.roundRect(x - 60, y - 12, 120, 46, 14);
+  g.fillStyle = t['world-ground'];
+  g.globalAlpha = 0.72;
+  g.fill();
+  g.globalAlpha = 1;
+  drawTankDots(g, t, x, y, pips, totalPips, color);
+  drawHearts(g, t, x, y + 20, dry, hearts, color, now);
 }
 
 // ---------------------------------------------------------------------------
