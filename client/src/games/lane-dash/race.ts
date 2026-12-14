@@ -33,10 +33,15 @@ export const EASE_STICK = 0.55;
 export const EASE = 0.7;
 export const DRAFT_RANGE = 300;
 export const DRAFT = 1.1;
+/**
+ * Catch-up: a runner behind the leader runs a little faster, up to this much
+ * more at a leash's length back, so a crash costs ground without ending the heat.
+ */
+export const CATCH_UP = 0.2;
 export const MAX_BOOSTS = 3;
 export const START_BOOSTS = 1;
-export const BOOST_MS = 1200;
-export const BOOST = 1.5;
+export const BOOST_MS = 1000;
+export const BOOST = 1.4;
 /** Slow-downs after a knock: how long, and the speed meanwhile. */
 export const BARGED = { ms: 400, speed: 0.7 } as const;
 export const PINNED = { ms: 500, speed: 0.6 } as const;
@@ -51,16 +56,16 @@ export const MUD = 0.5;
 /** A crash this soon after a barge is the barger's knock-in. */
 export const KNOCK_IN_MS = 1500;
 /** Grid rows, one behind the other. */
-export const GRID_ROW = 130;
+export const GRID_ROW = 120;
 export const ROLLER_START_GAP = 450;
 /** The roller's own pace as a share of running speed, at the start and at the finish. */
-export const ROLLER_PACE: readonly [number, number] = [0.85, 0.97];
+export const ROLLER_PACE: readonly [number, number] = [0.8, 0.94];
 /** The roller is never further than this behind the leader. */
-export const LEASH = 900;
+export const LEASH = 1050;
 export const PICKUP_REACH = 50;
 
 /** Where the roller's front edge sits on the TV, and where the finish line stops. */
-export const ROLLER_SCREEN_X = 210;
+export const ROLLER_SCREEN_X = 140;
 export const FINISH_SCREEN_X = 1500;
 
 export type RunnerState = 'running' | 'finished' | 'caught';
@@ -464,6 +469,8 @@ export class Race {
     }
     if (r.inMud) k *= MUD;
     if (now < r.stumbleUntil) k *= r.stumbleSpeed;
+    const lead = this.leader();
+    if (lead && lead !== r) k *= 1 + CATCH_UP * clamp((lead.x - r.x) / LEASH, 0, 1);
     return RUN_SPEED * k;
   }
 

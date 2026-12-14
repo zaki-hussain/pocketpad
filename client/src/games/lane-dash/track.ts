@@ -9,7 +9,7 @@ export const LANES = 3;
 export const GRID_X = 600;
 /** Where the finish line is: about 45 s of running from the grid. */
 export const FINISH_X = 21_000;
-/** Nothing but a row of boosts before this: a clear stretch to sort the grid out. */
+/** Nothing before this: a clear stretch to sort the grid out. Everyone starts with a boost of their own. */
 export const FIRST_ROW_X = 2300;
 /** The last crates stop this far before the line, so the finish is a straight dash. */
 export const LAST_ROW_GAP = 600;
@@ -60,9 +60,6 @@ export function makeTrack(random: Random, runners: number): Track {
   const crates: Crate[] = [];
   const mud: Mud[] = [];
   const boosts: BoostPad[] = [];
-  // A boost in every lane at the start, so nobody is favoured by where they stand.
-  for (let lane = 0; lane < LANES; lane++) boosts.push({ lane, x: GRID_X + 900, taken: false });
-
   const share = doubleRowShare(runners);
   let x = FIRST_ROW_X;
   let lastDouble = false;
