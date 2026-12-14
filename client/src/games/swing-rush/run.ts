@@ -61,6 +61,9 @@ import {
   speedUp,
 } from './rules.ts';
 
+/** Players line up this far apart on the start line, or closer to fit. */
+export const START_GAP = 100;
+
 /** How long a flyer's streak lasts behind it. */
 export const TRAIL_MS = 420;
 
@@ -158,15 +161,25 @@ export function createRun(seed: number, players: readonly PlayerId[], course: Le
     if (p.tag === RING_TAG) rings.push({ id: p.id, x: p.x + p.w / 2, y: p.y + p.h / 2, mover: p.id });
   }
   const stars: Star[] = thingsOf(level, 'star').map((t) => ({ id: t.id, x: t.x, y: t.y }));
-  const spawns = thingsOf(level, 'spawn').sort((a, b) => b.x - a.x);
   const acrobats = new Map<PlayerId, Acrobat>();
   startOrder(seed, players).forEach((id, i) => {
-    const spot = spawns[i % spawns.length]!;
+    const spot = startSpot(level, i, players.length);
     addBody(world, { id, x: spot.x, y: spot.y, w: BODY_SIZE, h: BODY_SIZE, control: 'free', facing: 1 });
     acrobats.set(id, newAcrobat(id));
   });
   const camera = createCamera(world, { mode: 'scroll', axis: 'x', dir: 1, speed: 0, accel: 0, maxSpeed: CAMERA_MAX, lead: CAMERA_LEAD });
   return { seed, level, world, camera, acrobats, rings, stars, time: 0, cameraGoing: false, calm: false };
+}
+
+/**
+ * Where the `i`th in line stands, front first: spread along the start line,
+ * START_GAP apart (closer when it can't fit everyone), so name tags don't overlap.
+ */
+export function startSpot(level: Level, i: number, count: number): { x: number; y: number } {
+  const line = thingsOf(level, 'start')[0]!;
+  const room = line.w - BODY_SIZE;
+  const gap = count > 1 ? Math.min(START_GAP, room / (count - 1)) : 0;
+  return { x: line.x + line.w / 2 - BODY_SIZE / 2 - i * gap, y: line.y };
 }
 
 function newAcrobat(id: PlayerId): Acrobat {

@@ -387,6 +387,11 @@ export default defineGame<Saved>({
         drawTentWall(g, t, view.viewport, view.camera.x);
         const list = sorted();
         withCamera(g, view.camera, view.viewport, () => {
+          // The knocked out tumble away behind the scenery.
+          for (const s of list) {
+            const a = acrobatOf(s);
+            if (a?.out) drawTumble(g, s, a);
+          }
           drawTiles(g, t, run.world, view, {
             drawTile: (gg, tile, col, row, rect) => {
               if (tile.tag === 'roof') drawRoofCell(gg, t, rect, col, tileAt(run.world, col, row + 1).kind !== 'solid');
@@ -419,10 +424,6 @@ export default defineGame<Saved>({
             if (!a || a.out || a.trail.length < 2) continue;
             const pts = a.trail.map((p) => ({ x: p.x - 16, y: p.y + 8, k: 1 - (run.time - p.at) / TRAIL_MS }));
             drawStreak(g, s.player.color.base, pts, 22);
-          }
-          for (const s of list) {
-            const a = acrobatOf(s);
-            if (a?.out) drawTumble(g, s, a);
           }
           for (const s of list) {
             const a = acrobatOf(s);

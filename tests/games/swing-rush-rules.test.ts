@@ -20,6 +20,8 @@ import {
 } from '../../client/src/games/swing-rush/course.ts';
 import {
   ABOVE_MIN,
+  BODY_SIZE,
+  CURTAIN_WIDTH,
   CAMERA_MAX,
   COURSE_ROWS,
   GREAT_MAX_DEG,
@@ -44,6 +46,7 @@ import {
   roundResult,
   speedUp,
 } from '../../client/src/games/swing-rush/rules.ts';
+import { startSpot } from '../../client/src/games/swing-rush/run.ts';
 
 const at = (deg: number, speed: number): { vx: number; vy: number } => ({
   vx: Math.cos((deg * Math.PI) / 180) * speed,
@@ -182,7 +185,7 @@ describe('Swing Rush rules', () => {
 });
 
 describe('Swing Rush course', () => {
-  const known = new Set(['.', 'H', '=', 'S', ...Object.keys(LEGEND)]);
+  const known = new Set(['.', 'H', '=', ...Object.keys(LEGEND)]);
 
   it('has chunks of one height, with rows of one length and known characters', () => {
     for (const c of CHUNKS) {
@@ -217,20 +220,18 @@ describe('Swing Rush course', () => {
     }
   });
 
-  it('has twelve spawns on the start pedestal, each with a ring in reach', () => {
-    const spawns: { x: number; y: number }[] = [];
-    const rings: { id: string; x: number; y: number }[] = [];
-    START.grid.forEach((row, r) =>
-      [...row].forEach((ch, col) => {
-        const p = { x: col * TILE_SIZE + TILE_SIZE / 2, y: r * TILE_SIZE + TILE_SIZE / 2 };
-        if (ch === 'S') spawns.push(p);
-        if (ch === 'O') rings.push({ id: `${col}`, ...p });
-      }),
-    );
-    expect(spawns).toHaveLength(12);
-    for (const s of spawns) {
-      expect(START.grid[s.y / TILE_SIZE + 0.5]![(s.x - TILE_SIZE / 2) / TILE_SIZE], 'stands on the pedestal').toBe('H');
-      expect(chooseRing(s, rings)).not.toBeNull();
+  it('lines up to twelve on the start pedestal, apart, each with a ring in reach', () => {
+    const level = parseLevel(START, makeTileset(SWING_TILES));
+    const rings = thingsOf(level, 'ring');
+    for (const count of [1, 2, 6, 12]) {
+      const spots = Array.from({ length: count }, (_, i) => startSpot(level, i, count));
+      for (const [i, p] of spots.entries()) {
+        const below = level.cells[(Math.floor(p.y / TILE_SIZE) + 1) * level.cols + Math.floor(p.x / TILE_SIZE)]!;
+        expect(level.tiles.types[below]!.name, 'stands on the pedestal').toBe('brick');
+        expect(p.x - BODY_SIZE / 2).toBeGreaterThan(CURTAIN_WIDTH + 20);
+        expect(chooseRing(p, rings), `spot ${i} of ${count}`).not.toBeNull();
+        if (i > 0) expect(spots[i - 1]!.x - p.x).toBeGreaterThanOrEqual(90);
+      }
     }
   });
 
@@ -268,11 +269,11 @@ describe('Swing Rush course', () => {
   it('passes the kit level checks, chunk by chunk and stitched', () => {
     const tiles = makeTileset(SWING_TILES);
     for (const c of CHUNKS) {
-      expect(validateLevel(c, { tiles, types: THING_TYPES, spawns: c === START ? 12 : 0 }), c.name).toEqual([]);
+      expect(validateLevel(c, { tiles, types: THING_TYPES, spawns: 0, require: c === START ? ['start'] : [] }), c.name).toEqual([]);
     }
     for (const seed of [1, 2, 3]) {
       const source = courseSource(seed);
-      expect(validateLevel(source, { tiles, types: THING_TYPES, spawns: 12 })).toEqual([]);
+      expect(validateLevel(source, { tiles, types: THING_TYPES, spawns: 0, require: ['start', 'ring', 'star'] })).toEqual([]);
       const level = parseLevel(source, tiles);
       expect(level.tile).toBe(TILE_SIZE);
       expect(level.height).toBe(1080);

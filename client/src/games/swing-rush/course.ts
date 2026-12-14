@@ -6,8 +6,7 @@
 //
 // Every chunk is 18 rows high (rows 0–2 the tent roof, under the score strip;
 // row 16 the net's line; row 17 below it) and starts and ends open, so any two
-// join. Characters, over the kit's own ('H' brick, '=' a one-way plank, 'S' a
-// spawn):
+// join. Characters, over the kit's own ('H' brick, '=' a one-way plank):
 //
 //   T  the tent roof; hanging lower, a beam to swing under
 //   O  a ring
@@ -15,6 +14,7 @@
 //   b  a ring that bobs 2 tiles down and back up
 //   m  a pedestal that moves 4 tiles forward and back (merged: one per run)
 //   *  a star
+//   A  the start line (merged): players line up along it, spread out
 //
 // The rings on movers are kit platforms that nothing collides with (kind
 // 'none', look 'none', tagged 'ring'); the game hangs its rope on them.
@@ -29,7 +29,7 @@ import { TILE_SIZE } from './rules.ts';
 export const SWING_TILES: readonly TileType[] = [{ name: 'roof', kind: 'solid', look: 'custom', tag: 'roof' }];
 
 /** Thing types the course uses, for validateLevel. */
-export const THING_TYPES: readonly string[] = ['ring', 'star', 'spawn', 'platform'];
+export const THING_TYPES: readonly string[] = ['ring', 'star', 'start', 'platform'];
 /** The tag on movers that carry a ring. */
 export const RING_TAG = 'ring';
 
@@ -37,6 +37,7 @@ export const LEGEND: Readonly<Record<string, LegendEntry>> = {
   T: 'roof',
   O: { thing: 'ring' },
   '*': { thing: 'star' },
+  A: { thing: 'start', merge: true },
   s: { thing: 'platform', props: { kind: 'none', look: 'none', dx: 3, speed: 110, wait: 250, tag: RING_TAG } },
   b: { thing: 'platform', props: { kind: 'none', look: 'none', dy: 2, speed: 90, wait: 250, tag: RING_TAG } },
   m: { thing: 'platform', merge: true, props: { kind: 'solid', dx: 4, speed: 120, wait: 400 } },
@@ -56,14 +57,14 @@ export const START: LevelSource = chunk('start', [
   '.........................*....',
   '..............................',
   '..............................',
-  '..SSSSSSSSSSSS................', // 10
-  'HHHHHHHHHHHHHHHHHHHH..........',
-  'HHHHHHHHHHHHHHHHHHHH..........',
-  'HHHHHHHHHHHHHHHHHHHH..======..',
-  'HHHHHHHHHHHHHHHHHHHH....HH....',
-  'HHHHHHHHHHHHHHHHHHHH....HH....', // 15
-  'HHHHHHHHHHHHHHHHHHHH....HH....',
-  'HHHHHHHHHHHHHHHHHHHH....HH....',
+  '..AAAAAAAAAAAAAAAAAAA.........', // 10
+  'HHHHHHHHHHHHHHHHHHHHHH........',
+  'HHHHHHHHHHHHHHHHHHHHHH........',
+  'HHHHHHHHHHHHHHHHHHHHHH..=====.',
+  'HHHHHHHHHHHHHHHHHHHHHH...HH...',
+  'HHHHHHHHHHHHHHHHHHHHHH...HH...', // 15
+  'HHHHHHHHHHHHHHHHHHHHHH...HH...',
+  'HHHHHHHHHHHHHHHHHHHHHH...HH...',
 ]);
 
 export const EASY_1: LevelSource = chunk('easy 1', [
