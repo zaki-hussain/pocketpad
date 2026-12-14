@@ -10,6 +10,7 @@
 //   describeScreen   what is this drawing?                  text          Doodle Telephone
 //   writeScreen      write a prompt                         text          Doodle Telephone
 //   guessScreen      guess (stays open, hint letters)       text, repeat  Sketch & Guess
+//     guessPatch     new hint letters or a note, as a patch
 //   pickWordScreen   pick one of three words                choice        Sketch & Guess
 //   voteScreen       your favourite (one tap)               choice        Copycat
 //   likeScreen       like any number of entries (live)      choice        Doodle Telephone
@@ -25,11 +26,28 @@
 // always has the picture so far (see live.ts), even from a player who runs out
 // of time before pressing Done.
 //
+// SET ONCE, THEN PATCH. While a player is answering (drawing, typing, picking),
+// anything that changes on their phone must go through `ctx.controller.patch`,
+// never `ctx.controller.set`. Every `set` starts a new screen revision, and the
+// SDK drops every event sent from the old one: a guess typed a moment earlier,
+// the strokes of a drawing in progress, a like. So:
+//   - Sketch & Guess hints: `guessPatch` (below) on TEXT_ID, never a new guessScreen.
+//   - Anything else that moves mid-answer (a pad's `value` after a reconnect,
+//     `locked`, a vote's `selected`) is a patch on PAD_ID, TEXT_ID or PICK_ID.
+//   - Timers pause and resume by themselves (`ctx.time.timerBar`); never re-set
+//     a screen to change its timer.
+// `set` a new screen only when the question itself changes: the next turn, or
+// once the player has answered (doneScreen, watchScreen).
+//
 //   const timer = ctx.time.timerBar(TIMER_ID, 40_000);
 //   ctx.controller.set(player, copyScreen({ drawing: previous, timer }));
 //   ctx.controller.set(player, describeScreen({ drawing: previous, timer }));
 //   ctx.controller.set(artist, drawScreen({ prompt: word, timer, pad: { aspect: 4 / 3 } }));
 //   ctx.controller.set(guesser, guessScreen({ timer, hint: hintText(word, shown) }));
+//   // A letter is revealed: patch, so no guess in flight is lost.
+//   ctx.controller.patch(guesser, TEXT_ID, guessPatch({ hint: hintText(word, shown) }));
+//   // A near miss: "Close!" shows in the field until the next patch.
+//   ctx.controller.patch(guesser, TEXT_ID, guessPatch({ hint: hintText(word, shown), note: 'Close!' }));
 //   ctx.controller.set(player, voteScreen({ options: chainOptions(chains, player.id), timer }));
 //   ctx.controller.set(player, likeScreen({ options: entryOptions(chain, player.id) }));
 
@@ -42,6 +60,7 @@ import type {
   IconId,
   MessageScreen,
   PartId,
+  PartPatch,
   TextInputPart,
   TimerBarPart,
 } from '../../../../shared/controller.ts';
@@ -104,15 +123,46 @@ export function writeScreen(options: { timer?: TimerBarPart; label?: string; max
 
 /**
  * Guess what is being drawn. The box clears and stays open after each send
- * (`repeat`), so a player can guess again. `hint` (e.g. `hintText(word, shown)`)
- * replaces the label; `locked` closes the box (guessed right, or the turn is over).
+ * (`repeat`), so a player can guess again. The prompt stays "Guess" (or
+ * `label`) for the whole turn; `hint` (e.g. `hintText(word, shown)`) shows in
+ * the empty box, `note` in its place. Change either mid-turn with `guessPatch`,
+ * never with a new guessScreen (see the header). `locked` closes the box.
  */
-export function guessScreen(options: { timer?: TimerBarPart; hint?: string; maxLength?: number; locked?: boolean } = {}): FormScreen {
+export function guessScreen(
+  options: { timer?: TimerBarPart; hint?: string; note?: string; maxLength?: number; locked?: boolean; label?: string } = {},
+): FormScreen {
+  // The prompt never changes; the hint lives on the field's placeholder, which
+  // `guessPatch` updates without a new screen revision.
   return form(
-    { text: options.hint ?? 'Guess' },
-    textPart({ maxLength: options.maxLength ?? GUESS_LENGTH, repeat: true, submitLabel: 'Guess', locked: options.locked }),
+    { text: options.label ?? 'Guess' },
+    textPart({
+      maxLength: options.maxLength ?? GUESS_LENGTH,
+      repeat: true,
+      submitLabel: 'Guess',
+      placeholder: options.note ?? options.hint,
+      locked: options.locked,
+    }),
     options.timer,
   );
+}
+
+/**
+ * The props to patch onto a guessScreen's text field (TEXT_ID) while the player
+ * is guessing: `ctx.controller.patch(player, TEXT_ID, guessPatch({ hint }))`.
+ *
+ * - `hint`: the hint letters (see `hintText`), shown in the empty field,
+ *   including after each repeat send.
+ * - `note`: a word in place of the hint (e.g. "Close!") until the next patch.
+ *   Only ever about this player's own guess, on their own phone.
+ * - `locked`: lock or unlock the field (e.g. while the word is being picked).
+ *
+ * Leaving out both `hint` and `note` clears the placeholder. The patch never
+ * touches `value`, so what the player is typing stays.
+ */
+export function guessPatch(options: { hint?: string; note?: string; locked?: boolean } = {}): PartPatch<TextInputPart> {
+  const patch: PartPatch<TextInputPart> = { placeholder: options.note ?? options.hint ?? null };
+  if (options.locked !== undefined) patch.locked = options.locked;
+  return patch;
 }
 
 /** Pick one of `words` (one tap): the option ids are the words themselves. */

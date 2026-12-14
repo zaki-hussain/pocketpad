@@ -29,6 +29,9 @@ import {
   drawSheet,
   drawTextCard,
   drawingPhase,
+  guessPatch,
+  guessScreen,
+  hintText,
   isBlankDrawing,
   textPhase,
   voteScreen,
@@ -294,6 +297,25 @@ describe('private phases', () => {
     t.link.disconnect('p2');
     t.link.reconnect('p2');
     expect(t.link.patchesTo('p2').some((p) => p.partId === PAD_ID)).toBe(false);
+  });
+});
+
+// ---------------------------------------------------------------------------
+
+describe('guess hints', () => {
+  it('change by patch, so a guess sent before the hint moved still arrives', () => {
+    const t = room(2);
+    const guesses: string[] = [];
+    t.ctx.input.on(TEXT_ID, 'text', (_player, e) => guesses.push(e.text));
+    t.ctx.controller.set('p1', guessScreen({ hint: hintText('cat', []) }));
+    const rev = t.link.revOf('p1');
+    t.ctx.controller.patch('p1', TEXT_ID, guessPatch({ hint: hintText('cat', [1]) }));
+    t.ctx.controller.patch('p1', TEXT_ID, guessPatch({ hint: hintText('cat', [1]), note: 'Close!' }));
+    expect(t.link.revOf('p1')).toBe(rev);
+    expect(t.link.patchesTo('p1').map((p) => p.patch)).toEqual([{ placeholder: '_ a _' }, { placeholder: 'Close!' }]);
+    // A guess typed against the screen as first sent.
+    t.link.event('p1', TEXT_ID, { n: 'text', text: 'cot' }, rev);
+    expect(guesses).toEqual(['cot']);
   });
 });
 

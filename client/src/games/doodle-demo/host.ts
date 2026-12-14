@@ -243,6 +243,7 @@ export default defineGame<Saved>({
         screen: (player, timer) => voteScreen({ options: chainOptions(chains, player.id), timer }),
         onEnd: (ballots) => {
           phase = null;
+          ctx.hud.timer(null);
           const votes = tally(ballots, { skip: (voter, id) => id === voter });
           chains.forEach((chain, i) => {
             const by = [...ballots].filter(([voter, ids]) => voter !== chain.id && ids.includes(chain.id)).map(([voter]) => voter);
@@ -263,6 +264,8 @@ export default defineGame<Saved>({
         },
       });
       phase.start();
+      // The row of voters has no clock: the HUD's shows the time left.
+      ctx.hud.timer({ endsAt: ctx.time.now() + phase.leftMs(), totalMs: VOTE_MS });
     };
 
     ctx.on('playerLeft', (player) => order.remove(player.id));

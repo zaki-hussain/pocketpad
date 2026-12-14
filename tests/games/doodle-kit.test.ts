@@ -4,6 +4,7 @@
 
 import { describe, expect, it } from 'vitest';
 import {
+  applyPartPatch,
   DRAW_COORD_MAX,
   DRAW_PAD_INKS,
   DRAW_PAD_PAPER,
@@ -36,6 +37,7 @@ import {
   doneScreen,
   drawScreen,
   entryOptions,
+  guessPatch,
   guessScreen,
   hintSlots,
   hintText,
@@ -523,6 +525,12 @@ describe('phone screens', () => {
     expect(describeScreen({ drawing: pic }).content).toMatchObject({ type: 'text', id: TEXT_ID, maxLength: 40 });
     expect(guessScreen().content).toMatchObject({ type: 'text', repeat: true, maxLength: 24 });
     expect(guessScreen({ locked: true }).content).toMatchObject({ locked: true });
+    // The hint sits in the box, not the prompt, so it can change by patch.
+    const guess = guessScreen({ hint: '_ _ _', timer });
+    expect(guess.prompt).toEqual({ text: 'Guess' });
+    expect(guess.content).toMatchObject({ id: TEXT_ID, placeholder: '_ _ _' });
+    expect(guessScreen({ hint: '_ _ _', note: 'Close!' }).content).toMatchObject({ placeholder: 'Close!' });
+    expect(guessScreen().content).not.toHaveProperty('placeholder');
     expect(pickWordScreen({ words: ['cat', 'dog', 'owl'] }).content).toMatchObject({ type: 'choice', id: PICK_ID, options: [{ id: 'cat', label: 'cat' }, { id: 'dog' }, { id: 'owl' }] });
     expect(likeScreen({ options: [{ id: '1' }, { id: '2' }] }).content).toMatchObject({ min: 0, max: 2, live: true });
     expect(doneScreen()).toMatchObject({ template: 'message', status: { id: STATUS_ID, icon: 'check', title: 'Done', tone: 'good' } });
@@ -532,6 +540,20 @@ describe('phone screens', () => {
       for (const w of words) if (w !== 'a rocket' && w !== '_ _ _') expect(w!.split(' ').length).toBeLessThanOrEqual(2);
       expect(partsOf(screen).length).toBeGreaterThan(0);
     }
+  });
+
+  it('builds guess patches that change the box, never the screen', () => {
+    expect(guessPatch({ hint: 'c _ t' })).toEqual({ placeholder: 'c _ t' });
+    expect(guessPatch({ hint: 'c _ t', note: 'Close!' })).toEqual({ placeholder: 'Close!' });
+    expect(guessPatch()).toEqual({ placeholder: null });
+    expect(guessPatch({ hint: 'c _ t', locked: true })).toEqual({ placeholder: 'c _ t', locked: true });
+    expect(guessPatch({ locked: false })).toEqual({ placeholder: null, locked: false });
+    // Never what the player is typing.
+    expect(guessPatch({ hint: 'x' })).not.toHaveProperty('value');
+    // Applied to the screen's part, as the phone does.
+    const part = guessScreen({ hint: '_ _ _' }).content;
+    expect(applyPartPatch(part, guessPatch({ hint: 'c _ _' }))).toMatchObject({ placeholder: 'c _ _', repeat: true });
+    expect(applyPartPatch(part, guessPatch())).not.toHaveProperty('placeholder');
   });
 
   it('turns chains into vote and like options', () => {

@@ -154,8 +154,9 @@ export function hintSlots(word: string, shown: Iterable<number>): (string | null
 }
 
 /**
- * The hint as one line of text, for a phone's prompt: hidden letters are `_`,
- * slots are separated by a space and words by three.
+ * The hint as one line of text, for the guess box on a phone (guessScreen,
+ * then guessPatch as letters show): hidden letters are `_`, slots are
+ * separated by a space and words by three.
  */
 export function hintText(word: string, shown: Iterable<number>): string {
   const words: string[][] = [[]];

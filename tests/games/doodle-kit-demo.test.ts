@@ -69,13 +69,17 @@ function watchTv(t: Run) {
   return { shown: () => ink, duringSteps: () => inkDuringSteps };
 }
 
-async function playThrough(t: Run, during: (() => void)[] = []): Promise<void> {
+/** Plays to the end; returns the last checkpoint the game saved (the platform forgets it at the end). */
+async function playThrough(t: Run, during: (() => void)[] = []): Promise<{ stage: string; step: number; chains: Chain[] }> {
   const answer = phones(t, ['p2']);
+  let last = t.saved();
   await t.runUntil(() => {
     answer();
     for (const f of during) f();
+    last = t.saved() ?? last;
     return t.session.state === 'ended' || t.ended.length > 0;
   }, 600_000);
+  return last!;
 }
 
 describe('the doodle demo', () => {
@@ -86,13 +90,13 @@ describe('the doodle demo', () => {
       t.go();
       const first = t.screen('p1');
       expect(first).toMatchObject({ template: 'form', content: { type: 'draw', live: true } });
-      await playThrough(t);
+      const saved = await playThrough(t);
       const outcome = t.ended[0]!;
       expect(outcome.type).toBe('finished');
       if (outcome.type !== 'finished') return;
       expect(outcome.result.placements.flat().sort()).toEqual(t.link.players.map((p) => p.id).sort());
-      // Every chain: the prompt, a drawing, a copy, and (3+ players) a description, each by someone else.
-      const saved = t.saved()!;
+      // Every chain: the prompt, a drawing, a copy and a description, each by someone else.
+      expect(saved.stage).toBe('vote');
       for (const chain of saved.chains) {
         expect(chain.entries.map((e) => e.kind)).toEqual(['text', 'drawing', 'drawing', 'text']);
         const authors = chain.entries.slice(1).map((e) => e.author);
@@ -113,7 +117,7 @@ describe('the doodle demo', () => {
     const t = playGame(game, { players: 12, options: { seconds: 20 }, seed: 4 }) as Run;
     t.go();
     let gone = false;
-    await playThrough(t, [
+    const saved = await playThrough(t, [
       () => {
         if (!gone && (t.saved()?.step ?? 0) === 1) {
           gone = true;
@@ -127,7 +131,7 @@ describe('the doodle demo', () => {
     expect(outcome.result.placements.flat()).not.toContain('p5');
     expect(outcome.result.placements.flat()).toHaveLength(11);
     // p5's own chain went on without them; p5's entries stay in the chains.
-    const chains = t.saved()!.chains;
+    const chains = saved.chains;
     expect(chains.find((c) => c.owner === 'p5')!.entries.length).toBeGreaterThanOrEqual(3);
   }, 60_000);
 
@@ -145,8 +149,8 @@ describe('the doodle demo', () => {
     again.go();
     // Straight back to the describing step, with the chains as they were.
     expect(again.screen('p1')).toMatchObject({ template: 'form', content: { type: 'text' } });
-    await playThrough(again);
+    const end = await playThrough(again);
     expect(again.ended[0]!.type).toBe('finished');
-    expect(again.saved()!.chains.map((c) => c.entries.length)).toEqual([4, 4, 4, 4]);
+    expect(end.chains.map((c) => c.entries.length)).toEqual([4, 4, 4, 4]);
   }, 60_000);
 });
