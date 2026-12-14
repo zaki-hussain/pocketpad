@@ -92,9 +92,9 @@ export interface PickState {
 }
 
 function choice(id: string, options: ChoiceOption[], submitLabel: string, live: boolean, state: PickState): ChoiceListPart {
-  const part: ChoiceListPart = { type: 'choice', id, options, submitLabel, layout: options.length > 6 ? 'grid' : 'list' };
+  // Always a selection, empty for a new question: the list would otherwise keep the last one.
+  const part: ChoiceListPart = { type: 'choice', id, options, submitLabel, layout: 'list', selected: state.selected ? [state.selected] : [] };
   if (live) part.live = true;
-  if (state.selected) part.selected = [state.selected];
   if (state.locked) part.locked = true;
   if (state.peerPicks && Object.keys(state.peerPicks).length > 0) part.peerPicks = state.peerPicks;
   return part;

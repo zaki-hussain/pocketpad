@@ -21,7 +21,7 @@
 import './mafia.css';
 
 import { findPart } from '../../../../shared/controller.ts';
-import type { ControllerScreen, IconId, PartPatch, PrivateCardPart, TimerBarPart } from '../../../../shared/controller.ts';
+import type { ControllerPart, ControllerScreen, IconId, PartPatch, PrivateCardPart, TimerBarPart } from '../../../../shared/controller.ts';
 import { colorIndex } from '../../../../shared/palette.ts';
 import type { PlayerId } from '../../../../shared/protocol.ts';
 import type { Award } from '../../../../shared/scoring.ts';
@@ -379,6 +379,41 @@ export default defineGame<Saved>({
     const send = (id: PlayerId): void => {
       if (ctx.player(id)) ctx.controller.set(id, screenFor(id));
     };
+    /**
+     * Brings one phone up to date. Where its screen keeps the same parts, only what
+     * changed is patched, so a pick on its way from the phone is not dropped.
+     */
+    const refresh = (id: PlayerId): void => {
+      if (!ctx.player(id)) return;
+      const next = screenFor(id);
+      const now = ctx.controller.get(id);
+      const same =
+        now?.template === 'form' &&
+        next.template === 'form' &&
+        now.quiet === next.quiet &&
+        JSON.stringify(now.prompt) === JSON.stringify(next.prompt) &&
+        now.content.type === next.content.type &&
+        now.content.id === next.content.id &&
+        now.action?.id === next.action?.id &&
+        !now.timer === !next.timer;
+      if (!same) {
+        ctx.controller.set(id, next);
+        return;
+      }
+      const pairs: [ControllerPart, ControllerPart][] = [[now.content, next.content]];
+      if (now.action && next.action) pairs.push([now.action, next.action]);
+      for (const [was, will] of pairs) {
+        const before = was as unknown as Record<string, unknown>;
+        const after = will as unknown as Record<string, unknown>;
+        const props: Record<string, unknown> = {};
+        for (const key of new Set([...Object.keys(before), ...Object.keys(after)])) {
+          if (key === 'type' || key === 'id') continue;
+          if (JSON.stringify(before[key]) !== JSON.stringify(after[key])) props[key] = after[key] ?? null;
+        }
+        if (Object.keys(props).length > 0) ctx.controller.patch(id, will.id, props as PartPatch);
+      }
+    };
+
     /** Patches a part only where the phone has it. */
     const patchIf = (ids: readonly PlayerId[], partId: string, props: PartPatch): void => {
       const have = ids.filter((id) => {
@@ -457,7 +492,7 @@ export default defineGame<Saved>({
         interrupt();
         return;
       }
-      if (view !== 'wait') sendAll();
+      if (view !== 'wait') for (const p of ctx.players) refresh(p.id);
     });
 
     // --- Saving ---

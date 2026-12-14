@@ -816,6 +816,25 @@ describe('Mafia: players coming and going', () => {
     await table.toPhase('dawn');
   });
 
+  it('keeps the pick a player is making when someone else leaves', async () => {
+    const table = open({ players: 9, seed: 31 }, {});
+    await table.until(() => table.ids().every((id) => kindOf(table.t.screen(id)) === 'pick:mafia'));
+    const [m1] = table.ids('mafia');
+    const target = town(table)[0]!;
+    const leaver = town(table)[1]!;
+    const revs = new Map(table.ids().map((id) => [id, table.t.link.revOf(id)]));
+    table.t.link.remove(leaver);
+    table.tick();
+    // The lists lose the leaver by a patch: same screen, so a pick sent from it still counts.
+    for (const id of table.ids()) {
+      expect(table.t.link.revOf(id), id).toBe(revs.get(id));
+      expect(listOf(table.t.screen(id)).options.map((o) => o.id)).not.toContain(leaver);
+    }
+    table.t.link.event(m1!, 'pick', { n: 'choose', ids: [target] }, revs.get(m1!));
+    table.tick();
+    expect(listOf(table.t.screen(m1!))).toMatchObject({ selected: [target], locked: true });
+  });
+
   it('ends at once when a kick settles it', async () => {
     const table = open({ players: 7, seed: 29, options: { mafia: 1 } }, { kill: (_n, tb) => town(tb)[0] });
     await table.until(() => table.phase === 'doctor');
