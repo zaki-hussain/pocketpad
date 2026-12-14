@@ -598,10 +598,47 @@ describe('choice list: reconnecting', () => {
     const h = start();
     h.host(['s', form({ options: WORDS, selected: ['b'] }), 1]);
     expect(chosenIds(h)).toEqual(['b']);
-    tap(opt(h, 'c'));
-    // The host has not caught up yet and sends its older screen: the new choice stays.
+    // The screen again, unchanged: the game still has it.
     h.host(['s', form({ options: WORDS, selected: ['b'] }), 2]);
+    expect(chosenIds(h)).toEqual(['b']);
+    tap(opt(h, 'c'));
     expect(chosenIds(h)).toEqual(['c']);
+    // The host sends its older screen: the new choice stays, open, and the next tap sends it again.
+    h.host(['s', form({ options: WORDS, selected: ['b'] }), 3]);
+    expect(selectedIds(h)).toEqual(['c']);
+    expect(chosenIds(h)).toEqual([]);
+    tap(opt(h, 'c'));
+    expect(h.events.at(-1)).toEqual(['c', { n: 'choose', ids: ['c'] }, 3]);
+    expect(chosenIds(h)).toEqual(['c']);
+  });
+
+  it('reopens a sent answer when the same screen comes again unlocked (GO, the host back), keeping it', () => {
+    const h = start();
+    const vote = form({ options: PEOPLE, submitLabel: 'Vote', live: true });
+    h.host(['s', vote, 1]);
+    tap(opt(h, 'p3'));
+    tap(submit(h));
+    expect(submit(h).classList.contains('is-done')).toBe(true);
+    // A patch is not the screen again: still sent.
+    h.host(['p', 'c', { peerPicks: { p3: ['p1'] } }, 1]);
+    expect(submit(h).classList.contains('is-done')).toBe(true);
+    // The deck sends the screen again: the vote reopens, with Mateo still picked.
+    h.host(['s', vote, 2]);
+    expect(selectedIds(h)).toEqual(['p3']);
+    expect(chosenIds(h)).toEqual([]);
+    expect(submit(h).disabled).toBe(false);
+    tap(submit(h));
+    expect(h.events.filter(([, e]) => e.n === 'choose')).toEqual([
+      ['c', { n: 'choose', ids: ['p3'] }, 1],
+      ['c', { n: 'choose', ids: ['p3'] }, 2],
+    ]);
+    // Once the game locks it, the screen again leaves it shut.
+    patch(h, { locked: true, selected: ['p3'] }, 2);
+    h.host(['s', form({ options: PEOPLE, submitLabel: 'Vote', live: true, locked: true, selected: ['p3'] }), 3]);
+    expect(chosenIds(h)).toEqual(['p3']);
+    expect(submit(h).disabled).toBe(true);
+    tap(opt(h, 'p1'));
+    expect(h.events).toHaveLength(3);
   });
 
   it('starts again from `selected` when opened after being locked: a new question', () => {

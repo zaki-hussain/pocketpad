@@ -19,7 +19,10 @@
 // reconnect, a patch) keeps it, unless the game changed `selected`, which then
 // wins. A part that goes from locked to open starts again from `selected`: the
 // choice was made, so this is a new question. Either way a new question has
-// nothing sent yet, so the same answer as last time goes out again.
+// nothing sent yet, so the same answer as last time goes out again. The whole
+// screen sent again (the deck does at GO and when the host's link returns)
+// reopens a sent answer the game did not lock, keeping the selection: it may
+// never have arrived. Patches never reopen it.
 // An answer shows as sent only if emit() says it went out, and never with a
 // disabled option in it (the host drops those).
 //
@@ -437,6 +440,8 @@ export const choiceList: PartFactory<ChoiceListPart> = (initial, ctx) => {
     }
     const keep = part.options.filter((o) => chosen.has(o.id) && (!o.disabled || fromGame.has(o.id))).map((o) => o.id);
     chosen = new Set(keep.slice(0, maxOf()));
+    // Tap-to-choose: the game's own `selected` still says what it has.
+    if (auto() && sentKey === null && chosen.size > 0 && key === keyOf(selection()) && sendable(selection())) sentKey = key;
   };
 
   // ---- Drawing ----
@@ -863,12 +868,18 @@ export const choiceList: PartFactory<ChoiceListPart> = (initial, ctx) => {
   return {
     el,
     update(next) {
+      // A whole screen comes as a new object; a patch changes the same one.
+      const screen = next !== part;
       part = next;
       const locked = part.locked === true;
-      // Opened again after the choice was made: a new question, from what the
-      // game shows, and nothing in it sent yet.
       if (wasLocked && !locked) {
+        // Opened again after the choice was made: a new question, from what the
+        // game shows, and nothing in it sent yet.
         selectedKey = STALE;
+        sentKey = null;
+      } else if (screen && !locked) {
+        // The screen again (at GO, or the host's link back): an answer the game
+        // did not lock may never have reached it, so it reopens, kept, to send again.
         sentKey = null;
       }
       wasLocked = locked;
