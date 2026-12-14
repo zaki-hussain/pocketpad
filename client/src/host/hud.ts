@@ -1,0 +1,222 @@
+// The in-game furniture every game shares (PLAN 5.2): the score strip, the
+// clock, banners, the card between rounds and name tags. It is what the SDK
+// calls the HUD kit; a game reaches it as `ctx.hud`.
+//
+// The strip, clock, banners and cards are DOM on the host stage, so they scale
+// with it and take the theme like the lobby does. Name tags are drawn on the
+// game's canvas, because they move with the players.
+
+import type { Tone } from '../../../shared/controller.ts';
+import type { PlayerId } from '../../../shared/protocol.ts';
+import type { ThemeTokens } from '../../../shared/theme.ts';
+import { avatarSvg, updateAvatar } from '../avatar/index.ts';
+import { setPlayerColor } from '../design/index.ts';
+import type { HudEnv, HudKit, HudScore, Player, PlayerRef } from '../sdk/types.ts';
+import { h, meter, timerClock } from '../ui/index.ts';
+import type { MeterHandle } from '../ui/index.ts';
+
+/** Banners shown at once; an older one leaves early to make room. */
+const MAX_BANNERS = 2;
+const BANNER_MS = 2200;
+const INTERSTITIAL_MS = 1800;
+/** Time for a banner or a card to animate out before it is removed. */
+const LEAVE_MS = 260;
+
+interface ScoreCell {
+  el: HTMLElement;
+  face: SVGSVGElement;
+  value: HTMLElement;
+  hearts: MeterHandle | null;
+  heartsKey: string;
+}
+
+/** A player's name on the canvas, centred on (x, y): a pill in their colour. */
+export function drawNameTag(
+  g: CanvasRenderingContext2D,
+  player: Player,
+  x: number,
+  y: number,
+  theme: ThemeTokens,
+  options: { scale?: number; alpha?: number } = {},
+): void {
+  const scale = options.scale ?? 1;
+  const size = 28 * scale;
+  g.save();
+  g.globalAlpha *= options.alpha ?? 1;
+  g.font = `${theme['weight-display']} ${size}px ${theme['font-display']}`;
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  const width = g.measureText(player.name).width + size * 1.1;
+  const height = size * 1.5;
+  const left = x - width / 2;
+  const top = y - height / 2;
+  g.beginPath();
+  if (typeof g.roundRect === 'function') g.roundRect(left, top, width, height, height / 2);
+  else g.rect(left, top, width, height);
+  g.fillStyle = player.connected ? player.color.base : theme['on-bg-soft'];
+  g.fill();
+  g.lineWidth = Math.max(2, theme['outline-width'] * scale);
+  g.strokeStyle = theme.outline;
+  g.stroke();
+  g.fillStyle = player.connected ? player.color.on : theme.outline;
+  g.fillText(player.name, x, y + size * 0.04);
+  g.restore();
+}
+
+/**
+ * Builds the HUD for one game inside `mount`, a full-stage element that lets
+ * clicks through. `env` comes from the session.
+ */
+export function createHud(mount: HTMLElement, env: HudEnv): HudKit {
+  const strip = h('div', { class: 'run-hud__scores', hidden: true });
+  const clockSlot = h('div', { class: 'run-hud__clock', hidden: true });
+  const tray = h('div', { class: 'run-hud__banners', role: 'status' });
+  const root = h('div', { class: 'run-hud' }, strip, clockSlot, tray);
+  mount.append(root);
+
+  const cells = new Map<PlayerId, ScoreCell>();
+  const clock = timerClock({ now: () => env.time.now() });
+  clockSlot.append(clock.el);
+  const timeouts = new Set<ReturnType<typeof setTimeout>>();
+  let card: HTMLElement | null = null;
+  let dead = false;
+
+  const later = (ms: number, fn: () => void): void => {
+    const id = setTimeout(() => {
+      timeouts.delete(id);
+      if (!dead) fn();
+    }, ms);
+    timeouts.add(id);
+  };
+
+  const find = (ref: PlayerRef): Player | undefined => {
+    const id = typeof ref === 'string' ? ref : ref.id;
+    return env.players.find((p) => p.id === id);
+  };
+
+  const leave = (el: HTMLElement): void => {
+    if (el.classList.contains('is-leaving')) return;
+    el.classList.add('is-leaving');
+    later(LEAVE_MS, () => el.remove());
+  };
+
+  function cellFor(player: Player): ScoreCell {
+    let cell = cells.get(player.id);
+    if (cell) return cell;
+    const face = avatarSvg(player.avatar, { size: 64 });
+    const value = h('span', { class: 'run-hud__value pp-number' });
+    const el = h('div', { class: 'run-hud__cell', 'data-player': player.id }, h('span', { class: 'run-hud__face' }, face), value);
+    cell = { el, face, value, hearts: null, heartsKey: '' };
+    cells.set(player.id, cell);
+    return cell;
+  }
+
+  function scores(entries: HudScore[] | null): void {
+    if (dead) return;
+    if (!entries || entries.length === 0) {
+      strip.hidden = true;
+      return;
+    }
+    strip.hidden = false;
+    strip.dataset.size = entries.length > 8 ? 's' : 'm';
+    const shown = new Set<PlayerId>();
+    for (const entry of entries) {
+      const player = find(entry.playerId);
+      if (!player) continue;
+      shown.add(player.id);
+      const cell = cellFor(player);
+      const asleep = !player.connected;
+      setPlayerColor(cell.el, player.avatar.color);
+      cell.el.dataset.state = entry.out ? 'out' : asleep ? 'asleep' : 'idle';
+      cell.el.setAttribute('aria-label', player.name);
+      updateAvatar(cell.face, player.avatar, { size: 64, expression: entry.out ? 'hit' : asleep ? 'asleep' : 'idle' });
+      const text = entry.value === undefined ? '' : String(entry.value);
+      if (cell.value.textContent !== text) {
+        cell.value.textContent = text;
+        // A little pop when the number changes, restarted by re-adding the class.
+        cell.value.classList.remove('is-bumped');
+        void cell.value.offsetWidth;
+        if (text !== '') cell.value.classList.add('is-bumped');
+      }
+      cell.value.hidden = text === '';
+      const key = entry.hearts ? `${entry.hearts.total}` : '';
+      if (key !== cell.heartsKey) {
+        cell.hearts?.el.remove();
+        cell.hearts = entry.hearts ? meter({ filled: entry.hearts.filled, total: entry.hearts.total, icon: 'heart' }) : null;
+        if (cell.hearts) cell.el.append(cell.hearts.el);
+        cell.heartsKey = key;
+      } else if (entry.hearts && cell.hearts) {
+        cell.hearts.set(entry.hearts.filled);
+      }
+      // Appending in entry order lets a game reorder the strip (by score, say).
+      strip.append(cell.el);
+    }
+    for (const [id, cell] of cells) {
+      if (shown.has(id)) continue;
+      cell.el.remove();
+      cells.delete(id);
+    }
+  }
+
+  function timer(spec: { endsAt: number; totalMs: number } | null): void {
+    if (dead) return;
+    if (!spec) {
+      clock.stop();
+      clockSlot.hidden = true;
+      return;
+    }
+    clockSlot.hidden = false;
+    clock.start(spec.endsAt, spec.totalMs);
+  }
+
+  function banner(text: string, options: { tone?: Tone; player?: PlayerRef; ms?: number } = {}): void {
+    if (dead) return;
+    const el = h('div', { class: 'run-hud__banner' });
+    el.dataset.tone = options.tone ?? 'neutral';
+    const player = options.player === undefined ? undefined : find(options.player);
+    if (player) {
+      setPlayerColor(el, player.avatar.color);
+      el.dataset.player = player.id;
+      el.append(h('span', { class: 'run-hud__face' }, avatarSvg(player.avatar, { size: 64, expression: 'happy' })));
+    }
+    el.append(h('span', {}, text));
+    tray.append(el);
+    const live = [...tray.children].filter((child) => !child.classList.contains('is-leaving')) as HTMLElement[];
+    for (const old of live.slice(0, Math.max(0, live.length - MAX_BANNERS))) leave(old);
+    later(options.ms ?? BANNER_MS, () => leave(el));
+  }
+
+  function interstitial(title: string, options: { subtitle?: string; ms?: number } = {}): Promise<void> {
+    if (dead) return Promise.resolve();
+    card?.remove();
+    const el = h(
+      'div',
+      { class: 'run-hud__card' },
+      h('div', { class: 'run-hud__card-box pp-card' }, h('div', { class: 'run-hud__card-title' }, title), options.subtitle ? h('div', { class: 'run-hud__card-sub' }, options.subtitle) : null),
+    );
+    card = el;
+    root.append(el);
+    return new Promise((resolve) => {
+      later(options.ms ?? INTERSTITIAL_MS, () => {
+        if (card === el) card = null;
+        leave(el);
+        resolve();
+      });
+    });
+  }
+
+  return {
+    scores,
+    timer,
+    banner,
+    interstitial,
+    nameTag: (g, player, x, y, options) => drawNameTag(g, player, x, y, env.theme(), options),
+    destroy() {
+      dead = true;
+      for (const id of timeouts) clearTimeout(id);
+      timeouts.clear();
+      clock.stop();
+      root.remove();
+    },
+  };
+}

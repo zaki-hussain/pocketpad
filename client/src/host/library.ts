@@ -82,7 +82,7 @@ const PART_MARKS: Partial<Record<PartType, { glyph?: GlyphId; icon?: IconId; lab
   card: { icon: 'eye', label: 'Secret' },
 };
 
-function partMarkup(part: PartType): string {
+export function partMarkup(part: PartType): string {
   const mark = PART_MARKS[part];
   if (!mark) return '';
   return mark.glyph ? glyphMarkup(mark.glyph, mark.label) : mark.icon ? iconMarkup(mark.icon, { label: mark.label }) : '';

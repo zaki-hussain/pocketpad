@@ -356,6 +356,7 @@ export function mountHost(root: HTMLElement, options: HostOptions = {}): { dispo
       for (const stop of cleanup) stop();
       settings?.close();
       blocker?.close();
+      runner.stopGame();
       lobby?.dispose();
       setUiSound(() => {});
       client.dispose();
