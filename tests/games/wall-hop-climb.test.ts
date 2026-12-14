@@ -174,6 +174,24 @@ describe('Wall Hop climbing', () => {
     expect(run(s, DAZED_MS - 50).some((e) => e.type === 'hop')).toBe(false);
   });
 
+  it('runs sliders up and down their stretch of wall, and they knock a climber who touches one', () => {
+    const c = climbOf([custom({ 12: '#u......#' })]);
+    const slider = c.world.state.platforms.find((p) => p.tag === 'slider')!;
+    expect(slider).toBeDefined();
+    expect(slider.hazard).toBe(true);
+    const y0 = slider.y;
+    const ys: number[] = [];
+    run(c, 6000, () => ys.push(slider.y));
+    expect(Math.min(...ys)).toBeLessThan(y0 - 4 * TILE_PX);
+    expect(Math.max(...ys)).toBeGreaterThan(y0 - TILE_PX);
+    // Put the climber in its way.
+    const b = body(c);
+    b.x = slider.x + slider.w / 2;
+    b.y = slider.y + slider.h / 2;
+    const events = run(c, 100);
+    expect(events.some((e) => e.type === 'hurt')).toBe(true);
+  });
+
   it('gives a gem to the first climber through it, once', () => {
     const c = climbOf([plainPiece()], [
       { id: 'a', copy: 0, slot: 0 },
