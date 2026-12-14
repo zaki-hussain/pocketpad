@@ -263,7 +263,12 @@ These are shared furniture, so every game looks related:
   `expression` (`'idle' | 'happy' | 'hit' | 'asleep'` and the rest in `shared/avatar.ts`),
   `rotation`, `scaleX`, `scaleY`, `flip`, `alpha`, `ring`, `shadow`. Players are
   always drawn with this, in their own colour. Dress them for your world (in a tank,
-  with wings), but keep the face and colour clear.
+  with wings), but keep the face and colour clear. Leave `ring` out unless you need
+  it: a dark theme rings every player on its own (below), and `ring: false` turns that off.
+- Theme hooks (optional, not tokens; set in a theme's block, documented in `shared/theme.ts`):
+  - `--avatar-paper`: the avatar's eye whites and face lines. Unset, `surface`.
+  - `--avatar-ring`: a theme that sets it rings every canvas avatar in that colour, and `ring: true` uses it. Unset, `ring: true` rings in the paper colour.
+  - `sparse` on a theme's sound set: the music drops its quick lead 16ths and every percussion hit a mood does not mark `KEEP`.
 - `ctx.theme`: every colour that is not a player's comes from here, read each frame
   (the theme can change). For the game world use `world-bg`, `world-ground`,
   `world-ground-2`, `world-wall`, `world-wall-edge`, `world-void`, `world-line`,

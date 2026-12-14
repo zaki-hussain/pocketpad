@@ -9,7 +9,7 @@ export interface AvatarSvgOptions {
   /** Width and height. A number is pixels; a string is any CSS length. Default `1em`. */
   size?: number | string;
   expression?: AvatarExpression;
-  /** Draw a paper-coloured sticker ring around the silhouette, for dark backgrounds. */
+  /** A sticker ring around the silhouette, for dark backgrounds: the theme's `--avatar-ring`, else the paper colour. */
   ring?: boolean;
   /** Accessible name. Without one the avatar is hidden from screen readers. */
   label?: string;
@@ -20,6 +20,8 @@ export interface AvatarSvgOptions {
  * theme sets `--avatar-paper` so eye whites stay pale; otherwise it is the surface.
  */
 const CSS_INK: AvatarInk = { outline: 'var(--outline, #2b2140)', paper: 'var(--avatar-paper, var(--surface, #fff7e8))' };
+/** The sticker ring: a theme's `--avatar-ring` (as on the canvas), else the paper. */
+const CSS_RING = `var(--avatar-ring, ${CSS_INK.paper})`;
 
 let clipSeq = 0;
 
@@ -48,7 +50,7 @@ function inner(spec: AvatarSpec, options: AvatarSvgOptions): string {
   if (options.ring) {
     for (const layer of layers) {
       if (!layer.sil) continue;
-      body += `<path d="${layer.d}" fill="none" stroke="${CSS_INK.paper}" stroke-width="${(layer.stroke ? (layer.width ?? 0) : 0) + 7}"/>`;
+      body += `<path d="${layer.d}" fill="none" stroke="${CSS_RING}" stroke-width="${(layer.stroke ? (layer.width ?? 0) : 0) + 7}"/>`;
     }
   }
   for (const layer of layers) body += layerMarkup(layer, spec, clips);
