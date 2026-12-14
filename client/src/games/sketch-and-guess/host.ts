@@ -1,0 +1,547 @@
+// Sketch & Guess (PLAN 6.7): players take turns as the artist. The artist picks
+// one of three words on their phone and draws it; the strokes appear live on
+// the TV while everyone else types guesses. The rules are in rules.ts; this
+// file joins them to the platform and the doodle kit: the phones, the TV, the
+// sounds and the checkpoints.
+//
+// What stays secret, and where it is kept so:
+//   - the three words and the word itself go to the artist's phone only
+//     (`screenFor`, which builds every screen from `match.view`, the rules'
+//     view of what each phone may know);
+//   - the TV shows hint letters and blanks (`hintSlots` of the letters given
+//     away) until the turn is over, and only then the word (`match.tvWord()`);
+//   - a right guess shows as "Sam got it!" and nothing else, a close one is
+//     told to that guesser alone, and the feed of wrong guesses only takes
+//     guesses nowhere near the word (`judgeGuess`);
+//   - nothing is spoken.
+
+import { DRAW_PAD_PAPER } from '../../../../shared/controller.ts';
+import type { ControllerScreen, Drawing, StatusPanelPart, TimerBarPart } from '../../../../shared/controller.ts';
+import { colorIndex } from '../../../../shared/palette.ts';
+import type { PlayerId } from '../../../../shared/protocol.ts';
+import type { ThemeTokens } from '../../../../shared/theme.ts';
+import { defineGame } from '../../sdk/game.ts';
+import type { Rect } from '../../sdk/helpers.ts';
+import type { Player } from '../../sdk/types.ts';
+import {
+  DonePanel,
+  GUESS_LENGTH,
+  LiveDrawings,
+  PAD_ID,
+  PICK_ID,
+  STATUS_ID,
+  TEXT_ID,
+  TIMER_ID,
+  WordDealer,
+  blankDrawing,
+  cloneDrawing,
+  compactDrawing,
+  doneScreen,
+  drawScreen,
+  drawSheet,
+  guessScreen,
+  hintSlots,
+  hintText,
+  isBlankDrawing,
+  isCloseGuess,
+  isCorrectGuess,
+  leaders,
+  normalizeGuess,
+  pickWordScreen,
+  placementsFromPoints,
+  revealOrder,
+  sanitizeText,
+  watchScreen,
+} from '../_doodle-kit/index.ts';
+import { bodyFont, clipText, displayFont, drawBubble, drawCardBack, drawHintTiles, drawPencil, drawTick, fitFont, pop } from './art.ts';
+import { manifest } from './manifest.ts';
+import { screenChanges } from './patches.ts';
+import { CLOSE_NOTE_MS, DRAW_SECONDS, FEED_SIZE, Match, PICK_MS, passesFor } from './rules.ts';
+import type { MatchSave, Phase } from './rules.ts';
+
+/** The checkpoint: the match, the words dealt so far, and the picture on the board. */
+export interface Saved extends MatchSave {
+  usedWords: string[];
+  drawing: Drawing | null;
+}
+
+// ---------------------------------------------------------------------------
+// Tuning
+// ---------------------------------------------------------------------------
+
+/** The draw pad's shape (width / height): square suits a phone held upright and the TV's board. */
+export const BOARD_ASPECT = 1;
+/** The picture so far is saved at most this often while it changes, and the clock at least this often. */
+export const SAVE_EVERY_MS = 1_000;
+export const SAVE_CLOCK_MS = 5_000;
+/** Ticks for the last seconds of a drawing, and the tense music from here. */
+export const TICK_FROM_S = 5;
+export const TENSE_FROM_S = 10;
+/** Shown in the empty guess box after a close guess. */
+export const CLOSE_NOTE = 'Close!';
+
+/** Where everything goes on the TV. The score strip wraps onto two rows past eight players. */
+export function layout(playerCount: number): { board: Rect; hint: Rect; artist: Rect; feed: Rect; row: Rect } {
+  const top = playerCount > 8 ? 250 : 196;
+  const bottom = 1016;
+  const size = bottom - top;
+  const board = { x: 110, y: top, w: size, h: size };
+  const x = board.x + size + 64;
+  const w = 1824 - x;
+  return {
+    board,
+    hint: { x, y: top, w, h: 124 },
+    artist: { x, y: top + 140, w, h: 132 },
+    feed: { x, y: top + 290, w, h: bottom - 140 - (top + 290) },
+    row: { x, y: bottom - 124, w, h: 124 },
+  };
+}
+
+export default defineGame<Saved>({
+  manifest,
+  create(ctx, resume) {
+    const drawMs = Number(ctx.options.seconds ?? DRAW_SECONDS.default) * 1000;
+    const passes = Number(ctx.options.rounds ?? passesFor(ctx.players.length));
+    const dealer = new WordDealer(ctx.random, { used: resume?.usedWords });
+    const live = new LiveDrawings({ aspect: BOARD_ASPECT, bg: DRAW_PAD_PAPER });
+    /** The guessers' "who got it" row for this turn. */
+    let panel: DonePanel | null = null;
+    /** The phase's timer bar on the phones. */
+    let timer: TimerBarPart | undefined;
+    /** When each hint letter came out (slot index -> game time), for the pop on the TV. */
+    const poppedAt = new Map<number, number>();
+    let revealAt = 0;
+    let artistDone = false;
+    let lastSecond = -1;
+    let lastSave = -Infinity;
+    let savedVersion = -1;
+    let dead = false;
+
+    const name = (id: PlayerId | null): string => (id ? (ctx.player(id)?.name ?? '') : '');
+    const seated = (): Player[] => [...ctx.players].sort((a, b) => a.index - b.index);
+    const pointsOf = (id: PlayerId): number => match.points.get(id) ?? 0;
+
+    // --- Phones ---------------------------------------------------------------
+
+    const status = (part: Omit<StatusPanelPart, 'type' | 'id'>): StatusPanelPart => ({ type: 'status', id: STATUS_ID, ...part });
+
+    /** The picture so far, for a pad coming back (a host refresh, a phone back from a drop). */
+    const padValue = (artist: PlayerId): Drawing | undefined => {
+      const drawing = live.drawing(artist);
+      return isBlankDrawing(drawing) ? undefined : cloneDrawing(drawing);
+    };
+
+    /** Every screen is built from what the rules say this phone may know. */
+    const screenFor = (player: Player, restore = false): ControllerScreen => {
+      const now = ctx.time.now();
+      const view = match.view(player.id, now);
+      switch (view.kind) {
+        case 'pick':
+          return pickWordScreen({ words: view.words, timer });
+        case 'watch':
+          return watchScreen({ timer, text: `${name(view.artist)} picks`, icon: 'pencil' });
+        case 'draw':
+          if (artistDone) return doneScreen({ timer, title: view.word });
+          return drawScreen({ prompt: view.word, timer, pad: { aspect: BOARD_ASPECT, value: restore ? padValue(player.id) : undefined } });
+        case 'guess': {
+          const screen = guessScreen({ timer, hint: hintText(match.word(), view.shown), maxLength: GUESS_LENGTH });
+          if (view.close && screen.template === 'form' && screen.content.type === 'text') screen.content.placeholder = CLOSE_NOTE;
+          return screen;
+        }
+        case 'got':
+          return { template: 'message', timer, status: status({ icon: 'check', title: 'Got it', text: `+${view.points}`, tone: 'good', score: pointsOf(player.id) }) };
+        case 'result':
+          if (view.role === 'artist') {
+            return { template: 'message', status: status({ icon: 'pencil', title: `+${view.points}`, tone: view.points > 0 ? 'good' : 'neutral', score: pointsOf(player.id) }) };
+          }
+          if (view.role === 'got') {
+            return { template: 'message', status: status({ icon: 'check', title: 'Got it', text: `+${view.points}`, tone: 'good', score: pointsOf(player.id) }) };
+          }
+          return { template: 'message', status: status({ icon: 'tv', title: 'Missed', score: pointsOf(player.id) }) };
+        case 'none':
+          return watchScreen({});
+      }
+    };
+
+    /**
+     * Brings one phone up to date. `hard` sends a new screen (a new phase); a
+     * soft update only patches props in place, so a guess on its way is never
+     * dropped, and is skipped if the screen would have to be replaced.
+     */
+    const show = (player: Player, hard: boolean, restore = false): void => {
+      const next = screenFor(player, restore);
+      if (hard) {
+        ctx.controller.set(player, next);
+        return;
+      }
+      const changes = screenChanges(ctx.controller.get(player), next);
+      for (const { partId, patch } of changes ?? []) ctx.controller.patch(player, partId, patch);
+    };
+
+    const showAll = (): void => {
+      for (const player of ctx.players) show(player, true);
+    };
+
+    const showScores = (): void => {
+      ctx.hud.scores(seated().map((p) => ({ playerId: p.id, value: pointsOf(p.id) })));
+    };
+
+    // --- Checkpoints ----------------------------------------------------------
+
+    const save = (): void => {
+      const now = ctx.time.now();
+      const state = match.save(now);
+      if (!state) return;
+      const artist = match.artist;
+      const drawing = artist && state.phase !== 'pick' ? compactDrawing(live.drawing(artist)) : null;
+      ctx.checkpoint({ ...state, usedWords: dealer.used(), drawing });
+      lastSave = now;
+      savedVersion = artist ? live.version(artist) : -1;
+    };
+
+    // --- The match ------------------------------------------------------------
+
+    const newPanel = (): DonePanel => {
+      const guessers = match.guessers().map((id) => ctx.player(id)).filter((p): p is Player => p !== undefined);
+      const next = new DonePanel(ctx, { players: guessers });
+      for (const id of match.guessed.keys()) next.finish(id);
+      return next;
+    };
+
+    const onPhase = (phase: Phase): void => {
+      if (dead) return;
+      const now = ctx.time.now();
+      const artist = match.artist ? ctx.player(match.artist) : undefined;
+      lastSecond = -1;
+      switch (phase) {
+        case 'pick':
+          live.reset();
+          artistDone = false;
+          poppedAt.clear();
+          panel = newPanel();
+          timer = ctx.time.timerBar(TIMER_ID, PICK_MS, match.leftMs(now));
+          showAll();
+          ctx.hud.timer({ endsAt: match.phaseEnds, totalMs: PICK_MS });
+          ctx.audio.music('chill');
+          ctx.audio.sfx('whoosh');
+          if (artist) ctx.controller.buzz(artist, 'turn');
+          save();
+          return;
+        case 'draw':
+          panel ??= newPanel();
+          for (const position of match.shownPositions()) poppedAt.set(position, -1e9);
+          timer = ctx.time.timerBar(TIMER_ID, drawMs, match.leftMs(now));
+          for (const player of ctx.players) show(player, true, player.id === match.artist);
+          ctx.hud.timer({ endsAt: match.phaseEnds, totalMs: drawMs });
+          ctx.audio.sfx('chime');
+          save();
+          return;
+        case 'reveal':
+          timer = undefined;
+          revealAt = now;
+          panel ??= newPanel();
+          showAll();
+          ctx.hud.timer(null);
+          ctx.audio.music('chill');
+          ctx.audio.sfx(match.endReason === 'time' ? 'timer-end' : 'round-end');
+          ctx.time.after(500, () => {
+            if (!dead && match.phase === 'reveal') ctx.audio.sfx('reveal');
+          });
+          if (match.endReason === 'all') ctx.hud.banner('Everyone got it!', { tone: 'good' });
+          else if (match.endReason === 'artist-away' && artist) ctx.hud.banner(`${artist.name} is away`, { player: artist });
+          save();
+          return;
+        case 'over':
+          finish();
+          return;
+        default:
+          return;
+      }
+    };
+
+    const match: Match = new Match({
+      players: seated().map((p) => p.id),
+      drawMs,
+      passes,
+      random: ctx.random,
+      words: { deal: () => dealer.deal(), revealOrder: (word) => revealOrder(word, ctx.random) },
+      judge: { normalize: normalizeGuess, correct: isCorrectGuess, close: isCloseGuess },
+      resume,
+      events: {
+        phase: onPhase,
+        hint: () => {
+          const now = ctx.time.now();
+          const positions = match.shownPositions();
+          const latest = positions.at(-1);
+          if (latest !== undefined) poppedAt.set(latest, now);
+          for (const id of match.guessers()) {
+            const player = ctx.player(id);
+            if (player && !match.hasGuessed(id)) show(player, false);
+          }
+          ctx.audio.sfx('pickup', { gain: 0.7 });
+          save();
+        },
+        gotIt: (id, _points, gain) => {
+          const player = ctx.player(id);
+          if (!player) return;
+          show(player, true);
+          panel?.finish(id);
+          ctx.hud.banner(`${player.name} got it!`, { player, tone: 'good' });
+          ctx.audio.sfx('score', { color: colorIndex(player.color.id) });
+          ctx.controller.buzz(player, 'win');
+          const artist = match.artist ? ctx.player(match.artist) : undefined;
+          if (artist && gain > 0) ctx.controller.buzz(artist, 'tap');
+          showScores();
+          save();
+        },
+        close: (id) => {
+          const player = ctx.player(id);
+          if (!player) return;
+          show(player, false);
+          ctx.controller.buzz(player, 'tap');
+          ctx.time.after(CLOSE_NOTE_MS + 50, () => {
+            const again = ctx.player(id);
+            if (!dead && again && match.phase === 'draw' && !match.hasGuessed(id)) show(again, false);
+          });
+        },
+        skipped: (id) => {
+          const player = ctx.player(id);
+          if (player) ctx.hud.banner(`${player.name} is away`, { player });
+        },
+      },
+    });
+
+    // --- Input and players ----------------------------------------------------
+
+    ctx.input.on(PICK_ID, 'choose', (player, e) => {
+      const word = e.ids[0];
+      if (word !== undefined) match.choose(player.id, word, ctx.time.now());
+    });
+
+    ctx.input.on(TEXT_ID, 'text', (player, e) => {
+      const text = sanitizeText(e.text, GUESS_LENGTH);
+      if (text) match.guess(player.id, text, ctx.time.now());
+    });
+
+    live.listen(ctx.input, PAD_ID, (player, event) => {
+      if (event.n !== 'drawing' || player.id !== match.artist || match.phase !== 'draw' || artistDone) return;
+      // Done: the picture is final; the artist keeps the word and the clock.
+      artistDone = true;
+      show(player, true);
+      save();
+    });
+
+    ctx.on('playerLeft', (player) => {
+      panel?.remove(player.id);
+      match.leave(player.id, ctx.time.now());
+      live.remove(player.id);
+      showScores();
+    });
+
+    ctx.on('playerDisconnected', (player) => {
+      match.setConnected(player.id, false, ctx.time.now());
+    });
+
+    ctx.on('playerReconnected', (player) => {
+      match.setConnected(player.id, true, ctx.time.now());
+      // The platform has already put their last screen back. A fresh one carries
+      // the latest hint, and the artist's pad gets the picture so far.
+      if (match.phase === 'draw') show(player, true, player.id === match.artist);
+    });
+
+    for (const player of ctx.players) if (!player.connected) match.setConnected(player.id, false, 0);
+    if (resume?.drawing) {
+      const artist = resume.order[resume.turn];
+      if (artist) live.set(artist, resume.drawing);
+    }
+
+    // Before GO: a pad to try out (nothing is sent), or a pause screen when coming back.
+    if (resume) ctx.controller.set('all', watchScreen({}));
+    else ctx.controller.set('all', drawScreen({ prompt: 'Try it', pad: { live: false, aspect: BOARD_ASPECT } }));
+
+    // --- The end --------------------------------------------------------------
+
+    function finish(): void {
+      const ids = seated().map((p) => p.id);
+      const points = match.standings();
+      const awards: { playerId: PlayerId; title: string; value?: string }[] = [];
+      const drawn = new Map(ids.map((id) => [id, match.drawn.get(id) ?? 0]));
+      for (const id of leaders(ids, drawn)) awards.push({ playerId: id, title: 'Top artist', value: String(drawn.get(id)) });
+      let quickest: PlayerId | null = null;
+      for (const id of ids) {
+        const ms = match.fastest.get(id);
+        if (ms !== undefined && (quickest === null || ms < match.fastest.get(quickest)!)) quickest = id;
+      }
+      if (quickest) awards.push({ playerId: quickest, title: 'Quickest guess', value: `${(match.fastest.get(quickest)! / 1000).toFixed(1)}s` });
+      ctx.end({ placements: placementsFromPoints(ids, points), awards });
+    }
+
+    // --- The TV ---------------------------------------------------------------
+
+    const drawArtist = (g: CanvasRenderingContext2D, t: ThemeTokens, area: Rect, artist: Player, now: number): void => {
+      const size = Math.min(area.h * 0.78, 112);
+      const x = area.x + size * 0.62;
+      const y = area.y + area.h * 0.42;
+      const bob = Math.sin(now / 260) * 4;
+      ctx.drawAvatar(g, artist, x, y + bob, size, { expression: artist.connected ? 'happy' : 'asleep', rotation: Math.sin(now / 520) * 0.05 });
+      drawPencil(g, t, x + size * 0.7, y + size * 0.42, size * 0.8, Math.sin(now / 180) * 0.12);
+      ctx.hud.nameTag(g, artist, x, y + size * 0.62);
+      const { number, total } = match.turnOf();
+      g.font = displayFont(t, 40);
+      g.fillStyle = t['on-bg-soft'];
+      g.textAlign = 'right';
+      g.textBaseline = 'middle';
+      g.fillText(`${number} / ${total}`, area.x + area.w, y);
+    };
+
+    const drawFeed = (g: CanvasRenderingContext2D, t: ThemeTokens, area: Rect, now: number): void => {
+      const entries = match.feed.filter((e) => ctx.player(e.playerId));
+      const rowH = area.h / FEED_SIZE;
+      const avatar = Math.min(rowH * 0.86, 60);
+      entries.forEach((entry, i) => {
+        const player = ctx.player(entry.playerId)!;
+        // Newest at the bottom; older ones drift up and fade.
+        const slot = FEED_SIZE - entries.length + i;
+        const y = area.y + rowH * (slot + 0.5);
+        const k = pop(now, entry.at, 260, 0.6);
+        const age = entries.length - 1 - i;
+        g.save();
+        g.globalAlpha = Math.max(0.35, 1 - age * 0.12);
+        g.translate(area.x, y);
+        g.scale(k, k);
+        ctx.drawAvatar(g, player, avatar / 2, 0, avatar, { expression: entry.kind === 'got' ? 'happy' : player.connected ? 'idle' : 'asleep' });
+        const left = avatar + 26;
+        const h = Math.min(rowH * 0.8, 64);
+        if (entry.kind === 'got') {
+          const label = `${player.name} got it!`;
+          const px = fitFont(g, label, area.w - left - 110, 34, 22, (n) => displayFont(t, n));
+          const w = g.measureText(label).width + h + 40;
+          drawBubble(g, t, { x: left, y: -h / 2, w, h }, t.surface, t.good);
+          drawTick(g, t, left + h * 0.55, 0, h * 0.6);
+          g.font = displayFont(t, px);
+          g.fillStyle = t.ink;
+          g.textAlign = 'left';
+          g.textBaseline = 'middle';
+          g.fillText(label, left + h, 2);
+        } else {
+          g.font = bodyFont(t, 34);
+          const text = clipText(g, entry.text, area.w - left - 48);
+          const w = g.measureText(text).width + 40;
+          drawBubble(g, t, { x: left, y: -h / 2, w, h }, t.surface);
+          g.fillStyle = t.ink;
+          g.textAlign = 'left';
+          g.textBaseline = 'middle';
+          g.fillText(text, left + 20, 2);
+        }
+        g.restore();
+      });
+    };
+
+    const drawResults = (g: CanvasRenderingContext2D, t: ThemeTokens, area: Rect, artist: Player | undefined, now: number): void => {
+      const rows: { player: Player; points: number; artist: boolean }[] = [];
+      if (artist) rows.push({ player: artist, points: match.artistGain, artist: true });
+      for (const [id, points] of match.guessed) {
+        const player = ctx.player(id);
+        if (player) rows.push({ player, points, artist: false });
+      }
+      const columns = rows.length > 6 ? 2 : 1;
+      const perColumn = Math.ceil(rows.length / columns);
+      const rowH = Math.min(area.h / Math.max(perColumn, 1), 76);
+      const colW = area.w / columns;
+      rows.forEach((row, i) => {
+        const col = Math.floor(i / perColumn);
+        const x = area.x + col * colW;
+        const y = area.y + rowH * ((i % perColumn) + 0.5);
+        const k = pop(now, revealAt + 300 + i * 120, 300, 0.4);
+        g.save();
+        g.translate(x, y);
+        g.scale(k, k);
+        const size = rowH * 0.86;
+        ctx.drawAvatar(g, row.player, size / 2, 0, size, { expression: 'happy' });
+        if (row.artist) drawPencil(g, t, size * 0.95, size * 0.36, size * 0.6);
+        g.font = displayFont(t, Math.min(48, rowH * 0.62));
+        g.fillStyle = row.points > 0 ? t.good : t['on-bg-soft'];
+        g.textAlign = 'left';
+        g.textBaseline = 'middle';
+        g.fillText(`+${row.points}`, size + 28, 2);
+        g.restore();
+      });
+    };
+
+    const drawPick = (g: CanvasRenderingContext2D, t: ThemeTokens, now: number): void => {
+      const L = layout(ctx.players.length);
+      const artist = match.artist ? ctx.player(match.artist) : undefined;
+      const sheet = drawSheet(g, t, blankDrawing(BOARD_ASPECT, DRAW_PAD_PAPER), L.board, { tilt: -0.012 });
+      const cx = sheet.x + sheet.w / 2;
+      const cy = sheet.y + sheet.h / 2;
+      const card = sheet.w * 0.2;
+      for (let i = 0; i < 3; i += 1) {
+        const lift = Math.max(0, Math.sin(now / 300 - i * 0.9)) * 14;
+        drawCardBack(g, t, cx + (i - 1) * card * 0.95, sheet.y + sheet.h * 0.24 - lift, card * 0.78, card * 1.05, (i - 1) * 0.16);
+      }
+      if (artist) {
+        const size = sheet.w * 0.34;
+        ctx.drawAvatar(g, artist, cx, cy + sheet.h * 0.12 + Math.sin(now / 300) * 6, size, { expression: artist.connected ? 'happy' : 'asleep' });
+        ctx.hud.nameTag(g, artist, cx, cy + sheet.h * 0.12 + size * 0.66, { scale: 1.3 });
+        drawArtist(g, t, L.artist, artist, now);
+      }
+      panel?.render(g, L.row, 'row');
+    };
+
+    const drawBoard = (g: CanvasRenderingContext2D, t: ThemeTokens, now: number): void => {
+      const L = layout(ctx.players.length);
+      const artistId = match.artist;
+      const artist = artistId ? ctx.player(artistId) : undefined;
+      const drawing = artistId ? live.drawing(artistId) : blankDrawing(BOARD_ASPECT, DRAW_PAD_PAPER);
+      drawSheet(g, t, drawing, L.board, { tip: match.phase === 'draw', tilt: -0.012 });
+      const word = match.tvWord();
+      if (word !== null) {
+        const all = [...word].map((_, i) => i);
+        drawHintTiles(g, t, hintSlots(word, all), L.hint, { now, poppedAt: new Map(all.map((i) => [i, revealAt + i * 50])), solved: true });
+      } else {
+        drawHintTiles(g, t, hintSlots(match.word(), match.shownPositions()), L.hint, { now, poppedAt });
+      }
+      if (artist) drawArtist(g, t, L.artist, artist, now);
+      if (match.phase === 'reveal') drawResults(g, t, L.feed, artist, now);
+      else drawFeed(g, t, L.feed, now);
+      panel?.render(g, L.row, 'row');
+    };
+
+    return {
+      start() {
+        showScores();
+        match.begin(ctx.time.now());
+      },
+
+      update() {
+        const now = ctx.time.now();
+        match.tick(now);
+        if (match.phase !== 'draw') return;
+        const second = Math.ceil(match.leftMs(now) / 1000);
+        if (second !== lastSecond) {
+          lastSecond = second;
+          if (second >= 1 && second <= TICK_FROM_S) ctx.audio.sfx('tick');
+          if (second === TENSE_FROM_S) ctx.audio.music('tense');
+        }
+        const artist = match.artist;
+        const changed = artist !== null && live.version(artist) !== savedVersion;
+        if ((changed && now - lastSave >= SAVE_EVERY_MS) || now - lastSave >= SAVE_CLOCK_MS) save();
+      },
+
+      render(g) {
+        const t = ctx.theme;
+        const now = ctx.time.now();
+        g.fillStyle = t['world-bg'];
+        g.fillRect(0, 0, ctx.stage.width, ctx.stage.height);
+        if (match.phase === 'pick') drawPick(g, t, now);
+        else if (match.phase === 'draw' || match.phase === 'reveal') drawBoard(g, t, now);
+      },
+
+      destroy() {
+        dead = true;
+        panel = null;
+        live.reset();
+      },
+    };
+  },
+});
