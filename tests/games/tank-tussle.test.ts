@@ -153,12 +153,10 @@ describe('Tank Tussle world', () => {
     expect(world.ready(a)).toBe(0);
   });
 
-  it('bounces a shot off a wall once; the next wall ends it, and the shot comes back to the tank', () => {
+  it('bounces a shot off a wall once, and the next wall ends it', () => {
     const { world, sounds, ammo, clock } = makeWorld();
     const a = world.addTank('a', ARENA.x + 200, ARENA.y + 300, 0);
     world.fire(a, clock.now);
-    // Out of the way of its own shot on the way back.
-    a.y = ARENA.y + 700;
     let end = { x: 0, y: 0 };
     clock.run(6000, () => {
       if (world.shots[0]) end = { x: world.shots[0].x, y: world.shots[0].y };
@@ -182,7 +180,7 @@ describe('Tank Tussle world', () => {
     expect(world.shots).toHaveLength(0);
   });
 
-  it('counts a hit after a bounce as a trick shot, and a tank can be hit by its own bounced shot', () => {
+  it('counts a hit after a bounce as a trick shot', () => {
     const { world, outs, clock } = makeWorld();
     const x = ARENA.x + 600;
     const a = world.addTank('a', x, ARENA.y + 300, -Math.PI / 2);
@@ -192,20 +190,17 @@ describe('Tank Tussle world', () => {
     clock.run(2000);
     expect(outs).toEqual([{ id: 'b', by: 'a', how: 'bounce' }]);
     expect(b.out).toBe(true);
-
-    const own = makeWorld();
-    const c = own.world.addTank('c', x, ARENA.y + 300, -Math.PI / 2);
-    own.world.fire(c, own.clock.now);
-    own.clock.run(2000);
-    expect(own.outs).toEqual([{ id: 'c', by: null, how: 'own' }]);
   });
 
-  it('lets a shot into a wall at point blank fly back over its own tank', () => {
+  it('never hits a tank with its own shot, even straight back off a wall', () => {
     const { world, outs, clock } = makeWorld();
     const a = world.addTank('a', ARENA.x + TANK_RADIUS, midY, Math.PI);
     world.fire(a, clock.now);
-    clock.run(300);
+    const b = world.addTank('b', ARENA.x + 600, ARENA.y + 300, -Math.PI / 2);
+    world.fire(b, clock.now);
+    clock.run(3000);
     expect(outs).toEqual([]);
+    expect(world.shots).toHaveLength(0);
   });
 
   it('takes a hit on a shield instead', () => {
@@ -259,8 +254,6 @@ describe('Tank Tussle world', () => {
     world.fire(a, clock.now);
     expect(world.shots).toHaveLength(3);
     expect(world.ready(a)).toBe(MAX_VOLLEYS - 1);
-    // Off the board, so they cannot bounce back into it.
-    world.shots = [];
 
     const start = a.x;
     clock.run(500, () => world.drive(a, 1, 0, DT, clock.now));

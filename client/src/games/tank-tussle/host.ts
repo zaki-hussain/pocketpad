@@ -146,7 +146,7 @@ export default defineGame<Saved>({
         if (how === 'bounce') shooter.tricks += 1;
         ctx.controller.buzz(shooter.player, 'hit');
       }
-      const text = how === 'own' ? 'Own shot' : how === 'ring' ? 'Caught' : shooter ? `by ${shooter.player.name}` : undefined;
+      const text = how === 'ring' ? 'Caught' : shooter ? `by ${shooter.player.name}` : undefined;
       ctx.controller.set(seat.player, outScreen(seat, text));
       ctx.controller.buzz(seat.player, 'lose');
       if (left >= 2) ctx.hud.banner(`${seat.player.name} is out`, { player: seat.player, tone: 'bad', ms: 1500 });

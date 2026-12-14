@@ -22,8 +22,6 @@ export const SHOT_SPEED = 700;
 /** Volleys a tank can have in the air at once. */
 export const MAX_VOLLEYS = 3;
 export const FIRE_GAP_MS = 160;
-/** A shot cannot hit its own tank this soon, so a shot into a wall at point blank flies back over it. */
-export const OWN_GRACE_MS = 260;
 export const SHOT_LIFE_MS = 5000;
 export const PICKUP_RADIUS = 24;
 export const PICKUP_LIFE_MS = 14_000;
@@ -37,8 +35,12 @@ export const MUZZLE = TANK_RADIUS + 16;
 export type PickupKind = 'shield' | 'triple' | 'speed';
 export const PICKUP_KINDS: readonly PickupKind[] = ['shield', 'triple', 'speed'];
 
-/** How a tank went out: a straight shot, one that bounced first, its own shot, or the closing arena. */
-export type KnockOut = 'shot' | 'bounce' | 'own' | 'ring';
+/**
+ * How a tank went out: a straight shot, one that bounced first, or the closing
+ * arena. A tank's own shots pass through it: a shot into a nearby wall comes
+ * straight back faster than anyone can dodge, and losing to that is no fun.
+ */
+export type KnockOut = 'shot' | 'bounce' | 'ring';
 
 export interface Tank {
   id: string;
@@ -383,8 +385,7 @@ export class World {
 
     for (const shot of [...this.shots]) {
       for (const tank of tanks) {
-        if (tank.out || Math.hypot(tank.x - shot.x, tank.y - shot.y) > TANK_RADIUS + SHOT_RADIUS) continue;
-        if (tank === shot.owner && now - shot.born < OWN_GRACE_MS) continue;
+        if (tank.out || tank === shot.owner || Math.hypot(tank.x - shot.x, tank.y - shot.y) > TANK_RADIUS + SHOT_RADIUS) continue;
         this.pop(shot, now, false);
         if (!live) break;
         if (tank.shield) {
@@ -393,8 +394,7 @@ export class World {
           this.events.sound('hit', tank);
           this.events.power(tank);
         } else {
-          const how: KnockOut = tank === shot.owner ? 'own' : shot.bounces > 0 ? 'bounce' : 'shot';
-          this.knockOut(tank, tank === shot.owner ? null : shot.owner, how, now);
+          this.knockOut(tank, shot.owner, shot.bounces > 0 ? 'bounce' : 'shot', now);
         }
         break;
       }

@@ -62,7 +62,7 @@ Platform changes made for Phase 2: the timer part has a `clock` look; a utility 
 **Game details decided while building, worth knowing when testing:**
 
 - *Flutter Rush:* each tower passed is a point for everyone still flying, and a round win is three more. Flyers hover at staggered heights until their first flap (or 1.8 s), so each can find themselves. A round still going at 110 s is a shared win.
-- *Tank Tussle:* a shot can hit its own tank after bouncing, but not in its first quarter second. Two shots that meet cancel out. Pickups appear from 7 s, every 9–13 s, at most two at a time: shield (stops one hit), triple shot (8 s), speed (7 s). The arena starts closing at 60 s, one ring every 7 s, six rings; a tank caught by it is out. The last tanks going out together, or two still running at 110 s, is a draw. Ties on round wins are broken by knock-outs; after seven rounds most wins takes it.
+- *Tank Tussle:* a tank's own shots pass through it (a shot into a nearby wall comes straight back too fast to dodge; with own hits on, every knock-out in random play was self-inflicted). Two shots that meet cancel out. Pickups appear from 7 s, every 9–13 s, at most two at a time: shield (stops one hit), triple shot (8 s), speed (7 s). The arena starts closing at 60 s, one ring every 7 s, six rings; a tank caught by it is out. The last tanks going out together, or two still running at 110 s, is a draw. Ties on round wins are broken by knock-outs; after seven rounds most wins takes it.
 - Tuning to check on real phones: Flutter Rush's gravity and flap (`host.ts` constants), and Tank Tussle's turn rate, tank speed and shot speed (`world.ts`). All were set by eye in headless runs.
 
 **Never verified, because it needs real devices or a real host:**
