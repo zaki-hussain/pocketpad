@@ -126,7 +126,7 @@ export const FRONT_X = 880;
 /** The pack never spreads wider than this behind the leader. */
 export const PACK_WIDTH = 520;
 /** Gap between neighbours in a small pack. */
-export const SLOT_GAP = 64;
+export const SLOT_GAP = 104;
 /** Where a lone runner runs. */
 export const SOLO_X = 700;
 /** How fast a runner moves to a new slot, stage pixels a second. */
@@ -135,8 +135,12 @@ export const SLIDE_SPEED = 90;
 /** Screen x of slot `index` (0 = the leader's) in a pack of `count`. */
 export function slotX(index: number, count: number): number {
   if (count <= 1) return SOLO_X;
-  const gap = Math.min(SLOT_GAP, PACK_WIDTH / (count - 1));
-  return FRONT_X - gap * index;
+  return FRONT_X - slotGap(count) * index;
+}
+
+/** Gap between neighbouring slots in a pack of `count`. */
+export function slotGap(count: number): number {
+  return count <= 1 ? 0 : Math.min(SLOT_GAP, PACK_WIDTH / (count - 1));
 }
 
 /**

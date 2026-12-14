@@ -54,6 +54,7 @@ import {
   rankOrder,
   scoreFall,
   scoreLanding,
+  slotGap,
   slotX,
   speedStep,
   stepSpeed,
@@ -500,8 +501,8 @@ export default defineGame<Saved>({
         tags: false,
       });
 
-      // Name tags in two staggered rows for a big pack, with each streak's badge beside it.
-      const rows = list.length > 6 ? 2 : 1;
+      // Name tags in two staggered rows when neighbours' tags would touch, with each streak's badge beside it.
+      const rows = slotGap(list.length) < 100 ? 2 : 1;
       const scale = 0.8;
       for (const r of list) {
         if (r.state === 'fall') continue;

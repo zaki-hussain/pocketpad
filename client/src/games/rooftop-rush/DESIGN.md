@@ -39,7 +39,7 @@ Everyone auto-runs along one shared skyline. Tap to hop, hold to leap; gaps, ste
 - Gravity 2900 px/s²; hop 760 px/s up (apex ~100 px, 0.52 s); leap set to 900 px/s up at 0.12 s (apex ~210 px, 0.8 s). At the start a hop clears about 5 tiles of gap, a leap about 7.
 - Coyote time 90 ms and a jump buffer of 120 ms, for phone lag.
 - Camera 460 px/s, x1.12 every 10 s. Catch-up +25%. Respawn: 0.8 s out, then a 0.6 s umbrella drop onto a roof at least 6 tiles long.
-- Slots: front at x 880, gap min(64, 520/(n-1)) px; solo at x 700; slide at 90 px/s.
+- Slots: front at x 880, gap min(104, 520/(n-1)) px; solo at x 700; slide at 90 px/s.
 - Streak x2 at 8, x3 at 16. Runs 50 s; 2.6 s break between runs.
 
 ## Joining

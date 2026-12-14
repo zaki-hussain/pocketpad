@@ -5,6 +5,7 @@ import {
   BASE_SPEED,
   FRONT_X,
   PACK_WIDTH,
+  SLOT_GAP,
   RUN_MS,
   SOLO_X,
   STEPS,
@@ -98,7 +99,7 @@ describe('rooftop rush: the pack', () => {
   it('puts the leader at the front, spreads small packs evenly and squeezes big ones', () => {
     expect(slotX(0, 1)).toBe(SOLO_X);
     expect(slotX(0, 4)).toBe(FRONT_X);
-    expect(slotX(1, 4) - slotX(2, 4)).toBe(64);
+    expect(slotX(1, 4) - slotX(2, 4)).toBe(SLOT_GAP);
     expect(slotX(11, 12)).toBeCloseTo(FRONT_X - PACK_WIDTH);
     for (let n = 2; n <= 12; n++) {
       for (let i = 1; i < n; i++) expect(slotX(i, n)).toBeLessThan(slotX(i - 1, n));
