@@ -6,8 +6,8 @@ import { MAX_TEXT_INPUT_LENGTH } from '../../shared/limits.ts';
 import type { HostToPhone, PlayerPublic, RoomSnapshot } from '../../shared/protocol.ts';
 import { createControllerRuntime } from '../../client/src/controller-kit/index.ts';
 import type { Box, ControllerClient, ControllerRuntime, ControllerRuntimeOptions } from '../../client/src/controller-kit/index.ts';
-import { KEYBOARD_MIN_LEFT, keyboardCut } from '../../client/src/controller-kit/geometry.ts';
-import { cleanText, textLimit } from '../../client/src/controller-kit/text.ts';
+import { KEYBOARD_MIN_LEFT, KEYBOARD_MIN_SQUEEZE, keyboardCut, keyboardSqueezed } from '../../client/src/controller-kit/geometry.ts';
+import { cleanText, countChars, cutChars, textLimit } from '../../client/src/controller-kit/text.ts';
 import { Store } from '../../client/src/net/clients.ts';
 
 // ---------------------------------------------------------------------------
@@ -21,8 +21,10 @@ class FakeViewport implements Viewport {
   offsetTop = 0;
   height: number;
   private listeners: Array<[string, () => void]> = [];
-  constructor(height: number) {
-    this.height = height;
+  private readonly page: { width: number; height: number };
+  constructor(page: { width: number; height: number }) {
+    this.page = page;
+    this.height = page.height;
   }
   addEventListener(type: 'resize' | 'scroll', listener: () => void): void {
     this.listeners.push([type, listener]);
@@ -32,7 +34,7 @@ class FakeViewport implements Viewport {
   }
   /** The keyboard covers `px` at the bottom; the browser panned the view down by `pan`. */
   keyboard(px: number, pan = 0): void {
-    this.height = PHONE.height - px;
+    this.height = this.page.height - px;
     this.offsetTop = pan;
     for (const [type, listener] of [...this.listeners]) if (type === 'resize') listener();
     for (const [type, listener] of [...this.listeners]) if (type === 'scroll') listener();
@@ -62,10 +64,15 @@ function player(id: string, name: string): PlayerPublic {
 interface Harness {
   runtime: ControllerRuntime;
   mount: HTMLElement;
+  /** The page the controller fills: shrink it for a keyboard that resizes the page. */
+  page: { width: number; height: number };
   viewport: FakeViewport;
   host(payload: HostToPhone): void;
   events: Array<[PartId, PartEvent, number]>;
   sounds: string[];
+  buzzes: Array<number | number[]>;
+  /** Whether the phone's link takes events: false, as with the link down. */
+  online: boolean;
 }
 
 let open: Harness[] = [];
@@ -86,10 +93,12 @@ function start(): Harness {
   } as RoomSnapshot);
   const mount = document.createElement('div');
   document.body.append(mount);
+  const page = { ...PHONE };
   const out: Harness = {
     runtime: undefined as unknown as ControllerRuntime,
     mount,
-    viewport: new FakeViewport(PHONE.height),
+    page,
+    viewport: new FakeViewport(page),
     host: (payload) => {
       // Through JSON, as on the wire.
       const copy = JSON.parse(JSON.stringify(payload)) as HostToPhone;
@@ -97,6 +106,8 @@ function start(): Harness {
     },
     events: [],
     sounds: [],
+    buzzes: [],
+    online: true,
   };
   const client: ControllerClient = {
     onHostMessage(listener) {
@@ -104,6 +115,7 @@ function start(): Harness {
       return () => listeners.delete(listener);
     },
     sendEvent(partId, event, rev) {
+      if (!out.online) return false;
       out.events.push([partId, event, rev]);
       return true;
     },
@@ -117,15 +129,15 @@ function start(): Harness {
     const root = mount.querySelector<HTMLElement>('.ppk');
     const top = Number.parseFloat(root?.style.top ?? '') || 0;
     const bottom = Number.parseFloat(root?.style.bottom ?? '') || 0;
-    return { x: 0, y: top, width: PHONE.width, height: PHONE.height - top - bottom };
+    return { x: 0, y: top, width: page.width, height: page.height - top - bottom };
   };
   out.runtime = createControllerRuntime({
     mount,
     client,
     audio: { sfx: (name) => out.sounds.push(name) },
     measure: fitted,
-    boxOf: (el) => (el === mount ? { x: 0, y: 0, ...PHONE } : { x: 0, y: 0, width: 0, height: 0 }),
-    vibrate: () => {},
+    boxOf: (el) => (el === mount ? { x: 0, y: 0, ...page } : { x: 0, y: 0, width: 0, height: 0 }),
+    vibrate: (pattern) => out.buzzes.push(pattern),
     viewport: out.viewport,
   });
   open.push(out);
@@ -165,10 +177,10 @@ const sendButton = (h: Harness): HTMLButtonElement => q<HTMLButtonElement>(h, '.
 const part = (h: Harness): HTMLElement => q(h, '.ppk-text');
 
 /** The player types: the field's text becomes `text`. */
-function type(h: Harness, text: string): void {
+function type(h: Harness, text: string, init: InputEventInit = {}): void {
   const f = field(h);
   f.value = text;
-  f.dispatchEvent(new Event('input', { bubbles: true }));
+  f.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', ...init }));
 }
 
 function enter(h: Harness, init: KeyboardEventInit = {}): KeyboardEvent {
@@ -190,6 +202,18 @@ describe('text helpers', () => {
     expect(textLimit({ maxLength: 12.7 })).toBe(12);
     expect(textLimit({ maxLength: -3 })).toBe(0);
     expect(textLimit({ maxLength: Number.NaN })).toBe(MAX_TEXT_INPUT_LENGTH);
+  });
+
+  it('counts characters as the host does, an emoji as one, and never cuts one in half', () => {
+    expect(countChars('😀😀😀')).toBe(3);
+    expect(countChars('abc')).toBe(3);
+    const family = '👨‍👩‍👧';
+    expect(countChars(family)).toBe(5);
+    expect(cutChars(`ab${family}cd`, 6)).toBe('ab');
+    expect(cutChars(`ab${family}cd`, 7)).toBe(`ab${family}`);
+    expect(cutChars('ab👍🏽👍🏽', 5)).toBe('ab👍🏽');
+    expect(cutChars('short', 10)).toBe('short');
+    expect(cleanText(`  ${family}  ${family} `, 8)).toBe(family);
   });
 
   it('tidies a send the way the host does: one space, trimmed, cut by characters', () => {
@@ -237,10 +261,91 @@ describe('text input', () => {
 
   it('holds the field to maxLength, and never past the platform limit', () => {
     const h = start();
-    h.host(['s', form({ maxLength: 24 }), 1]);
-    expect(field(h).maxLength).toBe(24);
+    h.host(['s', form({ maxLength: 5 }), 1]);
+    type(h, 'abcdefg');
+    expect(field(h).value).toBe('abcde');
+    expect(q(h, '.ppk-text__left').classList.contains('is-bumped')).toBe(true);
     h.host(['p', 'guess', { maxLength: 999 }, 1]);
-    expect(field(h).maxLength).toBe(MAX_TEXT_INPUT_LENGTH);
+    type(h, 'x'.repeat(300));
+    expect(field(h).value).toBe('x'.repeat(MAX_TEXT_INPUT_LENGTH));
+  });
+
+  it('counts the limit in characters, as the host does: an emoji is one', () => {
+    const h = start();
+    h.host(['s', form({ maxLength: 24 }), 1]);
+    type(h, '😀'.repeat(12));
+    expect(field(h).value).toBe('😀'.repeat(12));
+    expect(part(h).classList.contains('is-full')).toBe(false);
+    type(h, '😀'.repeat(25));
+    expect(field(h).value).toBe('😀'.repeat(24));
+    expect(q(h, '.ppk-text__left').textContent).toBe('0');
+    expect(part(h).classList.contains('is-full')).toBe(true);
+    sendButton(h).click();
+    expect(texts(h)).toEqual(['😀'.repeat(24)]);
+  });
+
+  it('refuses a whole emoji at the limit rather than half of one', () => {
+    const h = start();
+    const family = '👨‍👩‍👧'; // five characters that read as one
+    h.host(['s', form({ maxLength: 6 }), 1]);
+    type(h, 'ab');
+    type(h, `ab${family}`);
+    expect(field(h).value).toBe('ab');
+    type(h, 'ab👍🏽');
+    expect(field(h).value).toBe('ab👍🏽');
+    type(h, 'ab👍🏽👍🏽👍🏽');
+    expect(field(h).value).toBe('ab👍🏽👍🏽');
+    // Swapping the last emoji for others: what fits goes in, nothing is split.
+    type(h, 'ab👍🏽😃😃😃');
+    expect(field(h).value).toBe('ab👍🏽😃😃');
+    expect(countChars(field(h).value)).toBe(6);
+  });
+
+  it('keeps what was there when an edit in the middle goes past the limit', () => {
+    const h = start();
+    h.host(['s', form({ maxLength: 5 }), 1]);
+    type(h, 'abcd');
+    type(h, 'abXYZcd');
+    expect(field(h).value).toBe('abXcd');
+    expect(field(h).selectionStart).toBe(3);
+  });
+
+  it('leaves an input method alone while it builds a character, and holds the limit when it is done', () => {
+    const h = start();
+    h.host(['s', form({ maxLength: 3 }), 1]);
+    const f = field(h);
+    f.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true }));
+    type(h, 'abcd', { isComposing: true, inputType: 'insertCompositionText' });
+    expect(f.value).toBe('abcd');
+    f.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true }));
+    expect(f.value).toBe('abc');
+  });
+
+  it('refuses a key at the limit before it lands', () => {
+    const h = start();
+    h.host(['s', form({ maxLength: 3 }), 1]);
+    type(h, 'abc');
+    const f = field(h);
+    f.setSelectionRange(3, 3);
+    const key = new InputEvent('beforeinput', { inputType: 'insertText', data: 'd', bubbles: true, cancelable: true });
+    f.dispatchEvent(key);
+    expect(key.defaultPrevented).toBe(true);
+    // Replacing a selection is not adding: it goes ahead.
+    f.setSelectionRange(0, 3);
+    const swap = new InputEvent('beforeinput', { inputType: 'insertText', data: 'x', bubbles: true, cancelable: true });
+    f.dispatchEvent(swap);
+    expect(swap.defaultPrevented).toBe(false);
+  });
+
+  it('writes right to left when the text does: field, sent box and guesses', () => {
+    const h = start();
+    h.host(['s', form({ repeat: true }), 1]);
+    expect(field(h).getAttribute('dir')).toBe('auto');
+    expect(q(h, '.ppk-text__shown').getAttribute('dir')).toBe('auto');
+    type(h, 'مرحبا!');
+    enter(h);
+    expect(q(h, '.ppk-text__sent').getAttribute('dir')).toBe('auto');
+    expect(q(h, '.ppk-text__sent').textContent).toBe('مرحبا!');
   });
 
   it('shows the characters left only near the limit, and marks the limit', () => {
@@ -378,6 +483,42 @@ describe('text input', () => {
     expect(h.sounds).toContain('whoosh');
   });
 
+  it('shows nothing as sent when the send could not go: the text stays, with the error cue', () => {
+    const h = start();
+    h.host(['s', form({ submitLabel: 'Done' }), 1]);
+    field(h).focus();
+    type(h, 'A cat on a bike');
+    h.online = false;
+    sendButton(h).click();
+    expect(texts(h)).toEqual([]);
+    expect(part(h).classList.contains('is-locked')).toBe(false);
+    expect(part(h).classList.contains('is-sent')).toBe(false);
+    expect(field(h).value).toBe('A cat on a bike');
+    expect(field(h).disabled).toBe(false);
+    expect(document.activeElement).toBe(field(h));
+    expect(q(h, '.ppk-text__box').classList.contains('is-shaking')).toBe(true);
+    expect(h.sounds).toEqual(['error']);
+    expect(h.buzzes).toHaveLength(1);
+    // The link is back: the same text goes.
+    h.online = true;
+    enter(h);
+    expect(texts(h)).toEqual(['A cat on a bike']);
+    expect(q(h, '.ppk-text__mark').dataset.mark).toBe('done');
+  });
+
+  it('adds nothing to a guessing box when a guess could not go', () => {
+    const h = start();
+    h.host(['s', form({ repeat: true }), 1]);
+    type(h, 'cat');
+    enter(h);
+    h.online = false;
+    type(h, 'house');
+    enter(h);
+    expect(field(h).value).toBe('house');
+    expect([...h.mount.querySelectorAll('.ppk-text__sent')].map((el) => el.textContent)).toEqual(['cat']);
+    expect(h.sounds).toEqual(['whoosh', 'error']);
+  });
+
   it('keeps the focus in the field when Send is pressed, so a guessing keyboard stays up', () => {
     const h = start();
     h.host(['s', form({ repeat: true }), 1]);
@@ -437,13 +578,20 @@ describe('text input', () => {
     const h = start();
     const screen = form();
     h.host(['s', screen, 1]);
+    const before = field(h);
     type(h, 'A cat');
     enter(h);
     expect(part(h).classList.contains('is-locked')).toBe(true);
-    // A reconnect: the host never heard the text, so its screen is still open.
+    expect(q(h, '.ppk-text__mark').dataset.mark).toBe('done');
+    // Practice before GO, or the host away: the game never had the text, and
+    // the platform sends the same screen again, unlocked.
     h.host(['s', screen, 2]);
+    // The same part, updated in place (the runtime's same-layout path), not a new one.
+    expect(field(h)).toBe(before);
     expect(part(h).classList.contains('is-locked')).toBe(false);
+    expect(field(h).disabled).toBe(false);
     expect(field(h).value).toBe('A cat');
+    expect(sendButton(h).classList.contains('is-off')).toBe(false);
     enter(h);
     expect(h.events.map(([, e, rev]) => [e.n, rev])).toEqual([
       ['text', 1],
@@ -489,6 +637,35 @@ describe('text input', () => {
     expect(q(h, '.ppk-text__shown-text').textContent).toBe('half a gue');
     expect(q(h, '.ppk-text__mark').dataset.mark).toBe('locked');
     expect(texts(h)).toEqual([]);
+  });
+
+  it('a guessing box locked without a value shows the last guess as sent, and the guesses before it', () => {
+    const h = start();
+    h.host(['s', form({ repeat: true }), 1]);
+    for (const guess of ['cat', 'mouse', 'house']) {
+      type(h, guess);
+      enter(h);
+    }
+    type(h, 'ho');
+    // Guessed right: the game closes the box.
+    h.host(['p', 'guess', { locked: true }, 1]);
+    expect(part(h).classList.contains('is-locked')).toBe(true);
+    expect(q(h, '.ppk-text__shown-text').textContent).toBe('house');
+    expect(q(h, '.ppk-text__mark').dataset.mark).toBe('done');
+    expect([...h.mount.querySelectorAll('.ppk-text__sent')].map((el) => el.textContent)).toEqual(['mouse', 'cat']);
+    // Open again (the next turn): every guess is back in the trail.
+    h.host(['p', 'guess', { locked: false }, 1]);
+    expect([...h.mount.querySelectorAll('.ppk-text__sent')].map((el) => el.textContent)).toEqual(['house', 'mouse', 'cat']);
+    expect(field(h).value).toBe('ho');
+  });
+
+  it('a guessing box locked before any guess shows a lock and nothing as sent', () => {
+    const h = start();
+    h.host(['s', form({ repeat: true }), 1]);
+    h.host(['p', 'guess', { locked: true }, 1]);
+    expect(q(h, '.ppk-text__shown-text').textContent).toBe('');
+    expect(q(h, '.ppk-text__mark').dataset.mark).toBe('locked');
+    expect(h.mount.querySelectorAll('.ppk-text__sent')).toHaveLength(0);
   });
 
   it('shows a text the game locked after its send as sent, value or not', () => {
@@ -582,6 +759,16 @@ describe('keyboardCut', () => {
   });
 });
 
+describe('keyboardSqueezed', () => {
+  const rest = { x: 0, y: 0, width: 390, height: 844 };
+  it('is the keyboard when the page got a keyboard shorter at the same width', () => {
+    expect(keyboardSqueezed(rest, { ...rest, height: 844 - KEYBOARD_MIN_SQUEEZE })).toBe(true);
+    expect(keyboardSqueezed(rest, { ...rest, height: 844 - KEYBOARD_MIN_SQUEEZE + 1 })).toBe(false);
+    expect(keyboardSqueezed(rest, { ...rest, width: 844, height: 390 })).toBe(false);
+    expect(keyboardSqueezed(rest, rest)).toBe(false);
+  });
+});
+
 describe('keyboard fit', () => {
   const stage = (h: Harness): HTMLElement => q(h, '.ppk-stage');
   const root = (h: Harness): HTMLElement => q(h, '.ppk');
@@ -645,6 +832,42 @@ describe('keyboard fit', () => {
     h.host(['s', { template: 'message', status: { type: 'status', id: 'st', title: 'Got it' } }, 3]);
     expect(root(h).dataset.keyboard).toBeUndefined();
     expect(stage(h).style.height).toBe('844px');
+  });
+
+  it('knows the keyboard is up when it shrinks the page itself, as Android can', () => {
+    const h = start();
+    h.host(['s', form(), 1]);
+    field(h).focus();
+    // Resize mode: the page gets shorter and the visual viewport with it, so nothing is cut.
+    h.page.height = 844 - 300;
+    h.viewport.keyboard(0);
+    window.dispatchEvent(new Event('resize'));
+    expect(root(h).dataset.keyboard).toBe('up');
+    expect(root(h).style.top).toBe('');
+    expect(root(h).style.bottom).toBe('');
+    expect(stage(h).style.height).toBe('544px');
+    // The keyboard goes down (the field may keep its focus).
+    h.page.height = 844;
+    h.viewport.keyboard(0);
+    window.dispatchEvent(new Event('resize'));
+    expect(root(h).dataset.keyboard).toBeUndefined();
+  });
+
+  it('does not take a page that turned, or a field let go of, for the keyboard', () => {
+    const h = start();
+    h.host(['s', form(), 1]);
+    field(h).focus();
+    // The phone turns while the field has focus: a new width, so not a keyboard.
+    h.page.width = 844;
+    h.page.height = 390;
+    h.viewport.keyboard(0);
+    window.dispatchEvent(new Event('resize'));
+    expect(root(h).dataset.keyboard).toBeUndefined();
+    // Nothing focused: the page shrinking is just the page.
+    field(h).blur();
+    h.page.height = 200;
+    window.dispatchEvent(new Event('resize'));
+    expect(root(h).dataset.keyboard).toBeUndefined();
   });
 
   it('stops watching the viewport on dispose', () => {
