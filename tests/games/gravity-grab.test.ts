@@ -10,7 +10,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import { addBody, createWorld, makeTileset, parseLevel, stepWorld } from '../../client/src/games/_platform-kit/index.ts';
 import { ARENA_TILES, DRIFT_DECK, GAP_YARD, MOVER_TILES } from '../../client/src/games/gravity-grab/arenas.ts';
-import game, { BODY, WORLD_TUNING } from '../../client/src/games/gravity-grab/host.ts';
+import game, { BODY, GRAB_REACH, WORLD_TUNING } from '../../client/src/games/gravity-grab/host.ts';
 import type { Saved } from '../../client/src/games/gravity-grab/host.ts';
 import { BACK_MS, DIZZY_MS, FLIP_REST_MS, HEARTS, ROUNDS, WIN_POINTS } from '../../client/src/games/gravity-grab/rules.ts';
 import type { ButtonPart, GamepadScreen, MessageScreen, StatusPanelPart } from '../../shared/controller.ts';
@@ -88,13 +88,15 @@ function grabSetup(t: Play, a: string, b: string): void {
   flip(t, a);
   t.run(1200);
   walkTo(t, a, 16.45 * TILE, 0.3);
+  // b: along the ceiling until within reach of a, gently: bodies push apart, and a shove would
+  // move a off the floor gap below.
+  walkTo(t, b, pos(t, a).x - BODY - 12, 0.4);
   expect(pos(t, a).y).toBeLessThan(2 * TILE);
+  expect(pos(t, b).y).toBeLessThan(2 * TILE);
   expect(pos(t, a).x).toBeGreaterThan(16.4 * TILE);
   expect(pos(t, a).x).toBeLessThan(16.6 * TILE);
-  // b: along the ceiling until touching a.
-  walkTo(t, b, 15.5 * TILE);
-  expect(pos(t, b).y).toBeLessThan(2 * TILE);
-  expect(pos(t, a).x - pos(t, b).x).toBeLessThan(0.8 * TILE + 19);
+  expect(pos(t, a).x - pos(t, b).x).toBeGreaterThanOrEqual(BODY);
+  expect(pos(t, a).x - pos(t, b).x).toBeLessThan(BODY + GRAB_REACH);
 }
 
 /** The two players of a two-player game: the one starting on the floor, then the one on the ceiling. */
