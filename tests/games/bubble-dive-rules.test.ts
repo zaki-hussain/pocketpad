@@ -9,7 +9,6 @@ import {
   SPILL_GRAB_MS,
   STREAM_PULL,
   STREAM_SHIFT,
-  SWIM_PULL,
   TILE_SIZE,
   WATER_BOTTOM,
   WATER_DRAG,
@@ -27,8 +26,10 @@ import {
   startSlots,
   stepSpill,
   streamFlow,
+  swimForce,
   taker,
 } from '../../client/src/games/bubble-dive/rules.ts';
+import { STEP_MS } from '../../client/src/sdk/helpers.ts';
 import type { Clam, Pearl, Reach, Tally } from '../../client/src/games/bubble-dive/rules.ts';
 
 const clam = (phase = 0): Clam => ({ id: 1, x: 0, y: 0, phase, taken: false });
@@ -72,12 +73,26 @@ describe('Bubble Dive rules: pace and currents', () => {
     for (const dir of [1, -1] as const) {
       const pace = 240;
       const flow = streamFlow(pace, dir);
-      // The same pulls the dive applies: swimming to the pace (with drag made up), drag, the stream.
+      // One kit step as the dive runs it: the swim force, the stream's pull, then drag.
       let v = pace;
-      const dt = 1 / 60;
-      for (let i = 0; i < 600; i++) v += (SWIM_PULL * (pace - v) + WATER_DRAG * pace - WATER_DRAG * v + STREAM_PULL * (flow - v)) * dt;
-      expect(v).toBeCloseTo(pace + dir * STREAM_SHIFT, 0);
+      const dt = STEP_MS / 1000;
+      for (let i = 0; i < 600; i++) {
+        v += swimForce(pace, v) * dt;
+        v += (flow - v) * (1 - Math.exp(-STREAM_PULL * dt));
+        v *= Math.exp(-WATER_DRAG * dt);
+      }
+      expect(v).toBeCloseTo(pace + dir * STREAM_SHIFT, 1);
     }
+  });
+
+  it('swims at exactly the pace in still water, so nobody slides back on screen', () => {
+    let v = 0;
+    const dt = STEP_MS / 1000;
+    for (let i = 0; i < 1200; i++) {
+      v += swimForce(250, v) * dt;
+      v *= Math.exp(-WATER_DRAG * dt);
+    }
+    expect(v).toBeCloseTo(250, 3);
   });
 });
 

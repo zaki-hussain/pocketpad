@@ -67,6 +67,11 @@ describe('Bubble Dive: a cave', () => {
     const before = screenX();
     run(dive, 1500, () => true);
     expect(Math.abs(screenX() - before)).toBeLessThan(60);
+    // Over a long stretch of the opening (open water, no currents) it hardly slides at all.
+    const settled = screenX();
+    let n = 0;
+    run(dive, 9000, () => n++ % 100 < 45);
+    expect(Math.abs(screenX() - settled)).toBeLessThan(15);
   });
 
   it('runs its streams at the pace plus or minus a set amount, and they carry divers', () => {

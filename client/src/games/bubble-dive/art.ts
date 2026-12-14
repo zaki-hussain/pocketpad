@@ -1,7 +1,7 @@
-// Bubble Dive's art: the divers' bubbles, pearls, clams, urchins, jellies,
-// bursts and the library card. Theme tokens only; a player's colour appears
-// only on that player's own bubble rim and pearl pops. The kit draws the rock,
-// the backdrop and the currents.
+// Bubble Dive's art: the water behind the cave, the divers' bubbles, pearls,
+// clams, urchins, jellies, bursts and the library card. Theme tokens only; a
+// player's colour appears only on that player's own bubble rim and pearl pops.
+// The kit draws the rock and the currents.
 
 import type { ThemeTokens } from '../../../../shared/theme.ts';
 import { playerColor } from '../../../../shared/palette.ts';
@@ -17,6 +17,79 @@ function faded(g: CanvasRenderingContext2D, alpha: number, draw: () => void): vo
   g.globalAlpha = before * alpha;
   draw();
   g.globalAlpha = before;
+}
+
+// ---------------------------------------------------------------------------
+// Water
+// ---------------------------------------------------------------------------
+
+/** Slanting light from the surface: x of each shaft's top in a 2400 px band, its width, and its sway phase. */
+const SHAFTS: readonly (readonly [number, number, number])[] = [
+  [120, 150, 0],
+  [620, 90, 1.7],
+  [980, 220, 3.1],
+  [1560, 120, 4.4],
+  [1990, 170, 5.6],
+];
+const SHAFT_BAND = 2400;
+
+/**
+ * The water behind the cave, in stage coordinates over a viewport: the deep
+ * fill, then slanting light from the surface and drifting motes, both moving
+ * slower than the rock (`scrollX` is the camera's left edge in the world).
+ */
+export function drawWater(
+  g: CanvasRenderingContext2D,
+  t: ThemeTokens,
+  vp: { x: number; y: number; w: number; h: number },
+  scrollX: number,
+  time: number,
+): void {
+  g.save();
+  g.beginPath();
+  g.rect(vp.x, vp.y, vp.w, vp.h);
+  g.clip();
+  g.fillStyle = t['world-bg'];
+  g.fillRect(vp.x, vp.y, vp.w, vp.h);
+
+  // Light shafts: wide at the bottom, leaning right, fading downwards.
+  const shift = -((scrollX * 0.15) % SHAFT_BAND);
+  const lean = vp.h * 0.35;
+  g.fillStyle = t['world-item'];
+  for (let band = shift - SHAFT_BAND; band < vp.w + SHAFT_BAND; band += SHAFT_BAND) {
+    for (const [x0, w, phase] of SHAFTS) {
+      const x = vp.x + band + x0 + Math.sin(time / 2600 + phase) * 30;
+      if (x + w * 3 + lean < vp.x || x - w > vp.x + vp.w) continue;
+      faded(g, 0.05 + 0.02 * Math.sin(time / 1900 + phase), () => {
+        g.beginPath();
+        g.moveTo(x, vp.y);
+        g.lineTo(x + w, vp.y);
+        g.lineTo(x + w * 2.4 + lean, vp.y + vp.h);
+        g.lineTo(x + lean, vp.y + vp.h);
+        g.closePath();
+        g.fill();
+      });
+    }
+  }
+
+  // Motes drifting up, slower than the rock.
+  const motes = 46;
+  const drift = scrollX * 0.3;
+  g.fillStyle = t['world-line'];
+  for (let i = 0; i < motes; i++) {
+    const seed = (i * 7919) % 1000;
+    const span = vp.w + 200;
+    const x = vp.x + ((((seed * 2.39 + i * 97) - drift) % span) + span) % span - 100;
+    const rise = (time * (0.012 + (seed % 7) * 0.003) + seed * 3.1) % (vp.h + 80);
+    const y = vp.y + vp.h + 40 - rise;
+    const r = 1.5 + (seed % 3);
+    faded(g, 0.18 + (seed % 5) * 0.04, () => {
+      g.beginPath();
+      g.arc(x + Math.sin(time / 900 + i) * 6, y, r, 0, TAU);
+      g.fill();
+    });
+  }
+  g.restore();
 }
 
 // ---------------------------------------------------------------------------

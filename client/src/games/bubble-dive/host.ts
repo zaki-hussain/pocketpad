@@ -14,8 +14,8 @@ import { defineGame } from '../../sdk/game.ts';
 import { clamp, withCamera, worldToStage } from '../../sdk/helpers.ts';
 import type { Player } from '../../sdk/types.ts';
 import { viewOf } from '../_platform-kit/camera.ts';
-import { drawBackdrop, drawTiles, drawZones } from '../_platform-kit/draw.ts';
-import { drawBubbleBack, drawBubbleFront, drawBurst, drawClam, drawFizz, drawGain, drawJelly, drawPearl, drawUrchin } from './art.ts';
+import { drawTiles, drawZones } from '../_platform-kit/draw.ts';
+import { drawBubbleBack, drawBubbleFront, drawBurst, drawClam, drawFizz, drawGain, drawJelly, drawPearl, drawUrchin, drawWater } from './art.ts';
 import { CAVE_TRAVEL } from './caves.ts';
 import { Dive } from './dive.ts';
 import type { DiveEvent, Diver } from './dive.ts';
@@ -126,7 +126,7 @@ export default defineGame<Saved>({
       gains.length = 0;
       bursts.length = 0;
       for (const s of seats.values()) ctx.controller.set(s.player, diveScreen(s));
-      showScores();
+      // The strip waits for the dive: during the how-to it would sit on the title.
     };
 
     const record = <K extends 'pearls' | 'clams' | 'thefts'>(key: K): Record<PlayerId, number> =>
@@ -306,7 +306,7 @@ export default defineGame<Saved>({
         const world = dive.world;
         const order = dive.list();
 
-        drawBackdrop(g, t, view, 'cave');
+        drawWater(g, t, view.viewport, view.camera.x, time);
         withCamera(g, view.camera, view.viewport, () => {
           drawZones(g, t, world, view, 'back');
           drawTiles(g, t, world, view, {
@@ -332,14 +332,15 @@ export default defineGame<Saved>({
           }
           for (const b of bursts) drawBurst(g, t, b.color, b.x, b.y, DIVER_DRAWN / 2, (now - b.at) / BURST_MS);
           for (const gain of gains) drawGain(g, t, gain.text, gain.color, gain.x, gain.y, (now - gain.at) / GAIN_MS, gain.size);
-          // Each diver's haul for the cave, over its bubble, while the cave's result is shown.
+          // Each diver's haul for the cave, beside its bubble (clear of the name tag), while the cave's result is shown.
           if (stage === 'break') {
             for (const d of order) {
               const body = dive!.body(d.id);
               const s = seats.get(d.id);
               if (!body || !s) continue;
               const text = d.cavePearls < 0 ? `${d.cavePearls}` : `+${d.cavePearls}`;
-              drawGain(g, t, text, s.player.color.base, body.x, body.y - DIVER_DRAWN * 0.3, 0.3, 56);
+              // At k 0.3 a gain has risen 38 px: start that far down so it sits level with the bubble.
+              drawGain(g, t, text, s.player.color.base, body.x + DIVER_DRAWN * 1.05, body.y + 38, 0.3, 56);
             }
           }
         });

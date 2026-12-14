@@ -7,6 +7,7 @@
 // the 1080 stage at zoom 1, so a world y is a stage y.
 
 import type { PlayerId } from '../../../../shared/protocol.ts';
+import { STEP_MS } from '../../sdk/helpers.ts';
 
 // ---------------------------------------------------------------------------
 // The cave
@@ -49,9 +50,27 @@ export const STREAM_PULL = 4;
 /** Gravity inside a vent (lifts a diver who lets go) and a down-draft (a hold still rises, slowly). */
 export const VENT_GRAVITY = -0.4;
 export const DRAFT_GRAVITY = 2.1;
-/** The speed a stream's water must flow so a swimming diver in it settles at pace ± STREAM_SHIFT. */
-export function streamFlow(pace: number, dir: 1 | -1): number {
-  return pace + (dir * STREAM_SHIFT * (SWIM_PULL + WATER_DRAG + STREAM_PULL)) / STREAM_PULL;
+/**
+ * The push a diver swims with along the cave, per second²: towards the pace,
+ * plus exactly what the water's drag takes back over one step (the kit applies
+ * drag as a factor after forces), so a diver in still water keeps the pace.
+ */
+export function swimForce(pace: number, vx: number, dtMs: number = STEP_MS): number {
+  const dt = dtMs / 1000;
+  return SWIM_PULL * (pace - vx) + (pace * (Math.exp(WATER_DRAG * dt) - 1)) / dt;
+}
+
+/**
+ * The speed a stream's water must flow so a swimming diver in it settles at
+ * pace ± STREAM_SHIFT. Per step the kit adds forces, then pulls towards the
+ * flow, then applies drag; this solves that step for its fixed point.
+ */
+export function streamFlow(pace: number, dir: 1 | -1, dtMs: number = STEP_MS): number {
+  const dt = dtMs / 1000;
+  const v = pace + dir * STREAM_SHIFT;
+  const afterForce = v + swimForce(pace, v, dtMs) * dt;
+  const beforeDrag = v * Math.exp(WATER_DRAG * dt);
+  return afterForce + (beforeDrag - afterForce) / (1 - Math.exp(-STREAM_PULL * dt));
 }
 
 /** Pace at the start of cave 1, 2, 3, units/s; it gains PACE_ACCEL every second. */

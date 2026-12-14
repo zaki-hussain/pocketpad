@@ -34,7 +34,6 @@ import {
   SAFE_MS,
   SINK,
   SPILL,
-  SWIM_PULL,
   TILE_SIZE,
   TUMBLE_MS,
   WAKE_SAFE_MS,
@@ -49,6 +48,7 @@ import {
   startSlots,
   stepSpill,
   streamFlow,
+  swimForce,
   taker,
 } from './rules.ts';
 import type { Clam, Pearl, PopReason, Reach } from './rules.ts';
@@ -265,8 +265,8 @@ export class Dive {
 
     // Streams flow so a diver in one settles a set amount ahead of or behind the cave.
     for (const zone of this.world.state.zones) {
-      if (zone.tag === 'forward') zone.flowX = streamFlow(pace, 1);
-      else if (zone.tag === 'back') zone.flowX = streamFlow(pace, -1);
+      if (zone.tag === 'forward') zone.flowX = streamFlow(pace, 1, dtMs);
+      else if (zone.tag === 'back') zone.flowX = streamFlow(pace, -1, dtMs);
     }
 
     for (const d of this.divers.values()) {
@@ -275,7 +275,7 @@ export class Dive {
       d.holding = !this.resting && holding(d.id);
       if (d.hovering && !this.resting && (d.holding || now >= HOVER_MS)) d.hovering = false;
       // Every diver swims along at the cave's pace by itself (making up for the water's drag).
-      addForce(body, SWIM_PULL * (pace - body.vx) + WATER_DRAG * pace, 0);
+      addForce(body, swimForce(pace, body.vx, dtMs), 0);
       if (d.hovering) addForce(body, 0, -SINK + HOVER_SPRING * (d.homeY - body.y) - HOVER_DAMP * body.vy);
       else if (d.holding && now >= d.tumbleUntil) addForce(body, 0, -HOLD_LIFT);
     }
