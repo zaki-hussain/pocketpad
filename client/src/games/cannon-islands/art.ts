@@ -516,7 +516,8 @@ export function drawFx(g: G, t: ThemeTokens, fx: Fx, now: number): void {
 /** Chevrons pointing downwind, one per level; a ring when calm. `since` is when this wind arrived. */
 export function drawWind(g: G, t: ThemeTokens, x: number, y: number, wind: number, since: number, now: number): void {
   const pop = Math.max(0, 1 - (now - since) / 350);
-  const s = 1 + 0.25 * Math.sin(pop * Math.PI);
+  // 0.82: fits between a one-row score strip (bottom 141) and the banners (top 196).
+  const s = 0.82 * (1 + 0.25 * Math.sin(pop * Math.PI));
   g.save();
   g.translate(x, y);
   g.scale(s, s);

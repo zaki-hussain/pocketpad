@@ -660,7 +660,7 @@ export default defineGame<Saved>({
           if (stage === 'aim' && s.ready) drawReady(g, t, c.x + size * 0.46, head + 10, 14, now);
         }
 
-        drawWind(g, t, STAGE_W / 2, SKY_TOP + 20, world.wind, windSince, now);
+        drawWind(g, t, STAGE_W / 2, SKY_TOP + 18, world.wind, windSince, now);
 
         // Name tags in the sea, in two staggered rows when the row is crowded.
         const crowded = world.islands.length > 6;
