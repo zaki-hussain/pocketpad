@@ -53,7 +53,7 @@ import {
   sanitizeText,
   watchScreen,
 } from '../_doodle-kit/index.ts';
-import { bodyFont, clipText, displayFont, drawBubble, drawCardBack, drawHintTiles, drawPencil, drawTick, fitFont, pop } from './art.ts';
+import { bodyFont, clipText, displayFont, drawBubble, drawCardBack, drawHintTiles, drawPencil, drawTick, pop } from './art.ts';
 import { manifest } from './manifest.ts';
 import { screenChanges } from './patches.ts';
 import { CLOSE_NOTE_MS, DRAW_SECONDS, FEED_SIZE, Match, PICK_MS, passesFor } from './rules.ts';
@@ -394,10 +394,21 @@ export default defineGame<Saved>({
       g.fillText(`${number} / ${total}`, area.x + area.w, y);
     };
 
+    /** The shared name tag to the right of `x`, centred on `y`; returns where it ends. */
+    const tagAfter = (g: CanvasRenderingContext2D, t: ThemeTokens, player: Player, x: number, y: number, scale: number): number => {
+      // The same measure the shared tag uses: its type size, plus padding.
+      const size = 28 * scale;
+      g.font = displayFont(t, size);
+      const w = g.measureText(player.name).width + size * 1.1;
+      ctx.hud.nameTag(g, player, x + w / 2, y, { scale });
+      return x + w;
+    };
+
     const drawFeed = (g: CanvasRenderingContext2D, t: ThemeTokens, area: Rect, now: number): void => {
       const entries = match.feed.filter((e) => ctx.player(e.playerId));
       const rowH = area.h / FEED_SIZE;
-      const avatar = Math.min(rowH * 0.86, 60);
+      const avatar = Math.min(rowH * 0.9, 64);
+      const h = Math.min(rowH * 0.78, 62);
       entries.forEach((entry, i) => {
         const player = ctx.player(entry.playerId)!;
         // Newest at the bottom; older ones drift up and fade.
@@ -406,31 +417,27 @@ export default defineGame<Saved>({
         const k = pop(now, entry.at, 260, 0.6);
         const age = entries.length - 1 - i;
         g.save();
-        g.globalAlpha = Math.max(0.35, 1 - age * 0.12);
+        g.globalAlpha = Math.max(0.4, 1 - age * 0.12);
         g.translate(area.x, y);
         g.scale(k, k);
         ctx.drawAvatar(g, player, avatar / 2, 0, avatar, { expression: entry.kind === 'got' ? 'happy' : player.connected ? 'idle' : 'asleep' });
-        const left = avatar + 26;
-        const h = Math.min(rowH * 0.8, 64);
+        const left = tagAfter(g, t, player, avatar + 10, 0, 0.8) + 30;
+        g.textAlign = 'left';
+        g.textBaseline = 'middle';
         if (entry.kind === 'got') {
-          const label = `${player.name} got it!`;
-          const px = fitFont(g, label, area.w - left - 110, 34, 22, (n) => displayFont(t, n));
-          const w = g.measureText(label).width + h + 40;
+          const label = 'got it!';
+          g.font = displayFont(t, 34);
+          const w = g.measureText(label).width + h + 34;
           drawBubble(g, t, { x: left, y: -h / 2, w, h }, t.surface, t.good);
-          drawTick(g, t, left + h * 0.55, 0, h * 0.6);
-          g.font = displayFont(t, px);
+          drawTick(g, t, left + h * 0.52, 0, h * 0.56);
           g.fillStyle = t.ink;
-          g.textAlign = 'left';
-          g.textBaseline = 'middle';
-          g.fillText(label, left + h, 2);
+          g.fillText(label, left + h * 0.95, 2);
         } else {
           g.font = bodyFont(t, 34);
-          const text = clipText(g, entry.text, area.w - left - 48);
+          const text = clipText(g, entry.text, area.w - left - 44);
           const w = g.measureText(text).width + 40;
           drawBubble(g, t, { x: left, y: -h / 2, w, h }, t.surface);
           g.fillStyle = t.ink;
-          g.textAlign = 'left';
-          g.textBaseline = 'middle';
           g.fillText(text, left + 20, 2);
         }
         g.restore();
@@ -459,11 +466,12 @@ export default defineGame<Saved>({
         const size = rowH * 0.86;
         ctx.drawAvatar(g, row.player, size / 2, 0, size, { expression: 'happy' });
         if (row.artist) drawPencil(g, t, size * 0.95, size * 0.36, size * 0.6);
+        const right = tagAfter(g, t, row.player, size + 14, 0, 0.8);
         g.font = displayFont(t, Math.min(48, rowH * 0.62));
         g.fillStyle = row.points > 0 ? t.good : t['on-bg-soft'];
         g.textAlign = 'left';
         g.textBaseline = 'middle';
-        g.fillText(`+${row.points}`, size + 28, 2);
+        g.fillText(`+${row.points}`, right + 18, 2);
         g.restore();
       });
     };
