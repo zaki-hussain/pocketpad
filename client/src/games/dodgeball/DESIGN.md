@@ -12,7 +12,7 @@ Two teams on a split court. Throw at the other side; press Catch as a ball reach
 
 - Top-down court split by a centre line nobody crosses. Teams start at their back walls, the balls on the centre line: GO is a rush for them.
 - Walk over a loose ball in your half (or on the line) to pick it up. One ball at a time.
-- **Throw**: the ball flies the way you last steered, nudged toward the nearest opponent within 18°. Tap for a normal throw, hold for a faster one. A ball held 6 s throws itself (it blinks for the last 2).
+- **Throw**: the ball flies the way you last steered, nudged toward the nearest opponent within 18°. Tap for a normal throw, hold for a faster one that is harder to catch. A ball held 6 s throws itself (it blinks for the last 2).
 - A thrown ball is **live** until it touches a wall; then it is dead and rolls to a stop, harmless. Live balls pass through teammates and other balls.
 - A live ball reaching an opponent, from any side, is **caught** or a **hit** (see Catch timing). Hit: that player goes to their bench and the ball drops dead.
 - **Caught**: the thrower is out, the catcher keeps the ball (dropping one already held), and the catcher's first benched teammate comes back.
@@ -23,13 +23,15 @@ Two teams on a split court. Throw at the other side; press Catch as a ball reach
 
 ## Catch timing
 
-- Presses reach the TV 50–150 ms late and carry no phone time, so the host judges on arrival, generously on both sides of impact. Let *i* be when a live ball first touches a player and *a* when a Catch press arrives: **caught if *a* is from *i* − 280 ms to *i* + 250 ms.**
-  - Early side: a press opens a 280 ms stance (mitts up on the TV). A ball touching during it is caught at once.
-  - Late side: a ball touching someone not in a stance sticks to them, squashing, for 250 ms while a ring closes round them. A press arriving then catches it; otherwise they are out when the ring closes.
-- So a press from 330 ms before impact to 100 ms after always counts, at any lag from 50 to 150 ms. Only presses outside that band depend on the lag.
+- Presses reach the TV 50–150 ms late and carry no phone time, so the host judges on arrival, generously on both sides of impact. Let *i* be when a live ball first touches a player and *a* when a Catch press arrives: **caught if *a* is from *i* − early to *i* + late.**
+- The window depends on the throw. A tap: early 280 ms, late 250 ms. A full charge: early 200 ms, late 180 ms. In between it slides with the charge.
+  - Early side: a press puts the mitts up (280 ms on the TV). A ball touching within its throw's early time of the press is caught at once.
+  - Late side: a ball touching someone it doesn't catch sticks to them, squashing, for its late time while a ring closes round them. A press arriving then catches it; otherwise they are out when the ring closes.
+- What always counts, at any lag from 50 to 150 ms: a tap from 330 ms before impact to 100 ms after (430 ms); a full charge from 250 ms before to 30 ms after (280 ms). Only presses outside that band depend on the lag.
+- Presses are stamped at the 1/60 s step before they arrive, so the early side gets one step back.
 - A miss locks Catch for 1 s from the press (the phone draws the ring; the host enforces 850 ms, so jitter never eats a fair press).
-- Timing cue: a live ball due to reach a player within 0.5 s draws a ring round them that shrinks onto their outline at impact. Stepping out of its path clears it.
-- Tested on the rules module with presses delayed 50–150 ms, in fixed steps and seeded jitter: every press in the band catches, presses well outside it do not.
+- Timing cue: a live ball due to reach a player draws a ring round them that shrinks onto their outline at impact: from 0.5 s out for a tap, 0.3 s for a full charge. Stepping out of its path clears it.
+- Tested on the rules module with presses delayed 50–150 ms, in fixed steps and seeded jitter, for a tap, a half and a full charge: both ends of each band catch, presses just outside the window do not.
 
 ## Phone
 
@@ -61,7 +63,7 @@ Joystick, big button (two), status panel.
 
 - Court 1260 × 780 px; avatar 72 px; ball radius 16 px. Run 380 px/s, ×0.45 in a stance.
 - Throw 950 px/s on a tap, up to 1500 px/s at full charge; aim nudge 18°; hold limit 6 s; dead balls slow at 1400 px/s².
-- Catch: stance 280 ms, contact grace 250 ms, miss lock 1000 ms (host 850 ms), cue ring from 0.5 s out.
+- Catch: early 280 / 200 ms and late 250 / 180 ms (tap / full charge), miss lock 1000 ms (host 850 ms), cue ring from 0.5 / 0.3 s out.
 - Back in 1.2 s after the catch, safe 1.5 s. Round 90 s; walls step in from 50 s, every 8 s, 70 px a side, 4 steps.
 
 ## Joining
