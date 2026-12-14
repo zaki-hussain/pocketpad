@@ -239,8 +239,12 @@ export class GameSession<C = unknown> {
   /**
    * Tears the game down: stops everything, calls the game's destroy, clears the
    * stage, takes the controllers off the phones, and forgets the checkpoint.
+   *
+   * `keepControllers` leaves the phones showing what they have: for the runner
+   * when it replaces this session with another of the same game (the host
+   * changed an option before GO), whose `create` sends the screens afresh.
    */
-  destroy(options: { keepCheckpoint?: boolean } = {}): void {
+  destroy(options: { keepCheckpoint?: boolean; keepControllers?: boolean } = {}): void {
     if (this.destroyed) return;
     this.destroyed = true;
     this.over = true;
@@ -260,10 +264,12 @@ export class GameSession<C = unknown> {
     } catch (error) {
       console.error('HUD failed in destroy', error);
     }
-    try {
-      this.deck.clearAll();
-    } catch {
-      // nothing more to do for the phones
+    if (!options.keepControllers) {
+      try {
+        this.deck.clearAll();
+      } catch {
+        // nothing more to do for the phones
+      }
     }
     this.o.stage.reset();
     if (!options.keepCheckpoint) this.checkpoints.clear();
