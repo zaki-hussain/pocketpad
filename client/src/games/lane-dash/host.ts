@@ -247,7 +247,7 @@ export default defineGame<Saved>({
         if (place) shownPlace.set(seat.player.id, place);
         ctx.controller.set(seat.player, runScreen(seat, seats.size > 1 ? place : undefined));
       }
-      showScores();
+      // The score strip waits for GO: it would sit over the how-to-play screen.
     };
 
     const beginHeat = (): void => {

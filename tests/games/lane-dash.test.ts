@@ -111,6 +111,15 @@ describe('Lane Dash', () => {
     expect(t.sfx.filter((s) => s === 'boost')).toHaveLength(1);
   });
 
+  it('keeps the score strip off the how-to-play screen until GO', () => {
+    const t = playGame(game, { players: 3 });
+    active.push(t);
+    expect(t.hud.scores).toHaveLength(0);
+    expect(t.screen('p1')?.template).toBe('gamepad');
+    t.go();
+    expect(t.hud.scores.at(-1)).toHaveLength(3);
+  });
+
   it('ignores Boost during the countdown', () => {
     const t = playGame(game, { players: 2 });
     active.push(t);
