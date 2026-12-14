@@ -185,26 +185,34 @@ export function drawDefaultArt(g: CanvasRenderingContext2D, width: number, heigh
   }
 }
 
-function art(entry: GameManifest): HTMLElement {
+/** The card's art strip, and a way to paint it again in the theme showing now. */
+function art(entry: GameManifest): { holder: HTMLElement; paint(): void } {
   const holder = h('span', { class: 'host-game__art' });
   if (typeof entry.thumbnail === 'string') {
     holder.append(h('img', { src: entry.thumbnail, alt: '', draggable: 'false' }));
-    return holder;
+    return { holder, paint: () => {} };
   }
   const canvas = h('canvas', { width: ART_WIDTH, height: ART_HEIGHT });
   holder.append(canvas);
   // happy-dom and very old browsers have no 2D context; the card still works without art.
   const g = typeof canvas.getContext === 'function' ? canvas.getContext('2d') : null;
-  if (g) {
+  const paint = (): void => {
+    if (!g) return;
+    // Each painting starts from a clear canvas and leaves no state behind for the next.
+    g.save();
     try {
+      g.clearRect(0, 0, ART_WIDTH, ART_HEIGHT);
       const theme = themeTokens();
       if (entry.thumbnail) entry.thumbnail(g, ART_WIDTH, ART_HEIGHT, theme);
       else drawDefaultArt(g, ART_WIDTH, ART_HEIGHT, theme, entry.id);
     } catch {
       /* art is decoration: never let it stop the lobby */
+    } finally {
+      g.restore();
     }
-  }
-  return holder;
+  };
+  paint();
+  return { holder, paint };
 }
 
 // ---------------------------------------------------------------------------
@@ -218,6 +226,8 @@ export interface LibraryCard {
   setPlayers(players: number): void;
   /** A little shake, for a pick that does not fit. */
   refuse(): void;
+  /** Paints the art again in the theme showing now (it is drawn in the theme's colours). */
+  redraw(): void;
 }
 
 export function libraryCard(entry: GameManifest, onPick: (manifest: GameManifest, fits: boolean) => void): LibraryCard {
@@ -243,10 +253,11 @@ export function libraryCard(entry: GameManifest, onPick: (manifest: GameManifest
     meta.append(parts);
   }
 
+  const strip = art(entry);
   const el = h(
     'button',
     { type: 'button', class: 'host-game', 'data-game': entry.id },
-    art(entry),
+    strip.holder,
     h('span', { class: 'host-game__name' }, entry.name),
     h('span', { class: 'host-game__pitch' }, entry.pitch),
     meta.childElementCount ? meta : null,
@@ -268,5 +279,6 @@ export function libraryCard(entry: GameManifest, onPick: (manifest: GameManifest
       void el.offsetWidth;
       el.classList.add('is-refused');
     },
+    redraw: strip.paint,
   };
 }

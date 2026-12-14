@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Mock } from 'vitest';
 import { COLOR_IDS } from '../../shared/palette.ts';
 import type { PlayerPublic, RoomSnapshot } from '../../shared/protocol.ts';
+import type { ThemeTokens } from '../../shared/theme.ts';
 import { Store } from '../../client/src/net/clients.ts';
 import type { ConnectionState, HostOpened } from '../../client/src/net/clients.ts';
 import { createRegistry } from '../../client/src/sdk/game.ts';
@@ -239,6 +240,29 @@ describe('arrow keys', () => {
 // The screen
 // ---------------------------------------------------------------------------
 
+/**
+ * happy-dom has no 2D canvas: a stand-in context lets cards paint, and each
+ * game's thumbnail notes its id and the theme's ground colour it was painted in.
+ */
+function paintedThemes() {
+  const calls: Array<[string, string]> = [];
+  const context = { save: () => {}, restore: () => {}, clearRect: () => {} } as unknown as CanvasRenderingContext2D;
+  const spy = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation((() => context) as never);
+  document.documentElement.style.setProperty('--world-ground', '#112233');
+  return {
+    calls,
+    each: (entries: GameManifest[]): GameManifest[] =>
+      entries.map((entry) => ({
+        ...entry,
+        thumbnail: (_g: CanvasRenderingContext2D, _w: number, _h: number, theme: ThemeTokens) => void calls.push([entry.id, theme['world-ground']]),
+      })),
+    done() {
+      spy.mockRestore();
+      document.documentElement.style.removeProperty('--world-ground');
+    },
+  };
+}
+
 describe('library card', () => {
   const minutes = (min: number, max: number) => ({ type: 'stepper' as const, id: 'minutes', label: 'Minutes', min, max, default: min });
 
@@ -252,6 +276,15 @@ describe('library card', () => {
     expect(minutesLabel(game('a', 'arcade', 2, 12, {}))).toBeNull();
     const card = libraryCard(game('a', 'arcade', 2, 12, { minutes: 4, options: [minutes(1, 5)] }), () => {});
     expect(card.el.querySelector('.host-game__time')!.textContent).toBe('1–5 min');
+  });
+
+  it('paints its art again in the theme showing now', () => {
+    const painted = paintedThemes();
+    const card = libraryCard(painted.each([game('a', 'arcade', 2, 12)])[0]!, () => {});
+    document.documentElement.style.setProperty('--world-ground', '#445566');
+    card.redraw();
+    expect(painted.calls).toEqual([['a', '#112233'], ['a', '#445566']]);
+    painted.done();
   });
 
   it('shows each part once, leaving out the passive ones', () => {
@@ -587,20 +620,30 @@ describe('library screen', () => {
     expect(focused()).toBe('a6');
   });
 
-  it('draws the cards again for a new theme, keeping order, dimming and focus', () => {
-    make();
+  it('paints the art again for a new theme: the cards showing at once, the others as they show', () => {
+    const painted = paintedThemes();
+    make({}, painted.each(ENTRIES));
     screen.render(room(3));
     screen.open();
     key('ArrowRight');
     const before = card('a2');
+    painted.calls.length = 0;
+    document.documentElement.style.setProperty('--world-ground', '#445566');
     screen.restyle();
-    expect(card('a2')).not.toBe(before);
+    expect(painted.calls).toEqual(['a1', 'a2', 'a3', 'a4', 'a6', 'a7'].map((id) => [id, '#445566']));
+    // The cards themselves stay: focus, order, dimming and picking are as they were.
+    expect(card('a2')).toBe(before);
     expect(focused()).toBe('a2');
-    expect(shownCards()).toEqual(['a1', 'a2', 'a3', 'a4', 'a6', 'a7']);
-    expect(card('a5').hidden).toBe(true);
     expect(card('a5').dataset.fits).toBe('false');
+    painted.calls.length = 0;
+    tab('battle').click();
+    expect(painted.calls).toEqual([['b1', '#445566'], ['b2', '#445566']]);
+    painted.calls.length = 0;
+    tab('arcade').click();
+    expect(painted.calls).toEqual([]);
     card('a2').click();
     expect(onPick).toHaveBeenCalledTimes(1);
+    painted.done();
   });
 
   it('leaves the keyboard alone while closed, covered or typing', () => {
@@ -648,7 +691,7 @@ describe('library in the host shell', () => {
     vi.useRealTimers();
   });
 
-  async function mount() {
+  async function mount(entries = ENTRIES) {
     const root = document.createElement('div');
     document.body.append(root);
     const rooms = new Store<RoomSnapshot | null>(null);
@@ -700,7 +743,7 @@ describe('library in the host shell', () => {
       dispose: vi.fn(),
     } as unknown as HostAudioLike;
     const startGame = vi.fn();
-    const registry = createRegistry(ENTRIES.map((manifest) => ({ manifest, load: () => Promise.reject(new Error('unused')) })));
+    const registry = createRegistry(entries.map((manifest) => ({ manifest, load: () => Promise.reject(new Error('unused')) })));
     const host = mountHost(root, { client, audio, registry, storage: null, origin: 'https://play.example.com', demo: false, startGame, resumeGame: vi.fn(() => false) });
     const snapshot = room(3);
     rooms.set(snapshot);
@@ -773,12 +816,20 @@ describe('library in the host shell', () => {
     host.dispose();
   });
 
-  it('draws the cards again when the room changes theme', async () => {
-    const host = await mount();
+  it('paints the card art again when the room changes theme', async () => {
+    const painted = paintedThemes();
+    const host = await mount(painted.each(ENTRIES));
     const before = host.root.querySelector('.host-game[data-game="a1"]');
+    painted.calls.length = 0;
+    document.documentElement.style.setProperty('--world-ground', '#445566');
     host.rooms.set(room(3, { theme: 'midnight' }));
-    expect(host.root.querySelector('.host-game[data-game="a1"]')).not.toBe(before);
-    expect(host.root.querySelectorAll('.host-game[data-game="a1"]')).toHaveLength(1);
+    expect(painted.calls).toEqual(['a1', 'a2', 'a3', 'a4', 'a6', 'a7'].map((id) => [id, '#445566']));
+    expect(host.root.querySelector('.host-game[data-game="a1"]')).toBe(before);
+    // The same theme again: nothing to paint.
+    painted.calls.length = 0;
+    host.rooms.set(room(4, { theme: 'midnight' }));
+    expect(painted.calls).toEqual([]);
+    painted.done();
     host.dispose();
   });
 });

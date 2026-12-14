@@ -95,7 +95,7 @@ export interface LibraryScreen {
   render(room: RoomSnapshot): void;
   /** The page is showing again (back from a game that didn't start): puts the scroll and the focus back. */
   restore(): void;
-  /** The theme changed: redraws the card art. */
+  /** The theme changed: paints the card art again, the cards showing at once and the others as they show. */
   restyle(): void;
   dispose(): void;
 }
@@ -147,6 +147,11 @@ export function createLibraryScreen(options: LibraryScreenOptions): LibraryScree
     cards.set(entry.id, card);
     grid.append(card.el);
   }
+  /** Cards whose art was painted under an earlier theme: each is painted again when it next shows. */
+  const staleArt = new Set<string>();
+  const freshenArt = (): void => {
+    for (const id of shown) if (staleArt.delete(id)) cards.get(id)!.redraw();
+  };
 
   const showAll = button({ label: 'Show all', onPress: () => setFilter(ALL_FILTER) });
   const empty = h('div', { class: 'host-browse__empty', hidden: true });
@@ -300,6 +305,7 @@ export function createLibraryScreen(options: LibraryScreenOptions): LibraryScree
       }
       shown = next;
     }
+    freshenArt();
     grid.hidden = shown.length === 0;
     empty.hidden = shown.length !== 0;
     // Nothing fits: show who the category's games are for.
@@ -521,15 +527,8 @@ export function createLibraryScreen(options: LibraryScreenOptions): LibraryScree
       if (isOpen) putBack();
     },
     restyle() {
-      const had = focusedCard();
-      for (const entry of entries) {
-        const old = cards.get(entry.id)!;
-        const fresh = makeCard(entry);
-        fresh.el.hidden = old.el.hidden;
-        old.el.replaceWith(fresh.el);
-        cards.set(entry.id, fresh);
-      }
-      if (had && isOpen) focusCard(had, false);
+      for (const id of cards.keys()) staleArt.add(id);
+      freshenArt();
     },
     dispose() {
       window.removeEventListener('keydown', onKey);
