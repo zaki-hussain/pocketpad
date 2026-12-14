@@ -68,17 +68,17 @@ export function makeRaft(kind: RaftKind, players: number): Raft {
   let posts: Post[] = [];
   let logs: 'x' | 'y' = 'y';
   if (kind === 'square') {
-    local = chamfered(440 * s, 310 * s, 70 * s);
+    local = chamfered(480 * s, 320 * s, 72 * s);
   } else if (kind === 'round') {
-    local = oval(430 * s, 320 * s, 16);
+    local = oval(460 * s, 330 * s, 16);
     logs = 'x';
     posts = [{ kind: 'mast', x: 0, y: 0, r: 36 }];
   } else {
-    local = chamfered(620 * s, 215 * s, 60 * s);
+    local = chamfered(680 * s, 225 * s, 60 * s);
     logs = 'x';
     posts = [
-      { kind: 'barrel', x: -0.2 * 1240 * s, y: 0, r: 34 },
-      { kind: 'barrel', x: 0.2 * 1240 * s, y: 0, r: 34 },
+      { kind: 'barrel', x: -272 * s, y: 0, r: 34 },
+      { kind: 'barrel', x: 272 * s, y: 0, r: 34 },
     ];
   }
   const points = local.map((p) => ({ x: CENTRE.x + p.x, y: CENTRE.y + p.y }));
@@ -87,9 +87,10 @@ export function makeRaft(kind: RaftKind, players: number): Raft {
     const dx = b.x - a.x;
     const dy = b.y - a.y;
     const len = Math.hypot(dx, dy) || 1;
-    let n = { x: dy / len, y: -dx / len };
+    // `+ 0` keeps a zero from being -0.
+    let n = { x: dy / len + 0, y: -dx / len + 0 };
     // Point it away from the middle, whichever way round the outline runs.
-    if (((a.x + b.x) / 2 - CENTRE.x) * n.x + ((a.y + b.y) / 2 - CENTRE.y) * n.y < 0) n = { x: -n.x, y: -n.y };
+    if (((a.x + b.x) / 2 - CENTRE.x) * n.x + ((a.y + b.y) / 2 - CENTRE.y) * n.y < 0) n = { x: -n.x + 0, y: -n.y + 0 };
     return n;
   });
   const hw = Math.max(...local.map((p) => Math.abs(p.x)));
@@ -139,12 +140,28 @@ export function reach(raft: Raft, dx: number, dy: number): number {
 }
 
 /**
- * Start spots: evenly round an oval at 0.6 of the raft's size, from the left
- * and on clockwise, so two players start on opposite sides.
+ * Start spots: evenly spaced (by distance, not angle) round an oval set in from
+ * the edge by the same margin everywhere, from the left and on clockwise. So
+ * nobody starts nearer the water than anyone else, and two start face to face.
  */
 export function spawnSpots(raft: Raft, count: number): Vec2[] {
-  return Array.from({ length: count }, (_, i) => {
-    const a = Math.PI + (i / count) * Math.PI * 2;
-    return { x: CENTRE.x + Math.cos(a) * raft.hw * 0.6, y: CENTRE.y + Math.sin(a) * raft.hh * 0.6 };
+  const margin = 0.4 * Math.min(raft.hw, raft.hh);
+  const rx = raft.hw - margin;
+  const ry = raft.hh - margin;
+  const steps = 720;
+  const along: Vec2[] = [];
+  const run: number[] = [];
+  for (let i = 0; i <= steps; i++) {
+    const a = Math.PI + (i / steps) * Math.PI * 2;
+    along.push({ x: Math.cos(a) * rx, y: Math.sin(a) * ry });
+    run.push(i === 0 ? 0 : run[i - 1]! + Math.hypot(along[i]!.x - along[i - 1]!.x, along[i]!.y - along[i - 1]!.y));
+  }
+  const total = run[steps]!;
+  return Array.from({ length: count }, (_, k) => {
+    const want = (k / count) * total;
+    let i = 1;
+    while (i < steps && run[i]! < want) i++;
+    const u = (want - run[i - 1]!) / (run[i]! - run[i - 1]! || 1);
+    return { x: CENTRE.x + along[i - 1]!.x + (along[i]!.x - along[i - 1]!.x) * u, y: CENTRE.y + along[i - 1]!.y + (along[i]!.y - along[i - 1]!.y) * u };
   });
 }

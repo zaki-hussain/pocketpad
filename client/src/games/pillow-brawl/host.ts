@@ -51,7 +51,19 @@ export const SWING_REST_MS = 380;
 export const DASH_REST_MS = 1400;
 const BREAK_MS = 2600;
 const AVATAR = 58;
-const SWIM_AVATAR = 48;
+const SWIM_AVATAR = 56;
+
+/** Places, best first: most splashes, then fewest falls; players equal on both share a place. */
+export function placementsOf(players: readonly { id: PlayerId; splashes: number; falls: number }[]): PlayerId[][] {
+  const ranked = players.slice().sort((a, b) => b.splashes - a.splashes || a.falls - b.falls);
+  const placements: PlayerId[][] = [];
+  ranked.forEach((p, i) => {
+    const prev = ranked[i - 1];
+    if (prev && prev.splashes === p.splashes && prev.falls === p.falls) placements[placements.length - 1]!.push(p.id);
+    else placements.push([p.id]);
+  });
+  return placements;
+}
 
 interface Seat {
   player: Player;
@@ -177,7 +189,6 @@ export default defineGame<Saved>({
         }
       });
       stage = 'ready';
-      showScores();
     };
 
     /** GO for the round: the clock, the first swell, the checkpoint. */
@@ -233,13 +244,7 @@ export default defineGame<Saved>({
       if (stage === 'over') return;
       stage = 'over';
       const ranked = sorted().sort(better);
-      const placements: PlayerId[][] = [];
-      let prev: Seat | null = null;
-      for (const s of ranked) {
-        if (prev && better(prev, s) === 0) placements[placements.length - 1]!.push(s.player.id);
-        else placements.push([s.player.id]);
-        prev = s;
-      }
+      const placements = placementsOf(ranked.map((s) => ({ id: s.player.id, splashes: s.splashes, falls: s.falls })));
       const awards: Award[] = [];
       const most = (key: 'bops' | 'wallops'): Seat | undefined => ranked.slice().sort((a, b) => b[key] - a[key])[0];
       const bops = most('bops');
@@ -310,22 +315,22 @@ export default defineGame<Saved>({
       const expression = !awake ? 'asleep' : stunned ? 'hit' : now - b.landedAt < 500 ? 'happy' : 'idle';
 
       // Where the pillow is: at its side, raised behind for a wallop, or sweeping round.
-      let angle = b.facing + 0.95;
-      let dist = 36;
-      let size = 1;
+      let angle = b.facing + 1.15;
+      let dist = 40;
+      let size = 0.8;
       let swinging = false;
       const sw = b.swing;
       if (sw && now - sw.at < SWING_SHOW_MS) {
         const u = (now - sw.at) / SWING_SHOW_MS;
         angle = sw.facing + sw.arc - 2 * sw.arc * ease.outCubic(u);
         dist = sw.reach * 0.62;
-        size = sw.kind === 'wallop' ? 1.3 : 1.05;
+        size = sw.kind === 'wallop' ? 1.2 : 0.95;
         swinging = true;
       } else if (b.windAt !== null) {
         const charge = world!.charge(b, now);
         angle = b.facing + 2.5 + (charge >= 1 ? Math.sin(now / 35) * 0.12 : 0);
         dist = 30;
-        size = 1.1 + 0.25 * charge;
+        size = 0.95 + 0.25 * charge;
       }
       const px = b.x + Math.cos(angle) * dist;
       const py = b.y - 10 + Math.sin(angle) * dist * 0.8;
@@ -352,7 +357,7 @@ export default defineGame<Saved>({
     const drawInWater = (g: CanvasRenderingContext2D, seat: Seat, b: Brawler, now: number): void => {
       const t = ctx.theme;
       const bob = Math.sin(now / 380 + seat.player.index) * 3;
-      const water = b.y + 8;
+      const water = b.y + 12;
       let sink = 0;
       let expression: 'hit' | 'idle' | 'asleep' = now - b.stateAt < 1000 ? 'hit' : 'idle';
       if (b.state === 'splash') sink = ((now - b.stateAt) / SPLASH_MS) * 24;
@@ -362,9 +367,9 @@ export default defineGame<Saved>({
       }
       g.save();
       g.beginPath();
-      g.rect(b.x - 80, b.y - 140, 160, 140 + 8 + bob * 0.5);
+      g.rect(b.x - 80, b.y - 140, 160, 140 + 12 + bob * 0.5);
       g.clip();
-      ctx.drawAvatar(g, seat.player, b.x, b.y - 8 + bob + sink, SWIM_AVATAR, { expression });
+      ctx.drawAvatar(g, seat.player, b.x, b.y - 4 + bob + sink, SWIM_AVATAR, { expression });
       g.restore();
       if (b.state !== 'asleep') drawRipple(g, t, b.x, water + bob * 0.5, now);
     };

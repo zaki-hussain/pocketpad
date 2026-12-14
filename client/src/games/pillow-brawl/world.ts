@@ -71,7 +71,7 @@ export const TILT_SHARE = 4;
 export const SWELL_WARN_MS = 1500;
 /** ...then shoves everyone aboard its way this hard (px/s², at its peak) for this long. */
 export const SWELL_PUSH_MS = 1100;
-export const SWELL_ACCEL = 320;
+export const SWELL_ACCEL = 420;
 
 /** A brawler falls in once its middle is this far past the edge. */
 export const FOOT = 8;
