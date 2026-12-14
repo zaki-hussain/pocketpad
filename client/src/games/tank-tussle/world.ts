@@ -86,6 +86,8 @@ export interface Shot {
   vx: number;
   vy: number;
   bounces: number;
+  /** Walls it bounces off before the next one ends it. */
+  maxBounces: number;
   born: number;
   volley: Volley;
 }
@@ -225,7 +227,9 @@ export class World {
     const volley: Volley = { owner: tank };
     for (const a of angles) {
       const h = tank.heading + a;
-      this.shots.push({ owner: tank, x, y, vx: Math.cos(h) * SHOT_SPEED, vy: Math.sin(h) * SHOT_SPEED, bounces: 0, born: now, volley });
+      // The outer shots of a triple stop at the first wall: bouncing back, they would mostly find their own tank.
+      const maxBounces = a === 0 ? MAX_BOUNCES : 0;
+      this.shots.push({ owner: tank, x, y, vx: Math.cos(h) * SHOT_SPEED, vy: Math.sin(h) * SHOT_SPEED, bounces: 0, maxBounces, born: now, volley });
     }
     tank.ammo -= 1;
     tank.reloadAt = now + RELOAD_DELAY_MS;
@@ -256,8 +260,8 @@ export class World {
 
   /**
    * Moves a shot one step, an axis at a time so it knows which way to bounce.
-   * A crate breaks and takes the shot with it; a wall bounces it, up to
-   * MAX_BOUNCES times, and the wall after that ends it.
+   * A crate breaks and takes the shot with it; a wall bounces it, up to its
+   * `maxBounces`, and the wall after that ends it.
    */
   private moveShot(shot: Shot, dt: number, now: number): void {
     let hitX = false;
@@ -281,7 +285,7 @@ export class World {
       this.pop(shot, now, false);
       return;
     }
-    if (shot.bounces >= MAX_BOUNCES) {
+    if (shot.bounces >= shot.maxBounces) {
       this.pop(shot, now);
       return;
     }

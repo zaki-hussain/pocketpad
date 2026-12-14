@@ -197,6 +197,22 @@ describe('Tank Tussle world', () => {
     expect(world.ready(a)).toBe(AMMO);
   });
 
+  it('stops the outer shots of a triple at the first wall; the middle one bounces as usual', () => {
+    const { world, sounds, clock } = makeWorld();
+    const a = world.addTank('a', ARENA.x + 1000, midY, 0);
+    world.addPickup('triple', a.x, a.y, clock.now);
+    clock.run(20);
+    world.fire(a, clock.now);
+    // Out of the way of its own shots on the way back.
+    a.y = ARENA.y + 60;
+    expect(world.shots).toHaveLength(3);
+    // Long enough for all three to reach the right wall, not for the middle one to come back.
+    clock.run(1300);
+    expect(world.shots).toHaveLength(1);
+    expect(world.shots[0]!.vx).toBeLessThan(0);
+    expect(sounds.filter((s) => s === 'bounce')).toHaveLength(1);
+  });
+
   it('knocks a tank out with one hit', () => {
     const { world, outs, sounds, clock } = makeWorld();
     const a = world.addTank('a', ARENA.x + 200, midY, 0);
