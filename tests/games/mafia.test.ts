@@ -1,0 +1,837 @@
+// @vitest-environment happy-dom
+//
+// Mafia played through the real session with fake phones. A small "table" plays
+// the phones by plan (who the Mafia take, who the Doctor saves, how the town
+// votes) and watches everything the game sends: what every phone is shown,
+// every buzz, every line the TV speaks and every word on its overlay, so the
+// secrecy rules can be checked on whole games.
+
+import { afterEach, describe, expect, it } from 'vitest';
+
+import game from '../../client/src/games/mafia/host.ts';
+import type { NightRecord, Phase, Saved } from '../../client/src/games/mafia/host.ts';
+import { ROLE_NAME, STEP_PROMPT } from '../../client/src/games/mafia/phones.ts';
+import { NOBODY, sideOf } from '../../client/src/games/mafia/rules.ts';
+import type { Role } from '../../client/src/games/mafia/rules.ts';
+import { NARRATION, PACING } from '../../client/src/games/mafia/script.ts';
+import type { NarrationStep } from '../../client/src/games/mafia/script.ts';
+import type { ChoiceListPart, ControllerScreen, FormScreen, MessageScreen, PartPatch, PrivateCardPart } from '../../shared/controller.ts';
+import type { HostToPhone, PlayerId } from '../../shared/protocol.ts';
+import { player } from '../sdk/fakes.ts';
+import { playGame, settle } from './harness.ts';
+
+type Play = ReturnType<typeof playGame<Saved>>;
+
+const NIGHT: readonly Phase[] = ['nightfall', 'mafia', 'doctor', 'detective'];
+const ROLE_WORDS = Object.values(ROLE_NAME);
+
+/** What a plan may say about one night or one day. Undefined: that phone does nothing. */
+interface Plan {
+  ready?: boolean;
+  /** The Mafia's pick on night `n` (every Mafia player picks it). */
+  kill?: (n: number, table: Table) => PlayerId | undefined;
+  save?: (n: number, table: Table) => PlayerId | undefined;
+  check?: (n: number, table: Table) => PlayerId | undefined;
+  /** Each voter's vote on day `n`. */
+  vote?: (voter: PlayerId, n: number, table: Table) => string | undefined;
+  skip?: boolean;
+  /** Villagers (and anyone whose step it is not) pick too, as a cover. */
+  everyone?: boolean;
+}
+
+/** Which step a phone's screen belongs to, read from what it shows. */
+function kindOf(screen: ControllerScreen | null): string {
+  if (!screen) return 'none';
+  if (screen.template === 'message') return screen.status.title ? 'end' : 'wait';
+  if (screen.template !== 'form') return screen.template;
+  if (screen.prompt?.icon === 'ghost') return 'ghost';
+  if (screen.action?.id === 'ready') return 'roles';
+  if (screen.action?.id === 'skip') return 'discuss';
+  if (screen.action?.id === 'done') return 'checked';
+  if (screen.content.type === 'choice' && screen.content.id === 'vote') return 'vote';
+  if (screen.content.type === 'choice' && screen.content.id === 'pick') {
+    for (const [step, prompt] of Object.entries(STEP_PROMPT)) if (prompt.text === screen.prompt?.text) return `pick:${step}`;
+  }
+  return screen.prompt?.text === 'Night' ? 'sleep' : 'day';
+}
+
+/** The shape of a screen: everything a glance at the phone would show, apart from the secret inside the card. */
+function shapeOf(screen: ControllerScreen | null): string {
+  if (!screen || screen.template !== 'form') return kindOf(screen);
+  const content = screen.content;
+  const options = content.type === 'choice' ? content.options.length : 0;
+  return JSON.stringify([screen.prompt, !!screen.timer, screen.timer?.durationMs, content.type, content.id, options, content.type === 'card' ? content.reveal : null, screen.action?.id]);
+}
+
+class Table {
+  readonly t: Play;
+  plan: Plan;
+  step = 0;
+  /** Spoken lines, with the game time and phase. */
+  readonly said: { text: string; at: number; phase: Phase | undefined }[] = [];
+  /** For each phone, each screen it was sent with the step it came in. */
+  readonly screens = new Map<PlayerId, { step: number; screen: ControllerScreen | null }[]>();
+  readonly buzzes: { to: PlayerId; pattern: string; phase: Phase | undefined }[] = [];
+  /** Every message to each phone before it was out and before the end, for the secrecy checks. */
+  readonly secretSafe = new Map<PlayerId, HostToPhone[]>();
+  readonly heads: string[] = [];
+  readonly markIcons = new Set<string>();
+  readonly markTexts = new Set<string>();
+  readonly problems: string[] = [];
+  /** Which phones are out, and whether the end has come. */
+  readonly ghosted = new Set<PlayerId>();
+  ended = false;
+  lastPhase: Phase | undefined;
+  private seen = 0;
+  private acted = new Map<PlayerId, string>();
+
+  /** Everything put on the TV's overlay, however briefly, waiting to be checked. */
+  private shown: { head: boolean; text: string; icon: string | null }[] = [];
+  private readonly observer: MutationObserver;
+
+  constructor(t: Play, plan: Plan) {
+    this.t = t;
+    this.plan = plan;
+    this.observer = new MutationObserver((records) => {
+      for (const record of records) {
+        for (const node of record.addedNodes) {
+          const el = node.nodeType === 1 ? (node as Element) : node.parentElement;
+          const head = !!(el?.closest('.maf__head') ?? (node.nodeType === 1 && (node as Element).classList.contains('maf__head')));
+          const icon = node.nodeType === 1 ? ((node as Element).getAttribute('data-icon') ?? (node as Element).querySelector('[data-icon]')?.getAttribute('data-icon') ?? null) : null;
+          this.shown.push({ head, text: node.textContent ?? '', icon });
+        }
+      }
+    });
+    this.observer.observe(t.stage.overlay, { childList: true, subtree: true, characterData: true });
+  }
+
+  close(): void {
+    this.observer.disconnect();
+  }
+
+  /** The game's last checkpoint; null once it has ended (the platform clears it). */
+  get saved(): Saved | null {
+    return this.t.saved();
+  }
+  /** The last checkpoint seen, kept after the end. */
+  lastSaved: Saved | null = null;
+  get state(): Saved {
+    const state = this.saved ?? this.lastSaved;
+    if (!state) throw new Error('no checkpoint yet');
+    return state;
+  }
+  get lastRoles(): Record<PlayerId, Role> {
+    return this.state.roles;
+  }
+  get lastNights(): NightRecord[] {
+    return this.state.nights;
+  }
+  get phase(): Phase | undefined {
+    return this.saved?.phase ?? this.lastPhase;
+  }
+  role(id: PlayerId): Role {
+    return this.state.roles[id]!;
+  }
+  ids(role?: Role): PlayerId[] {
+    const roles = this.state.roles;
+    return this.t.ctx.players.map((p) => p.id).filter((id) => roles[id] !== undefined && (!role || roles[id] === role));
+  }
+  lastIds(role?: Role): PlayerId[] {
+    return this.ids(role);
+  }
+  living(role?: Role): PlayerId[] {
+    const out = this.state.out;
+    return this.ids(role).filter((id) => !out.includes(id));
+  }
+  get night(): number {
+    return this.saved?.nights.length ?? 0;
+  }
+  name(id: PlayerId): string {
+    return this.t.ctx.player(id)!.name;
+  }
+
+  /** Runs the game until `done`, playing the phones and watching everything. */
+  async until(done: () => boolean, limitMs = 1_200_000): Promise<void> {
+    await this.t.runUntil(() => {
+      this.tick();
+      return done();
+    }, limitMs);
+    this.tick();
+  }
+
+  async toPhase(phase: Phase, limitMs?: number): Promise<void> {
+    await this.until(() => this.phase === phase, limitMs);
+  }
+
+  async toEnd(limitMs?: number): Promise<void> {
+    await this.until(() => this.t.ended.length > 0, limitMs);
+    await settle();
+  }
+
+  tick(): void {
+    this.step += 1;
+    const saved = this.saved;
+    if (saved) {
+      this.lastPhase = saved.phase;
+      this.lastSaved = saved;
+    }
+    this.watch();
+    if (!this.ended) this.act();
+  }
+
+  private watch(): void {
+    const { t } = this;
+    const phase = this.phase;
+    if (phase === 'end') this.ended = true;
+    while (this.said.length < t.said.length) this.said.push({ text: t.said[this.said.length]!, at: t.ctx.time.now(), phase });
+
+    const sent = t.link.sent;
+    for (; this.seen < sent.length; this.seen++) {
+      const { to, d } = sent[this.seen]!;
+      const targets = to === '*' ? this.t.link.players.map((p) => p.id) : Array.isArray(to) ? to : [to];
+      for (const id of targets) {
+        if (d[0] === 'b') this.buzzes.push({ to: id, pattern: d[1], phase });
+        if (d[0] === 's') {
+          const list = this.screens.get(id) ?? [];
+          list.push({ step: this.step, screen: d[1] });
+          this.screens.set(id, list);
+          if (kindOf(d[1]) === 'ghost') this.ghosted.add(id);
+        }
+        if (!this.ended && !this.ghosted.has(id)) {
+          const list = this.secretSafe.get(id) ?? [];
+          list.push(d);
+          this.secretSafe.set(id, list);
+        }
+      }
+    }
+
+    // The TV, while the game is on: what it says and shows may only name players already out.
+    // Every word and icon put on the overlay is seen here, however briefly it stayed.
+    const shown = this.shown.splice(0);
+    if (!this.ended) {
+      for (const item of shown) {
+        if (item.head) {
+          if (item.text && this.heads.at(-1) !== item.text) this.heads.push(item.text);
+          this.checkNames(`shown "${item.text}"`, item.text);
+        } else {
+          if (item.icon) this.markIcons.add(item.icon);
+          if (item.text) this.markTexts.add(item.text);
+          // At night the only badge is the one on players already out: nothing shows who is acting.
+          if (phase && NIGHT.includes(phase) && (item.text || (item.icon && item.icon !== 'ghost'))) this.problems.push(`a ${item.icon ?? item.text} badge at night`);
+        }
+      }
+      for (let i = this.said.length - 1; i >= 0 && this.said[i]!.at === t.ctx.time.now(); i--) this.checkNames(`said "${this.said[i]!.text}"`, this.said[i]!.text);
+      // At night every living player looks the same on the TV.
+      if (phase && NIGHT.includes(phase) && this.saved) {
+        const living = new Set<string>(this.living().map((id) => t.ctx.player(id)!.avatar.color));
+        const looks = new Set(t.drawn().filter((d) => living.has(d.color) && d.size > 80).map((d) => JSON.stringify([d.options.expression, d.options.alpha, d.size])));
+        if (looks.size > 1) this.problems.push(`living players drawn differently at night: ${[...looks].join(' ')}`);
+      }
+    }
+  }
+
+  private checkNames(what: string, text: string): void {
+    for (const p of this.t.ctx.players) {
+      if (!new RegExp(`\\b${p.name}\\b`).test(text)) continue;
+      if (!this.ghosted.has(p.id)) this.problems.push(`the TV ${what} before ${p.name} was out`);
+    }
+  }
+
+  /** Plays each phone once per screen, by the plan. */
+  private act(): void {
+    const { t, plan } = this;
+    const saved = this.saved;
+    if (!saved) return;
+    for (const p of t.ctx.players) {
+      const screen = t.screen(p.id);
+      const rev = String(t.link.revOf(p.id));
+      if (!screen || this.acted.get(p.id) === rev) continue;
+      const role = saved.roles[p.id];
+      const kind = kindOf(screen);
+      const choose = (partId: string, target: string | undefined): void => {
+        this.acted.set(p.id, rev);
+        if (target) t.link.event(p.id, partId, { n: 'choose', ids: [target] });
+      };
+      const options = screen.template === 'form' && screen.content.type === 'choice' ? screen.content.options.map((o) => o.id) : [];
+      const cover = (): string | undefined => (plan.everyone ? options[(p.index + this.night) % options.length] : undefined);
+      switch (kind) {
+        case 'roles':
+          this.acted.set(p.id, rev);
+          if (plan.ready !== false) t.link.event(p.id, 'ready', { n: 'down' });
+          break;
+        case 'pick:mafia':
+          choose('pick', role === 'mafia' ? (plan.kill?.(this.night, this) ?? cover()) : cover());
+          break;
+        case 'pick:doctor':
+          choose('pick', role === 'doctor' ? (plan.save?.(this.night, this) ?? cover()) : cover());
+          break;
+        case 'pick:detective':
+          choose('pick', role === 'detective' ? (plan.check?.(this.night, this) ?? cover()) : cover());
+          break;
+        case 'checked':
+          this.acted.set(p.id, rev);
+          t.link.event(p.id, 'done', { n: 'down' });
+          break;
+        case 'discuss':
+          this.acted.set(p.id, rev);
+          if (plan.skip) t.link.event(p.id, 'skip', { n: 'down' });
+          break;
+        case 'vote':
+          choose('vote', plan.vote?.(p.id, this.night, this));
+          break;
+        default:
+          this.acted.set(p.id, rev);
+      }
+    }
+  }
+
+  /** The last night's record. */
+  get tonight(): NightRecord {
+    return this.saved!.nights.at(-1)!;
+  }
+
+  /** Which script step a spoken line came from. */
+  stepOf(text: string): NarrationStep | undefined {
+    for (const [step, lines] of Object.entries(NARRATION) as [NarrationStep, readonly { say: string }[]][]) {
+      for (const line of lines) {
+        const pattern = new RegExp(`^${line.say.replace(/[.?!]/g, '\\$&').replace('{name}', '.+').replace('{n}', '\\d+')}$`);
+        if (pattern.test(text)) return step;
+      }
+    }
+    return undefined;
+  }
+
+  steps(): (NarrationStep | undefined)[] {
+    return this.said.map((s) => this.stepOf(s.text));
+  }
+}
+
+const tables: Table[] = [];
+
+function open(o: { players?: number; options?: Record<string, number | boolean>; seed?: number; resume?: Saved; names?: boolean } = {}, plan: Plan = {}): Table {
+  const n = o.players ?? 7;
+  const players = Array.from({ length: n }, (_, i) => player(`p${i + 1}`, o.names ? { name: ['Sam', 'Priya', 'Jo', 'Mateo', 'Aiko', 'Lena', 'Omar', 'Tunde', 'Freya', 'Kai', 'Noor', 'Bea'][i]! } : {}));
+  const t = playGame(game, { players, options: o.options ?? {}, seed: o.seed ?? 7, ...(o.resume ? { resume: o.resume } : {}) });
+  const table = new Table(t, plan);
+  tables.push(table);
+  t.go();
+  table.tick();
+  return table;
+}
+
+afterEach(() => {
+  for (const table of tables.splice(0)) {
+    table.close();
+    table.t.session.destroy();
+  }
+});
+
+const form = (screen: ControllerScreen | null): FormScreen => {
+  if (!screen || screen.template !== 'form') throw new Error(`not a form: ${JSON.stringify(screen)}`);
+  return screen;
+};
+const cardOf = (screen: ControllerScreen | null): PrivateCardPart => {
+  const content = form(screen).content;
+  if (content.type !== 'card') throw new Error(`no card: ${JSON.stringify(screen)}`);
+  return content;
+};
+const listOf = (screen: ControllerScreen | null): ChoiceListPart => {
+  const content = form(screen).content;
+  if (content.type !== 'choice') throw new Error(`no list: ${JSON.stringify(screen)}`);
+  return content;
+};
+
+/** Town players other than `except`, in seat order. */
+const town = (table: Table, except: PlayerId[] = []): PlayerId[] => table.living().filter((id) => table.role(id) !== 'mafia' && !except.includes(id));
+
+// A plan that ends games quickly: the Mafia take the first townsperson, the town votes out the first Mafia player.
+const brisk: Plan = {
+  kill: (_n, table) => town(table)[0],
+  vote: (_voter, _n, table) => table.living('mafia')[0],
+  skip: true,
+};
+
+describe('Mafia: phones', () => {
+  it('shows a waiting screen before GO, then every phone its own role on a hold-to-reveal card', () => {
+    const t = playGame(game, { players: 7, seed: 3 });
+    expect(kindOf(t.screen('p1'))).toBe('wait');
+    t.go();
+    const table = new Table(t, {});
+    tables.push(table);
+    table.tick();
+    const roles = table.saved!.roles;
+    const mafia = Object.keys(roles).filter((id) => roles[id] === 'mafia');
+    expect(mafia).toHaveLength(2);
+    for (const p of t.ctx.players) {
+      const screen = form(t.screen(p.id));
+      expect(screen.action).toMatchObject({ id: 'ready', label: 'Ready' });
+      expect(screen.timer?.durationMs).toBe(PACING.rolesMs);
+      const card = cardOf(screen);
+      expect(card).toMatchObject({ reveal: 'hold', text: ROLE_NAME[roles[p.id]!] });
+      // The Mafia see each other; nobody else sees anyone.
+      if (roles[p.id] === 'mafia') expect(card.players).toEqual(mafia.filter((id) => id !== p.id));
+      else expect(card.players).toBeUndefined();
+    }
+  });
+
+  it('moves on from the roles once everyone is Ready, or when the time is up', async () => {
+    const quick = open({ players: 6 }, { ready: true });
+    await quick.toPhase('nightfall');
+    expect(quick.t.ctx.time.now()).toBeLessThan(PACING.rolesMs / 2);
+
+    const slow = open({ players: 6 }, { ready: false });
+    await slow.toPhase('nightfall');
+    expect(slow.t.ctx.time.now()).toBeGreaterThanOrEqual(PACING.rolesMs);
+  });
+});
+
+describe('Mafia: the night', () => {
+  it('calls the Mafia, then the Doctor, then the Detective, each with eyes closed in between', async () => {
+    const table = open({ players: 7 }, { ...brisk });
+    await table.toPhase('discuss');
+    // The next phase's first line goes out as the phase begins.
+    expect(table.steps()).toEqual(['roles', 'nightFalls', 'mafiaWake', 'mafiaSleep', 'doctorWake', 'doctorSleep', 'detectiveWake', 'detectiveSleep', 'dawn', 'killed', 'discuss']);
+    expect(table.tonight.target).toBe(table.tonight.killed);
+  });
+
+  it('skips a role the host switched off, every night alike', async () => {
+    const table = open({ players: 7, options: { doctor: false } }, { kill: (_n, tb) => town(tb)[0], vote: () => NOBODY, skip: true });
+    await table.until(() => table.night === 3 && table.phase === 'dawn');
+    const steps = table.steps();
+    expect(steps).not.toContain('doctorWake');
+    expect(steps.filter((s) => s === 'detectiveWake')).toHaveLength(3);
+
+    const plain = open({ players: 6, options: { doctor: false, detective: false } }, { kill: (_n, tb) => town(tb)[0], vote: () => NOBODY, skip: true });
+    await plain.toPhase('discuss');
+    expect(plain.steps()).toEqual(['roles', 'nightFalls', 'mafiaWake', 'mafiaSleep', 'dawn', 'killed', 'discuss']);
+  });
+
+  it('gives every living phone a screen of the same shape at the same moment, and a villager’s pick does nothing', async () => {
+    const table = open({ players: 8, seed: 21 }, { ...brisk, everyone: true });
+    const mafiaPick = (_n: number, tb: Table): PlayerId => town(tb)[1]!;
+    table.plan.kill = mafiaPick;
+    await table.until(() => table.night === 2 && table.phase === 'dawn');
+    const living = table.living();
+    const timeline = (id: PlayerId): string[] =>
+      table.screens
+        .get(id)!
+        .filter((s) => s.step <= table.step)
+        .map((s) => `${s.step} ${shapeOf(s.screen)}`);
+    // Compare everyone still in with the first of them, over the whole game so far.
+    const first = timeline(living[0]!);
+    for (const id of living.slice(1)) expect(timeline(id), `${id} (${table.role(id)})`).toEqual(first);
+    // The villagers all picked as well; only the Mafia's pick counted.
+    expect(table.saved!.nights[0]!.target).toBe(table.saved!.nights[0]!.picks[table.ids('mafia')[0]!]);
+  });
+
+  it('keeps phones silent at night: no buzz from nightfall to dawn', async () => {
+    const table = open({ players: 7 }, { ...brisk, everyone: true });
+    await table.toEnd();
+    expect(table.buzzes.length).toBeGreaterThan(0);
+    expect(table.buzzes.filter((b) => b.phase && NIGHT.includes(b.phase))).toEqual([]);
+  });
+
+  it('shows the Mafia each other’s picks on their own phones, and nobody else', async () => {
+    const table = open({ players: 10, seed: 5 }, {});
+    await table.until(() => kindOf(table.t.screen('p1')) === 'pick:mafia');
+    const [m1, m2, m3] = table.ids('mafia');
+    const target = town(table)[0]!;
+    table.t.link.event(m1!, 'pick', { n: 'pick', ids: [target] });
+    table.tick();
+    expect(listOf(table.t.screen(m2!)).peerPicks).toEqual({ [target]: [m1] });
+    expect(listOf(table.t.screen(m3!)).peerPicks).toEqual({ [target]: [m1] });
+    expect(listOf(table.t.screen(m1!)).peerPicks).toBeUndefined();
+    for (const id of town(table)) expect(listOf(table.t.screen(id)).peerPicks).toBeUndefined();
+  });
+
+  it('lets the Doctor save the Mafia’s target, and the morning says only that the night was quiet', async () => {
+    const saved = open({ players: 7, seed: 9 }, { kill: (_n, tb) => town(tb, tb.ids('doctor'))[0], save: (_n, tb) => town(tb, tb.ids('doctor'))[0] });
+    await saved.toPhase('discuss');
+    expect(saved.tonight.target).toBe(saved.tonight.saved);
+    expect(saved.tonight.killed).toBeNull();
+    expect(saved.saved!.out).toEqual([]);
+    expect(saved.steps().slice(-3)).toEqual(['dawn', 'quietNight', 'discuss']);
+
+    // A night where the Doctor saved someone else sounds the same when nobody is lost… and different only when someone is.
+    const missed = open({ players: 7, seed: 9 }, { kill: (_n, tb) => town(tb, tb.ids('doctor'))[0], save: (_n, tb) => town(tb, tb.ids('doctor'))[1] });
+    await missed.toPhase('discuss');
+    expect(missed.tonight.killed).toBe(missed.tonight.target);
+    expect(missed.steps().slice(-3)).toEqual(['dawn', 'killed', 'discuss']);
+    for (const table of [saved, missed]) expect(table.heads.join(' ')).not.toMatch(/saved/i);
+  });
+
+  it('shows the Detective the side of the player checked, on their own card only', async () => {
+    const table = open({ players: 8, seed: 13 }, { check: (_n, tb) => tb.ids('mafia')[0], kill: (_n, tb) => town(tb, tb.ids('detective'))[0] });
+    await table.until(() => table.phase === 'detective' && kindOf(table.t.screen(table.ids('detective')[0]!)) === 'checked');
+    const detective = table.ids('detective')[0]!;
+    const checked = table.ids('mafia')[0]!;
+    const card = cardOf(table.t.screen(detective));
+    expect(card).toMatchObject({ title: table.name(checked), text: 'Mafia', players: [checked], reveal: 'hold' });
+    await table.toPhase('dawn');
+    expect(table.saved!.nights[0]!.checked).toBe(checked);
+    // The answer stays on the Detective's card through the day.
+    expect(cardOf(table.t.screen(detective)).text).toBe('Mafia');
+    for (const id of table.living().filter((id) => id !== detective)) expect(cardOf(table.t.screen(id)).text).toBe(ROLE_NAME[table.role(id)]);
+  });
+
+  it('still plays the Doctor’s and Detective’s steps when they are out, for a believable while', async () => {
+    const table = open(
+      { players: 8, seed: 17 },
+      {
+        // Night 1 takes the Doctor; night 2 the Detective (the Doctor's save is not there to stop it).
+        kill: (n, tb) => (n === 1 ? tb.ids('doctor')[0] : tb.living('detective')[0] ?? town(tb)[0]),
+        vote: () => NOBODY,
+        skip: true,
+      },
+    );
+    await table.until(() => table.night === 3 && table.phase === 'dawn');
+    const lines = table.said;
+    const between = (wake: NarrationStep, sleep: NarrationStep, night: number): number => {
+      const wakes = lines.filter((l) => table.stepOf(l.text) === wake);
+      const sleeps = lines.filter((l) => table.stepOf(l.text) === sleep);
+      return sleeps[night - 1]!.at - wakes[night - 1]!.at;
+    };
+    // Night 2: the Doctor is out; night 3: the Detective too. Each step still lasts between the empty-step bounds.
+    for (const night of [2, 3]) {
+      const ms = between('doctorWake', 'doctorSleep', night);
+      expect(ms).toBeGreaterThanOrEqual(PACING.emptyStepMinMs);
+      expect(ms).toBeLessThanOrEqual(PACING.emptyStepMaxMs + 50);
+    }
+    const ms = between('detectiveWake', 'detectiveSleep', 3);
+    expect(ms).toBeGreaterThanOrEqual(PACING.emptyStepMinMs);
+    expect(ms).toBeLessThanOrEqual(PACING.emptyStepMaxMs + 50);
+    // A quick living Doctor still takes at least the shortest empty step.
+    expect(between('doctorWake', 'doctorSleep', 1)).toBeGreaterThanOrEqual(PACING.emptyStepMinMs);
+    // And the phones' timers look the same either way.
+    const doctorTimers = new Set(
+      [...table.screens.values()].flatMap((list) => list.map((s) => s.screen)).filter((s) => kindOf(s) === 'pick:doctor').map((s) => form(s).timer?.durationMs),
+    );
+    expect([...doctorTimers]).toEqual([PACING.doctorPickMs]);
+  });
+
+  it('takes someone at random when the Mafia never pick, so the game cannot stall', async () => {
+    const table = open({ players: 6, seed: 2 }, {});
+    await table.toEnd();
+    expect(table.t.ended[0]).toMatchObject({ type: 'finished' });
+    expect(table.saved).toBeNull();
+  });
+});
+
+describe('Mafia: the day', () => {
+  it('opens the discussion with a timer that a majority can skip', async () => {
+    const table = open({ players: 7, seed: 4 }, { kill: (_n, tb) => town(tb)[0], skip: false });
+    await table.toPhase('discuss');
+    const phone = table.living()[0]!;
+    await table.until(() => kindOf(table.t.screen(phone)) === 'discuss');
+    const screen = form(table.t.screen(phone));
+    expect(screen.action).toMatchObject({ id: 'skip', label: 'Skip' });
+    const living = table.living();
+    expect(screen.timer?.durationMs).toBe(Math.min(PACING.discussMaxMs, PACING.discussBaseMs + PACING.discussPerPlayerMs * living.length));
+    // Half is not enough…
+    for (const id of living.slice(0, Math.floor(living.length / 2))) table.t.link.event(id, 'skip', { n: 'down' });
+    await table.until(() => table.t.ctx.time.now() > 20_000 + table.said.at(-1)!.at);
+    expect(table.phase).toBe('discuss');
+    // …one more is.
+    table.t.link.event(living.at(-1)!, 'skip', { n: 'down' });
+    await table.toPhase('vote');
+    expect(table.steps().slice(-3)).toEqual(['discuss', 'discussSkipped', 'vote']);
+  });
+
+  it('votes out whoever gets the most votes, revealed together on the TV', async () => {
+    // Everyone votes for the third player still in; they vote for the first.
+    const table = open({ players: 7, seed: 6 }, { kill: (_n, tb) => town(tb)[0], skip: true, vote: (voter, _n, tb) => (voter === tb.living()[2] ? tb.living()[0] : tb.living()[2]) });
+    await table.toPhase('vote');
+    const living = table.living();
+    const target = living[2]!;
+    await table.until(() => table.said.some((s) => table.stepOf(s.text) === 'votedOut'));
+    expect(kindOf(table.t.screen(target))).toBe('ghost');
+    await table.until(() => table.phase !== 'vote');
+    expect(table.state.out).toContain(target);
+    expect(table.heads.some((head) => head.includes(table.name(target)))).toBe(true);
+    expect(table.t.sfx).toContain('reveal');
+    expect(kindOf(table.t.screen(target))).toBe('ghost');
+    expect(table.markTexts.has(String(living.length - 1))).toBe(true);
+  });
+
+  it('sends nobody out on a tie, or when Nobody wins the vote', async () => {
+    // Six left after the first night: three and three.
+    const tie = open({ players: 7, seed: 6 }, { kill: (_n, tb) => town(tb)[0], skip: true, vote: (voter, _n, tb) => (tb.living().indexOf(voter) % 2 === 0 ? tb.living()[0] : tb.living()[1]) });
+    await tie.until(() => tie.phase === 'nightfall' && tie.night === 2);
+    expect(tie.saved!.nights[0]!.day).toMatchObject({ out: null });
+    expect(tie.steps()).toContain('noMajority');
+    expect(tie.saved!.out).toHaveLength(1);
+
+    const nobody = open({ players: 7, seed: 6 }, { kill: (_n, tb) => town(tb)[0], skip: true, vote: (voter, _n, tb) => (voter === tb.living()[0] ? tb.living()[1] : NOBODY) });
+    await nobody.until(() => nobody.phase === 'nightfall' && nobody.night === 2);
+    expect(nobody.saved!.nights[0]!.day?.out).toBeNull();
+  });
+
+  it('gives an eliminated player the ghost view: every role, the dead dimmed', async () => {
+    const table = open({ players: 7, seed: 8 }, { kill: (n, tb) => (n === 1 ? town(tb)[0] : undefined), skip: true, vote: () => NOBODY });
+    await table.toPhase('discuss');
+    const victim = table.saved!.out[0]!;
+    const screen = form(table.t.screen(victim));
+    expect(screen.prompt).toMatchObject({ icon: 'ghost', text: 'Out' });
+    const list = listOf(screen);
+    expect(list.locked).toBe(true);
+    expect(list.options.map((o) => o.playerId).sort()).toEqual(table.ids().sort());
+    for (const option of list.options) {
+      const role = table.role(option.id);
+      expect(option.icon).toBe({ mafia: 'skull', doctor: 'shield', detective: 'eye', villager: 'heart' }[role]);
+      expect(!!option.disabled).toBe(option.id === victim);
+    }
+    // The Mafia first.
+    expect(table.role(list.options[0]!.id)).toBe('mafia');
+    // At night the ghost sees the picks as they are made.
+    await table.until(() => table.phase === 'mafia' && kindOf(table.t.screen(table.living('mafia')[0]!)) === 'pick:mafia');
+    const mafia = table.living('mafia')[0]!;
+    const target = town(table)[0]!;
+    table.t.link.event(mafia, 'pick', { n: 'pick', ids: [target] });
+    table.tick();
+    expect(listOf(table.t.screen(victim)).peerPicks).toEqual({ [target]: [mafia] });
+  });
+});
+
+describe('Mafia: the end', () => {
+  it('ends with the town winning once every Mafia player is out, then replays every night with roles shown', async () => {
+    const table = open({ players: 5, seed: 12 }, { ...brisk });
+    await table.toEnd();
+    const outcome = table.t.ended[0]!;
+    expect(outcome.type).toBe('finished');
+    if (outcome.type !== 'finished') return;
+    const steps = table.steps();
+    expect(steps).toContain('townWins');
+    const replayAt = steps.indexOf('replay');
+    expect(replayAt).toBeGreaterThan(steps.indexOf('townWins'));
+    const nights = steps.filter((s) => s === 'replayNight').length;
+    expect(nights).toBeGreaterThanOrEqual(1);
+    expect(steps.slice(replayAt + 1)).toEqual(Array(nights).fill('replayNight'));
+    // Winners first, the Mafia after.
+    expect(outcome.result.placements).toHaveLength(2);
+    const [winners, losers] = outcome.result.placements as [string[], string[]];
+    expect(losers).toHaveLength(1);
+    expect(winners).toHaveLength(4);
+    // The roles are shown on the TV at the end.
+    const icons = [...table.t.stage.overlay.querySelectorAll('.maf__mark [data-icon]')].map((el) => el.getAttribute('data-icon'));
+    expect(icons).toContain('skull');
+    // Every phone says how it went, and what they were.
+    for (const id of table.ids()) {
+      const end = table.screens.get(id)!.map((s) => s.screen).filter((s) => kindOf(s) === 'end').at(-1) as MessageScreen;
+      expect(end.status.text).toBe(ROLE_NAME[table.lastRoles[id]!]);
+      expect(end.status.tone).toBe(sideOf(table.lastRoles[id]!) === 'town' ? 'good' : 'bad');
+    }
+  });
+
+  it('ends with the Mafia winning once they equal the town', async () => {
+    const table = open({ players: 5, seed: 3, options: { doctor: false } }, { kill: (_n, tb) => town(tb)[0], vote: () => NOBODY, skip: true });
+    await table.toEnd();
+    expect(table.steps()).toContain('mafiaWins');
+    const outcome = table.t.ended[0]!;
+    if (outcome.type !== 'finished') throw new Error('not finished');
+    expect(outcome.result.placements[0]).toEqual(table.lastIds('mafia'));
+  });
+
+  it('gives the Doctor and Detective awards they earned', async () => {
+    const table = open(
+      { players: 7, seed: 31 },
+      {
+        kill: (_n, tb) => town(tb, tb.ids('doctor'))[0],
+        save: (_n, tb) => town(tb, tb.ids('doctor'))[0],
+        check: (_n, tb) => tb.living('mafia')[0],
+        vote: (_voter, _n, tb) => tb.living('mafia')[0],
+        skip: true,
+      },
+    );
+    await table.toEnd();
+    const outcome = table.t.ended[0]!;
+    if (outcome.type !== 'finished') throw new Error('not finished');
+    const titles = (outcome.result.awards ?? []).map((a) => a.title).sort();
+    expect(titles).toEqual(['Life saver', 'Sharp eye']);
+  });
+});
+
+describe('Mafia: secrets', () => {
+  /** Plays whole games and checks every phone and the TV for anything they should not know. */
+  async function checkGame(players: number, seed: number, options: Record<string, number | boolean> = {}): Promise<Table> {
+    const table = open(
+      { players, seed, options, names: true },
+      {
+        kill: (n, tb) => town(tb)[n % Math.max(1, town(tb).length)],
+        save: (n, tb) => tb.living()[n % tb.living().length],
+        check: (n, tb) => tb.living()[(n * 3) % tb.living().length],
+        vote: (voter, n, tb) => {
+          const living = tb.living();
+          return living[(living.indexOf(voter) + n) % 3] ?? NOBODY;
+        },
+        skip: true,
+        everyone: true,
+      },
+    );
+    await table.toEnd();
+    expect(table.problems).toEqual([]);
+    const roles = table.lastRoles;
+    const mafia = Object.keys(roles).filter((id) => roles[id] === 'mafia');
+    const nights = table.lastNights;
+
+    for (const [id, messages] of table.secretSafe) {
+      const role = roles[id]!;
+      const allowedWords = new Set([ROLE_NAME[role]]);
+      if (role === 'detective') allowedWords.add('Mafia');
+      const checks = new Set(nights.map((r) => r.checked).filter((c): c is string => !!c));
+      for (const message of messages) {
+        const json = JSON.stringify(message);
+        for (const word of ROLE_WORDS) if (!allowedWords.has(word)) expect(json, `${id} (${role}) was told "${word}": ${json}`).not.toContain(`"${word}"`);
+        if (role !== 'detective') expect(json, `${id} (${role})`).not.toContain('"Town"');
+        expect(json, `${id} saw the ghost view while playing`).not.toContain('"ghost"');
+        const parts: { players?: string[]; peerPicks?: Record<string, string[]>; type?: string; id?: string }[] = [];
+        if (message[0] === 's' && message[1]) {
+          const screen = message[1];
+          if (screen.template === 'form') parts.push(screen.content);
+        }
+        if (message[0] === 'p') parts.push(message[2] as PartPatch & { players?: string[]; peerPicks?: Record<string, string[]> });
+        for (const part of parts) {
+          // Avatars on a card: the rest of the Mafia, for the Mafia; whoever was checked, for the Detective.
+          for (const shown of part.players ?? []) {
+            if (role === 'mafia') expect(mafia, `${id} card`).toContain(shown);
+            else if (role === 'detective') expect([...checks], `${id} card`).toContain(shown);
+            else throw new Error(`${id} (${role}) was shown ${shown} on a card`);
+          }
+          // Picks of others: only the Mafia's, only on a Mafia phone.
+          for (const pickers of Object.values(part.peerPicks ?? {})) {
+            expect(role, `${id} saw others' picks`).toBe('mafia');
+            for (const picker of pickers) expect(mafia).toContain(picker);
+          }
+        }
+      }
+    }
+
+    // The TV: no banners or cards, only script lines, and no role or pick until the end.
+    expect(table.t.hud.banners).toEqual([]);
+    expect(table.t.hud.interstitials).toEqual([]);
+    const allShows = new Set(Object.values(NARRATION).flatMap((lines) => lines.map((l) => l.show)));
+    for (const head of table.heads) {
+      const known = [...allShows].some((show) => new RegExp(`^${show.replace(/[.?!]/g, '\\$&').replace('{name}', '[A-Za-z0-9]+').replace('{n}', '\\d+')}$`).test(head));
+      expect(known, head).toBe(true);
+    }
+    for (const said of table.said.filter((s) => s.phase !== 'end')) expect(table.stepOf(said.text), said.text).toBeDefined();
+    expect([...table.markIcons].filter((i) => !['ghost', 'check', 'arrow-right', 'cross'].includes(i))).toEqual([]);
+    for (const text of table.markTexts) expect(text).toMatch(/^\d+$/);
+    return table;
+  }
+
+  it('tells no phone and no part of the TV a secret, in a game of 7', async () => {
+    await checkGame(7, 41);
+  });
+
+  it('tells no phone and no part of the TV a secret, in a game of 12 with three Mafia', async () => {
+    await checkGame(12, 42);
+  });
+
+  it('tells no phone and no part of the TV a secret, in the plain game of 5', async () => {
+    await checkGame(5, 43, { doctor: false, detective: false });
+  });
+});
+
+describe('Mafia: players coming and going', () => {
+  it('saves every phase, and a host refresh picks up in the phase it was in, roles and all', async () => {
+    const table = open({ players: 8, seed: 19 }, { kill: (_n, tb) => town(tb)[0] });
+    const phases: Phase[] = [];
+    await table.until(() => {
+      const phase = table.saved?.phase;
+      if (phase && phases.at(-1) !== phase) phases.push(phase);
+      return phase === 'detective';
+    });
+    expect(phases).toEqual(['roles', 'nightfall', 'mafia', 'doctor', 'detective']);
+    const saved = table.saved!;
+    expect(saved.nights[0]!.target).not.toBeNull();
+
+    // The host refreshes: the game comes back at the Detective's step, with the Mafia's pick and every role kept.
+    const back = open({ players: 8, seed: 99, resume: saved }, {});
+    expect(back.saved!.roles).toEqual(saved.roles);
+    await back.until(() => back.said.length > 0);
+    expect(back.steps()).toEqual(['detectiveWake']);
+    expect(kindOf(back.t.screen('p1'))).toBe('pick:detective');
+    await back.toPhase('dawn');
+    expect(back.tonight.target).toBe(saved.nights[0]!.target);
+    // Every phone still in has its own role back.
+    for (const id of back.living()) expect(cardOf(back.t.screen(id)).text).toBe(ROLE_NAME[saved.roles[id]!]);
+  });
+
+  it('resumes a vote as a vote', async () => {
+    const table = open({ players: 6, seed: 23 }, { kill: (_n, tb) => town(tb)[0], skip: true });
+    await table.toPhase('vote');
+    const back = open({ players: 6, seed: 1, resume: table.saved! }, {});
+    await back.until(() => back.said.length > 0);
+    expect(back.steps()).toEqual(['vote']);
+    expect(kindOf(back.t.screen(back.living()[0]!))).toBe('vote');
+  });
+
+  it('takes a kicked player out at once and plays on', async () => {
+    const table = open({ players: 8, seed: 27 }, { kill: (_n, tb) => town(tb)[0] });
+    await table.until(() => kindOf(table.t.screen('p1')) === 'pick:mafia' || kindOf(table.t.screen('p2')) === 'pick:mafia');
+    const victim = town(table)[2]!;
+    table.t.link.remove(victim);
+    table.tick();
+    expect(table.t.ctx.player(victim)).toBeUndefined();
+    // Gone from every list and from the TV.
+    for (const id of table.living()) expect(listOf(table.t.screen(id)).options.map((o) => o.id)).not.toContain(victim);
+    table.t.run(20);
+    expect(table.t.drawn().filter((d) => d.size > 80)).toHaveLength(7);
+    await table.toPhase('dawn');
+  });
+
+  it('ends at once when a kick settles it', async () => {
+    const table = open({ players: 7, seed: 29, options: { mafia: 1 } }, { kill: (_n, tb) => town(tb)[0] });
+    await table.until(() => table.phase === 'doctor');
+    table.t.link.remove(table.ids('mafia')[0]!);
+    await table.toPhase('end');
+    expect(table.saved!.winner).toBe('town');
+    await table.toEnd();
+    expect(table.t.ended[0]).toMatchObject({ type: 'finished' });
+  });
+
+  it('draws a player whose phone has gone as asleep, and gives them back their screen', async () => {
+    const table = open({ players: 6, seed: 33 }, { kill: (_n, tb) => town(tb)[0] });
+    await table.toPhase('discuss');
+    const id = table.living()[0]!;
+    table.t.link.disconnect(id);
+    table.t.run(40);
+    expect(table.t.avatarOf(id)?.options.expression).toBe('asleep');
+    const before = table.t.screen(id);
+    table.t.link.reconnect(id);
+    expect(table.t.link.screensTo(id).at(-1)!.screen).toEqual(before);
+    expect(cardOf(before).text).toBe(ROLE_NAME[table.role(id)]);
+    table.t.run(40);
+    expect(table.t.avatarOf(id)?.options.expression).toBe('idle');
+  });
+
+  it('leaves a late joiner out of the game', async () => {
+    const table = open({ players: 5, seed: 35 }, {});
+    table.t.link.join(player('p9'));
+    table.t.run(100);
+    expect(table.t.screen('p9')).toBeNull();
+    expect(table.saved!.roles.p9).toBeUndefined();
+  });
+});
+
+describe('Mafia: whole games', () => {
+  it('plays a game of 5 to the end', async () => {
+    const table = open({ players: 5, seed: 51 }, { kill: (n, tb) => town(tb)[n % 2], vote: (voter, n, tb) => tb.living()[(n + tb.living().indexOf(voter)) % 2], skip: true });
+    await table.toEnd();
+    const outcome = table.t.ended[0]!;
+    expect(outcome.type).toBe('finished');
+    if (outcome.type === 'finished') expect(outcome.result.placements.flat().sort()).toEqual(table.lastIds().sort());
+  });
+
+  it('plays a game of 12 to the end', async () => {
+    const table = open(
+      { players: 12, seed: 52 },
+      { kill: (n, tb) => town(tb)[n % 3], save: (n, tb) => tb.living()[n], check: (n, tb) => tb.living()[n * 2], vote: (voter, n, tb) => tb.living()[(tb.living().indexOf(voter) + n) % 4], skip: true },
+    );
+    await table.toEnd();
+    const outcome = table.t.ended[0]!;
+    expect(outcome.type).toBe('finished');
+    if (outcome.type === 'finished') expect(outcome.result.placements.flat()).toHaveLength(12);
+  }, 60_000);
+});
+
