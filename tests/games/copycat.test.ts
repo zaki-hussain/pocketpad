@@ -496,6 +496,34 @@ describe('Copycat: refreshes, leavers and latecomers', () => {
     expect(drawingEntries(finalSave(t).chains.find((c) => c.owner === 'p4')!)[0]!.author).toBe(starters[0]);
   });
 
+  it('keeps blank pages out of the chains: the next player copies the drawing before, or draws the prompt', async () => {
+    const t = start({ players: 4 });
+    // p1 draws nothing at the first step, p2 nothing at the second.
+    const blank = { idle: (id: string) => (id === 'p1' && t.saved()?.step === 0) || (id === 'p2' && t.saved()?.step === 1) };
+    const handed = (id: string): string | undefined => {
+      const pad = padOf(t.screen(id))!;
+      return pad.prompt?.drawing ? [...inksIn([pad.prompt.drawing])][0] : pad.prompt?.text;
+    };
+    const p1Prompt = promptOfChain(t.saved()!.chains.find((c) => c.owner === 'p1')!);
+    await playUntil(t, 'draw', 1, blank);
+    expect(drawingEntries(t.saved()!.chains.find((c) => c.owner === 'p1')!)).toHaveLength(0);
+    expect(seats(4).filter((id) => handed(id) === p1Prompt)).toHaveLength(1);
+    const p2Hand = handed('p2');
+    await playUntil(t, 'draw', 2, blank);
+    // Whoever has p2's chain now is handed what p2 was: no blank page to copy.
+    const next = seats(4).filter((id) => handed(id) === p2Hand);
+    expect(next).toHaveLength(1);
+    expect(next[0]).not.toBe('p2');
+    for (const id of seats(4)) {
+      const drawing = padOf(t.screen(id))!.prompt?.drawing;
+      if (drawing) expect(drawing.strokes.length).toBeGreaterThan(0);
+    }
+    await playToEnd(t);
+    const entries = finalSave(t).chains.flatMap(drawingEntries);
+    expect(entries.length).toBe(4 * 4 - 2);
+    for (const entry of entries) expect(entry.drawing.strokes.length).toBeGreaterThan(0);
+  });
+
   it('draws a player whose phone has gone asleep, and gives their pad back with the picture so far', () => {
     const t = start({ players: 3 });
     const ink = '#2456ec';

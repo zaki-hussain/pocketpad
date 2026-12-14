@@ -41,6 +41,7 @@ import {
   dealFrom,
   drawScreen,
   drawingPhase,
+  isBlankDrawing,
   voteScreen,
   watchScreen,
 } from '../_doodle-kit/index.ts';
@@ -226,7 +227,8 @@ export default defineGame<Saved>({
       if (dead || showing !== 'draw') return;
       for (const [id, drawing] of drawings) {
         const chain = chainOf.get(id);
-        if (chain) chain.entries.push({ kind: 'drawing', author: id, drawing: answers.get(id) ?? compactDrawing(drawing) });
+        // A blank page stays out: the next player copies the last real drawing (or draws the prompt).
+        if (chain && !isBlankDrawing(drawing)) chain.entries.push({ kind: 'drawing', author: id, drawing: answers.get(id) ?? compactDrawing(drawing) });
       }
       answers = new Map();
       ctx.audio.sfx('whoosh');
