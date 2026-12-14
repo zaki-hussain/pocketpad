@@ -55,11 +55,14 @@ export function doubleRowShare(runners: number): number {
  * Builds a heat's track. Every row of crates leaves at least one lane open, and
  * two rows that each leave a single lane open are never back to back, so a
  * runner never has to cross from one edge to the other between two rows.
+ * Boosts sit just past a row, in a lane the next row leaves open too.
  */
 export function makeTrack(random: Random, runners: number): Track {
   const crates: Crate[] = [];
   const mud: Mud[] = [];
   const boosts: BoostPad[] = [];
+  const rows: { x: number; open: number[] }[] = [];
+
   const share = doubleRowShare(runners);
   let x = FIRST_ROW_X;
   let lastDouble = false;
@@ -71,18 +74,20 @@ export function makeTrack(random: Random, runners: number): Track {
     const blocked = lanes.slice(0, double ? 2 : 1);
     const open = lanes.slice(double ? 2 : 1);
     for (const lane of blocked) crates.push({ lane, x, w: CRATE_W });
-
     // Mud only where there is another open lane to choose, so it is a choice, not a toll.
-    if (open.length === 2 && random.chance(0.3)) {
-      mud.push({ lane: random.pick(open), x: x - 140, w: MUD_W });
-    }
-    // A boost just past the row, in an open lane: the way through pays.
-    if (random.chance(0.35)) {
-      boosts.push({ lane: random.pick(open), x: x + CRATE_W + 170, taken: false });
-    }
+    if (open.length === 2 && random.chance(0.3)) mud.push({ lane: random.pick(open), x: x - 140, w: MUD_W });
+    rows.push({ x, open });
     lastDouble = double;
     const gap = ROW_GAP_START + (ROW_GAP_END - ROW_GAP_START) * progress;
     x += Math.round(gap + random.float(-ROW_JITTER, ROW_JITTER));
   }
+
+  rows.forEach((row, i) => {
+    if (!random.chance(0.35)) return;
+    const next = rows[i + 1];
+    const lanes = next ? row.open.filter((l) => next.open.includes(l)) : row.open;
+    if (lanes.length === 0) return;
+    boosts.push({ lane: random.pick(lanes), x: row.x + CRATE_W + 170, taken: false });
+  });
   return { finishX: FINISH_X, crates, mud, boosts };
 }
