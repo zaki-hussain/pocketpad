@@ -10,17 +10,18 @@ A circus big top at show time. Acrobats swing from ring to ring under the tent r
 ## Rules
 - Three rounds, each on a fresh course. Everyone starts on the start pedestal in a row, in an order drawn per round (so nobody always leads).
 - **On a pedestal** you run forward by yourself. Run off the end without grabbing and you fall. Grabbing from a pedestal kicks you off into the swing.
-- **Hold**: a rope in your colour shoots to the best ring in reach above you (nearest one ahead) and you swing. Held with no ring in reach, the rope flicks out and grabs the moment one comes in reach. Each grab adds a little speed.
+- **Hold**: a rope in your colour shoots to the best ring in reach above you (nearest one ahead) and you swing. Held with no ring in reach, the rope flicks out and grabs the moment one comes in reach. A grab keeps all your speed, turned along the swing the way you were going (forward if you drop straight onto it), and each new ring adds a little. A long rope reels in to swinging length; pressed against a wall, you climb the rope up and over.
 - **Let go**: you fly off along the swing. Let go on the forward upswing (moving forward, 20°–65° above level) and it is a **great** release: a sparkle, a speed boost, and a buzz on your phone. Too early is a flat skim; too late sends you up or backwards.
 - **Stars** float along the arcs that great releases make. Each star counts once for each player who flies through it: 1 point.
 - **The camera** scrolls on its own and keeps speeding up; it also moves on so the leader is never past 70% across.
-- **Two ways to lose a heart** (three hearts): the **net** at the bottom bounces you back up; the **curtain** at the left edge flicks you forward. Either way you are safe for a moment (you blink; the net and curtain cost nothing then).
+- **Two ways to lose a heart** (three hearts): the **net** at the bottom bounces you back up; the **curtain** at the left edge flicks you forward (and under a low beam that blocks you, not into it). Either way you are safe for a moment (you blink; the net and curtain cost nothing then).
 - Last heart gone: you drop through the net and are out, placed in that round by the order of going out.
 - **Round win**: the last one swinging takes 3 points and the round ends. Going out in the same step shares it. At 90 s everyone still swinging shares it.
 - Final placement by total points over three rounds; equal points share a place.
 
 ## Course
 - Built each round from hand-made chunks (level data in this folder), in an order drawn from the round's seed: the start chunk, then easy, then medium, then hard chunks repeated until the round ends.
+- Every pedestal sits clear of every ring's swing, and has a ring in kick-off reach.
 - Easy: rings close together at one height, wide pedestals to land on. Medium: rings further apart at mixed heights, pillars to swing over, fewer pedestals. Hard: sliding and bobbing rings, low beams to swing under, long gaps only a great release crosses.
 - About 16 chunks (1 start, 5 easy, 5 medium, 5 hard), each 24–40 tiles wide.
 
@@ -45,7 +46,7 @@ A circus big top at show time. Acrobats swing from ring to ring under the tent r
 
 ## Tuning (stage px and seconds)
 - Tiles of 60, 18 rows: the course fills the stage at zoom 1. Gravity 2400, top fall speed 1400, run speed on pedestals 320.
-- Reach 400 (rings above you only); grab adds 6% speed; a great release adds 10%; top speed 1500. The ring just let go of can't be grabbed again for 0.25 s. Kick-off from a pedestal: 850 along the swing, the rope's arc clearing the pedestal by 30.
+- Reach 400 (rings above you only); ropes 110–300, a longer grab reeling in at 900/s; climbing a wall at 360/s. A new ring adds 3% speed; a great release adds 10%; top speed 1300. The ring just let go of can't be grabbed again for 0.25 s. Kick-off from a pedestal (or 8 px above one): 850 along the swing, the rope's arc clearing the pedestal by 30.
 - Great window: forward, 20°–65° above level, at least 500 px/s.
 - Camera: still for 1.5 s, then 170 px/s, +5 px/s each second, up to 560.
 - Net bounce up at 1350; curtain flick forward at camera speed + 500. Safe for 1.6 s.
