@@ -306,6 +306,8 @@ export class Pool {
         boat.sinkY = boat.y;
         const by = boat.hitBy && now - boat.hitAt <= DUNK_MS ? (this.boats.find((b) => b.id === boat.hitBy) ?? null) : null;
         sinking.push({ boat, by });
+        // A splash in the drain as it goes down.
+        this.ripples.push({ x: this.cx, y: this.cy, at: now + SINK_MS * 0.8, size: 1.3 });
       }
       if (sinking.length > 0) this.events.sunk(sinking);
     }
