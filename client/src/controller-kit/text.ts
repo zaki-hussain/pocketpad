@@ -52,6 +52,8 @@ export const textInput: PartFactory<TextInputPart> = (initial, ctx) => {
   let given: string | undefined;
   /** What was sent, once a send has locked the part (no `repeat`). */
   let sent: string | null = null;
+  /** The last text sent, so a lock from the game can show it as sent. */
+  let lastSent: string | null = null;
   const recent: string[] = [];
 
   const field = h('textarea', {
@@ -126,7 +128,7 @@ export const textInput: PartFactory<TextInputPart> = (initial, ctx) => {
     if (isLocked) {
       const text = sent ?? part.value ?? cleanText(field.value, limit);
       shownText.textContent = text;
-      const done = text !== '' && (sent !== null || Boolean(part.value));
+      const done = text !== '' && (text === lastSent || Boolean(part.value));
       mark.replaceChildren(icon(done ? 'check' : 'lock'));
       mark.dataset.mark = done ? 'done' : 'locked';
     }
@@ -162,6 +164,7 @@ export const textInput: PartFactory<TextInputPart> = (initial, ctx) => {
       return;
     }
     ctx.emit({ n: 'text', text });
+    lastSent = text;
     ctx.vibrate(12);
     if (part.repeat) {
       ctx.sfx('whoosh');

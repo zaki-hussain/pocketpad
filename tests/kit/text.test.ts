@@ -491,6 +491,16 @@ describe('text input', () => {
     expect(texts(h)).toEqual([]);
   });
 
+  it('shows a text the game locked after its send as sent, value or not', () => {
+    const h = start();
+    h.host(['s', form(), 1]);
+    type(h, 'a red door');
+    enter(h);
+    h.host(['p', 'guess', { locked: true }, 1]);
+    expect(q(h, '.ppk-text__shown-text').textContent).toBe('a red door');
+    expect(q(h, '.ppk-text__mark').dataset.mark).toBe('done');
+  });
+
   it('opens again when the game unlocks it', () => {
     const h = start();
     h.host(['s', form(), 1]);
