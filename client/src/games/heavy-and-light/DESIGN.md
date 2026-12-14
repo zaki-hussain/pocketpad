@@ -13,7 +13,7 @@ A side-view puzzle game set in a toy workshop, played together. Every crew has b
   - Wires run from plates and switches to lamps on gates, bridges, lifts and fans. A piece works while all of its lamps are lit, and a lamp is lit while any of its wires is live.
   - Players pass through each other; the one exception is that a Light can stand on a Heavy and ride along.
   - The door has one lamp per crew member. The room is cleared when every awake member is standing in the door. Each room pairs an action only a Heavy can do with one only a Light can do, and each unlocks the other, so nobody clears a room alone.
-  - Falling out of the room puts you back at the start door after 1 s.
+  - Falling out of the room, or onto the spikes at the bottom of a pit, puts you back at the start door after 1 s.
   - **Reset:** hold Reset for 1 s to vote. When half the crew (at least two) have voted within 10 s, that crew's copy of the room restarts; the clock keeps running.
   - **Clock:** a room lasts 150 s, and once the first crew clears it, the others get 30 s more. Crews score 3, 2 and 1 by the order they clear in, and 0 if they don't clear. A crew playing alone scores 1 per room cleared.
   - **Winning and ties:** most points wins. Equal points go to the crew with the lower total time (a room not cleared counts as its full time). If that is equal too, the crews share the place.
@@ -28,7 +28,7 @@ A side-view puzzle game set in a toy workshop, played together. Every crew has b
   - 2 crews: two rooms, one above the other. Beside each room is that crew's panel: large avatars with role badges, points and reset dots.
   - 3 crews: a 2×2 grid. The fourth cell is the race board: each crew's members, roles, points and rooms cleared.
   - 4 crews: can't happen (12 players make three crews of four). If it ever did, the grid would hold all four, with the race board folded into each room's corner.
-  - Heavies are drawn 1.7 tiles tall and wide, in iron boots, with a weight badge. Lights are drawn 0.8 tiles tall, with a feather badge and a short trail when they jump. At the start of each room every avatar drops in at the start door, with its role word under it for 2 s.
+  - Heavies are drawn big and wide, with a weight badge; Lights small, with a feather badge. Avatars are drawn larger than their bodies (1.3 times), and never under 56 px on screen: in split views that floor makes a Light about 1.8 times its body, so it pokes out of a vent a little. The badges are drawn on the stage at a fixed 34 px, beside the name tag, whatever the zoom. At the start of each room every avatar drops in at the start door, with its role word under it for 2 s.
   - A pressed plate or switch makes its wires glow all the way to the lamps they light, so cause and effect read at a glance.
   - A crew that clears gets a `good` frame round its room, with its place stamped on it.
   - The score strip lists everyone, grouped by crew, valued by crew points. The shared timer shows the room's clock. When the first crew clears, a "Hurry" banner shows and the music turns from chill to tense.
@@ -40,8 +40,9 @@ A side-view puzzle game set in a toy workshop, played together. Every crew has b
 - **Parts:** joystick, big button (two), status panel.
 - **Tuning:**
   - Rooms are 20×10 tiles: 86 px a tile with one crew, 43 px split.
-  - Heavy: body 1.4×1.7 tiles, runs 4.5 tiles/s, jumps 1.3 tiles, gravity ×1.2.
-  - Light: body 0.75×0.8 tiles, runs 6 tiles/s, jumps 3.4 tiles, gravity ×0.85.
+  - Heavy: body 1.4×1.6 tiles (too big for a one-tile gap either way), runs 4.5 tiles/s, jumps 1.3 tiles (a one-tile step, never two), quick to land.
+  - Light: body 0.7×0.7 tiles, runs 6 tiles/s, jumps 3.4 tiles (three-tile ledges, never four; five from a Heavy's head), floatier.
+  - A big body reaches far in a running jump, so pits that must stop Heavies are six tiles wide, with spikes.
   - A crack breaks 0.25 s after a heavy thing touches it.
   - Gates and bridges open or close in 0.25 s. Lifts move 2.5 tiles/s; crates move 2.5 tiles/s when pushed; fans lift Lights at up to 6 tiles/s.
   - Room 150 s, plus 30 s after the first clear. Respawn after 1 s. Reset: hold 1 s; votes last 10 s. Role card: 3 s.
