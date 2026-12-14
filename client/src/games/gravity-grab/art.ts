@@ -1,0 +1,198 @@
+// Gravity Grab's own drawing, on top of what the platform kit draws (tiles,
+// movers, avatars, name tags): the void in the gaps, the spiked caps on the
+// movers, boots, grab halos, flip rings, dizzy stars, "+1" pops, and the
+// library card. Every colour that is not a player's comes from the theme.
+// World coordinates unless a function says otherwise.
+
+import { playerColor } from '../../../../shared/palette.ts';
+import type { PlayerColor } from '../../../../shared/palette.ts';
+import type { ThemeTokens } from '../../../../shared/theme.ts';
+import { drawAvatar } from '../../avatar/index.ts';
+import { TAU, clamp, lerp } from '../../sdk/helpers.ts';
+
+type G = CanvasRenderingContext2D;
+
+const easeOut = (k: number): number => 1 - (1 - k) * (1 - k);
+
+/** A gap in the floor or ceiling: a hole onto the void, with a few faint specks. */
+export function drawVoidCell(g: G, t: ThemeTokens, x: number, y: number, w: number, h: number, seed: number): void {
+  g.fillStyle = t['world-void'];
+  g.fillRect(x - 0.5, y, w + 1, h);
+  g.fillStyle = t['world-line'];
+  g.globalAlpha = 0.35;
+  for (let i = 0; i < 3; i++) {
+    const n = (seed * 7919 + i * 104729) % 997;
+    const sx = x + ((n % 89) / 89) * w;
+    const sy = y + (((n * 13) % 97) / 97) * h;
+    g.beginPath();
+    g.arc(sx, sy, 2 + (n % 3), 0, TAU);
+    g.fill();
+  }
+  g.globalAlpha = 1;
+}
+
+/** The spiked cap on a mover's outer end: points along `facing`, across the cap's box. */
+export function drawCap(g: G, t: ThemeTokens, x: number, y: number, w: number, h: number, facing: 'left' | 'right'): void {
+  const base = Math.max(8, w * 0.22);
+  const plateX = facing === 'left' ? x + w - base : x;
+  g.fillStyle = t['world-wall-edge'];
+  g.fillRect(plateX, y + 4, base, h - 8);
+  const teeth = 3;
+  const tip = facing === 'left' ? x + 4 : x + w - 4;
+  const root = facing === 'left' ? plateX : plateX + base;
+  g.beginPath();
+  for (let i = 0; i < teeth; i++) {
+    const top = y + 4 + ((h - 8) * i) / teeth;
+    const bottom = y + 4 + ((h - 8) * (i + 1)) / teeth;
+    g.moveTo(root, top);
+    g.lineTo(tip, (top + bottom) / 2);
+    g.lineTo(root, bottom);
+  }
+  g.closePath();
+  g.fillStyle = t['world-void'];
+  g.fill();
+  g.lineJoin = 'round';
+  g.lineWidth = t['outline-width'];
+  g.strokeStyle = t.outline;
+  g.stroke();
+}
+
+/**
+ * Little boots on the side a player falls to, turned with the avatar (`angle`
+ * 0 for gravity down, PI for up), so which way everyone falls reads at a glance.
+ */
+export function drawBoots(g: G, color: PlayerColor, x: number, y: number, angle: number, w: number, h: number, facing: 1 | -1): void {
+  g.save();
+  g.translate(x, y);
+  g.rotate(angle);
+  const bw = w * 0.34;
+  const bh = Math.max(10, h * 0.2);
+  for (const side of [-1, 1]) {
+    const bx = side * w * 0.24 - bw / 2 + facing * w * 0.06;
+    g.beginPath();
+    g.roundRect(bx, h / 2 - bh * 0.55, bw, bh, [bh * 0.25, bh * 0.25, bh * 0.5, bh * 0.5]);
+    g.fillStyle = color.dark;
+    g.fill();
+  }
+  g.restore();
+}
+
+/** Behind a grabbed rival: a halo in the grabber's colour until they land. */
+export function drawHalo(g: G, color: PlayerColor, x: number, y: number, r: number, now: number): void {
+  const pulse = 1 + 0.06 * Math.sin(now / 70);
+  g.beginPath();
+  g.arc(x, y, r * pulse, 0, TAU);
+  g.fillStyle = color.base;
+  g.globalAlpha = 0.32;
+  g.fill();
+  g.globalAlpha = 1;
+  g.lineWidth = 7;
+  g.strokeStyle = color.base;
+  g.stroke();
+}
+
+/** A ring going out from a flip (or a drop), `k` from 0 to 1. */
+export function drawRing(g: G, color: PlayerColor, x: number, y: number, k: number, size: number): void {
+  if (k < 0 || k >= 1) return;
+  const e = easeOut(k);
+  g.beginPath();
+  g.arc(x, y, lerp(size * 0.35, size * 1.25, e), 0, TAU);
+  g.globalAlpha = 1 - k;
+  g.lineWidth = lerp(12, 3, k);
+  g.strokeStyle = color.base;
+  g.stroke();
+  g.globalAlpha = 1;
+}
+
+function star(g: G, x: number, y: number, r: number, turn: number): void {
+  g.beginPath();
+  for (let i = 0; i < 10; i++) {
+    const a = turn + (i * Math.PI) / 5 - Math.PI / 2;
+    const rr = i % 2 === 0 ? r : r * 0.45;
+    g.lineTo(x + Math.cos(a) * rr, y + Math.sin(a) * rr);
+  }
+  g.closePath();
+}
+
+/** Dizzy: three stars circling a head. */
+export function drawDizzy(g: G, t: ThemeTokens, x: number, y: number, size: number, now: number): void {
+  for (let i = 0; i < 3; i++) {
+    const a = now / 160 + (i * TAU) / 3;
+    star(g, x + Math.cos(a) * size * 0.42, y + Math.sin(a) * size * 0.14, size * 0.13, now / 200 + i);
+    g.fillStyle = t['world-item'];
+    g.fill();
+    g.lineWidth = t['outline-width'];
+    g.strokeStyle = t.outline;
+    g.stroke();
+  }
+}
+
+/** A "+1" rising over the player who earned it, `k` from 0 to 1. */
+export function drawPop(g: G, t: ThemeTokens, color: PlayerColor, x: number, y: number, k: number, size: number, text = '+1'): void {
+  if (k < 0 || k >= 1) return;
+  g.save();
+  g.globalAlpha = 1 - k * k;
+  const s = k < 0.15 ? lerp(0.6, 1.15, k / 0.15) : lerp(1.15, 1, clamp((k - 0.15) / 0.2, 0, 1));
+  g.translate(x, y - size * 0.9 * easeOut(k));
+  g.scale(s, s);
+  g.font = `700 ${Math.round(size * 0.62)}px ${t['font-display']}`;
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  g.lineJoin = 'round';
+  g.lineWidth = Math.max(4, size * 0.09);
+  g.strokeStyle = t.outline;
+  g.strokeText(text, 0, 0);
+  g.fillStyle = color.base;
+  g.fillText(text, 0, 0);
+  g.restore();
+}
+
+/** The library card: a floor and a ceiling with gaps, one player flipping a rival up into the void. Stage-free. */
+export function drawCard(g: G, width: number, height: number, t: ThemeTokens): void {
+  g.fillStyle = t['world-bg'];
+  g.fillRect(0, 0, width, height);
+  const k = height / 640;
+  g.save();
+  g.scale(k, k);
+  const W = width / k;
+  const band = 92;
+  const slab = (x: number, y: number, w: number, h: number): void => {
+    g.fillStyle = t['world-wall'];
+    g.fillRect(x, y, w, h);
+    g.lineWidth = t['outline-width'] * 2;
+    g.strokeStyle = t['world-wall-edge'];
+    g.strokeRect(x, y, w, h);
+  };
+  // Ceiling with a gap on the right, floor with a gap on the left.
+  const ceilingGap = { x: W * 0.62, w: 170 };
+  const floorGap = { x: W * 0.16, w: 150 };
+  drawVoidCell(g, t, ceilingGap.x, 0, ceilingGap.w, band, 3);
+  drawVoidCell(g, t, floorGap.x, 640 - band, floorGap.w, band, 5);
+  slab(-10, 0, ceilingGap.x + 10, band);
+  slab(ceilingGap.x + ceilingGap.w, 0, W - ceilingGap.x - ceilingGap.w + 10, band);
+  slab(-10, 640 - band, floorGap.x + 10, band);
+  slab(floorGap.x + floorGap.w, 640 - band, W - floorGap.x - floorGap.w + 10, band);
+
+  const size = 150;
+  const red = playerColor('cherry');
+  const blue = playerColor('sky');
+  const grape = playerColor('grape');
+  // The flipper, just flipped: boots up, a ring going out.
+  const fx = W * 0.5;
+  const fy = 640 - band - size * 0.55 - 40;
+  drawRing(g, red, fx, fy, 0.35, size);
+  drawBoots(g, red, fx, fy, Math.PI * 0.85, size * 0.62, size * 0.62, 1);
+  drawAvatar(g, { color: 'cherry', body: 'bean', face: 'cheeky', extra: 'cap' }, fx, fy, size, { expression: 'happy', rotation: Math.PI * 0.85 });
+  // The rival, taken along towards the gap above, in a halo of the flipper's colour.
+  const rx = ceilingGap.x + ceilingGap.w / 2;
+  const ry = band + size * 0.75;
+  drawHalo(g, red, rx, ry, size * 0.62, 0);
+  drawBoots(g, blue, rx, ry, Math.PI, size * 0.62, size * 0.62, -1);
+  drawAvatar(g, { color: 'sky', body: 'round', face: 'wide', extra: 'none' }, rx, ry, size, { expression: 'hit', rotation: Math.PI });
+  // Someone safe on the ceiling, upside down.
+  const cx = W * 0.2;
+  const cy = band + size * 0.5;
+  drawBoots(g, grape, cx, cy, Math.PI, size * 0.62, size * 0.62, 1);
+  drawAvatar(g, { color: 'grape', body: 'drop', face: 'chill', extra: 'headphones' }, cx, cy, size * 0.9, { expression: 'idle', rotation: Math.PI });
+  g.restore();
+}
