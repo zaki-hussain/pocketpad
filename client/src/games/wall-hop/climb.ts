@@ -41,10 +41,10 @@ export const GRAVITY = 2600;
 export const MAX_FALL = 1100;
 /** A hop: across and up. Across seven tiles it takes about 0.30 s and gains about 130 (2.7 tiles). */
 export const HOP_ACROSS = 960;
-export const HOP_UP = 820;
+export const HOP_UP = 900;
 /** A climber holds a wall this long after landing before it can hop again. */
 export const STICK_MS = 100;
-/** A tap this long before a hop is possible still hops, as soon as it is. */
+/** A tap this long before landing still hops, as soon as the stick allows. */
 export const TAP_BUFFER_MS = 150;
 /** How fast a climber slides down rock, and down slick stone. */
 export const WALL_SLIDE = 70;
@@ -308,8 +308,12 @@ export function stepClimb(climb: Climb, dtMs: number): ClimbEvent[] {
   for (const c of climb.climbers.values()) {
     const body = getBody(world, c.id);
     if (!body || c.out) continue;
-    if (c.tapAt !== null && now - c.tapAt > TAP_BUFFER_MS) c.tapAt = null;
     const onWall = !body.ground && body.wall !== 0;
+    // A tap waits up to TAP_BUFFER_MS in the air; one made that long before a landing hops once the stick allows.
+    if (c.tapAt !== null) {
+      const holding = (onWall || body.ground) && c.holdAt !== null;
+      if (holding ? c.tapAt < c.holdAt! - TAP_BUFFER_MS : now - c.tapAt > TAP_BUFFER_MS) c.tapAt = null;
+    }
     if (now < c.dazedUntil) {
       c.tapAt = null;
       body.move = (c.dir * KNOCK_ACROSS) / HOP_ACROSS;

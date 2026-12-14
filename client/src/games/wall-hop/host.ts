@@ -398,7 +398,7 @@ export default defineGame<Saved>({
             backdrop: 'cave',
             tileColors: (tile) => (tile.look === 'spikes' ? { fill: t.warn, edge: t.bad } : undefined),
             under: (gg) => drawUnder(gg, view, now),
-            bodies: { size: BODY_DRAW, alpha: (b) => (climb?.climbers.get(b.id)?.copy === i ? 1 : 0), expression },
+            bodies: { size: BODY_DRAW, show: (b) => climb?.climbers.get(b.id)?.copy === i, expression },
             tags: false,
           });
         });
@@ -410,7 +410,7 @@ export default defineGame<Saved>({
         }
         drawLava(g, t, LAVA_STAGE_Y, STAGE_WIDTH, STAGE_HEIGHT, now, climb.surging ? 1 : 0, stageSplashes);
         shown.forEach((view, i) => {
-          drawNameTags(g, ctx, climb!.world, view, alpha, { show: (b) => b.active && climb?.climbers.get(b.id)?.copy === i });
+          drawNameTags(g, ctx, climb!.world, view, alpha, { size: BODY_DRAW, show: (b) => b.active && climb?.climbers.get(b.id)?.copy === i });
         });
         // Marker numbers on the first copy's left wall.
         const first = shown[0]!;

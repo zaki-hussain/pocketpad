@@ -87,7 +87,7 @@ export const PIECES: readonly Piece[] = [
   piece('ledges', 1, { 3: GEM_MID, 7: '#=......#', 15: '#......=#' }),
   piece('gem-zigzag', 1, { 4: '#....*..#', 9: '#..*....#', 14: '#....*..#' }),
   // --- Middle ---
-  piece('zipper', 2, { ...span(2, 4, L_SPIKES), ...span(8, 10, R_SPIKES), ...span(14, 16, L_SPIKES) }),
+  piece('zipper', 2, { ...span(1, 3, L_SPIKES), ...span(8, 10, R_SPIKES), ...span(15, 17, L_SPIKES) }),
   piece('wet-walls', 2, { ...span(3, 6, L_SLICK), ...span(7, 11, 'w.......w'), ...span(12, 15, R_SLICK) }),
   piece('slider', 2, { ...span(4, 5, R_SPIKES), 7: GEM_MID, 16: '#u......#' }),
   piece('long-teeth', 2, { ...span(3, 6, L_SPIKES), ...span(11, 14, R_SPIKES) }),

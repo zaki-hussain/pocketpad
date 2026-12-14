@@ -29,11 +29,8 @@ const status = (t: Play, id: string): StatusPanelPart => {
   return screen.template === 'tap' ? screen.status! : (screen as MessageScreen).status;
 };
 const hop = (t: Play, id: string): void => t.link.event(id, 'hop', { n: 'down' });
-/** Where a player's avatar was last drawn where it shows (other copies draw it see-through). */
-const seen = (t: Play, id: string) => {
-  const color = t.link.players.find((p) => p.id === id)!.avatar.color;
-  return t.drawn().find((d) => d.color === color && (d.options.alpha ?? 1) > 0);
-};
+/** Where a player's avatar was last drawn. */
+const seen = (t: Play, id: string) => t.avatarOf(id);
 const ids = (n: number): string[] => Array.from({ length: n }, (_, i) => `p${i + 1}`);
 
 /** Runs with each listed player tapping every `everyMs`, until `done` or the limit. */

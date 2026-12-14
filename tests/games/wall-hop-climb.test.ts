@@ -107,9 +107,14 @@ describe('Wall Hop climbing', () => {
   it('slides fast down slick stone', () => {
     const c = climbOf([custom({ ...Object.fromEntries(Array.from({ length: 18 }, (_, r) => [r + 1, '#.......w'])) })]);
     run(c, 200);
-    tap(c, 'a');
-    until(c, 'hold', 1000);
-    run(c, 300);
+    // Hop up out of the floor piece's plain rows until a landing on the slick right wall.
+    for (let i = 0; i < 20; i++) {
+      tap(c, 'a');
+      until(c, 'hold', 1000);
+      if (body(c).wall === 1 && climber(c).height > PIECE_ROWS * TILE_PX + 2 * TILE_PX) break;
+    }
+    expect(climber(c).height).toBeGreaterThan(PIECE_ROWS * TILE_PX);
+    run(c, 150);
     const h0 = climber(c).height;
     run(c, 250);
     expect(h0 - climber(c).height).toBeGreaterThan(SLICK_SLIDE * 0.25 * 0.6);
