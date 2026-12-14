@@ -48,7 +48,8 @@ export function avatarInk(): AvatarInk {
   if (typeof document !== 'undefined') {
     const style = getComputedStyle(document.documentElement);
     outline = style.getPropertyValue('--outline').trim() || outline;
-    paper = style.getPropertyValue('--surface').trim() || paper;
+    // A dark theme sets --avatar-paper so eye whites stay pale (see svg.ts).
+    paper = style.getPropertyValue('--avatar-paper').trim() || style.getPropertyValue('--surface').trim() || paper;
   }
   themeInk = { outline, paper };
   themeInkFor = theme;
