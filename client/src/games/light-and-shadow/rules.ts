@@ -24,7 +24,7 @@ export const RESET_VOTES = 2;
 /** A lever ignores flips this long after one. */
 export const FLIP_COOLDOWN_MS = 400;
 /** A lever is in reach within this far of its centre across, and this far up or down. */
-export const REACH_X = 64;
+export const REACH_X = 72;
 export const REACH_Y = 36;
 /** Out of sight after a fall or a squish, then back at the start. */
 export const RESPAWN_MS = 800;

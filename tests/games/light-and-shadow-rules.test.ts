@@ -107,9 +107,7 @@ describe('Light & Shadow lights', () => {
   });
 
   it('marks the wired lamps, and the lamps nothing switches as fixed', () => {
-    const level = handLevel();
-    level.links.splice(0);
-    const rig = buildRig(level);
+    const rig = buildRig({ ...handLevel(), links: [] });
     expect(rig.lamps.every((l) => l.fixed)).toBe(true);
     expect(buildRig(handLevel()).lamps.some((l) => l.fixed)).toBe(false);
   });
