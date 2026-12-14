@@ -24,14 +24,15 @@ Side view. Everyone is a magnet with a pole, + or −, and flips it with one but
 ## Phone
 - `gamepad`. Left: joystick, `analog` (sideways walks, up hops). Right: the flip button, labelled with the current pole, **+** or **−** (filled in the player's colour for +, plain for −; 0.25 s cooldown), and **Reset** (secondary, `undo`, hold 1 s, pips show votes against votes needed).
 - Status strip: pips for levels cleared out of 6; title **Home** (good) while in the exit.
-- Level cleared: 2 s `message` with `star`, **Cleared**. Clock ran out: `clock`, **Time** (warn). Team through in a race: `trophy`, **Done** and the team's place.
+- Level cleared: 2 s `message` with `star`, **Cleared**. Clock ran out: `clock`, **Time** (warn). Team through all six: `trophy`, **Done**.
 - A flip buzzes `tap`, a fall `hit`, a clear `win`.
 - How-to bullets: "Same poles push", "Opposites pull", "All reach the door".
 
 ## TV
 - 1 team: the level (24 x 12 tiles, 72 px tiles) fills the stage under the score strip; the shared HUD timer shows the level clock.
-- 2 teams: halves side by side, each level at 36 px tiles, with its team's faces, level pips and a clock bar under it.
-- 3 teams: a 2 x 2 grid; the fourth cell is the race board (each team's faces and pips). Four copies never happen: teams hold up to four.
+- 2 teams: halves side by side, each level at 36 px tiles, with its team's faces, level pips and a clock bar above it.
+- 3 teams: a 2 x 2 grid; the fourth cell is the race board (each team's place, faces and pips). Four copies never happen: teams hold up to four.
+- Small copies stay readable from the sofa: avatars are never drawn under 58 px (bigger than their bodies, feet on the floor), pole badges never under 30 px across, field lines never under 4 px.
 - Poles at a glance: every magnet shows its pole the same way, + in the warm `team-1` tint with a + mark, − in the cool `team-2` tint with a − mark (the theme's two side colours, never a player's). Players wear a ring of the tint and a pole badge by the name tag; crates and plates are faced in it.
 - Forces at a glance: each pair in range is joined by a field line, dots flowing together for a pull, chevrons pushing apart for a push. A flip sends a ring out to the 3-tile range. Rooted players show two small pegs under their feet.
 - Also: pads sunk or up, gates open or shut, exit lights filling in member colours, reset icons over voters, flags raised. The score strip shows each player's team's levels cleared.
@@ -73,4 +74,4 @@ One 24 x 12 room each, built for two and playable by three or four: bigger teams
 3. **Monkey Bars**: a long pit under − ceiling plates. Be + to hang and shuffle, − to drop; the exit shelf at the end takes a boost and tows.
 4. **Crate Pass**: the exit gate's pad is across a wide pit. Fling a mate over, then shove the + crate off the edge (be +) while they pull it across onto the pad (be −).
 5. **Heavy Lift**: the gate's pad is on a high shelf, its crate on the floor. Boost a mate up; they pull from above while you push from below, and only together does the crate rise onto the pad.
-6. **Tower**: a tall shaft to an exit near the top: a boost, a hang, a crate lift and a last tow, in turn.
+6. **Tower**: up and across to an exit near the top: a boost and tow onto a ledge, a hang under + plates over a gap, then a last boost and tow.
