@@ -587,41 +587,41 @@ export function drawBurst(g: G, t: ThemeTokens, b: Burst, now: number): void {
 export function drawCard(g: G, width: number, height: number, t: ThemeTokens): void {
   g.fillStyle = t['world-ground'];
   g.fillRect(0, 0, width, height);
-  const k = height / 640;
+  const k = height / 360;
   g.save();
   g.scale(k, k);
   const W = width / k;
-  const tile = 80;
+  const tile = 60;
   g.fillStyle = t['world-ground-2'];
-  for (let r = 0; r < 9; r++) for (let c = r % 2; c * tile < W; c += 2) g.fillRect(c * tile, r * tile, tile, tile);
-  // A wall and a crate.
-  const wx = Math.round(W * 0.5 / tile) * tile - tile;
+  for (let r = 0; r < 6; r++) for (let c = r % 2; c * tile < W; c += 2) g.fillRect(c * tile, r * tile, tile, tile);
+  // A wall the bomb sails over, and a crate.
+  const wx = Math.round((W * 0.43) / tile) * tile - tile / 2;
   g.beginPath();
-  g.rect(wx, 0, tile, tile * 2);
+  g.rect(wx, 60, tile, tile * 2);
   g.fillStyle = t['world-wall'];
   g.fill();
   g.fillStyle = t['world-wall-edge'];
-  g.fillRect(wx, tile * 2 - 16, tile, 16);
-  g.lineWidth = t['outline-width'] * 2.5;
+  g.fillRect(wx, 60 + tile * 2 - 12, tile, 12);
+  g.lineWidth = t['outline-width'] * 2;
   g.strokeStyle = t['world-wall-edge'];
   g.stroke();
   g.save();
-  g.translate(wx + tile, tile * 6);
+  g.translate(W * 0.6, 240);
   g.scale(tile / TILE, tile / TILE);
   drawCrate(g, t, 0, 0);
   g.restore();
 
   const red = playerColor('cherry');
-  const blue = playerColor('sky');
-  // A blast going off by the blue one, and a bomb in the air from the red one.
-  const blast: Blast = { x: W * 0.74, y: 330, r: 170, at: 0, rays: Array.from({ length: 72 }, () => 170), ownerId: 'card' };
+  // The red one lobs a bomb over the wall at the blue one, who is caught in a blast.
+  const from = { x: W * 0.18, y: 250 };
+  const to = { x: W * 0.78, y: 230 };
+  const blast: Blast = { x: to.x - 10, y: to.y - 10, r: 120, at: 0, rays: Array.from({ length: 72 }, () => 120), ownerId: 'card' };
   drawBlast(g, t, blast, 0.12);
-  drawAim(g, t, W * 0.22, 380, W * 0.5, 260, 0, red, 0, false);
-  g.save();
-  g.scale(2, 2);
-  drawBomb(g, t, (W * 0.5) / 2, 300 / 2, red, 0, { fuse: null, lift: 70, scale: 1 });
-  g.restore();
-  drawAvatar(g, { color: 'cherry', body: 'bean', face: 'cheeky', extra: 'cap' }, W * 0.22, 380, 190, { expression: 'happy', shadow: t['world-shadow'] });
-  drawAvatar(g, { color: 'sky', body: 'round', face: 'wide', extra: 'none' }, W * 0.8, 300, 170, { expression: 'hit' });
+  drawAim(g, t, from.x, from.y, to.x, to.y, 0, red, 0, false);
+  const d = Math.hypot(to.x - from.x, to.y - from.y);
+  const lift = (40 + d * 0.22) * 0.6;
+  drawBomb(g, t, (from.x + to.x) / 2, (from.y + to.y) / 2, red, 0, { fuse: null, lift, scale: 1.8 });
+  drawAvatar(g, { color: 'cherry', body: 'bean', face: 'cheeky', extra: 'cap' }, from.x, from.y, 150, { expression: 'happy', shadow: t['world-shadow'] });
+  drawAvatar(g, { color: 'sky', body: 'round', face: 'wide', extra: 'none' }, to.x + 30, to.y, 140, { expression: 'hit' });
   g.restore();
 }

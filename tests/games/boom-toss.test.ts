@@ -213,7 +213,7 @@ describe('Boom Toss', () => {
     for (const id of ['p1', 'p2']) expect(status(t, id)).toMatchObject({ title: 'Draw' });
   }, 120_000);
 
-  it('saves each round with its arena, and a refresh replays it with the wins kept', async () => {
+  it('saves each round with its arena, and again as it ends, so a refresh keeps the wins', async () => {
     const t = start({ players: 2 });
     const first = t.saved()!;
     expect(first).toMatchObject({ round: 1, wins: { p1: 0, p2: 0 }, hits: { p1: 0, p2: 0 }, crates: { p1: 0, p2: 0 } });
@@ -221,10 +221,15 @@ describe('Boom Toss', () => {
       headForMiddle(t, 'p1');
       return t.saved()?.round === 2;
     }, 130_000);
+    // Saved in the break, with the win and the next arena.
     const saved = t.saved()!;
+    expect(status(t, 'p1').title).toBe('Round win');
+    expect(t.hud.interstitials).toEqual([]);
     expect(saved.wins).toEqual({ p1: 1, p2: 0 });
     expect(saved.seed).not.toBe(first.seed);
-    expect(t.hud.interstitials).toContain('Round 2');
+    await t.runUntil(() => t.screen('p1')?.template === 'gamepad', 10_000);
+    expect(t.hud.interstitials).toEqual(['Round 2']);
+    expect(t.saved()).toEqual(saved);
 
     const back = start({ players: 2, resume: saved });
     expect(back.saved()).toEqual(saved);
@@ -232,6 +237,37 @@ describe('Boom Toss', () => {
     expect(back.hud.scores.at(-1)!.find((s) => s.playerId === 'p1')!.value).toBe(1);
     expect(back.screen('p1')!.template).toBe('gamepad');
   }, 120_000);
+
+  it('calls time with one on most hearts: the others still standing are told, and share second', async () => {
+    const t = start({ players: 2 });
+    t.run(50);
+    // p2 costs itself a heart at the start.
+    const side = feet(t, 'p2').x < ARENA.x + ARENA.w / 2 ? -1 : 1;
+    t.link.axis('p2', 'move', side, 0);
+    t.run(400);
+    t.link.axis('p2', 'move', 0, 0);
+    t.link.event('p2', 'throw', { n: 'up', ms: 0 });
+    t.run(2000);
+    expect(status(t, 'p2').hearts).toEqual({ filled: HEARTS - 1, total: HEARTS });
+    const spent = await t.runUntil(() => {
+      headForMiddle(t, 'p1');
+      headForMiddle(t, 'p2');
+      return t.hud.banners.some((b) => b.endsWith('wins'));
+    }, 125_000);
+    expect(spent).toBeGreaterThanOrEqual(ROUND_LIMIT_S * 1000 - 2500);
+    expect(status(t, 'p1')).toMatchObject({ title: 'Round win', icon: 'crown' });
+    expect(t.screen('p2')!.template).toBe('message');
+    expect(status(t, 'p2')).toMatchObject({ title: 'Time', icon: 'clock', place: 2, hearts: { filled: HEARTS - 1, total: HEARTS } });
+  }, 120_000);
+
+  it('ends at once when the refresh comes in the break after the deciding round', async () => {
+    const t = start({ players: 2, resume: { round: 3, seed: 5, wins: { p1: 0, p2: 2 }, hits: { p1: 1, p2: 0 }, crates: { p1: 0, p2: 0 } } });
+    await settle();
+    const outcome = t.ended[0]!;
+    expect(outcome.type).toBe('finished');
+    if (outcome.type !== 'finished') return;
+    expect(outcome.result.placements).toEqual([['p2'], ['p1']]);
+  });
 
   it('plays best of three at two players, then ranks by wins', async () => {
     const t = start({ players: 2 });

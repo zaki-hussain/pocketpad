@@ -6,8 +6,9 @@
 // arena closes in, ring by ring. Last one standing wins the round; best of three.
 //
 // The rules live in world.ts; this file deals with the platform: phones, the
-// score strip, rounds, checkpoints and drawing. Each round is a checkpoint with
-// the arena's seed, so a host refresh replays the round in the same arena.
+// score strip, rounds, checkpoints and drawing. Each round's start and end is a
+// checkpoint with the next arena's seed: a host refresh mid-round replays that
+// round in the same arena, and one in the break keeps the round just won.
 
 import { colorIndex } from '../../../../shared/palette.ts';
 import type { GamepadScreen, IconId, MessageScreen } from '../../../../shared/controller.ts';
@@ -144,6 +145,19 @@ export default defineGame<Saved>({
         : { type: 'status', id: 'state', title: 'Draw', pips: winsMeter(seat) },
     });
 
+    const timeScreen = (seat: Seat): MessageScreen => ({
+      template: 'message',
+      status: {
+        type: 'status',
+        id: 'state',
+        icon: 'clock',
+        title: 'Time',
+        place: seat.place,
+        hearts: { filled: seat.bomber?.hearts ?? 0, total: HEARTS },
+        pips: winsMeter(seat),
+      },
+    });
+
     const showScores = (): void => {
       ctx.hud.scores(
         sorted().map((s) => ({
@@ -211,6 +225,18 @@ export default defineGame<Saved>({
 
     // --- Rounds ---
 
+    const save = (): void => {
+      ctx.checkpoint({
+        round,
+        seed,
+        wins: Object.fromEntries(sorted().map((s) => [s.player.id, s.wins])),
+        hits: Object.fromEntries(sorted().map((s) => [s.player.id, s.hits])),
+        crates: Object.fromEntries(sorted().map((s) => [s.player.id, s.crates])),
+      });
+    };
+    /** Someone has the rounds to win, or the last round is played. `round` is the next one to play. */
+    const decided = (): boolean => Math.max(0, ...[...seats.values()].map((s) => s.wins)) >= WIN_ROUNDS || round > MAX_ROUNDS;
+
     const beginRound = (): void => {
       if (seats.size < 2) {
         finishGame();
@@ -229,13 +255,7 @@ export default defineGame<Saved>({
       roundStart = ctx.time.now();
       roundSize = seats.size;
       together = { at: -1, seats: [] };
-      ctx.checkpoint({
-        round,
-        seed,
-        wins: Object.fromEntries(sorted().map((s) => [s.player.id, s.wins])),
-        hits: Object.fromEntries(sorted().map((s) => [s.player.id, s.hits])),
-        crates: Object.fromEntries(sorted().map((s) => [s.player.id, s.crates])),
-      });
+      save();
       for (const seat of seats.values()) ctx.controller.set(seat.player, playScreen(seat));
       ctx.hud.timer(null);
       showScores();
@@ -253,21 +273,27 @@ export default defineGame<Saved>({
         ctx.controller.set(winner.player, endScreen(winner, true));
         ctx.controller.buzz(winner.player, 'win');
         ctx.hud.banner(`${winner.player.name} wins`, { player: winner.player, tone: 'good' });
+        // At the time limit others may still be standing: they share second.
+        for (const seat of standing()) {
+          if (seat === winner) continue;
+          seat.place = 2;
+          ctx.controller.set(seat.player, timeScreen(seat));
+        }
       } else {
         for (const seat of standing()) ctx.controller.set(seat.player, endScreen(seat, false));
         ctx.hud.banner('Draw');
       }
       ctx.audio.sfx('round-end');
       showScores();
+      round += 1;
+      seed = ctx.random.int(1, 2 ** 31 - 1);
+      save();
       ctx.time.after(BREAK_MS, () => {
         if (dead) return;
-        const top = Math.max(0, ...[...seats.values()].map((s) => s.wins));
-        if (seats.size < 2 || top >= WIN_ROUNDS || round >= MAX_ROUNDS) {
+        if (seats.size < 2 || decided()) {
           finishGame();
           return;
         }
-        round += 1;
-        seed = ctx.random.int(1, 2 ** 31 - 1);
         // The card runs on real time, so the game may have been quit meanwhile.
         void ctx.hud.interstitial(`Round ${round}`).then(() => {
           if (!dead && stage === 'break') beginRound();
@@ -340,7 +366,9 @@ export default defineGame<Saved>({
 
     return {
       start() {
-        beginRound();
+        // A refresh in the last break comes back to a game already won.
+        if (decided()) finishGame();
+        else beginRound();
       },
 
       update(dt) {
