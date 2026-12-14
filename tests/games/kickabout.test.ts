@@ -114,6 +114,21 @@ describe('Kickabout', () => {
     expect(t.saved()).toMatchObject({ phase: 'play', sides: { p1: 'right', p2: 'right', p3: 'left', p4: 'left' } });
   });
 
+  it('runs the clocks on the TV and the phones down to the early kick-off once everyone has picked', () => {
+    const t = fromTeams(['left', 'right']);
+    const fullBar = (t.screen('p1') as FormScreen).timer!.endsAt;
+    t.run(1000);
+    choose(t, 'p1', 'left');
+    choose(t, 'p2', 'right');
+    t.run(50);
+    const left = t.hud.timers.at(-1)!.endsAt - t.ctx.time.now();
+    expect(left).toBeGreaterThan(0);
+    expect(left).toBeLessThanOrEqual(TEAMS_EARLY_MS);
+    const bar = (t.screen('p1') as FormScreen).timer!;
+    expect(bar.durationMs).toBe(TEAMS_MS);
+    expect(fullBar - bar.endsAt).toBeGreaterThan(TEAMS_MS - 1050 - TEAMS_EARLY_MS - 100);
+  });
+
   it('kicks off when time to pick runs out, moving those who never picked first', () => {
     const t = fromTeams(['left', 'right', 'left', 'right', 'left']);
     choose(t, 'p1', 'right');
@@ -160,7 +175,10 @@ describe('Kickabout', () => {
     expect(t.sfx).toContain('goal');
     expect(status(t, 'p1')).toMatchObject({ title: '1 – 0', text: 'Left' });
     expect(status(t, 'p2')).toMatchObject({ title: '1 – 0', text: 'Right' });
+    // The phones keep their gamepad through the break: a fresh screen would drop a held Kick.
+    const screens = t.link.screensTo('p1').length;
     t.run(GOAL_BREAK_MS + 100);
+    expect(t.link.screensTo('p1')).toHaveLength(screens);
     const saved = t.saved()!;
     expect(saved).toMatchObject({ phase: 'play', score: { left: 1, right: 0 }, goals: { p1: 1, p2: 0 } });
     expect(saved.leftMs).toBeLessThan(180_000 - GOAL_BREAK_MS);

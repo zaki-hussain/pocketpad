@@ -12,7 +12,7 @@ export const manifest: GameManifest = {
   minPlayers: 2,
   maxPlayers: 12,
   minutes: 4,
-  parts: ['joystick', 'button', 'button', 'status'], // Kick and Dash: the intro draws one button per entry
+  parts: ['joystick', 'button', 'choice', 'status'],
   howTo: ['Hold Kick for power', 'Dash to barge', 'Most goals wins'],
   music: 'action',
   thumbnail: drawCard,

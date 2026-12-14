@@ -312,6 +312,11 @@ export default defineGame<Saved>({
       if ([...seats.values()].every((s) => s.pickedAt >= 0)) {
         earlyEnd = true;
         later(TEAMS_EARLY_MS, endTeams);
+        // The clocks on the TV and the phones jump to the early end.
+        teamsEndsAt = now() + TEAMS_EARLY_MS;
+        ctx.hud.timer({ endsAt: teamsEndsAt, totalMs: TEAMS_MS });
+        const clock = ctx.time.timerBar('clock', TEAMS_MS, TEAMS_EARLY_MS);
+        for (const seat of seats.values()) ctx.controller.patch(seat.player, 'clock', { endsAt: clock.endsAt, durationMs: clock.durationMs });
       }
     };
 
@@ -370,7 +375,13 @@ export default defineGame<Saved>({
       world.resetBall();
       world.live = false;
       save('play');
-      for (const seat of seats.values()) ctx.controller.set(seat.player, playScreen(seat));
+      // Only phones not on the gamepad yet get it. After a goal they already are, and a
+      // fresh screen would drop a Kick still held through the break.
+      for (const seat of seats.values()) {
+        if (ctx.controller.get(seat.player)?.template === 'gamepad') continue;
+        ctx.controller.set(seat.player, playScreen(seat));
+      }
+      patchScore();
       if (endsAt === null) {
         // The clock shows full until the first kick-off is played.
         ctx.hud.timer({ endsAt: now() + KICKOFF_MS + leftMs, totalMs: golden ? GOLDEN_MS : matchMs });
