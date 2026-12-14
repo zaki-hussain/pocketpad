@@ -447,7 +447,9 @@ export const drawPad: PartFactory<DrawPadPart> = (initial, ctx) => {
 
   const renderState = (): void => {
     el.classList.toggle('is-locked', hostLocked);
-    paper.style.background = paperColor();
+    const paperShade = paperColor();
+    paper.style.background = paperShade;
+    el.style.setProperty('--ppk-draw-paper', paperShade);
     el.style.setProperty('--ppk-draw-ink', ink);
     const empty = strokes.length === 0;
     undoButton.disabled = hostLocked || empty;
