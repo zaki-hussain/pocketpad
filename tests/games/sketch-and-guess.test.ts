@@ -484,6 +484,21 @@ describe('Sketch & Guess: whole games', () => {
 });
 
 describe('Sketch & Guess: checkpoints', () => {
+  it('saves every finished line at once, so a refresh loses at most the one being drawn', () => {
+    const t = start(3, { options: { seconds: 60 } });
+    const { artist } = pick(t, ids(3));
+    t.run(2_000);
+    stroke(t, artist, [100, 100, 200, 200]);
+    t.run(100);
+    stroke(t, artist, [300, 300, 400, 400]);
+    stroke(t, artist, [500, 500, 600, 600]);
+    t.run(20);
+    expect(t.saved()?.drawing?.strokes).toHaveLength(3);
+    t.link.event(artist, PAD_ID, { n: 'undo' });
+    t.run(20);
+    expect(t.saved()?.drawing?.strokes).toHaveLength(2);
+  });
+
   it('saves at every phase and while drawing, and a host refresh carries on the same turn with the same word and picture', () => {
     const t = start(4, { options: { seconds: 60 } });
     expect(t.saved()?.phase).toBe('pick');

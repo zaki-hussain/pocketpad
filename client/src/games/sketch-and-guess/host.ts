@@ -322,11 +322,20 @@ export default defineGame<Saved>({
     });
 
     live.listen(ctx.input, PAD_ID, (player, event) => {
-      if (event.n !== 'drawing' || player.id !== match.artist || match.phase !== 'draw' || artistDone) return;
-      // Done: the picture is final; the artist keeps the word and the clock.
-      artistDone = true;
-      show(player);
-      save();
+      if (player.id !== match.artist || match.phase !== 'draw' || artistDone) return;
+      if (event.n === 'drawing') {
+        // Done: the picture is final; the artist keeps the word and the clock.
+        artistDone = true;
+        show(player);
+        save();
+      } else if (event.n === 'undo' || event.n === 'clear') {
+        save();
+      }
+    });
+    // Each finished line is saved, so a host refresh loses at most the one being
+    // drawn. (A line's end changes nothing on the sheet, so `listen` skips it.)
+    ctx.input.on(PAD_ID, 'stroke-end', (player) => {
+      if (player.id === match.artist && match.phase === 'draw' && !artistDone) save();
     });
 
     ctx.on('playerLeft', (player) => {
