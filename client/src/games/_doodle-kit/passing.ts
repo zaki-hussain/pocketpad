@@ -52,7 +52,7 @@ export class PassingOrder {
   readonly players: readonly PlayerId[];
   /** How many steps there are, the owner's own first step included. */
   readonly steps: number;
-  private readonly offsets: readonly number[];
+  private offsets: readonly number[];
   private readonly removed: Set<PlayerId>;
 
   /**
@@ -62,20 +62,29 @@ export class PassingOrder {
    */
   constructor(players: readonly PlayerId[], steps: number, random?: Random) {
     this.players = [...players];
-    this.steps = Math.max(0, Math.min(Math.floor(steps), players.length));
-    this.offsets = [];
+    this.steps = Math.max(0, Math.min(Number.isFinite(steps) ? Math.floor(steps) : 0, players.length));
+    const others = Array.from({ length: Math.max(0, players.length - 1) }, (_, i) => i + 1);
+    this.offsets = [0, ...(random ? random.shuffle(others) : others)].slice(0, this.steps);
     this.removed = new Set();
-    throw new Error('doodle-kit: not built yet');
   }
 
   /** Rebuilds an order saved with `save()`. */
   static load(state: PassingState): PassingOrder {
-    throw new Error('doodle-kit: not built yet');
+    const order = new PassingOrder(state.players, state.offsets.length);
+    const n = state.players.length;
+    const seen = new Set<number>();
+    const good =
+      state.offsets[0] === 0 &&
+      state.offsets.every((o) => Number.isInteger(o) && o >= 0 && o < n && !seen.has(o) && (seen.add(o), true));
+    // A damaged save falls back to the plain rotation rather than breaking the rule.
+    if (good) order.offsets = [...state.offsets];
+    for (const id of state.removed) order.remove(id);
+    return order;
   }
 
   /** Plain JSON for a checkpoint. */
   save(): PassingState {
-    throw new Error('doodle-kit: not built yet');
+    return { players: [...this.players], offsets: [...this.offsets], removed: [...this.removed] };
   }
 
   /** How many chains there are: one per starting player. */
@@ -85,36 +94,54 @@ export class PassingOrder {
 
   /** Who started chain `chain`. */
   owner(chain: number): PlayerId {
-    throw new Error('doodle-kit: not built yet');
+    const id = this.players[chain];
+    if (id === undefined) throw new RangeError(`no chain ${chain}`);
+    return id;
   }
 
   /** Who works on `chain` at `step`; null if that player has left (the chain sits the step out) or out of range. */
   handler(chain: number, step: number): PlayerId | null {
-    throw new Error('doodle-kit: not built yet');
+    const n = this.players.length;
+    const offset = this.offsets[step];
+    if (offset === undefined || !Number.isInteger(chain) || chain < 0 || chain >= n) return null;
+    const id = this.players[(chain + offset) % n]!;
+    return this.removed.has(id) ? null : id;
   }
 
   /** The chain this player works on at `step`; null if they have left or out of range. */
   chainOf(player: PlayerId, step: number): number | null {
-    throw new Error('doodle-kit: not built yet');
+    const n = this.players.length;
+    const seat = this.players.indexOf(player);
+    const offset = this.offsets[step];
+    if (seat < 0 || offset === undefined || this.removed.has(player)) return null;
+    return (seat - offset + n) % n;
   }
 
   /** Every player still in, with the chain they work on at `step`, in seat order. */
   assignments(step: number): Assignment[] {
-    throw new Error('doodle-kit: not built yet');
+    const out: Assignment[] = [];
+    for (const player of this.players) {
+      const chain = this.chainOf(player, step);
+      if (chain !== null) out.push({ player, chain });
+    }
+    return out;
   }
 
   /** Chains that nobody works on at `step`, because their player has left. */
   idle(step: number): number[] {
-    throw new Error('doodle-kit: not built yet');
+    if (this.offsets[step] === undefined) return [];
+    const out: number[] = [];
+    for (let chain = 0; chain < this.players.length; chain++) if (this.handler(chain, step) === null) out.push(chain);
+    return out;
   }
 
   /** A player has left the game: from now on they are given nothing. */
   remove(player: PlayerId): void {
-    throw new Error('doodle-kit: not built yet');
+    if (this.players.includes(player)) this.removed.add(player);
   }
 
   /** Whether the player is still being given work. */
   has(player: PlayerId): boolean {
-    throw new Error('doodle-kit: not built yet');
+    return this.players.includes(player) && !this.removed.has(player);
   }
 }
