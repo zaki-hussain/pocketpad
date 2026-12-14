@@ -1,0 +1,51 @@
+# Gravity Grab
+
+A side-view arena on one screen. Everyone walks the floor or the ceiling under their own gravity. **Flip** turns your gravity over, and anyone touching you flips with you: catch a rival under a gap or a row of spikes, flip, and drop them. Unlike Flip Run, nothing runs by itself and the screen never scrolls; it is a fight for position.
+
+- **Players:** 2–12. The arena is 24 × 12 tiles for 2–6 players and 32 × 16 for 7–12, framed whole in both (the big one has smaller tiles). Spawns alternate floor and ceiling, spread evenly. Crowds stand shoulder to shoulder, so in big games one flip often grabs two or three.
+- **Rules:**
+  - Gravity is per player: down (on the floor) or up (on the ceiling, drawn upside down). The stick walks left and right on screen, whichever way up you are. No jump: you cross gaps and reach platforms by flipping.
+  - **Flip** works on the ground or in the air, then rests for 1 s. Everyone touching you at that moment takes your new gravity and is dizzy for 0.4 s (cannot flip). Two touching players who flip in the same step flip only themselves.
+  - Hazards: gaps in the floor and ceiling open onto the void, and spike strips line some surfaces. Leaving the arena through a gap, or landing on spikes, is a drop: a heart lost, back in 1.5 s on solid ground farthest from rivals, safe from grabs for 1.5 s.
+  - A drop is credited to whoever last flipped you, if you have not landed since. Falling on your own costs the heart and scores nobody. A grabbed player who flips back and lands safely makes a save.
+  - Three hearts each per round. No hearts left: out for the round. Last one standing wins it.
+  - From 40 s the floor and ceiling crumble from both ends inwards, one tile at each end every 6 s, each flashing first. At 100 s the round ends and everyone still standing shares the win.
+  - Points: 1 per drop, 3 for a round win (each, when shared). If the last players drop in the same step, the round is a draw: no win points.
+  - Three rounds, one arena each; most points wins. Arenas are point-symmetric (the same turned 180°), so floor and ceiling spawns are equally fair:
+    1. **Gap Yard:** two offset gaps in floor and ceiling, one long floating slab in the middle, safe on both faces.
+    2. **Spike Mill:** short gaps at both ends, staggered spike strips on floor and ceiling, two floating blocks each with one spiky face.
+    3. **Drift Deck:** wide gaps, crossed by two platforms sliding to and fro, with spikes on their outer ends.
+- **Phone:** `gamepad`.
+  - Left: joystick `move`, `horizontal` mode. Right: button **Flip** (icon `rotate`) with a 1 s cooldown ring, locked by `cooldownUntil` while dizzy or waiting to come back.
+  - Status strip: hearts and points.
+  - Out: `message`, **Out**, the place, "by Sam" or **Fell**, tone bad. Round won: crown, **Round win**, tone good. Between rounds: points, busy.
+- **TV:**
+  - The whole arena under the score strip (hearts and points per player), with the round clock.
+  - Avatars wear small boots in their dark colour, always toward the side they fall to; on the ceiling they hang upside down. A flip spins the avatar half a turn in 0.2 s.
+  - A flip sends out a ring in the flipper's colour, and every rival it grabs wears an outline in that colour until they land, so who threw whom reads at a glance. Dizzy shows as circling stars.
+  - Gaps open onto `world-void`, spikes are `world-void` too, and crumbling tiles flash `warn`.
+  - A drop: the avatar tumbles out of the arena, and a "+1" pops over the dropper in their colour. Banners only for "Sam is out" and "Closing in". Name tags drawn last.
+  - Sounds: flip `whoosh`, grab `push`, landing `bounce`, drop `fall`, out `eliminated`, crumble `crumble`, each in the player's note where it applies.
+- **Results:** placed by points; ties go to more round wins, then more drops, then a shared place. Awards: Most drops, Biggest grab (most rivals dropped by one flip, 2 or more), Most saves.
+- **Parts:** joystick, big button, status panel.
+
+**Tuning** (in tiles, so both arena sizes feel alike)
+
+- Gravity 45 tiles/s², top fall speed 18 tiles/s (a full flip takes about 0.7 s in the small arena, 0.9 s in the big one).
+- Walk 6 tiles/s, with 70% control in the air. Body 0.8 × 0.9 tiles, avatar drawn at 1.2 tiles, soft push-apart between bodies.
+- Flip rest 1.0 s, dizzy 0.4 s, grab reach: bodies within 0.3 tiles of touching.
+- Hearts 3, back after 1.5 s, safe for 1.5 s. Crumble from 40 s, every 6 s; round cap 100 s. Drop 1 point, round win 3, three rounds.
+
+**Joining**
+
+- Late joiners wait for the next game. A kicked player is gone at once (their outlines and credit cleared), then the round-end check runs.
+- A disconnected player stands still, asleep, keeps their gravity and can still be grabbed. On reconnect they carry on where they stand.
+- Host refresh: a checkpoint at each round start (round, points, round wins, drops, saves, best grab); the current round replays.
+
+**Secrets:** none.
+
+**Kit use**
+
+- From `_platform-kit`: tiles and their collision (solid, spikes, gaps), the level format for the three arenas in both sizes, per-body gravity that can flip at any moment (mid-air too) with landing on ceilings, moving platforms that carry riders on either face (Drift Deck), a fixed camera framing the whole level, and tile drawing from theme tokens.
+- I will need the kit to offer: gravity direction per body, removing a tile mid-round (crumble) with a flash state, and telling spike contact apart from leaving the level. If any is missing I will ask the lead.
+- In this folder: grabbing and dizziness, drop credit, hearts and coming back, the crumble schedule, push-apart between bodies, scoring and awards, the avatar's boots, spin and outlines, and the phones.
