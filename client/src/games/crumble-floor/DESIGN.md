@@ -64,7 +64,8 @@ Joystick, big button, status panel.
 
 ## Tuning
 
-- Walk 3.4 tiles/s, full speed in 0.08 s (crisp, no slide). Body radius 0.32 tile, drawn 0.8.
+- Walk 3.4 tiles/s, full speed in 0.08 s (crisp, no slide). Body radius 0.28 tile, so two just fit on
+  one tile; drawn 0.76.
 - A tile drops 650 ms after you leave it, then takes 250 ms to fall. You have left it once your centre
   is 0.1 tile past its border, so wobbling on a border costs nothing.
 - Shove: lunge 9 tiles/s for 0.12 s (about 1.1 tiles); fling 9.5 tiles/s, slowing at 18 tiles/s² (about

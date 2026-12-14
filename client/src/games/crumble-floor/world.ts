@@ -14,7 +14,7 @@ import { ringOf } from './floors.ts';
 export const WALK_SPEED = 3.4;
 /** Tiles a second, a second: full speed in about 0.08 s. Crisp, no slide. */
 export const WALK_ACCEL = 42;
-export const BODY_RADIUS = 0.32;
+export const BODY_RADIUS = 0.28;
 /** You have left a tile once your centre is this far past its border. */
 export const LEAVE_MARGIN = 0.1;
 /** From leaving a tile to it dropping. */
