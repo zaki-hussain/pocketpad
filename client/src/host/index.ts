@@ -17,7 +17,7 @@ import type { ConnectionState, HostClient, HostOpened, StorageLike } from '../ne
 import { backdrop, button, h, modal, setUiSound, toast } from '../ui/index.ts';
 import type { ModalHandle, ToastHandle, ToastOptions } from '../ui/index.ts';
 import { createLobby } from './lobby.ts';
-import type { Lobby } from './lobby.ts';
+import type { Lobby, LobbyView } from './lobby.ts';
 import type { GameRegistry } from '../sdk/types.ts';
 import { demoRegistry } from './library.ts';
 import * as runner from './runner.ts';
@@ -72,8 +72,12 @@ export interface HostShell {
   readonly inLobby: boolean;
   /** Hides the lobby and shows `screen`. */
   leaveLobby(): void;
-  /** Empties `screen` and `stage.gameMount`, shows the lobby, puts the room in the lobby phase and starts the lobby music. */
-  backToLobby(): void;
+  /**
+   * Empties `screen` and `stage.gameMount`, shows the lobby, puts the room in
+   * the lobby phase and starts the lobby music. The lobby opens on `view`:
+   * the floor unless the host asked for the library.
+   */
+  backToLobby(view?: LobbyView): void;
   /** A toast on the stage. */
   toast(text: string, options?: ToastOptions): ToastHandle;
   openSettings(): void;
@@ -216,10 +220,11 @@ export function mountHost(root: HTMLElement, options: HostOptions = {}): { dispo
       lobbyLayer.hidden = true;
       screen.hidden = false;
     },
-    backToLobby() {
+    backToLobby(view = 'floor') {
       screen.textContent = '';
       screen.hidden = true;
       stage.gameMount.textContent = '';
+      lobby?.setView(view);
       showLobby();
       if (client.room.get()?.phase !== 'lobby') client.setPhase('lobby');
     },
@@ -291,10 +296,7 @@ export function mountHost(root: HTMLElement, options: HostOptions = {}): { dispo
       applyTheme(room.theme);
       audio.setTheme(room.theme);
     }
-    const shown = ensureLobby();
-    shown.render(room);
-    // A game got under way: the lobby comes back to the floor afterwards.
-    if (room.phase !== 'lobby') shown.setView('floor');
+    ensureLobby().render(room);
     settings?.sync(room);
   }
   cleanup.push(
@@ -337,8 +339,11 @@ export function mountHost(root: HTMLElement, options: HostOptions = {}): { dispo
 
   function onConnection(state: ConnectionState): void {
     clearTimeout(noticeTimer);
-    // While the link is down no phone can let go of its stick; the phones send
-    // what they still hold when the big screen is back.
+    // While the link is down no phone's let-go can reach us, so every stick is
+    // centred. Phones send what they still hold after their own reconnect, and
+    // (through the controller runtime) when the room reports the big screen
+    // back; a blip too short for the server to notice reports nothing, so a
+    // stick held through it counts again at its next move.
     if (state.status !== 'open') lobby?.clearInput();
     if (state.status === 'reconnecting') {
       noticeTimer = setTimeout(() => {
