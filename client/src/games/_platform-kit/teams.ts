@@ -25,5 +25,10 @@ export interface TeamOptions {
  * 2, ...) so neighbours on the sofa are split, unless `random` shuffles them.
  */
 export function formTeams<T>(ids: readonly T[], options: TeamOptions = {}): T[][] {
-  throw new Error('platform-kit: not built yet');
+  const max = Math.max(1, Math.floor(options.max ?? 4));
+  const order = options.random ? options.random.shuffle(ids) : ids.slice();
+  const count = Math.max(1, Math.ceil(order.length / max));
+  const teams: T[][] = Array.from({ length: count }, () => []);
+  order.forEach((id, i) => teams[i % count]!.push(id));
+  return order.length === 0 ? [] : teams;
 }
