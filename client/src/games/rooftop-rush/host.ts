@@ -17,6 +17,7 @@ import type { PlayerId } from '../../../../shared/protocol.ts';
 import type { ControllerScreen } from '../../../../shared/controller.ts';
 import { defineGame } from '../../sdk/game.ts';
 import { STEP_MS, clamp, ease, lerp, worldToStage } from '../../sdk/helpers.ts';
+import type { Rect } from '../../sdk/helpers.ts';
 import type { Player } from '../../sdk/types.ts';
 import {
   addBody,
@@ -54,7 +55,6 @@ import {
   rankOrder,
   scoreFall,
   scoreLanding,
-  slotGap,
   slotX,
   speedStep,
   stepSpeed,
@@ -501,30 +501,33 @@ export default defineGame<Saved>({
         tags: false,
       });
 
-      // Name tags in two staggered rows when neighbours' tags would touch, with each streak's badge beside it.
-      const rows = slotGap(list.length) < 100 ? 2 : 1;
+      // Name tags: over runners' heads and under floaters' feet, the leader's first;
+      // a tag that would cover one already placed moves on past it. A streak's badge sits beside its tag.
       const scale = 0.8;
-      for (const r of list) {
+      const font = 28 * scale;
+      const tagH = font * 1.5;
+      const placed: Rect[] = [];
+      const covers = (a: Rect): boolean => placed.some((b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h);
+      g.save();
+      g.font = `${theme['weight-display']} ${font}px ${theme['font-display']}`;
+      const byRank = [...list].sort((a, b) => order.indexOf(a.player.id) - order.indexOf(b.player.id));
+      for (const r of byRank) {
         if (r.state === 'fall') continue;
-        const p =
-          r.state === 'run'
-            ? { x: lerp(r.body.px, r.body.x, alpha), y: lerp(r.body.py, r.body.y, alpha) }
-            : floatPos(r, now);
-        // Just over the head (the kit stands avatars on the box's floor), or over a floater's umbrella.
+        const run = r.state === 'run';
         const size = BODY_H * AVATAR_SCALE;
-        const lift = r.state === 'run' ? size - BODY_H / 2 + 20 : BODY_H * 3.1;
-        const slot = Math.max(0, order.indexOf(r.player.id));
-        const s = worldToStage(view.camera, view.viewport, { x: p.x, y: p.y - lift - (slot % rows) * 36 });
-        ctx.hud.nameTag(g, r.player, s.x, s.y, { scale });
-        const label = streakLabel(r.tally.inRow);
-        if (label && r.state === 'run') {
-          g.save();
-          g.font = `${theme['weight-display']} ${28 * scale}px ${theme['font-display']}`;
-          const half = (g.measureText(r.player.name).width + 28 * scale * 1.1) / 2;
-          g.restore();
-          drawBadge(g, theme, label, s.x + half + 26, s.y, 0.8, clamp(1 - (now - r.streakAt) / 400, 0, 1));
-        }
+        const p = run ? { x: lerp(r.body.px, r.body.x, alpha), y: lerp(r.body.py, r.body.y, alpha) } : floatPos(r, now);
+        // The kit stands avatars on the box's floor.
+        const at = worldToStage(view.camera, view.viewport, { x: p.x, y: run ? p.y + BODY_H / 2 - size - 22 : p.y + size / 2 + 22 });
+        const label = run ? streakLabel(r.tally.inRow) : '';
+        const half = (g.measureText(r.player.name).width + font * 1.1) / 2;
+        const rect = { x: at.x - half - 3, y: at.y - tagH / 2 - 3, w: half * 2 + (label ? 56 : 0) + 6, h: tagH + 6 };
+        for (let i = 0; i < 4 && covers(rect); i++) rect.y += run ? -tagH - 4 : tagH + 4;
+        placed.push(rect);
+        const y = rect.y + 3 + tagH / 2;
+        ctx.hud.nameTag(g, r.player, at.x, y, { scale });
+        if (label) drawBadge(g, theme, label, at.x + half + 26, y, 0.8, clamp(1 - (now - r.streakAt) / 400, 0, 1));
       }
+      g.restore();
     };
 
     return {
