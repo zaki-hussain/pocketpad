@@ -18,7 +18,7 @@ import type { Player } from '../../sdk/types.ts';
 import type { TileType } from '../_platform-kit/index.ts';
 import { drawBackdrop, drawTiles, tileAt, viewOf } from '../_platform-kit/index.ts';
 import type { Crumb, Ends, SlabLook } from './art.ts';
-import { ballCentre, ballPose, drawBumper, drawChargeDots, drawCrumbs, drawEdgeShadow, drawMist, drawMover, drawPad, drawSlabCell, drawSleepBubble } from './art.ts';
+import { ballCentre, ballPose, drawChargeDots, drawCrumbs, drawEdgeShadow, drawMist, drawMover, drawPad, drawSlabCell, drawSleepBubble } from './art.ts';
 import { manifest } from './manifest.ts';
 import type { Ball, RoundEvent } from './round.ts';
 import { BounceRound } from './round.ts';
@@ -385,9 +385,6 @@ export default defineGame<Saved>({
 
         drawMist(g, t, view.viewport.w, MIST_TOP, view.viewport.y + view.viewport.h, view.camera.x);
         drawEdgeShadow(g, t, view.viewport.x, view.viewport.y, view.viewport.y + view.viewport.h);
-        let flex = 0;
-        for (const ball of game.balls.values()) flex = Math.max(flex, 1 - (now - ball.bumpedAt) / 260);
-        drawBumper(g, t, view.viewport.x + view.viewport.w, 140, view.viewport.y + view.viewport.h, clamp(flex, 0, 1));
 
         // Sleepers float along the top in their bubbles.
         for (const s of sorted()) {

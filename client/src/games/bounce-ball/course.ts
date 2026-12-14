@@ -1,7 +1,7 @@
 // Bounce Ball's course: hand-made pieces in the platform kit's level format,
 // lined up at the start of each round by a seeded shuffle: the start piece,
 // three easy pieces, three medium ones, then hard ones until the course is
-// longer than any round can scroll. Each piece's upper tier (shelves `u`, the
+// longer than any round can take a ball. Each piece's upper tier (shelves `u`, the
 // upper start ledge `K` and its spawns `T`) is only kept from UPPER_TIER_FROM
 // players up, so a crowd has room and a small group a clear path.
 //
@@ -29,6 +29,7 @@ import {
   SHELF_CRUMBLE_MS,
   START_CRUMBLE_MS,
   UPPER_TIER_FROM,
+  fastestPace,
   scrollDistanceAt,
 } from './tuning.ts';
 
@@ -529,8 +530,12 @@ export function tierOf(piece: LevelSource): Tier {
   return tier === 'b' || tier === 'c' ? tier : 'a';
 }
 
-/** Columns the course must have: whatever the longest round can scroll, the view's width, and some spare. */
-export const COURSE_COLS = Math.ceil((scrollDistanceAt(ROUND_CAP_MS) + STAGE_WIDTH) / TILE) + 8;
+/**
+ * Columns the course must have: as far as the quickest ball (or the scroll,
+ * if that were faster) can get in the longest round, the view's width, and spare.
+ */
+export const COURSE_COLS =
+  Math.ceil((Math.max(scrollDistanceAt(ROUND_CAP_MS), (fastestPace() * ROUND_CAP_MS) / 1000) + STAGE_WIDTH) / TILE) + 8;
 
 /** How many easy and medium pieces follow the start; hard ones fill the rest. */
 export const EASY_PIECES = 3;

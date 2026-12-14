@@ -65,6 +65,11 @@ export const PAD_TILES = 2;
 export const SCROLL_START = 80;
 export const SCROLL_ACCEL = 2;
 export const SCROLL_MAX = 200;
+/**
+ * The view also keeps up with the front ball once it is this far across, so a
+ * quick player sets the pace instead of waiting at the bumper on a crumbling slab.
+ */
+export const SCROLL_LEAD = 0.62;
 /** Slabs shake this long once landed on, by tier (easy, medium, hard), then drop. */
 export const CRUMBLE_MS = { a: 1400, b: 1150, c: 900 } as const;
 /** Shelves (the upper tier) shake this long. */
@@ -115,6 +120,16 @@ export function arcAt(leap: Leap, ms: number): { x: number; y: number } {
 /** The view's speed `ms` after GO. */
 export function scrollSpeedAt(ms: number): number {
   return Math.min(SCROLL_MAX, SCROLL_START + (SCROLL_ACCEL * ms) / 1000);
+}
+
+/**
+ * The fastest a ball can get along, units/s: full leaps one after another, with
+ * some spare for boings. The view follows the leader, so a course must be at
+ * least this long for a whole round.
+ */
+export function fastestPace(): number {
+  const full = leapFor(1);
+  return (1.2 * full.range) / ((FULL_CHARGE_MS + full.airMs) / 1000);
 }
 
 /** How far the view has moved `ms` after GO. */

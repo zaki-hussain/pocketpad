@@ -16,7 +16,7 @@ Side-view arcade game. Everyone is a bouncy ball, drawn as their own avatar. Hol
 - A slab starts shaking when the first ball lands on it and drops 1.4 s later, with anyone still on it. It grows back 3 s after that.
 - Hitting a slab's side bounces you off it. Balls pass through each other, except landing on a head from a real fall: you bounce up off it (a boing), and the one below squashes for a moment, unharmed.
 - Falling off the bottom costs a heart. You drop back in on a bubble pad in the left third of the view, safe for 1.5 s. Three hearts; losing the last is out.
-- Points: 1 for each slab you land on for the first time. The last ball bouncing gets 3 more for the round; the last ones out in the same step share them. A round still going at 75 s: everyone still in shares them.
+- Points: 1 for each slab you leap onto for the first time. The last ball bouncing gets 3 more for the round; the last ones out in the same step share them. A round still going at 75 s: everyone still in shares them.
 - Most points after three rounds wins; equal points share a place.
 
 ## Phone

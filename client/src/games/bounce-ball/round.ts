@@ -5,7 +5,7 @@
 //
 // What the kit does: gravity, collisions with slabs and shelves, crumbling and
 // regrowing tiles (by tile type), moving slabs, the scrolling camera and its
-// trailing edge. What this adds: charging and leaping, a whole slab going at
+// trailing edge, catching up with a leader. What this adds: charging and leaping, a whole slab going at
 // once, moving slabs crumbling too, boings off heads, bouncing off the view's
 // right edge and off slab sides, falls and hearts, bubble pads to drop back in
 // on, and sleep bubbles for phones that dropped out.
@@ -62,6 +62,7 @@ import {
   RESPAWN_DELAY_MS,
   SAFE_MS,
   SCROLL_ACCEL,
+  SCROLL_LEAD,
   SCROLL_MAX,
   SCROLL_START,
   SIDE_KEEP,
@@ -120,7 +121,7 @@ export interface Ball {
 export type RoundEvent =
   /** The charge is full: buzz the phone. */
   | { type: 'full'; id: PlayerId }
-  /** Landed on a slab, a shelf, a moving slab or a pad. `fresh`: a slab it had not landed on before, a point. */
+  /** Landed on a slab, a shelf, a moving slab or a pad. `fresh`: leapt onto a slab it had not landed on before, a point. */
   | { type: 'land'; id: PlayerId; speed: number; fresh: boolean; leap: number }
   /** Bounced off `on`'s head. */
   | { type: 'boing'; id: PlayerId; on: PlayerId; speed: number }
@@ -257,6 +258,7 @@ export class BounceRound {
       speed: SCROLL_START,
       accel: SCROLL_ACCEL,
       maxSpeed: SCROLL_MAX,
+      lead: SCROLL_LEAD,
     });
   }
 
@@ -439,7 +441,9 @@ export class BounceRound {
             ids.push(slab.id);
           }
         }
-        const fresh = ids.filter((id) => !this.isLedge(id) && !ball.landed.has(id));
+        // Only a leap scores: dropping off a popped pad or a fallen slab onto one below does not.
+        const leapt = ball.leapFromX !== null;
+        const fresh = leapt ? ids.filter((id) => !this.isLedge(id) && !ball.landed.has(id)) : [];
         for (const id of fresh) ball.landed.add(id);
         if (fresh.length > 0) ball.points += 1;
         const leap = ball.leapFromX === null ? 0 : Math.abs(body.x - ball.leapFromX) / TILE;
@@ -462,9 +466,19 @@ export class BounceRound {
     }
     for (const [slab, cells] of crumbled) events.push({ type: 'crumble', slab, cells, mover: null });
 
+    // Held through a landing: the charge starts at touchdown.
+    for (const ball of this.balls.values()) {
+      if (!ball.holding || ball.chargeFrom !== null) continue;
+      const body = this.body(ball.id);
+      if (body?.active && body.ground) {
+        ball.chargeFrom = this.now;
+        ball.fullSent = false;
+      }
+    }
+
     // The view moves on; its trailing edge pushes balls along, its leading edge is a bumper.
-    updateCamera(this.camera, this.world, [], dtMs);
     const live = this.world.state.bodies.filter((b) => b.active && this.balls.has(b.id));
+    updateCamera(this.camera, this.world, live, dtMs);
     for (const id of holdInView(this.camera, this.world, live, { push: true })) {
       const ball = this.balls.get(id);
       if (ball && !ball.out && ball.fellAt === null) events.push(this.fall(ball));

@@ -22,7 +22,7 @@ import {
 } from '../../client/src/games/bounce-ball/course.ts';
 import type { Block } from '../../client/src/games/bounce-ball/reach.ts';
 import { chargesTo } from '../../client/src/games/bounce-ball/reach.ts';
-import { ROUND_CAP_MS, UPPER_TIER_FROM, scrollDistanceAt } from '../../client/src/games/bounce-ball/tuning.ts';
+import { ROUND_CAP_MS, UPPER_TIER_FROM, fastestPace, scrollDistanceAt } from '../../client/src/games/bounce-ball/tuning.ts';
 
 const ALL = [START, ...PIECES];
 const KNOWN = /^[.abcuLKST]+$/;
@@ -185,7 +185,7 @@ describe('Bounce Ball course pieces', () => {
 describe('Bounce Ball course plan', () => {
   const widthOf = (list: readonly LevelSource[]): number => list.reduce((n, p) => n + p.grid[0]!.length, 0);
 
-  it('lines up the start, easy, medium, then hard pieces, longer than any round scrolls', () => {
+  it('lines up the start, easy, medium, then hard pieces, longer than any round can take a ball', () => {
     const list = planCourse(1234, 6);
     expect(list[0]).toBe(START);
     const tiers = list.slice(1).map(tierOf);
@@ -194,6 +194,7 @@ describe('Bounce Ball course plan', () => {
     expect(new Set(tiers.slice(EASY_PIECES + MEDIUM_PIECES))).toEqual(new Set(['c']));
     expect(widthOf(list)).toBeGreaterThanOrEqual(COURSE_COLS);
     expect(COURSE_COLS * TILE).toBeGreaterThan(scrollDistanceAt(ROUND_CAP_MS) + 1920);
+    expect(COURSE_COLS * TILE).toBeGreaterThan((fastestPace() * ROUND_CAP_MS) / 1000 + 1920);
   });
 
   it('is the same for a seed and differs between seeds', () => {

@@ -1,7 +1,7 @@
 // Bounce Ball's look, from theme tokens only (players' own colours aside):
 // clay slabs that shake and crack, thin shelves, start ledges, bubble pads,
-// sleep bubbles, the bumper at the view's right edge, the shadow at its left,
-// the mist over the drop, crumbs, charge dots and the squashing ball. Shared
+// sleep bubbles, the shadow at the view's left edge, the mist over the drop,
+// crumbs, charge dots and the squashing ball. Shared
 // by the game and its library card.
 
 import type { AvatarSpec } from '../../../../shared/avatar.ts';
@@ -210,35 +210,6 @@ export function drawChargeDots(g: CanvasRenderingContext2D, t: ThemeTokens, x: n
     g.fill();
     g.lineWidth = Math.max(2, t['outline-width'] * 0.7);
     g.strokeStyle = t.outline;
-    g.stroke();
-  }
-  g.restore();
-}
-
-/** The springy bumper along the view's right edge, bulging in when hit (`flex` 0..1). Stage coordinates. */
-export function drawBumper(g: CanvasRenderingContext2D, t: ThemeTokens, x: number, top: number, bottom: number, flex: number): void {
-  const w = 22;
-  const bulge = flex * 26;
-  g.save();
-  g.beginPath();
-  g.moveTo(x, top);
-  g.lineTo(x - w, top);
-  g.quadraticCurveTo(x - w - bulge, (top + bottom) / 2, x - w, bottom);
-  g.lineTo(x, bottom);
-  g.closePath();
-  g.fillStyle = t['world-wall'];
-  g.fill();
-  g.lineWidth = t['outline-width'];
-  g.strokeStyle = t['world-wall-edge'];
-  g.stroke();
-  g.clip();
-  // Stripes.
-  g.strokeStyle = t['world-line'];
-  g.lineWidth = 8;
-  for (let y = top - 40; y < bottom + 40; y += 46) {
-    g.beginPath();
-    g.moveTo(x - w - bulge - 4, y);
-    g.lineTo(x + 4, y + 26);
     g.stroke();
   }
   g.restore();
