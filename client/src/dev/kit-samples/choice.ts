@@ -123,8 +123,33 @@ const MANY_WORDS = [
   'Lemon', 'Mitten', 'Nest', 'Orange', 'Pillow', 'Quilt', 'Robot', 'Sock', 'Tiger', 'Umbrella',
 ];
 
+/** Copycat's chains go by their first prompt: the longest in the word lists run to 35 letters. */
+const TITLES = [
+  'a sock escaping the washing machine',
+  'an elephant hiding behind a tree',
+  'a window cleaner on a skyscraper',
+  'a tractor pulling a giant carrot',
+  'an astronaut golfing on the moon',
+  'a dragon toasting marshmallows',
+  'a caterpillar putting on shoes',
+  'a squirrel with a treasure map',
+  'a lighthouse with a disco ball',
+  'a rain cloud following a person',
+  'a dolphin jumping through a hoop',
+  'grandma on a skateboard',
+];
+
 /** Samples where the pretend host locks the choice once it is made. */
-const LOCK_ON_CHOOSE = new Set(['choice-words', 'choice-vote', 'choice-grid-12', 'choice-multi', 'choice-chains', 'choice-scroll']);
+const LOCK_ON_CHOOSE = new Set([
+  'choice-words',
+  'choice-vote',
+  'choice-grid-12',
+  'choice-multi',
+  'choice-chains',
+  'choice-scroll',
+  'choice-titles',
+  'choice-titles-5',
+]);
 
 export const choiceSamples: KitSamples = {
   samples: {
@@ -248,6 +273,22 @@ export const choiceSamples: KitSamples = {
         layout: 'grid',
         options: [ME, ...api.others.map((p) => p.id)].map((id) => ({ id: `chain-${id}`, playerId: id, ...(id === ME ? { disabled: true } : {}) })),
       },
+    }),
+
+    // Copycat: vote for a favourite chain by its title. More than six go in a grid, as Copycat does.
+    'choice-titles': () => ({
+      template: 'form',
+      prompt: { text: 'Favourite', icon: 'star' },
+      timer: timer('t', 14_000, 20_000),
+      content: { type: 'choice', id: 'fave', layout: 'grid', options: TITLES.map((label, i) => ({ id: `chain-${i}`, label })) },
+    }),
+
+    // Five of them: a list, each title on one or two lines.
+    'choice-titles-5': () => ({
+      template: 'form',
+      prompt: { text: 'Favourite', icon: 'star' },
+      timer: timer('t', 14_000, 20_000),
+      content: { type: 'choice', id: 'fave', options: TITLES.slice(0, 5).map((label, i) => ({ id: `chain-${i}`, label })) },
     }),
 
     // A vote already made: shown, ticked, and closed.

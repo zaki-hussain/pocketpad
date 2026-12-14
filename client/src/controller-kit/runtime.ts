@@ -29,7 +29,7 @@ import { icon, setPlayerColor } from '../design/index.ts';
 import { Store } from '../net/clients.ts';
 import { h, playerChip } from '../ui/index.ts';
 import type { PlayerChipHandle } from '../ui/index.ts';
-import { Frame, needsRotation } from './geometry.ts';
+import { Frame, keyboardCut, keyboardSqueezed, needsRotation } from './geometry.ts';
 import type { Box } from './geometry.ts';
 
 // ---------------------------------------------------------------------------
@@ -58,14 +58,22 @@ export type PartSlot =
 /** Everything a part may use. It never touches the network or the page directly. */
 export interface PartContext {
   readonly slot: PartSlot;
-  /** Sends a discrete event from this part, tagged with the screen's revision. */
-  emit(event: PartEvent): void;
+  /**
+   * Sends a discrete event from this part, tagged with the screen's revision.
+   * False when it could not go (the phone's link is down): don't show it as sent.
+   */
+  emit(event: PartEvent): boolean;
   /** Reports this part's stick value, each axis from -1 to 1. Rate limiting is handled for you. */
   axis(x: number, y: number): void;
   /** The thumb lifted: back to (0, 0). */
   releaseAxis(): void;
   /** The server's clock in ms, for anything timed. */
   now(): number;
+  /**
+   * How long, in ms, the game has stood still so far (paused, or the big screen
+   * away). The game's own clock stops then, so a cooldown counts only the rest.
+   */
+  stoppedMs?(): number;
   /** The current stage frame. It changes on resize and rotation, so read it when needed, never keep it. */
   frame(): Frame;
   /** An element's box in stage coordinates, correct whether or not the stage is drawn rotated. */
@@ -86,6 +94,12 @@ export interface PartHandle<P extends ControllerPart = ControllerPart> {
   update(part: P): void;
   /** Let go of anything held: the page was hidden or the screen is going away. */
   release?(): void;
+  /**
+   * The same screen came again as a new revision: the host may have lost track
+   * of what is held in a drop. Say again what is still pressed, as
+   * `{ n: 'down', again: true }`, never as a new press.
+   */
+  resync?(): void;
   /** The stage changed size or orientation. */
   resize?(): void;
   /** The room changed (names, avatars, scores), for parts that show people. */
@@ -99,7 +113,7 @@ const registry = new Map<PartType, PartFactory>();
 
 /**
  * Makes a part type available to every screen. Registering a type again
- * replaces the earlier factory (the real tilt part replaces the stand-in).
+ * replaces the earlier factory.
  */
 export function registerPart<T extends PartType>(type: T, factory: PartFactory<PartOf<T>>): void {
   registry.set(type, factory as unknown as PartFactory);
@@ -163,6 +177,16 @@ export interface ControllerRuntimeOptions {
   boxOf?: (el: Element) => Box;
   /** For tests. Default: navigator.vibrate where it exists. */
   vibrate?: (pattern: number | number[]) => void;
+  /** For tests: the visual viewport, which the on-screen keyboard shrinks. Default: window.visualViewport. */
+  viewport?: KeyboardViewport | null;
+}
+
+/** The slice of `VisualViewport` the runtime watches for the on-screen keyboard. */
+export interface KeyboardViewport {
+  readonly offsetTop: number;
+  readonly height: number;
+  addEventListener(type: 'resize' | 'scroll', listener: () => void): void;
+  removeEventListener(type: 'resize' | 'scroll', listener: () => void): void;
 }
 
 export interface ControllerRuntime {
@@ -214,6 +238,8 @@ export function createControllerRuntime(options: ControllerRuntimeOptions): Cont
   let chipHolder: HTMLElement | null = null;
   let promptEl: HTMLElement | null = null;
   let disposed = false;
+  /** Parts are being destroyed: their focus changes are not worth a layout. */
+  let clearing = false;
 
   const clientBox = (el: Element): Box => {
     if (options.boxOf) return options.boxOf(el);
@@ -243,14 +269,30 @@ export function createControllerRuntime(options: ControllerRuntimeOptions): Cont
     }
   };
 
+  // The game's clock stands still while the room is paused or the big screen is
+  // away; cooldowns on the phone stand still with it, so they end when the
+  // game's do.
+  const pageNow = (): number => (typeof performance !== 'undefined' ? performance.now() : Date.now());
+  let stoppedSince: number | null = null;
+  let stoppedTotal = 0;
+  const stoppedMs = (): number => stoppedTotal + (stoppedSince === null ? 0 : pageNow() - stoppedSince);
+  const noteStopped = (snapshot: RoomSnapshot | null): void => {
+    const stopped = snapshot !== null && snapshot.phase !== 'lobby' && (snapshot.paused || !snapshot.hostConnected);
+    if (stopped && stoppedSince === null) stoppedSince = pageNow();
+    if (!stopped && stoppedSince !== null) {
+      stoppedTotal += pageNow() - stoppedSince;
+      stoppedSince = null;
+    }
+  };
+  noteStopped(client.room.get());
+
   const contextFor = (partId: PartId, slot: PartSlot): PartContext => ({
     slot,
-    emit: (event) => {
-      client.sendEvent(partId, event, rev);
-    },
+    emit: (event) => client.sendEvent(partId, event, rev),
     axis: (x, y) => client.inputs.set(partId, x, y),
     releaseAxis: () => client.inputs.release(partId),
     now: () => client.serverNow(),
+    stoppedMs,
     frame: () => frame,
     boxOf: (el) => frame.boxToLocal(clientBox(el)),
     point: (event) => frame.toLocal(event.clientX, event.clientY),
@@ -441,6 +483,46 @@ export function createControllerRuntime(options: ControllerRuntimeOptions): Cont
     if (changed || fresh) for (const { handle } of mounted.values()) handle.resize?.();
   };
 
+  // ---- The on-screen keyboard ----
+
+  // While a field in the controller has focus, the controller is fitted to the
+  // part of its box the keyboard leaves in view, so the field and its button
+  // never sit under the keys. `data-keyboard` on the root says it is up.
+  const viewport =
+    options.viewport !== undefined ? options.viewport : typeof window !== 'undefined' ? (window.visualViewport ?? null) : null;
+  let cut = { top: 0, bottom: 0 };
+  /** The page itself got shorter for the keyboard (Android's resize mode): nothing to cut, still up. */
+  let squeezed = false;
+  /** The controller's box while nothing is being typed, to tell when the keyboard shrinks the page. */
+  let rest: Box | null = null;
+
+  const typing = (): boolean => {
+    const active = document.activeElement;
+    return active instanceof HTMLElement && root.contains(active) && (active.isContentEditable || active.matches('input, textarea'));
+  };
+
+  /** True when the fit changed. */
+  const fitKeyboard = (): boolean => {
+    const box = clientBox(mount);
+    const isTyping = typing();
+    if (!isTyping || !rest || Math.abs(box.width - rest.width) >= 1) rest = box;
+    const next = viewport && isTyping ? keyboardCut(box, { y: viewport.offsetTop, height: viewport.height }) : { top: 0, bottom: 0 };
+    const nextSqueezed = isTyping && keyboardSqueezed(rest, box);
+    if (next.top === cut.top && next.bottom === cut.bottom && nextSqueezed === squeezed) return false;
+    cut = next;
+    squeezed = nextSqueezed;
+    const isCut = next.top > 0 || next.bottom > 0;
+    root.style.top = isCut ? `${next.top}px` : '';
+    root.style.bottom = isCut ? `${next.bottom}px` : '';
+    if (isCut || squeezed) root.dataset.keyboard = 'up';
+    else delete root.dataset.keyboard;
+    return true;
+  };
+  const onKeyboard = (): void => {
+    // A field let go of while its screen is taken down: the next screen fits itself.
+    if (!clearing && fitKeyboard()) relayout(false);
+  };
+
   // ---- Screen changes ----
 
   const releaseHeld = (immediately: boolean): void => {
@@ -456,6 +538,7 @@ export function createControllerRuntime(options: ControllerRuntimeOptions): Cont
 
   const clear = (): void => {
     releaseHeld(false);
+    clearing = true;
     for (const { handle } of mounted.values()) {
       try {
         handle.destroy();
@@ -463,6 +546,7 @@ export function createControllerRuntime(options: ControllerRuntimeOptions): Cont
         console.error('[controller-kit] destroy failed', error);
       }
     }
+    clearing = false;
     mounted = new Map();
     currentSignature = '';
     chip = null;
@@ -485,12 +569,14 @@ export function createControllerRuntime(options: ControllerRuntimeOptions): Cont
     // its screen): keep the parts, so a held stick or button is not dropped.
     const placed = slotsOf(screen);
     if (currentSignature !== '' && signature(screen, placed) === currentSignature) {
+      const again = nextRev !== rev;
       rev = nextRev;
       for (const [part] of placed) {
         const entry = mounted.get(part.id);
         if (!entry) continue;
         entry.part = part;
         entry.handle.update(part);
+        if (again) entry.handle.resync?.();
       }
       if (screen.template === 'form') renderPrompt(screen.prompt);
       screenStore.set(screen);
@@ -502,6 +588,7 @@ export function createControllerRuntime(options: ControllerRuntimeOptions): Cont
     root.hidden = false;
     currentSignature = build(screen);
     screenStore.set(screen);
+    fitKeyboard();
     relayout(true);
   };
 
@@ -541,6 +628,7 @@ export function createControllerRuntime(options: ControllerRuntimeOptions): Cont
   let hostWasConnected = client.room.get()?.hostConnected ?? true;
   const offRoom = client.room.subscribe((snapshot) => {
     if (disposed) return;
+    noteStopped(snapshot);
     if (snapshot) {
       if (snapshot.hostConnected && !hostWasConnected) client.inputs.resync();
       hostWasConnected = snapshot.hostConnected;
@@ -556,7 +644,10 @@ export function createControllerRuntime(options: ControllerRuntimeOptions): Cont
     releaseHeld(true);
   };
   const onLeave = (): void => releaseHeld(true);
-  const onResize = (): void => relayout(false);
+  const onResize = (): void => {
+    fitKeyboard();
+    relayout(false);
+  };
 
   const view = typeof window !== 'undefined' ? window : null;
   document.addEventListener('visibilitychange', onHidden);
@@ -564,6 +655,10 @@ export function createControllerRuntime(options: ControllerRuntimeOptions): Cont
   view?.addEventListener('blur', onLeave);
   view?.addEventListener('resize', onResize);
   view?.addEventListener('orientationchange', onResize);
+  viewport?.addEventListener('resize', onKeyboard);
+  viewport?.addEventListener('scroll', onKeyboard);
+  root.addEventListener('focusin', onKeyboard);
+  root.addEventListener('focusout', onKeyboard);
   const observer = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(onResize) : null;
   observer?.observe(area);
 
@@ -583,6 +678,8 @@ export function createControllerRuntime(options: ControllerRuntimeOptions): Cont
       view?.removeEventListener('blur', onLeave);
       view?.removeEventListener('resize', onResize);
       view?.removeEventListener('orientationchange', onResize);
+      viewport?.removeEventListener('resize', onKeyboard);
+      viewport?.removeEventListener('scroll', onKeyboard);
       observer?.disconnect();
       clear();
       root.remove();

@@ -103,21 +103,21 @@ Platform changes made for Phase 2: the timer part has a `clock` look; a utility 
 - *Set up on `phase-3-games` so parallel builders never edit the same lines:* one CSS file per new theme (`client/src/design/themes/`), one file per sound set (`client/src/audio/sets/`), one file per new kit part (`client/src/controller-kit/{tilt,choice,card,text,draw}.ts`), one kit-demo sample file per part (`client/src/dev/kit-samples/`), and `look.mjs --theme`. Fonts installed for the new themes: Outfit and Inter (Midnight), Pixelify Sans and Chakra Petch (Arcade), Kalam and Patrick Hand (Sketchbook).
 - *Content as plain data, written by two content writers:* Mafia's narration script and pacing (`client/src/games/mafia/script.ts`), and the drawing games' words and prompts (`client/src/games/_doodle-kit/words.ts`).
 - *Added to Phase 3 by the user:* Paint Grab (6.11), Tug of War (6.12) and the lobby playground (5.4).
-- *Optional SDK additions so far in Phase 3:* the tap zone's `beat` and `team`, `ctx.time.beat`, and the theme tokens `team-1` and `team-2` (for Tug of War; Kickabout's team rings use the tokens too); the draw pad's defaults `DRAW_PAD_INKS`, `DRAW_PAD_SIZES` and `DRAW_PAD_PAPER` (so the doodle kit knows a picture's paper before it is done). All recorded in `tests/sdk/surface.test.ts` and the guide. `client/src/games/index.ts` is union-merged (`.gitattributes`), so parallel game branches never conflict there.
+- *Optional SDK additions so far in Phase 3:* the tap zone's `beat` and `team`, `ctx.time.beat`, and the theme tokens `team-1` and `team-2` (for Tug of War; Kickabout's team rings use the tokens too); the draw pad's defaults `DRAW_PAD_INKS`, `DRAW_PAD_SIZES` and `DRAW_PAD_PAPER` (so the doodle kit knows a picture's paper before it is done); a screen's `quiet` flag (no sound or vibration from the phone, for Mafia's night, where a tap sound would tell neighbours who is choosing). Platform fixes: the score strip shows a dropped phone asleep without the game resending it. The guide gained what builders found missing, chiefly: change a screen with `patch`, never `set`, while players hold or answer, because a new screen drops what the phone sent from the old one. All recorded in `tests/sdk/surface.test.ts` and the guide. `client/src/games/index.ts` is union-merged (`.gitattributes`), so parallel game branches never conflict there.
 - *28 more games, approved by the user* (Flip Run to Crack Up, with a side-view `_platform-kit`): set up on the branch `phase-3-extras` (one folder and planned card each, and the categories `puzzle` and `battle`), then moved by the user to two other leads on other machines, in their own clones (`pocketpad-platform`, `pocketpad-arena`). They come back as branches to merge after this set is in; their designs then join section 6. Library browsing for about 45 games (categories, a player-count filter) stays here, on `p3x/library`.
 
 | Piece | Branch | State |
 |-------|--------|-------|
-| Tilt, choice list, private card, text input, draw pad | `p3/tilt`, `p3/choice`, `p3/card`, `p3/text`, `p3/draw` | Building |
-| Midnight, Arcade, Sketchbook | `p3/theme-midnight`, `p3/theme-arcade`, `p3/theme-sketchbook` | Building |
-| Kickabout, Plank Panic, Boom Toss, Paint Grab, Tug of War (Wave A) | `p3/kickabout`, `p3/plank-panic`, `p3/boom-toss`, `p3/paint-grab`, `p3/tug-of-war` | Building |
-| Kart Dash, Mafia | `p3/kart-dash`, `p3/mafia` | Building |
-| Lobby playground | `p3/lobby-playground` | Building |
-| Doodle kit | `p3/doodle-kit` | API merged; bodies being built |
-| Copycat, Doodle Telephone, Sketch & Guess | `p3/copycat`, `p3/doodle-telephone`, `p3/sketch-and-guess` | Building |
-| Mafia script | `p3/mafia-script` | Merged |
-| Words and prompts | `p3/words` | Merged |
-| Library browsing: categories, player-count filter | `p3x/library` | Building |
+| Private card, tilt, choice list, text input | `p3/card`, `p3/tilt`, `p3/choice`, `p3/text` | Merged (checked; tilt, choice and text after fixes: tilt stops on a blurred page, a re-given vote is sent, scrolling grids start at the top, right-to-left text, emoji at the limit, the drawing stays readable over the keyboard) |
+| Midnight, Sketchbook | `p3/theme-midnight`, `p3/theme-sketchbook` | Merged (checked; Midnight after fixes, with Tank Tussle's marks made to show on a dark floor) |
+| Lobby playground | `p3/lobby-playground` | Merged (checked, after fixes: the ball can't stick in a corner; the host's ways out land on the library) |
+| Boom Toss | `p3/boom-toss` | Merged (checked, after fixes: an aim kept over a pause, draws, bouncy-bomb guide, spawns) |
+| Words and prompts, Mafia script | `p3/words`, `p3/mafia-script` | Merged |
+| Draw pad, Kart Dash, Kickabout, Paint Grab, Plank Panic | `p3/<id>` | Checked: merge after fixes (strokes drawn offline; a lap counted twice; a kick charge kept over a pause; a goal lost on refresh; awards over 100%; a round lost on refresh). Being fixed |
+| Arcade, doodle kit, Tug of War, Mafia, Doodle Telephone, library browsing | `p3/theme-arcade`, `p3/doodle-kit`, `p3/tug-of-war`, `p3/mafia`, `p3/doodle-telephone`, `p3x/library` | Built; being checked |
+| Copycat, Sketch & Guess | `p3/copycat`, `p3/sketch-and-guess` | Building, on the doodle kit and the real parts |
+
+Platform fixes found by checkers, all optional additions: every phone gets its screen again at GO and when the host's link returns, so an answer the game never got reopens; a phone still holding a button says so after a drop (`{ n: 'down', again: true }`); a part's `emit` says whether the event could go; the score strip shows a dropped phone asleep by itself; a quit stops the narrator; a button's cooldown on the phone stands still while the game is paused.
 
 **Next, in order:**
 

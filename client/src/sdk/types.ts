@@ -192,7 +192,11 @@ export interface AvatarDrawOptions {
   flip?: boolean;
   /** 0 to 1. */
   alpha?: number;
-  /** A pale sticker ring, for dark or busy backgrounds. */
+  /**
+   * A sticker ring, for dark or busy backgrounds, in the theme's ring colour
+   * (`--avatar-ring`), else its pale paper colour. Left out, the theme decides:
+   * a dark theme may ring every player. `false`: never.
+   */
   ring?: boolean;
   /** A soft oval under the avatar, in this colour. */
   shadow?: string;
