@@ -50,8 +50,8 @@ Last updated 2026-12-14. All work is on the branch `phase-1-platform`; `main` ho
 
 **Next, in order:**
 
-1. The user picks a host, deploys, and tests Phase 1 on real phones (checklist in the README once the final pass lands).
-2. Phase 2 (9.2): Timer, Flutter Rush, Tank Tussle, then freeze the SDK and write the game-builder guide.
+1. Phase 2 (9.2): Timer, Flutter Rush, Tank Tussle, then freeze the SDK and write the game-builder guide. This goes ahead **without waiting** for the real-phone test (agreed with the user): every likely finding from that test is fixed in one shared piece (controller kit, phone app, sound engine, design tokens or network layer), not in the games.
+2. Whenever the user chooses: pick a host, deploy, and test on real phones (9.6).
 3. Phase 3 (9.3): the other eight games.
 4. Phase 4 (9.4): consistency review, the three extra themes, deployment polish.
 
@@ -122,7 +122,7 @@ What it costs:
 | Area | Choice | Reason |
 |------|--------|--------|
 | Language | TypeScript everywhere | The message protocol and the game interface are shared types. That is what keeps parallel game builders from drifting apart. |
-| Server | Node 22 + the `ws` package, run directly from TypeScript | One process serves the built website and the WebSocket on the same address. |
+| Server | Node 22 + the `ws` package. Built to plain JavaScript for production; in development it runs from TypeScript through a small loader, because some Node builds (Debian and Ubuntu packages) have no built-in TypeScript support. | One process serves the built website and the WebSocket on the same address. |
 | Client build | Vite | Fast, and loads each game's code only when it is picked. |
 | UI | No framework. Small DOM components and CSS variables. | Phone controllers are data-driven already; games draw on canvas. CSS variables are what make themes cheap. |
 | Game drawing | Canvas 2D on a fixed 1920×1080 stage, scaled to fit | Every game uses the same coordinates on every TV. |
@@ -209,7 +209,7 @@ pocketpad/
 
 ### 2.6 Messages
 
-All traffic is JSON over one WebSocket per device.
+All traffic is JSON over one WebSocket per device. This section is the outline; the exact messages are in `shared/protocol.ts`, which has grown beyond it (a `countdown` phase with a start time, pause, ready and spectating flags, a per-player session counter, numbered and acknowledged commands, and a join nonce).
 
 | Direction | Messages |
 |-----------|----------|
@@ -239,7 +239,7 @@ Adding the game to `games/index.ts` puts it in the library. Nothing on the serve
 
 ### 3.2 The interface a game is given
 
-A sketch of the contract, to be finalised when the SDK is built:
+The sketch below is the original design and shows the shape. The SDK is now built and has moved on in details, so **the code is the reference**: `client/src/sdk/types.ts` for every type, and `client/src/games/playground/` for a working game.
 
 ```ts
 defineGame({
@@ -638,6 +638,8 @@ Games draw everything with shared helpers and take every non-player colour and l
 
 ### 9.2 Phase 2: prove the plug-in path (coordinator)
 
+Phase 2 is built in a new session on Opus, on a branch `phase-2-games` taken from `phase-1-platform` (Phase 1 is not merged to `main` until the user has tried it). Timer goes first on its own; Flutter Rush and Tank Tussle can then be built side by side, each in its own folder. Check each game by running it with the dev wall and headless Chrome, not only by its tests.
+
 1. **Timer**: the smallest library entry.
 2. **Flutter Rush**: the simplest real game, end to end with scoring.
 3. **Tank Tussle**: proves the gamepad template and joystick.
@@ -680,8 +682,10 @@ Each game builder is a **fresh** sub-agent, not a copy of the coordinator's conv
 ### 9.6 How you test
 
 - **On a computer:** the dev wall (`/wall.html`) shows the host view with a wall of simulated phones in one browser window, with bots to fill a room and keyboard control for one phone. Good for rules, flow and looks.
-- **On real phones:** a test deployment on a subdomain, set up once at the end of Phase 1. It is the real setup, with HTTPS, so tilt and wake-lock work.
-- **Checkpoints for you:** end of Phase 1 (join, customise, lock and refresh, kick), after each game in Phase 2, after each wave in Phase 3, then the full pass in Phase 4.
+- **Phones without a deployment:** phones on the same wifi can join over plain HTTP at an address they can reach, so tilt and wake-lock will not work. Open the host page at that same address, not `localhost`, so the QR code points somewhere the phone can reach.
+- **On real phones, fully:** a deployment on a subdomain. It is the real setup, with HTTPS, so tilt and wake-lock work.
+- **Checkpoints for you:** end of Phase 1 (join, customise, lock and refresh, kick), after each game in Phase 2, after each wave in Phase 3, then the full pass in Phase 4. None of these blocks the build; they are the points where trying it is most useful.
+- **Reporting to the user:** one summary at each milestone, or when a decision is needed or something has gone wrong. Not a running commentary as each builder finishes.
 
 ### 9.7 Git
 
