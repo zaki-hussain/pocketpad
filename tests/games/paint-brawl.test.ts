@@ -618,6 +618,40 @@ describe('Paint Brawl game', () => {
     expect(fireButton(t, victim).disabled).toBeUndefined();
   });
 
+  it('flies a painter splatted along the top wall home without leaving the floor', () => {
+    const t = start({ players: 2 });
+    const sides = sidesOf(t);
+    const [shooter, victim] = sides.p1 === 1 ? ['p1', 'p2'] : ['p2', 'p1'];
+    const view = viewFor(arenaSize(2).cols, arenaSize(2).rows);
+    t.run(100);
+    for (const id of [shooter, victim]) t.link.axis(id, 'move', 0, -1);
+    t.run(2500);
+    let frame = 0;
+    while (status(t, victim).title !== 'Splat' && frame < 60 * 20) {
+      frame += 1;
+      t.link.axis(shooter, 'move', 1, -0.2);
+      t.link.axis(victim, 'move', -1, -0.2);
+      if (frame % 20 === 0) t.link.event(shooter, 'fire', { n: 'down' });
+      t.run(STEP);
+    }
+    expect(status(t, victim).title).toBe('Splat');
+    t.link.axis(victim, 'move', 0, 0);
+    // Standing at the wall the sticker pokes a little over it, as everyone's does; in the air it goes no higher.
+    t.run(SPLAT_MS - STEP);
+    const before = t.avatarOf(victim)!;
+    const ceiling = Math.min(view.y, before.y - before.size / 2);
+    let top = Infinity;
+    let bottom = -Infinity;
+    for (let ms = 0; ms < FLY_MS; ms += STEP) {
+      t.run(STEP);
+      const a = t.avatarOf(victim)!;
+      top = Math.min(top, a.y - a.size / 2);
+      bottom = Math.max(bottom, a.y + a.size / 2);
+    }
+    expect(top).toBeGreaterThanOrEqual(ceiling);
+    expect(bottom).toBeLessThanOrEqual(view.y + view.h);
+  });
+
   it('gives a round to the side that paints more, and the game to two round wins', async () => {
     const t = start({ players: 5, seed: 11 });
     const sides = sidesOf(t);

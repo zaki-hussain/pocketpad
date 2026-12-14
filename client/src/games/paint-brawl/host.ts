@@ -100,6 +100,8 @@ const PODIUM_MS = 700;
 export const BREAK_MS = 6200;
 /** A painter is drawn this many cells across: the body plus a little. */
 const DRAWN = BODY * 2.35;
+/** How near the top or bottom wall, in cells, the middle of a flying painter may come. */
+const FLY_MARGIN = DRAWN * 0.55;
 
 const SIDE_NAME: Record<Side, string> = { 1: 'Left', 2: 'Right' };
 const SIDE_ICON: Record<Side, IconId> = { 1: 'arrow-left', 2: 'arrow-right' };
@@ -414,7 +416,13 @@ export default defineGame<Saved>({
     const flight = (p: Painter, k: number): { x: number; y: number } => {
       const e = ease.inOutQuad(clamp(k, 0, 1));
       const dist = Math.hypot(p.home.x - p.fromX, p.home.y - p.fromY);
-      const lift = (dist * 0.3 + 3) * 4 * e * (1 - e);
+      // Up and over, kept inside the floor: near the top wall the arc dips instead.
+      // The highest an arc of height h from a to b reaches stays FLY_MARGIN off the wall while h <= (√(a−m) + √(b−m))² / 4.
+      const want = dist * 0.3 + 3;
+      const room = (a: number, b: number): number => (Math.sqrt(Math.max(0, a - FLY_MARGIN)) + Math.sqrt(Math.max(0, b - FLY_MARGIN))) ** 2 / 4;
+      const up = room(p.fromY, p.home.y);
+      const height = up >= Math.min(want, 2.5) ? Math.min(want, up) : -Math.min(want, room(rows - p.fromY, rows - p.home.y));
+      const lift = height * 4 * e * (1 - e);
       return { x: toX(p.fromX + (p.home.x - p.fromX) * e), y: toY(p.fromY + (p.home.y - p.fromY) * e - lift) };
     };
 
