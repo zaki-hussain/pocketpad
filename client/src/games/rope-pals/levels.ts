@@ -63,6 +63,9 @@ const level = (name: string, par: number, grid: string[], extra: Partial<LevelSo
 export const FOOTHILL = level('Foothill', 45, [
   '............',
   '............',
+  '............',
+  '............',
+  '............',
   '.......TTTT.',
   '...o...TTTT.',
   '......======',
@@ -70,6 +73,8 @@ export const FOOTHILL = level('Foothill', 45, [
   '..====......',
   '............',
   '.SSSS.######',
+  '############',
+  '############',
   '############',
   '############',
 ]);

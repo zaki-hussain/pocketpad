@@ -22,6 +22,9 @@ type G = CanvasRenderingContext2D;
  * stop it flashes `warn`. `px` is how many world units make a screen pixel
  * (1 / zoom), so it never draws thinner than a few pixels.
  */
+/** The deepest a slack rope's curve is drawn (its control point; the dip is half this). */
+const SAG_MAX = 48;
+
 export function drawRope(
   g: G,
   t: ThemeTokens,
@@ -34,7 +37,9 @@ export function drawRope(
 ): void {
   const d = Math.hypot(b.x - a.x, b.y - a.y);
   const slack = Math.max(0, length - d);
-  const sag = Math.min(length * 0.45, Math.sqrt(Math.max(0, length * length - d * d)) * 0.42) * (slack > 0 ? 1 : 0);
+  // Slack hangs in a curve, but no deeper than a body's half-height: rope between
+  // two players standing close lies along the ground instead of through it.
+  const sag = Math.min(length * 0.45, Math.sqrt(Math.max(0, length * length - d * d)) * 0.42, SAG_MAX) * (slack > 0 ? 1 : 0);
   const thin = d > length ? Math.max(0.55, length / d) : 1;
   const width = Math.max(8, 6 * px) * thin;
   const mx = (a.x + b.x) / 2;

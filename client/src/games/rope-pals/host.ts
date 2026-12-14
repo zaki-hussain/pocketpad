@@ -677,7 +677,8 @@ export default defineGame<Saved>({
             drawCrewBadge(g, t, view.viewport.x + 14, view.viewport.y + 14, crews.length > 1 ? crew.n : null, crew.shownVotes, need, crew.upAt !== null);
           }
         }
-        const bar = { x: PLAY_AREA.x + PLAY_AREA.w - RACE_BAR_W, y: PLAY_AREA.y, w: RACE_BAR_W, h: PLAY_AREA.h };
+        // Clear of the HUD timer above it.
+        const bar = { x: PLAY_AREA.x + PLAY_AREA.w - RACE_BAR_W, y: PLAY_AREA.y + 70, w: RACE_BAR_W, h: PLAY_AREA.h - 70 };
         drawRaceBar(g, t, bar, raceLanes(), (player, x, y, size) => ctx.drawAvatar(g, player, x, y, size, { expression: player.connected ? 'idle' : 'asleep' }));
       },
 
