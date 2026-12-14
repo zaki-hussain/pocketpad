@@ -28,7 +28,7 @@ export const ROOM_COLS = 20;
 export const ROOM_ROWS = 10;
 
 /** How long a crack shakes under a heavy thing before it gives way, ms. */
-export const CRACK_MS = 250;
+export const CRACK_MS = 120;
 
 /** The tile types the rooms add to the kit's. */
 export const HL_TILES: readonly TileType[] = [
@@ -170,7 +170,8 @@ const CRACK_DOWN: Room = {
 
 // ---------------------------------------------------------------------------
 // 3. Lift Off: a plate raises a lift. L rides it up to the top shelf and holds
-// the switch for a bridge over the pit; H crosses, and L jumps down to join.
+// the switch for a bridge over the pit; H crosses, and L leaps off the end of
+// the shelf to join (too far from the floor, for anyone).
 // 3: a second switch on the bridge. 4: a second plate on the lift.
 // ---------------------------------------------------------------------------
 
@@ -182,7 +183,7 @@ const LIFT_OFF: Room = {
       '####################',
       '#.....43...........#',
       '#........k.n.......#',
-      '#.......HHH21......#',
+      '#.......HHH21H.....#',
       '#..................#',
       '#..................#',
       '#..................#',
@@ -338,7 +339,7 @@ const TOP_FLOOR: Room = {
     grid: [
       '####################',
       '#....FF............#',
-      '#.n..FF.k..........#',
+      '#....FF.k...n......#',
       '#HH21FFHHHLL34xxHHH#',
       '#....FF.....H......#',
       '#....FF.....H......#',

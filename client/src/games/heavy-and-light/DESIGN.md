@@ -43,7 +43,7 @@ A side-view puzzle game set in a toy workshop, played together. Every crew has b
   - Heavy: body 1.4×1.6 tiles (too big for a one-tile gap either way), runs 4.5 tiles/s, jumps 1.3 tiles (a one-tile step, never two), quick to land.
   - Light: body 0.7×0.7 tiles, runs 6 tiles/s, jumps 3.4 tiles (three-tile ledges, never four; five from a Heavy's head), floatier.
   - A big body reaches far in a running jump, so pits that must stop Heavies are six tiles wide, with spikes.
-  - A crack breaks 0.25 s after a heavy thing touches it.
+  - A crack breaks 0.12 s after a heavy thing touches it, so a Heavy walking over one drops through.
   - Gates and bridges open or close in 0.25 s. Lifts move 2.5 tiles/s; crates move 2.5 tiles/s when pushed; fans lift Lights at up to 6 tiles/s.
   - Room 150 s, plus 30 s after the first clear. Respawn after 1 s. Reset: hold 1 s; votes last 10 s. Role card: 3 s.
 - **Joining:**

@@ -22,6 +22,8 @@ type Step =
   | { go: number | 'door' }
   /** Jump, holding it, steering towards a column; done once landed and there. */
   | { jump: number }
+  /** Run towards `to`, jump on reaching `at` (a column, centre), done once landed at `to`. */
+  | { leap: number; to: number }
   /** Stand still until something is true. */
   | { until: Check }
   /** Stand still this long. */
@@ -29,6 +31,7 @@ type Step =
 
 const go = (col: number | 'door'): Step => ({ go: col });
 const jump = (col: number): Step => ({ jump: col });
+const leap = (at: number, to: number): Step => ({ leap: at, to });
 const until = (check: Check): Step => ({ until: check });
 const wait = (ms: number): Step => ({ wait: ms });
 const pressed = (...ids: string[]): Step => until((r) => ids.every((id) => r.pressed.has(id)));
@@ -62,9 +65,23 @@ function drive(room: CrewRoom, body: Body, r: Runner, dtMs: number): boolean {
   if ('go' in step) {
     const x = step.go === 'door' ? room.door.x : centre(step.go);
     const dx = x - body.x;
-    if (Math.abs(dx) < 6 && body.ground) return true;
+    if (Math.abs(dx) < 6 && Math.abs(body.vx) < 40 && (body.ground || body.zones.length > 0)) return true;
     body.move = Math.max(-1, Math.min(1, dx / 24));
     return false;
+  }
+  if ('leap' in step) {
+    const x = centre(step.to);
+    const dx = x - body.x;
+    body.move = Math.abs(dx) < 6 ? 0 : Math.sign(dx);
+    if (!r.started && body.ground && Math.sign(dx) * (body.x - centre(step.leap)) >= 0) {
+      r.started = true;
+      requestJump(body);
+    }
+    if (!r.started) return false;
+    body.jumpHeld = !r.airborne || !body.ground;
+    if (!body.ground) r.airborne = true;
+    if (r.airborne && body.ground) body.move = Math.abs(dx) < 6 ? 0 : Math.max(-1, Math.min(1, dx / 24));
+    return r.airborne && body.ground && Math.abs(dx) < 6;
   }
   // A jump: press once, hold, steer; done once it has been in the air, landed, and walked to the column.
   const x = centre(step.jump);
@@ -77,6 +94,8 @@ function drive(room: CrewRoom, body: Body, r: Runner, dtMs: number): boolean {
   body.jumpHeld = !r.airborne || !body.ground;
   body.move = Math.abs(dx) < 6 ? 0 : Math.max(-1, Math.min(1, dx / 24));
   if (!body.ground) r.airborne = true;
+  // Landed short against something: try again.
+  if (r.airborne && body.ground && Math.abs(dx) >= 6 && body.wall !== 0) r.started = false;
   return r.airborne && body.ground && Math.abs(dx) < 6;
 }
 
@@ -112,7 +131,8 @@ function solve(room: CrewRoom, scripts: Step[][], limitMs = 90_000): number {
       return `${m.id} at step ${runners[i]!.at} (${(b.x / TILE).toFixed(2)}, ${(b.y / TILE).toFixed(2)}) ground ${b.ground}`;
     })
     .join('; ');
-  throw new Error(`${room.name} (${room.members.length}) not cleared: ${where}; pressed ${[...room.pressed].join(',')}; on ${[...room.on].join(',')}`);
+  const lifts = room.world.state.platforms.map((p) => `${p.id} (${(p.x / TILE).toFixed(2)}, ${(p.y / TILE).toFixed(2)})`).join(', ');
+  throw new Error(`${room.name} (${room.members.length}) not cleared: ${where}; pressed ${[...room.pressed].join(',')}; on ${[...room.on].join(',')}; lifts ${lifts}`);
 }
 
 /** Members in crew order: H1, H2 for Heavies and L1, L2 for Lights, in the order given. */
@@ -169,7 +189,7 @@ describe('Heavy & Light rooms', () => {
 // ---------------------------------------------------------------------------
 
 /** The kit pieces a room needs that are still to come: flip each when it lands. */
-const KIT = { movers: false, stand: false, push: false };
+const KIT = { movers: true, stand: false, push: false };
 
 const bodyOf = (r: CrewRoom, id: string): Body => getBody(r.world, id)!;
 /** The member stands near a column's centre. */
@@ -183,6 +203,8 @@ const liftAt = (id: string, stop: 0 | 1): Check => (r) => {
   return !!p && !!at && Math.abs(p.x - at.x) < 1 && Math.abs(p.y - at.y) < 1;
 };
 const lifted = (id: string): Check => liftAt(id, 1);
+/** These Lights stand on the top floor. */
+const up = (...ids: string[]): Check => (r) => ids.every((id) => bodyOf(r, id).y < 3 * TILE && bodyOf(r, id).ground);
 
 interface Run {
   room: number;
@@ -248,14 +270,15 @@ const RUNS: Run[] = [
       [go(16), pressed('a', 'b'), wait(400), go(17), door],
     ],
   },
-  // 3. Lift Off: the Lights get on the lift before a Heavy sends it up.
+  // 3. Lift Off: the Lights board the lift, a Heavy's plate sends it up; they
+  // hold the bridge for the Heavies, then come down and leap the pit.
   {
     room: 2,
     roles: ['H', 'L'],
     needs: 'movers',
     scripts: [
-      [until(riding('L1', 'lift')), go(5), pressed('k'), door],
-      [jump(7), until(lifted('lift')), go(9), inDoor('H1'), go(12), jump(17), door],
+      [until(riding('L1', 'lift')), go(4.8), pressed('k'), door],
+      [go(4), jump(7), until(lifted('lift')), go(9), inDoor('H1'), leap(13.3, 17.5), door],
     ],
   },
   {
@@ -263,9 +286,9 @@ const RUNS: Run[] = [
     roles: ['H', 'L', 'L'],
     needs: 'movers',
     scripts: [
-      [until((r) => riding('L1', 'lift')(r) && riding('L2', 'lift')(r)), go(5), pressed('k', 'n'), door],
-      [jump(7), until(lifted('lift')), go(9), inDoor('H1'), go(12), jump(17), door],
-      [jump(6), until(lifted('lift')), go(11), inDoor('H1'), wait(300), go(12), jump(17), door],
+      [until((r) => riding('L1', 'lift')(r) && riding('L2', 'lift')(r)), go(4.8), pressed('k', 'n'), door],
+      [go(4), jump(7), until(lifted('lift')), go(9), inDoor('H1'), leap(13.3, 17.5), door],
+      [go(3), jump(6), until(lifted('lift')), go(11), inDoor('H1'), wait(600), leap(13.3, 17.5), door],
     ],
   },
   {
@@ -273,10 +296,10 @@ const RUNS: Run[] = [
     roles: ['H', 'H', 'L', 'L'],
     needs: 'movers',
     scripts: [
-      [until((r) => riding('L1', 'lift')(r) && riding('L2', 'lift')(r)), go(5), pressed('k', 'n'), door],
-      [until((r) => riding('L1', 'lift')(r) && riding('L2', 'lift')(r)), go(8), pressed('k', 'n'), wait(800), door],
-      [jump(7), until(lifted('lift')), go(9), inDoor('H1', 'H2'), go(12), jump(17), door],
-      [jump(6), until(lifted('lift')), go(11), inDoor('H1', 'H2'), wait(300), go(12), jump(17), door],
+      [until((r) => riding('L1', 'lift')(r) && riding('L2', 'lift')(r)), go(4.8), pressed('k', 'n'), door],
+      [go(3), jump(7), go(8.3), pressed('k', 'n'), wait(800), door],
+      [until(near('H2', 8.3)), go(4), jump(7), until(lifted('lift')), go(9), inDoor('H1', 'H2'), leap(13.3, 17.5), door],
+      [until(near('H2', 8.3)), go(3), jump(6), until(lifted('lift')), go(11), inDoor('H1', 'H2'), wait(600), leap(13.3, 17.5), door],
     ],
   },
   // 4. Vent Run
@@ -344,8 +367,29 @@ const RUNS: Run[] = [
     roles: ['H', 'L'],
     needs: 'movers',
     scripts: [
-      [go(7), until((r) => bodyOf(r, 'L1').y < 3 * TILE && bodyOf(r, 'L1').ground), until(lifted('lift')), go(10.5), until((r) => !r.on.has('lift')), until(liftAt('lift', 0)), go(15), door],
+      [go(7), until((r) => bodyOf(r, 'L1').y < 3 * TILE && bodyOf(r, 'L1').ground), until(lifted('lift')), jump(10.5), until((r) => !r.on.has('lift')), until(liftAt('lift', 0)), go(15), door],
       [pressed('a'), go(5.5), until((r) => bodyOf(r, 'L1').y < 2.5 * TILE), go(8), until((r) => riding('H1', 'lift')(r)), go(9), wait(2500), go(15), door],
+    ],
+  },
+  {
+    room: 5,
+    roles: ['H', 'L', 'L'],
+    needs: 'movers',
+    scripts: [
+      [go(7), until(up('L1', 'L2')), until(lifted('lift')), jump(10.6), until((r) => !r.on.has('lift')), until(liftAt('lift', 0)), go(15), door],
+      [pressed('a'), go(5.5), until((r) => bodyOf(r, 'L1').y < 2.5 * TILE), go(8), until(riding('H1', 'lift')), go(9), inDoor('H1'), go(14.5), door],
+      [pressed('a'), wait(300), go(5.5), until((r) => bodyOf(r, 'L2').y < 2.5 * TILE), go(12), until(riding('H1', 'lift')), wait(300), go(13), inDoor('H1'), go(14.5), door],
+    ],
+  },
+  {
+    room: 5,
+    roles: ['H', 'H', 'L', 'L'],
+    needs: 'movers',
+    scripts: [
+      [go(7), until(up('L1', 'L2')), until(lifted('lift')), jump(10.6), until((r) => !r.on.has('lift')), until(liftAt('lift', 0)), go(15), door],
+      [go(9), until(up('L1', 'L2')), go(8), until(lifted('lift')), jump(10.6), until((r) => !r.on.has('lift')), until(liftAt('lift', 0)), wait(300), go(15), door],
+      [pressed('a', 'b'), go(5.5), until((r) => bodyOf(r, 'L1').y < 2.5 * TILE), go(8), until((r) => riding('H1', 'lift')(r) && riding('H2', 'lift')(r)), go(9), inDoor('H1', 'H2'), go(14.5), door],
+      [pressed('a', 'b'), wait(300), go(5.5), until((r) => bodyOf(r, 'L2').y < 2.5 * TILE), go(12), until((r) => riding('H1', 'lift')(r) && riding('H2', 'lift')(r)), wait(300), go(13), inDoor('H1', 'H2'), go(14.5), door],
     ],
   },
 ];
