@@ -38,21 +38,53 @@ function path(d: string): Path2D {
 
 let themeInk: AvatarInk | null = null;
 let themeInkFor: string | undefined;
+/** The theme's `glow` token in pixels, read with the ink. 0 draws no glow. */
+let themeGlow = 0;
 
-/** The current theme's avatar colours, read from the CSS variables once per theme. */
+/**
+ * The current theme's avatar colours, read from the CSS variables once per theme.
+ * A theme whose surface is dark sets `--avatar-paper`, so eye whites stay light.
+ */
 export function avatarInk(): AvatarInk {
   const theme = typeof document === 'undefined' ? undefined : document.documentElement.dataset.theme;
   if (themeInk && themeInkFor === theme) return themeInk;
   let outline = '#2b2140';
   let paper = '#fff7e8';
+  themeGlow = 0;
   if (typeof document !== 'undefined') {
     const style = getComputedStyle(document.documentElement);
     outline = style.getPropertyValue('--outline').trim() || outline;
-    paper = style.getPropertyValue('--surface').trim() || paper;
+    paper = style.getPropertyValue('--avatar-paper').trim() || style.getPropertyValue('--surface').trim() || paper;
+    themeGlow = Math.max(0, Number.parseFloat(style.getPropertyValue('--glow')) || 0);
   }
   themeInk = { outline, paper };
   themeInkFor = theme;
   return themeInk;
+}
+
+/** How far the glow's pale rim reaches past the outline, in avatar units. */
+const RIM = 2.4;
+
+/**
+ * The theme's glow: a pale rim round the silhouette in the player's light tint,
+ * casting a soft halo in their colour, so every colour stands out on a dark floor.
+ */
+function drawGlow(ctx: Ctx, layers: AvatarLayer[], spec: AvatarSpec, glow: number, alpha: number): void {
+  const color = playerColor(spec.color);
+  const m = ctx.getTransform();
+  // Shadows ignore the transform: size the blur in device pixels, `glow` per 100 avatar units.
+  const blur = glow * Math.hypot(m.a, m.b) * (AVATAR_BOX / 100);
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  ctx.strokeStyle = color.light;
+  ctx.shadowColor = color.base;
+  ctx.shadowBlur = blur;
+  for (const layer of layers) {
+    if (!layer.sil) continue;
+    ctx.lineWidth = (layer.stroke ? (layer.width ?? 0) : 0) + RIM * 2;
+    ctx.stroke(path(layer.d));
+  }
+  ctx.restore();
 }
 
 function drawLayer(ctx: Ctx, layer: AvatarLayer, spec: AvatarSpec, ink: AvatarInk, alpha: number): void {
@@ -84,7 +116,8 @@ function drawLayer(ctx: Ctx, layer: AvatarLayer, spec: AvatarSpec, ink: AvatarIn
  * (AVATAR_BODY_SCALE), and hats reach above it.
  */
 export function drawAvatar(ctx: Ctx, spec: AvatarSpec, x: number, y: number, size: number, options: DrawAvatarOptions = {}): void {
-  const ink = options.ink ?? avatarInk();
+  const themed = avatarInk();
+  const ink = options.ink ?? themed;
   const alpha = options.alpha ?? 1;
   const k = size / AVATAR_BOX;
   const layers = avatarLayers(spec, options.expression ?? 'idle');
@@ -104,6 +137,7 @@ export function drawAvatar(ctx: Ctx, spec: AvatarSpec, x: number, y: number, siz
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
 
+  if (themeGlow > 0) drawGlow(ctx, layers, spec, themeGlow, alpha);
   if (options.ring) {
     ctx.globalAlpha = alpha;
     ctx.strokeStyle = ink.paper;
