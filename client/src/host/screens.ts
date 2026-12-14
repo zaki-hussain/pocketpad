@@ -132,6 +132,9 @@ export interface IntroScreen extends Screen {
   setStartable(ok: boolean): void;
 }
 
+/** The ready tracker's chip sizes, largest first. */
+const READY_SIZES = ['m', 's', 'xs'] as const;
+
 export function introScreen(options: IntroOptions): IntroScreen {
   const { manifest } = options;
 
@@ -154,6 +157,16 @@ export function introScreen(options: IntroOptions): IntroScreen {
 
   const tracker = h('section', { class: 'run-ready', 'aria-label': 'Ready' });
   const chips = new Map<PlayerId, PlayerChipHandle>();
+  let count = 0;
+  // Smaller chips when many players, and smaller again while they would run
+  // into Back and Start (a game with several options leaves less room).
+  const fit = (): void => {
+    let size = count > 6 ? 1 : 0;
+    tracker.dataset.size = READY_SIZES[size];
+    while (size < READY_SIZES.length - 1 && tracker.scrollHeight > tracker.clientHeight + 1) {
+      tracker.dataset.size = READY_SIZES[++size];
+    }
+  };
 
   const start = button({ label: 'Start', size: 'l', iconEnd: 'arrow-right', onPress: options.onStart });
   start.classList.add('run-start');
@@ -170,7 +183,7 @@ export function introScreen(options: IntroOptions): IntroScreen {
   return {
     el,
     setPlayers(players) {
-      tracker.dataset.size = players.length > 6 ? 's' : 'm';
+      count = players.length;
       const present = new Set<PlayerId>();
       for (const player of players) {
         present.add(player.id);
@@ -190,6 +203,9 @@ export function introScreen(options: IntroOptions): IntroScreen {
         chip.el.remove();
         chips.delete(id);
       }
+      fit();
+      // Again once the screen is laid out (it may not be shown yet, or fonts may still be loading).
+      if (typeof requestAnimationFrame === 'function') requestAnimationFrame(fit);
     },
     setStartable(ok) {
       start.disabled = !ok;

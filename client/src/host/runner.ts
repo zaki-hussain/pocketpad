@@ -581,6 +581,8 @@ export class Runner {
   /** Stops whatever is running and clears the runner's part of the screen. */
   teardown(): void {
     this.run += 1;
+    // A narrator cut off mid-line must not go on talking over the lobby.
+    this.shell.audio.stopSpeech();
     this.clearTimers();
     this.dropSession();
     this.game = null;
