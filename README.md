@@ -31,6 +31,60 @@ Party games on one big screen, with phones as controllers. The design is in [PLA
 - **Tests** run in Node. A test that needs a DOM starts with `// @vitest-environment happy-dom`.
 - **Dependencies** are already installed for the whole platform. Ask before adding one.
 
+## Deploying
+
+One Node process serves the site and the WebSocket. It needs Node 22 (pinned in
+`.node-version`), HTTPS in front, and WebSocket support. Nothing in the build knows the
+site's address, so the same build runs on any host or domain.
+
+```
+corepack pnpm install --frozen-lockfile --prod=false   # --prod=false: the build needs the dev dependencies
+corepack pnpm build
+corepack pnpm start                                    # NODE_ENV=production node dist/server/index.js
+```
+
+| Variable | Default | Meaning |
+|----------|---------|---------|
+| `PORT` | `3000` | Port to listen on. |
+| `HOST` | all interfaces in production | Set `127.0.0.1` when a proxy on the same machine is in front. |
+| `ROOM_FILE` | a file in the system temp folder | Where rooms are mirrored so a restart keeps them. `off` disables it. |
+| `TRUSTED_PROXIES` | `1` in production | Reverse proxies in front of the server. `1` for Render or Caddy alone. It must be `2` when Cloudflare's proxy (orange cloud) is also on for the subdomain, or every player appears to come from one address and shares one rate limit. |
+| `PUBLIC_URL` | unset | Only reported by `/healthz`. The QR code uses the address in the host's browser. |
+
+`/healthz` answers `{"ok":true,...}`. `/wall.html` is an unlinked test page: the host screen
+and simulated phones in one window.
+
+### Render (free web service)
+
+Not yet run on Render.
+
+| Setting | Value |
+|---------|-------|
+| Runtime | Node |
+| Build command | `corepack pnpm install --frozen-lockfile --prod=false && corepack pnpm build` |
+| Start command | `node dist/server/index.js` |
+| Health check path | `/healthz` |
+| Environment | `NODE_ENV=production`, `COREPACK_ENABLE_DOWNLOAD_PROMPT=0`, and `TRUSTED_PROXIES=2` only if Cloudflare's proxy is on |
+
+Render sets `PORT` itself. Add the subdomain under the service's custom domains, then create
+the CNAME record it shows in Cloudflare. A deploy restarts the server and its disk, so rooms
+in progress are lost: do not deploy during a party.
+
+### A Linux server (Ubuntu or Debian, for example AWS Lightsail)
+
+Not yet run on a real server. Point the subdomain's DNS record at the server (DNS only, grey
+cloud), open ports 80 and 443, then:
+
+```
+git clone <git-url> pocketpad && cd pocketpad
+sudo deploy/setup.sh play.example.com <git-url> main    # Node, Caddy (HTTPS), systemd service, build, start
+sudo /opt/pocketpad/deploy/update.sh                    # later: pull, install, build, restart
+```
+
+The app lives in `/opt/pocketpad` and runs as the `pocketpad` service
+(`systemctl status pocketpad`, `journalctl -u pocketpad`). Rooms are mirrored to
+`/var/lib/pocketpad/rooms.json`, so an update does not drop a room in progress.
+
 ## Machines with a small file quota
 
 `node_modules`, `dist` and the corepack cache hold thousands of files. On a machine where the

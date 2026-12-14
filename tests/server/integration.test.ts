@@ -482,6 +482,18 @@ describe('http', () => {
     expect(asset.headers.get('content-type')).toContain('javascript');
     expect(asset.headers.get('cache-control')).toContain('immutable');
     expect((await fetch(`${http}/assets/missing.js`)).status).toBe(404);
+
+    // Text big enough to be worth it goes out gzipped, to browsers that ask; the bytes are the same.
+    const big = `console.log(${JSON.stringify('pocketpad '.repeat(400))})`;
+    writeFileSync(join(clientDir, 'assets', 'big-abc123.js'), big);
+    const packed = await fetch(`${http}/assets/big-abc123.js`, { headers: { 'accept-encoding': 'gzip' } });
+    expect(packed.headers.get('content-encoding')).toBe('gzip');
+    expect(packed.headers.get('vary')).toBe('accept-encoding');
+    expect(Number(packed.headers.get('content-length'))).toBeLessThan(big.length / 4);
+    expect(await packed.text()).toBe(big);
+    const plain = await fetch(`${http}/assets/big-abc123.js`, { headers: { 'accept-encoding': 'identity' } });
+    expect(plain.headers.get('content-encoding')).toBeNull();
+    expect(await plain.text()).toBe(big);
     expect((await fetch(`${http}/`, { method: 'POST' })).status).toBe(405);
     // Nothing outside the client folder is reachable.
     const escape = await fetch(`${http}/%2e%2e/%2e%2e/restart.json`);
