@@ -82,9 +82,9 @@ export const SAVE_EVERY_MS = 5000;
 const STEPS_H = 110;
 /** The row of voters under the vote board. */
 const VOTERS_H = 150;
-/** With more players than this the score strip may wrap to a second row, down to about y 210. */
-const STRIP_ONE_ROW = 6;
-const BELOW_TWO_ROWS = 225;
+/** With more players than this the score strip may wrap to a second row, down to about y 226 (the guide). */
+const STRIP_ONE_ROW = 5;
+const BELOW_TWO_ROWS = 240;
 
 // ---------------------------------------------------------------------------
 // The checkpoint
