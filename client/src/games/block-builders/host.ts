@@ -5,8 +5,8 @@
 //
 // The rules of one crew's copy live in copy.ts; this file deals with the
 // platform: crews, phones, the score strip, sounds, checkpoints and drawing.
-// A checkpoint is saved at every clear, so a host refresh restarts each crew's
-// current level.
+// A checkpoint is saved at GO, at every clear and at every fresh try, so a host
+// refresh restarts each crew's current level with its retries kept.
 
 import { colorIndex } from '../../../../shared/palette.ts';
 import type { PlayerId } from '../../../../shared/protocol.ts';
@@ -66,6 +66,8 @@ export interface SavedCrew {
   level: number;
   /** Game ms of each clear. */
   cleared: number[];
+  /** Floods and resets on the current level, so the water stays slower after a refresh. */
+  tries: number;
 }
 
 export interface Saved {
@@ -108,6 +110,7 @@ export default defineGame<Saved>({
       const level = Math.min(saved?.level ?? 0, LEVELS.length - 1);
       const copy = createCopy(i, ids, awake, level, clock());
       copy.cleared = saved?.cleared.slice() ?? [];
+      copy.tries = saved && saved.level === level ? (saved.tries ?? 0) : 0;
       if (ids.length === 0) copy.phase = 'gone';
       else if (saved && saved.level >= LEVELS.length) copy.phase = 'won';
       return copy;
@@ -182,6 +185,7 @@ export default defineGame<Saved>({
           ids: c.members.map((m) => m.id),
           level: c.phase === 'cleared' || c.phase === 'won' ? Math.min(LEVELS.length, c.level + 1) : c.level,
           cleared: c.cleared.slice(),
+          tries: c.phase === 'cleared' || c.phase === 'won' ? 0 : c.tries,
         })),
         stats: Object.fromEntries([...stats].filter(([id]) => ctx.player(id)).map(([id, s]) => [id, { ...s }])),
         elapsed: clock(),
@@ -272,6 +276,7 @@ export default defineGame<Saved>({
     const startTryAgain = (copy: Copy): void => {
       startTry(copy, clock());
       showCrew(copy);
+      save();
     };
 
     // --- Input ---
@@ -320,8 +325,8 @@ export default defineGame<Saved>({
       if (copies.every((c) => c.phase === 'gone')) finish();
     });
 
+    // Phones show the controls, still off, during the how-to-play screen.
     for (const c of copies) showCrew(c);
-    showScores();
 
     // --- Drawing ---
 
@@ -434,6 +439,7 @@ export default defineGame<Saved>({
         // The water starts with GO.
         for (const c of copies) if (c.phase === 'play') startTry(c, clock());
         for (const c of copies) showCrew(c);
+        showScores();
         save();
         // Back from a refresh after a crew had already finished.
         if (copies.some((c) => c.phase === 'won')) finish();

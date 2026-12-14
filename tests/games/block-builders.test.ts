@@ -369,7 +369,7 @@ describe('Block Builders', () => {
     const saved = t.saved()!;
     expect(saved.crews).toHaveLength(1);
     expect([...saved.crews[0]!.ids].sort()).toEqual(['p1', 'p2', 'p3']);
-    expect(saved.crews[0]).toMatchObject({ level: 1, cleared: [expect.any(Number)] });
+    expect(saved.crews[0]).toMatchObject({ level: 1, cleared: [expect.any(Number)], tries: 0 });
     // Level 1's build is six blocks.
     expect(Object.values(saved.stats).reduce((n, s) => n + s.placed, 0)).toBe(LEVELS[0]!.plan.length);
     t.session.destroy();
@@ -444,6 +444,14 @@ describe('Block Builders', () => {
     // The second try outlasts the first by the retry slowdown.
     const second = await t.runUntil(() => status(t, 'p1').title === 'Flooded', first * 1.3);
     expect(second / first).toBeCloseTo(1.15, 1);
+    // A refresh keeps the retries: the third try's water is slower still.
+    await t.runUntil(() => status(t, 'p1').title === 'Level 1', 4000);
+    const saved = t.saved()!;
+    expect(saved.crews[0]!.tries).toBe(2);
+    t.session.destroy();
+    const back = start({ players: 2, resume: saved });
+    const third = await back.runUntil(() => status(back, 'p1').title === 'Flooded', first * 1.5);
+    expect(third / first).toBeCloseTo(1.3, 1);
   }, 120_000);
 
   it('a held Reset is a vote; more than half the crew resets the try with fresh blocks', () => {
