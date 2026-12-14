@@ -215,13 +215,14 @@ export class Maze {
   readonly plates: Plate[];
   readonly switches: readonly SwitchDef[];
   readonly walkers: Walker[];
+  readonly layout: Layout;
   /** The plate each tile belongs to, or -1. */
   private readonly plateOf: Int8Array;
+  private readonly events: MazeEvents;
 
-  constructor(
-    readonly layout: Layout,
-    private readonly events: MazeEvents = {},
-  ) {
+  constructor(layout: Layout, events: MazeEvents = {}) {
+    this.layout = layout;
+    this.events = events;
     this.cols = layout.cols;
     this.rows = layout.rows;
     this.cells = layout.cells;
