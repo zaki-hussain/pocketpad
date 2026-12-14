@@ -46,13 +46,16 @@ export interface Geometry extends FloorSize {
 }
 
 export function geometry(size: FloorSize): Geometry {
-  const tile = Math.floor(Math.min(AREA.w / size.cols, AREA.h / size.rows, MAX_TILE));
+  // Eleven or more players fill two rows of score chips, so the biggest floor starts lower.
+  const top = size.rows >= 11 ? AREA.y + 48 : AREA.y;
+  const height = AREA.y + AREA.h - top;
+  const tile = Math.floor(Math.min(AREA.w / size.cols, height / size.rows, MAX_TILE));
   return {
     cols: size.cols,
     rows: size.rows,
     tile,
     x: Math.round(AREA.x + (AREA.w - size.cols * tile) / 2),
-    y: Math.round(AREA.y + (AREA.h - size.rows * tile) / 2),
+    y: Math.round(top + (height - size.rows * tile) / 2),
   };
 }
 

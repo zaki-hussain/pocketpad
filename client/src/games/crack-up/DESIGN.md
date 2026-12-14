@@ -63,7 +63,7 @@ Joystick, button, status. Sounds: `tap` (quiet, in the player's note) per crack,
 
 | What | Start |
 |---|---|
-| Tile | fits the safe area under the strip, 96 px at most (76 px at 21×11) |
+| Tile | fits the safe area under the strip, 96 px at most (72 px at 21×11, set lower for the second row of scores) |
 | Avatar | drawn 0.74 tile across; body radius 0.3 tile |
 | Step-in margin | feet 0.1 tile past a border before the next tile counts, so a nudge on a border never flickers |
 | Walk | 2.6 tiles/s, grip 14/s (crisp, a touch of slide) |

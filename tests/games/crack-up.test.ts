@@ -64,7 +64,7 @@ describe('Crack Up floor', () => {
       expect(each).toBeLessThanOrEqual(39);
       const geo = geometry(size);
       expect(geo.tile).toBeLessThanOrEqual(MAX_TILE);
-      expect(geo.tile).toBeGreaterThanOrEqual(76);
+      expect(geo.tile).toBeGreaterThanOrEqual(72);
       expect(geo.x).toBeGreaterThanOrEqual(AREA.x);
       expect(geo.y).toBeGreaterThanOrEqual(AREA.y);
       expect(geo.x + geo.cols * geo.tile).toBeLessThanOrEqual(AREA.x + AREA.w);
