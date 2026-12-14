@@ -9,7 +9,7 @@
 // and `{n}` with a number, only in the steps whose comment says so; only facts
 // the whole town may know are ever filled in.
 //
-// Filled in by the content writer; the seed values below show the shape.
+// Written by the content writer; tune PACING after real games, not the keys.
 
 /** One spoken step. */
 export interface ScriptLine {
