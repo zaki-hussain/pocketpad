@@ -386,8 +386,8 @@ export function drawCardArt(g: G, width: number, height: number, t: ThemeTokens)
   g.scale(k, k);
   const W = width / k;
   const mid = W / 2;
-  const tile = 40;
-  const floor = 154;
+  const tile = 46;
+  const floor = 166;
   g.fillStyle = t['world-wall'];
   g.fillRect(0, floor, W, 184 - floor);
   g.fillStyle = t['world-wall-edge'];
@@ -395,14 +395,14 @@ export function drawCardArt(g: G, width: number, height: number, t: ThemeTokens)
   const red = paintOf(playerColor('cherry'), t);
   const blue = paintOf(playerColor('sky'), t);
   for (let row = 0; row < 3; row += 1) {
-    drawGateTile(g, t, { x: mid - 70 - tile / 2, y: floor - (row + 1) * tile, w: tile, h: tile }, red, 'star', 0);
+    drawGateTile(g, t, { x: mid - 80 - tile / 2, y: floor - (row + 1) * tile, w: tile, h: tile }, red, 'star', 0);
     drawGateTile(g, t, { x: mid + 40 - tile / 2, y: floor - (row + 1) * tile, w: tile, h: tile }, blue, 'heart', 1);
   }
   g.fillStyle = blue.base;
-  g.fillRect(mid + 150 - 26, floor - 8, 52, 8);
-  drawAvatar(g, { color: 'cherry', body: 'bean', face: 'cheeky', extra: 'cap' }, mid - 170, floor - 42, 84, { expression: 'happy' });
-  drawAvatar(g, { color: 'sky', body: 'round', face: 'wide', extra: 'none' }, mid + 150, floor - 50, 84, { expression: 'happy' });
-  drawBadge(g, t, mid - 170 + 34, floor - 82, 14, red, 'star');
-  drawBadge(g, t, mid + 150 + 34, floor - 90, 14, blue, 'heart');
+  g.fillRect(mid + 175 - 32, floor - 10, 64, 10);
+  drawAvatar(g, { color: 'cherry', body: 'bean', face: 'cheeky', extra: 'cap' }, mid - 200, floor - 54, 108, { expression: 'happy' });
+  drawAvatar(g, { color: 'sky', body: 'round', face: 'wide', extra: 'none' }, mid + 175, floor - 64, 108, { expression: 'happy' });
+  drawBadge(g, t, mid - 200 + 44, floor - 104, 17, red, 'star');
+  drawBadge(g, t, mid + 175 + 44, floor - 114, 17, blue, 'heart');
   g.restore();
 }
