@@ -77,6 +77,8 @@ export interface BodyDrawOptions {
   ring?: boolean;
   /** Draw inactive bodies too (faded). Default false. */
   inactive?: boolean;
+  /** Which bodies to draw at all (one world shown in several viewports, each with its own bodies). Default: all. */
+  show?: (body: Body) => boolean;
 }
 
 export interface NameTagOptions {
@@ -375,6 +377,7 @@ export function drawBodies(g: CanvasRenderingContext2D, art: KitArt, world: Worl
   const time = world.state.time;
   for (const b of world.state.bodies) {
     if (!b.active && !options.inactive) continue;
+    if (options.show && !options.show(b)) continue;
     const x = lerp(b.px, b.x, alpha);
     const y = lerp(b.py, b.y, alpha);
     const fade = (options.alpha?.(b) ?? 1) * (b.active ? 1 : 0.4);

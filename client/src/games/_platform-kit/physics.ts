@@ -20,6 +20,8 @@ export const EPS = 1e-4;
 export const MAX_SUBSTEP_MS = 17;
 /** Landing slower than this never bounces. */
 const BOUNCE_MIN = 140;
+/** Landing slower than this is settling (a body placed on the floor), not a landing: no event, no squash. */
+export const LAND_MIN = 100;
 /** airMs after a jump or launch: coyote time is used up. */
 export const AIR_LONG = 1e6;
 /** How fast the avatar turns to a new gravity, per second. */
@@ -580,7 +582,7 @@ function move(world: World, b: Body, dt: number, dtMs: number, events: WorldEven
         b.rising = false;
         let bounced = false;
         const bounce = T('bounce');
-        if (!wasGround) {
+        if (!wasGround && speed >= LAND_MIN) {
           events.push({ type: 'land', body: b.id, speed, on: block.what, id: block.id, cells: block.cells });
           b.landedAt = world.state.time;
           b.landSpeed = speed;
