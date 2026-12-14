@@ -268,7 +268,7 @@ export function drawCradle(g: CanvasRenderingContext2D, t: ThemeTokens, x: numbe
   g.lineTo(x + w - 4, y - 22);
   g.lineTo(x + w - 4, y + 2);
   g.stroke();
-  rounded(g, x, y, w, Math.min(h, 34), 6);
+  rounded(g, x, y, w, Math.min(h, 42), 6);
   g.fillStyle = t['world-wall'];
   g.fill();
   g.stroke();
