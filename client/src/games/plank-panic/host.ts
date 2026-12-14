@@ -45,6 +45,8 @@ export const ROUNDS = 3;
 /** Still more than one standing after this: most lives left wins the round, or a draw. */
 export const ROUND_LIMIT_S = 100;
 const BREAK_MS = 2600;
+/** "Name is out" banners show once this many or fewer are left. */
+const OUT_BANNER_LEFT = 5;
 /** How big a walker is drawn. */
 export const WALKER_SIZE = 76;
 
@@ -144,7 +146,8 @@ export default defineGame<Saved>({
       ctx.controller.set(seat.player, outScreen(seat, outText(cause, by)));
       ctx.controller.buzz(seat.player, 'lose');
       ctx.audio.sfx('eliminated', note(seat));
-      if (left >= 2) ctx.hud.banner(`${seat.player.name} is out`, { player: seat.player, tone: 'bad', ms: 1500 });
+      // Near the end only: with a crowd the strip shows who is gone, and a stack of banners would hide the top planks.
+      if (left >= 2 && left <= OUT_BANNER_LEFT) ctx.hud.banner(`${seat.player.name} is out`, { player: seat.player, tone: 'bad', ms: 1500 });
     };
 
     const events: WorldEvents = {

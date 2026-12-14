@@ -653,6 +653,9 @@ describe('Plank Panic', () => {
     expect(t.sfx).toContain('push');
     expect(t.sfx).toContain('crumble');
     expect(t.hud.banners).toContain('Crumbling');
+    // "Name is out" waits for the last five (5, 4, 3 and 2 left), so a crowd does not stack banners over the map.
+    const outs = t.hud.banners.filter((b) => b.endsWith(' is out')).length;
+    expect(outs).toBeLessThanOrEqual(4 * ROUNDS);
   });
 
   it('saves each round with its map, and a refresh replays it with the wins kept', async () => {
