@@ -192,6 +192,7 @@ function art(entry: GameManifest): { holder: HTMLElement; paint(): void } {
     holder.append(h('img', { src: entry.thumbnail, alt: '', draggable: 'false' }));
     return { holder, paint: () => {} };
   }
+  const thumbnail = entry.thumbnail;
   const canvas = h('canvas', { width: ART_WIDTH, height: ART_HEIGHT });
   holder.append(canvas);
   // happy-dom and very old browsers have no 2D context; the card still works without art.
@@ -203,7 +204,7 @@ function art(entry: GameManifest): { holder: HTMLElement; paint(): void } {
     try {
       g.clearRect(0, 0, ART_WIDTH, ART_HEIGHT);
       const theme = themeTokens();
-      if (entry.thumbnail) entry.thumbnail(g, ART_WIDTH, ART_HEIGHT, theme);
+      if (thumbnail) thumbnail(g, ART_WIDTH, ART_HEIGHT, theme);
       else drawDefaultArt(g, ART_WIDTH, ART_HEIGHT, theme, entry.id);
     } catch {
       /* art is decoration: never let it stop the lobby */
