@@ -100,7 +100,7 @@ export function drawTrack(g: G, t: ThemeTokens, track: Track, cam: number, width
   for (const m of track.mud) {
     const x = m.x - cam;
     if (x > width || x + MUD_W < 0) continue;
-    drawMud(g, t, x, laneY(m.lane), m.w);
+    drawMud(g, t, x, laneY(m.lane), m.w, now);
   }
   for (const p of track.boosts) {
     const x = p.x - cam;
@@ -185,61 +185,78 @@ export function drawCrate(g: G, t: ThemeTokens, x: number, y: number, w: number)
   g.stroke();
 }
 
-function drawMud(g: G, t: ThemeTokens, x: number, y: number, w: number): void {
+function drawMud(g: G, t: ThemeTokens, x: number, y: number, w: number, now: number): void {
   const cy = y + 14;
-  g.beginPath();
-  // A lumpy puddle: an ellipse with a wobbly edge.
-  const steps = 24;
-  for (let i = 0; i <= steps; i++) {
-    const a = (i / steps) * Math.PI * 2;
-    const wob = 1 + 0.08 * Math.sin(a * 5 + x * 0.01);
-    const px = x + w / 2 + Math.cos(a) * (w / 2) * wob;
-    const py = cy + Math.sin(a) * 62 * wob;
-    if (i === 0) g.moveTo(px, py);
-    else g.lineTo(px, py);
-  }
-  g.closePath();
+  // A lumpy puddle: an ellipse with a wobbly edge, darker in the middle, with slow ripples.
+  const blob = (rx: number, ry: number): void => {
+    g.beginPath();
+    const steps = 24;
+    for (let i = 0; i <= steps; i++) {
+      const a = (i / steps) * Math.PI * 2;
+      const wob = 1 + 0.08 * Math.sin(a * 5 + x * 0.01);
+      const px = x + w / 2 + Math.cos(a) * rx * wob;
+      const py = cy + Math.sin(a) * ry * wob;
+      if (i === 0) g.moveTo(px, py);
+      else g.lineTo(px, py);
+    }
+    g.closePath();
+  };
   g.fillStyle = t['world-void'];
-  g.globalAlpha = 0.55;
+  g.globalAlpha = 0.4;
+  blob(w / 2, 64);
+  g.fill();
+  g.globalAlpha = 0.35;
+  blob(w / 2 - 34, 40);
   g.fill();
   g.globalAlpha = 1;
-  g.fillStyle = t['world-ground-2'];
-  g.globalAlpha = 0.45;
-  for (const [dx, dy, r] of [
-    [0.25, -18, 12],
-    [0.55, 20, 9],
-    [0.78, -6, 14],
+  g.strokeStyle = t['world-wall-edge'];
+  g.lineWidth = t['outline-width'];
+  blob(w / 2, 64);
+  g.stroke();
+  g.strokeStyle = t['world-line'];
+  g.lineWidth = 3;
+  for (const [dx, dy, phase] of [
+    [0.3, -14, 0],
+    [0.68, 12, 0.5],
   ] as const) {
+    const k = (now / 1400 + phase) % 1;
+    g.globalAlpha = 0.7 * (1 - k);
     g.beginPath();
-    g.ellipse(x + w * dx, cy + dy, r * 1.6, r, 0, 0, Math.PI * 2);
-    g.fill();
+    g.ellipse(x + w * dx, cy + dy, 10 + 34 * k, 4 + 12 * k, 0, 0, Math.PI * 2);
+    g.stroke();
   }
   g.globalAlpha = 1;
 }
 
-/** A boost: two bobbing chevrons pointing down the track. */
+/** A boost: two chevrons pointing down the track, on a dark token that bobs. */
 export function drawBoostPad(g: G, t: ThemeTokens, x: number, y: number, now: number): void {
   const bob = Math.sin(now / 180 + x * 0.01) * 6;
   const cy = y - 8 + bob;
-  g.fillStyle = t['world-item'];
-  g.globalAlpha = 0.22 + 0.1 * Math.sin(now / 140);
+  const line = t['outline-width'];
+  g.fillStyle = t['world-shadow'];
   g.beginPath();
-  g.arc(x, cy, 48, 0, Math.PI * 2);
+  g.ellipse(x, y + 38, 34, 9, 0, 0, Math.PI * 2);
   g.fill();
-  g.globalAlpha = 1;
+  g.beginPath();
+  g.arc(x, cy, 46 + 3 * Math.sin(now / 140), 0, Math.PI * 2);
+  g.fillStyle = t['world-wall'];
+  g.fill();
+  g.lineWidth = line * 2;
+  g.strokeStyle = t['world-wall-edge'];
+  g.stroke();
   g.lineJoin = 'round';
-  for (const dx of [-16, 14]) {
+  for (const dx of [-12, 16]) {
     g.beginPath();
-    g.moveTo(x + dx - 14, cy - 28);
-    g.lineTo(x + dx + 14, cy);
-    g.lineTo(x + dx - 14, cy + 28);
-    g.lineTo(x + dx - 26, cy + 18);
+    g.moveTo(x + dx - 14, cy - 26);
+    g.lineTo(x + dx + 12, cy);
+    g.lineTo(x + dx - 14, cy + 26);
+    g.lineTo(x + dx - 25, cy + 16);
     g.lineTo(x + dx - 8, cy);
-    g.lineTo(x + dx - 26, cy - 18);
+    g.lineTo(x + dx - 25, cy - 16);
     g.closePath();
     g.fillStyle = t['world-item'];
     g.fill();
-    g.lineWidth = t['outline-width'];
+    g.lineWidth = line;
     g.strokeStyle = t.outline;
     g.stroke();
   }
@@ -255,11 +272,11 @@ export function drawRoller(g: G, t: ThemeTokens, x: number, turned: number, now:
   const line = t['outline-width'];
 
   // Dust kicked up in front of it, in every lane.
-  g.fillStyle = t['world-ground-2'];
+  g.fillStyle = t['world-shadow'];
   for (let l = 0; l < LANES; l++) {
     for (let k = 0; k < 3; k++) {
       const phase = (now / 300 + k / 3 + l * 0.37) % 1;
-      g.globalAlpha = 0.6 * (1 - phase);
+      g.globalAlpha = 1 - phase;
       g.beginPath();
       g.arc(x + 14 + phase * 70, laneY(l) + 30 - phase * 40 + k * 10, 14 + phase * 22, 0, Math.PI * 2);
       g.fill();
@@ -274,19 +291,24 @@ export function drawRoller(g: G, t: ThemeTokens, x: number, turned: number, now:
   g.fill();
   g.save();
   g.clip();
-  // Bands across it that roll round: thin at the sides, wide in the middle.
+  // Bands across it that roll round: thin at the sides, wide in the middle, each with a bright edge.
   const turn = turned / R;
-  for (let k = 0; k < 8; k++) {
-    const a = turn + (k * Math.PI) / 4;
-    if (Math.cos(a) <= 0.05) continue;
+  for (let k = 0; k < 6; k++) {
+    const a = turn + (k * Math.PI) / 3;
+    const face = Math.cos(a);
+    if (face <= 0.05) continue;
     const bx = cx + Math.sin(a) * R;
     g.fillStyle = t['world-wall-edge'];
-    g.fillRect(bx - 12 * Math.cos(a), top, 24 * Math.cos(a), bottom - top);
+    g.fillRect(bx - 20 * face, top, 40 * face, bottom - top);
+    g.fillStyle = t['world-ground-2'];
+    g.globalAlpha = 0.35;
+    g.fillRect(bx + 20 * face, top, 8 * face, bottom - top);
+    g.globalAlpha = 1;
   }
-  // A shine down the left, and a darker right side, so it reads as round.
+  // A shine down one side, so it reads as round.
   g.fillStyle = t['world-ground-2'];
-  g.globalAlpha = 0.25;
-  g.fillRect(left + R * 0.25, top, R * 0.35, bottom - top);
+  g.globalAlpha = 0.18;
+  g.fillRect(left + R * 0.35, top, R * 0.4, bottom - top);
   g.globalAlpha = 1;
   g.restore();
   g.lineWidth = line * 2.5;
