@@ -799,13 +799,20 @@ describe('Mafia: players coming and going', () => {
     const table = open({ players: 8, seed: 27 }, { kill: (_n, tb) => town(tb)[0] });
     await table.until(() => kindOf(table.t.screen('p1')) === 'pick:mafia' || kindOf(table.t.screen('p2')) === 'pick:mafia');
     const victim = town(table)[2]!;
+    table.t.run(20);
+    const before = new Map(table.ids().map((id) => [id, table.t.avatarOf(id)!]));
     table.t.link.remove(victim);
     table.tick();
     expect(table.t.ctx.player(victim)).toBeUndefined();
-    // Gone from every list and from the TV.
+    // Gone from every list and from the TV; everyone else keeps their seat.
     for (const id of table.living()) expect(listOf(table.t.screen(id)).options.map((o) => o.id)).not.toContain(victim);
     table.t.run(20);
     expect(table.t.drawn().filter((d) => d.size > 80)).toHaveLength(7);
+    for (const id of table.ids()) {
+      if (id === victim) continue;
+      expect(table.t.avatarOf(id)!.x).toBeCloseTo(before.get(id)!.x, 0);
+      expect(table.t.avatarOf(id)!.y).toBeCloseTo(before.get(id)!.y, 0);
+    }
     await table.toPhase('dawn');
   });
 

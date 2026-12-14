@@ -42,7 +42,8 @@ describe('Mafia setup', () => {
   it('deals every player one role: the Mafia asked for, a Doctor and a Detective if on, villagers for the rest', () => {
     for (let n = 5; n <= 12; n++) {
       const roles = deal(ids(n), { mafia: defaultMafia(n), doctor: true, detective: true }, createRandom(n));
-      expect(Object.keys(roles).sort()).toEqual(ids(n).sort());
+      // In the players' own order: not even the order of the keys says who is who.
+      expect(Object.keys(roles)).toEqual(ids(n));
       expect(count(roles, 'mafia')).toBe(defaultMafia(n));
       expect(count(roles, 'doctor')).toBe(1);
       expect(count(roles, 'detective')).toBe(1);

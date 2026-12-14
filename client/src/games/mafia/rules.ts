@@ -36,14 +36,17 @@ export interface Setup {
 export function deal(players: readonly PlayerId[], setup: Setup, random: Random): Record<PlayerId, Role> {
   const order = random.shuffle(players);
   const mafia = Math.max(1, Math.min(setup.mafia, maxMafia(players.length)));
-  const roles: Record<PlayerId, Role> = {};
+  const dealt = new Map<PlayerId, Role>();
   order.forEach((id, i) => {
     let role: Role = 'villager';
     if (i < mafia) role = 'mafia';
     else if (setup.doctor && i === mafia) role = 'doctor';
     else if (setup.detective && i === mafia + (setup.doctor ? 1 : 0)) role = 'detective';
-    roles[id] = role;
+    dealt.set(id, role);
   });
+  // Keyed in the players' own order, so not even the order of the keys says who is who.
+  const roles: Record<PlayerId, Role> = {};
+  for (const id of players) roles[id] = dealt.get(id)!;
   return roles;
 }
 

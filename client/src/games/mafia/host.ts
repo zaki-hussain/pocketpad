@@ -78,6 +78,8 @@ export interface NightRecord {
 export interface Saved {
   phase: Phase;
   roles: Record<PlayerId, Role>;
+  /** Everyone dealt in, in their seats' order round the square; a seat stays empty when its player leaves. */
+  seats: PlayerId[];
   /** Eliminated in play, in order. Players who left the room are simply no longer there. */
   out: PlayerId[];
   nights: NightRecord[];
@@ -155,6 +157,7 @@ export default defineGame<Saved>({
             setup,
             ctx.random,
           ),
+          seats: ctx.players.map((p) => p.id),
           out: [],
           nights: [],
           winner: null,
@@ -781,11 +784,15 @@ export default defineGame<Saved>({
       );
     };
 
-    /** Where each player in the room sits, in seat order. */
+    /** Where each player in the room sits. Everyone keeps their seat when someone leaves. */
     const layout = (): { player: Player; seat: Seat }[] => {
-      const list = ctx.players.filter((p) => roleOf(p.id) !== undefined);
-      const seats = seatPositions(list.length);
-      return list.map((player, i) => ({ player, seat: seats[i]! }));
+      const seats = seatPositions(state.seats.length);
+      const list: { player: Player; seat: Seat }[] = [];
+      state.seats.forEach((id, i) => {
+        const player = ctx.player(id);
+        if (player && roleOf(id) !== undefined) list.push({ player, seat: seats[i]! });
+      });
+      return list;
     };
 
     /** The day's votes as little faces gathered in front of whoever they were for. */
@@ -874,14 +881,14 @@ export default defineGame<Saved>({
         const seats = new Map(seated.map(({ player, seat }) => [player.id, seat]));
         // For the replay the players leave the square and stand in a row along the bottom.
         const k = lineupK * lineupK * (3 - 2 * lineupK);
-        const size = seatSize(seated.length) + (lineupSize(seated.length) - seatSize(seated.length)) * k;
+        const size = seatSize(state.seats.length) + (lineupSize(seated.length) - seatSize(state.seats.length)) * k;
         if (k > 0) {
           const row = lineupPositions(seated.length);
           seated.forEach((entry, i) => {
             entry.seat = { x: entry.seat.x + (row[i]!.x - entry.seat.x) * k, y: entry.seat.y + (row[i]!.y - entry.seat.y) * k };
           });
         }
-        const tagScale = seated.length > 9 ? 0.85 : 1;
+        const tagScale = state.seats.length > 9 ? 0.85 : 1;
         const marks: Mark[] = [];
         const corner = (seat: Seat): Seat => ({ x: seat.x + size * 0.38, y: seat.y - size * 0.36 });
 
