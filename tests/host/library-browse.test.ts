@@ -247,7 +247,10 @@ describe('arrow keys', () => {
 function paintedThemes() {
   const calls: Array<[string, string]> = [];
   const context = { save: () => {}, restore: () => {}, clearRect: () => {} } as unknown as CanvasRenderingContext2D;
-  const spy = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation((() => context) as never);
+  const original = HTMLCanvasElement.prototype.getContext;
+  const spy = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(function (this: HTMLCanvasElement, ...args: unknown[]) {
+    return this.parentElement?.classList.contains('host-game__art') ? context : (original as (...a: unknown[]) => unknown).apply(this, args);
+  } as never);
   document.documentElement.style.setProperty('--world-ground', '#112233');
   return {
     calls,
@@ -754,29 +757,41 @@ describe('library in the host shell', () => {
     return { root, rooms, startGame, audio, dispose: () => host.dispose() };
   }
 
-  it('opens from the Games button over the lobby, and Back puts the lobby and its button back', async () => {
+  const browse = (host: { root: HTMLElement }) => host.root.querySelector<HTMLElement>('.host-browse')!;
+  const lobbyEl = (host: { root: HTMLElement }) => host.root.querySelector<HTMLElement>('.host-lobby')!;
+  const countShown = (host: { root: HTMLElement }) => host.root.querySelector<HTMLElement>('.host-browse__count-n')!.textContent;
+
+  it('is the library view of the lobby: Games opens it over the lobby, and Back or Escape returns to the floor', async () => {
     const host = await mount();
-    const lobby = host.root.querySelector<HTMLElement>('.host-lobby')!;
-    const browse = host.root.querySelector<HTMLElement>('.host-browse')!;
     const games = host.root.querySelector<HTMLElement>('.host-games')!;
     expect(games.textContent).toBe('Games');
-    expect(lobby.dataset.library).toBe('no');
-    expect(browse.hidden).toBe(true);
+    expect(lobbyEl(host).dataset.library).toBe('yes');
+    expect(lobbyEl(host).dataset.view).toBe('floor');
+    expect(browse(host).hidden).toBe(true);
     games.click();
-    expect(browse.hidden).toBe(false);
-    expect(lobby.hidden).toBe(true);
+    expect(lobbyEl(host).dataset.view).toBe('library');
+    expect(browse(host).hidden).toBe(false);
+    expect(lobbyEl(host).hidden).toBe(true);
     key('Escape');
-    expect(browse.hidden).toBe(true);
-    expect(lobby.hidden).toBe(false);
+    expect(lobbyEl(host).dataset.view).toBe('floor');
+    expect(browse(host).hidden).toBe(true);
+    expect(lobbyEl(host).hidden).toBe(false);
+    expect(document.activeElement).toBe(games);
+    games.click();
+    host.root.querySelector<HTMLElement>('.host-browse__back')!.click();
+    expect(lobbyEl(host).dataset.view).toBe('floor');
+    expect(browse(host).hidden).toBe(true);
     expect(document.activeElement).toBe(games);
     host.dispose();
   });
 
-  it('hands a pick to the runner, and is as it was left if the game never got going', async () => {
+  it('hands a pick to the runner, and the way back the host chooses lands on the library as it was left', async () => {
     const host = await mount();
     host.root.querySelector<HTMLElement>('.host-games')!.click();
+    key('-');
     key('ArrowRight');
     key('ArrowDown');
+    expect(countShown(host)).toBe('2');
     expect(focused()).toBe('a6');
     (document.activeElement as HTMLElement).click();
     expect(host.startGame).toHaveBeenCalledTimes(1);
@@ -786,8 +801,11 @@ describe('library in the host shell', () => {
     // While a game is on, the library keeps out of the keyboard.
     (document.activeElement as HTMLElement | null)?.blur();
     key('Escape');
-    shell.backToLobby();
-    expect(host.root.querySelector<HTMLElement>('.host-browse')!.hidden).toBe(false);
+    // Library on the leaderboard, Back on how to play, Esc, pause Quit, a pick that came to nothing.
+    shell.backToLobby('library');
+    expect(browse(host).hidden).toBe(false);
+    expect(lobbyEl(host).dataset.view).toBe('library');
+    expect(countShown(host)).toBe('2');
     expect(focused()).toBe('a6');
     // A card the room cannot start is refused with the error sound.
     host.root.querySelector<HTMLElement>('.host-browse__all')!.click();
@@ -797,10 +815,11 @@ describe('library in the host shell', () => {
     host.dispose();
   });
 
-  it('after a game, comes back to the lobby with Games in focus, opening again on the game just played', async () => {
+  it('after a game that ended by itself, lands on the floor; Games opens the library again on the game just played', async () => {
     const host = await mount();
     const games = host.root.querySelector<HTMLElement>('.host-games')!;
     games.click();
+    key('-');
     key('ArrowRight');
     key('ArrowDown');
     (document.activeElement as HTMLElement).click();
@@ -808,11 +827,32 @@ describe('library in the host shell', () => {
     shell.leaveLobby();
     host.rooms.set(room(3, { phase: 'intro', game: { id: 'a6', name: 'a6' } }));
     shell.backToLobby();
-    expect(host.root.querySelector<HTMLElement>('.host-browse')!.hidden).toBe(true);
-    expect(host.root.querySelector<HTMLElement>('.host-lobby')!.hidden).toBe(false);
+    expect(lobbyEl(host).dataset.view).toBe('floor');
+    expect(browse(host).hidden).toBe(true);
+    expect(lobbyEl(host).hidden).toBe(false);
     expect(document.activeElement).toBe(games);
     games.click();
     expect(focused()).toBe('a6');
+    expect(countShown(host)).toBe('2');
+    host.dispose();
+  });
+
+  it('opens for the library view after a game that did not start from it (a resumed one)', async () => {
+    const host = await mount();
+    host.root.querySelector<HTMLElement>('.host-games')!.click();
+    key('ArrowRight');
+    (document.activeElement as HTMLElement).click();
+    const [, shell] = host.startGame.mock.calls[0]! as [GameManifest, HostShell];
+    shell.leaveLobby();
+    shell.backToLobby();
+    expect(browse(host).hidden).toBe(true);
+    // The next game runs from the floor, and the host quits it.
+    shell.leaveLobby();
+    shell.backToLobby('library');
+    expect(lobbyEl(host).dataset.view).toBe('library');
+    expect(browse(host).hidden).toBe(false);
+    expect(lobbyEl(host).hidden).toBe(true);
+    expect(focused()).toBe('a2');
     host.dispose();
   });
 
