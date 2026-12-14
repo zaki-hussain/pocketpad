@@ -395,9 +395,27 @@ describe('controller runtime', () => {
     pointer(button, 'pointerup', 1);
     expect(h.events.map(([, e, rev]) => [e.n, rev])).toEqual([
       ['down', 1],
+      ['down', 2],
       ['up', 2],
     ]);
+    // The new revision brought a reminder that the button is still held, not a new press.
+    expect(h.events[1]![1]).toEqual({ n: 'down', again: true });
     expect(h.runtime.rev).toBe(2);
+  });
+
+  it('says again what is held when the same screen comes as a new revision, and only then', () => {
+    const h = start();
+    h.host(['s', TANKS, 1]);
+    const button = q(h, '.ppk-btn');
+    h.host(['s', TANKS, 2]); // nothing held: nothing to say
+    expect(h.events).toEqual([]);
+    pointer(button, 'pointerdown', 1);
+    h.host(['s', TANKS, 2]); // the same revision again: the host has not lost anything
+    h.host(['s', TANKS, 3]);
+    expect(h.events.map(([, e, rev]) => [e, rev])).toEqual([
+      [{ n: 'down' }, 2],
+      [{ n: 'down', again: true }, 3],
+    ]);
   });
 
   it('rebuilds for a different layout and lets go of what was held', () => {

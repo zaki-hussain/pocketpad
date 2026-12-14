@@ -58,8 +58,11 @@ export type PartSlot =
 /** Everything a part may use. It never touches the network or the page directly. */
 export interface PartContext {
   readonly slot: PartSlot;
-  /** Sends a discrete event from this part, tagged with the screen's revision. */
-  emit(event: PartEvent): void;
+  /**
+   * Sends a discrete event from this part, tagged with the screen's revision.
+   * False when it could not go (the phone's link is down): don't show it as sent.
+   */
+  emit(event: PartEvent): boolean;
   /** Reports this part's stick value, each axis from -1 to 1. Rate limiting is handled for you. */
   axis(x: number, y: number): void;
   /** The thumb lifted: back to (0, 0). */
@@ -86,6 +89,12 @@ export interface PartHandle<P extends ControllerPart = ControllerPart> {
   update(part: P): void;
   /** Let go of anything held: the page was hidden or the screen is going away. */
   release?(): void;
+  /**
+   * The same screen came again as a new revision: the host may have lost track
+   * of what is held in a drop. Say again what is still pressed, as
+   * `{ n: 'down', again: true }`, never as a new press.
+   */
+  resync?(): void;
   /** The stage changed size or orientation. */
   resize?(): void;
   /** The room changed (names, avatars, scores), for parts that show people. */
@@ -99,7 +108,7 @@ const registry = new Map<PartType, PartFactory>();
 
 /**
  * Makes a part type available to every screen. Registering a type again
- * replaces the earlier factory (the real tilt part replaces the stand-in).
+ * replaces the earlier factory.
  */
 export function registerPart<T extends PartType>(type: T, factory: PartFactory<PartOf<T>>): void {
   registry.set(type, factory as unknown as PartFactory);
@@ -245,9 +254,7 @@ export function createControllerRuntime(options: ControllerRuntimeOptions): Cont
 
   const contextFor = (partId: PartId, slot: PartSlot): PartContext => ({
     slot,
-    emit: (event) => {
-      client.sendEvent(partId, event, rev);
-    },
+    emit: (event) => client.sendEvent(partId, event, rev),
     axis: (x, y) => client.inputs.set(partId, x, y),
     releaseAxis: () => client.inputs.release(partId),
     now: () => client.serverNow(),
@@ -485,12 +492,14 @@ export function createControllerRuntime(options: ControllerRuntimeOptions): Cont
     // its screen): keep the parts, so a held stick or button is not dropped.
     const placed = slotsOf(screen);
     if (currentSignature !== '' && signature(screen, placed) === currentSignature) {
+      const again = nextRev !== rev;
       rev = nextRev;
       for (const [part] of placed) {
         const entry = mounted.get(part.id);
         if (!entry) continue;
         entry.part = part;
         entry.handle.update(part);
+        if (again) entry.handle.resync?.();
       }
       if (screen.template === 'form') renderPrompt(screen.prompt);
       screenStore.set(screen);

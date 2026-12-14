@@ -187,7 +187,10 @@ really changes (round start, knocked out, round won, the answer locked).
 
 A screen you `set` in `create` is on the phones during the how-to card, under a Ready
 button, for players to try. Nothing a phone sends reaches the game before GO, so
-practice input and early answers never count.
+practice input and early answers never count. At GO, and whenever the host's own link
+comes back, every phone gets its screen again, unchanged: an answer the game never
+received reopens on the phone, and stays shut only where the game patched it
+`locked: true`. Events from the copy it replaced still count.
 
 Any screen may add `quiet: true`: the phone then makes no sound and no vibration while
 it is up (taps, parts and `buzz` alike). Use it where a sound would give a secret away,
@@ -212,6 +215,14 @@ placeholders until their wave (`PLAN.md` 9.3). A draw pad that leaves out `color
   `ctx.input.on('fire', 'down', (player) => ...)`. It returns a function that stops listening.
 
 Part ids are yours to choose. The same id on every player's screen is normal.
+
+**Holds across a pause.** While the game is frozen (paused, or the host's link down),
+`down` and `up` events are not delivered, but `held` keeps the truth. A game that
+starts something on `down` and ends it on `up` (a charge, an aim, a hold to drive) must
+check `held` in `update` and in `paused(false)`, and drop a hold whose button is no
+longer down, or it stays charging after the resume (Boom Toss found this). After a
+drop, a phone still holding a button says so when its screen comes again, and `held`
+turns true again without a new `down` reaching your handlers (added after the freeze).
 
 ### Time (`ctx.time`)
 
