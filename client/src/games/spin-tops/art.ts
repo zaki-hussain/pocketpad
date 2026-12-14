@@ -2,7 +2,8 @@
 // library card. Every colour that is not a player's comes from the theme.
 
 import { playerColor } from '../../../../shared/palette.ts';
-import type { PlayerColor } from '../../../../shared/palette.ts';
+import type { ColorId, PlayerColor } from '../../../../shared/palette.ts';
+import type { AvatarSpec } from '../../../../shared/avatar.ts';
 import type { ThemeTokens } from '../../../../shared/theme.ts';
 import { drawAvatar } from '../../avatar/index.ts';
 import { TAU, clamp } from '../../sdk/helpers.ts';
@@ -311,29 +312,35 @@ export function drawSpark(g: G, t: ThemeTokens, s: Spark, now: number): void {
 // The library card
 // ---------------------------------------------------------------------------
 
-/** Two tops clashing in a bowl, with sparks. */
+/** Tops in a bowl: two clashing in the middle with sparks, two more spinning, one of them low. */
 export function drawCard(g: G, width: number, height: number, t: ThemeTokens): void {
   g.fillStyle = t['world-bg'];
   g.fillRect(0, 0, width, height);
+  // Drawn 640 tall, as wide as the card is; the bowl is big enough that its rim curves in at the sides.
   const k = height / 640;
   g.save();
   g.scale(k, k);
   const W = width / k;
   const cx = W / 2;
-  const cy = 340;
-  drawBowl(g, t, cx, cy, 380, 0, [], false);
-  const red = playerColor('cherry');
-  const blue = playerColor('sky');
+  drawBowl(g, t, cx, 320, Math.min(W * 0.44, 1250), 0, [], false);
+  const top = (x: number, y: number, size: number, color: ColorId, avatar: AvatarSpec, spin: number, turn: number, dash?: { x: number; y: number }): void => {
+    const c = playerColor(color);
+    g.save();
+    g.translate(x, y);
+    g.scale(size, size);
+    drawTop(g, t, 0, 0, c, { turn, spin, seat: 0, dash: dash ?? null }, 0);
+    drawSpinRing(g, t, 0, 0, spin, c, 0);
+    g.restore();
+    drawAvatar(g, avatar, x, y - 6 * size, 52 * size, { expression: avatar.color === 'sky' ? 'hit' : 'happy' });
+  };
+  top(cx - 175, 340, 3, 'cherry', { color: 'cherry', body: 'bean', face: 'cheeky', extra: 'cap' }, 92, 0.4, { x: 1, y: -0.1 });
+  top(cx + 175, 300, 3, 'sky', { color: 'sky', body: 'round', face: 'wide', extra: 'none' }, 48, 2.1);
+  top(W * 0.2, 330, 2.4, 'lime', { color: 'lime', body: 'drop', face: 'dots', extra: 'none' }, 75, 1.2);
+  top(W * 0.8, 340, 2.4, 'honey', { color: 'honey', body: 'star', face: 'dots', extra: 'none' }, 22, 3.0);
   g.save();
-  g.translate(cx, cy);
-  g.scale(2, 2);
-  drawTop(g, t, -62, -14, red, { turn: 0.4, spin: 90, seat: 0, dash: { x: 1, y: 0.2 } }, 0);
-  drawSpinRing(g, t, -62, -14, 90, red, 0);
-  drawTop(g, t, 60, 12, blue, { turn: 2.1, spin: 45, seat: 1 }, 0);
-  drawSpinRing(g, t, 60, 12, 45, blue, 0);
+  g.translate(cx, 322);
+  g.scale(2.6, 2.6);
+  drawSpark(g, t, { x: 0, y: 0, at: -120, power: 1, colors: [playerColor('cherry').base, playerColor('sky').base] }, 0);
   g.restore();
-  drawAvatar(g, { color: 'cherry', body: 'bean', face: 'cheeky', extra: 'cap' }, cx - 124, cy - 36, 92, { expression: 'happy' });
-  drawAvatar(g, { color: 'sky', body: 'round', face: 'wide', extra: 'none' }, cx + 120, cy + 16, 92, { expression: 'hit' });
-  drawSpark(g, t, { x: cx - 2, y: cy - 4, at: -130, power: 1, colors: [red.base, blue.base] }, 0);
   g.restore();
 }
