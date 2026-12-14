@@ -15,7 +15,8 @@
 // phone only when their holder is kicked (the current lock is dealt again).
 
 import { colorIndex } from '../../../../shared/palette.ts';
-import type { ButtonPart, ChoiceListPart, FormScreen, MessageScreen, PartEventOf, TimerBarPart } from '../../../../shared/controller.ts';
+import { findPart } from '../../../../shared/controller.ts';
+import type { ButtonPart, ChoiceListPart, FormScreen, MessageScreen, PartEventOf, PartPatch, TimerBarPart } from '../../../../shared/controller.ts';
 import type { PlayerId } from '../../../../shared/protocol.ts';
 import { defineGame } from '../../sdk/game.ts';
 import { createRandom } from '../../sdk/helpers.ts';
@@ -140,6 +141,11 @@ function mix(...parts: number[]): number {
   return h >>> 0 || 1;
 }
 
+/** A crew's swap of symbols for one room of a game: the same seed, room and crew give the same copy. */
+export function crewMap(seed: number, room: number, crew: number): SymMap {
+  return symbolMap(createRandom(mix(seed, room, crew)));
+}
+
 export default defineGame<Saved>({
   manifest,
   create(ctx, resume) {
@@ -170,7 +176,7 @@ export default defineGame<Saved>({
         penaltyMs: s?.penaltyMs ?? 0,
         escapedMs: s?.escapedMs ?? null,
         keyholder: s?.keyholder ?? null,
-        map: symbolMap(createRandom(mix(seed, roomPos, index))),
+        map: crewMap(seed, roomPos, index),
         current: null,
         keys: [],
         cards: new Map(),
@@ -270,6 +276,12 @@ export default defineGame<Saved>({
       };
     };
 
+    /** Changes a part only on a phone that is showing it (a phone between locks shows "Open"). */
+    const patch = (who: PlayerId, partId: string, props: PartPatch): void => {
+      const screen = ctx.controller.get(who);
+      if (screen && findPart(screen, partId)) ctx.controller.patch(who, partId, props);
+    };
+
     const message = (status: MessageScreen['status']): MessageScreen => ({ template: 'message', status });
 
     const crewCard = (crew: Crew): FormScreen => ({
@@ -293,7 +305,7 @@ export default defineGame<Saved>({
     const patchVotes = (crew: Crew): void => {
       if (!crew.current || crew.opening || crew.escapedMs !== null || phase !== 'play') return;
       const button = hintButton(crew);
-      for (const p of crew.members) ctx.controller.patch(p, 'hint', { pips: button.pips ?? null, disabled: button.disabled ?? null });
+      for (const p of crew.members) patch(p.id, 'hint', { pips: button.pips ?? null, disabled: button.disabled ?? null });
     };
 
     // --- The score strip ---
@@ -431,7 +443,7 @@ export default defineGame<Saved>({
       crew.flashAt = ctx.time.now();
       const holder = crew.keyholder;
       if (holder) {
-        ctx.controller.patch(holder, keysId(crew), { locked: true });
+        patch(holder, keysId(crew), { locked: true });
         ctx.controller.buzz(holder, 'hit');
       }
       ctx.audio.sfx('error');
@@ -441,7 +453,7 @@ export default defineGame<Saved>({
         if (dead || phase !== 'play' || roomPos !== at || crew.lock !== lockAt || !crew.jammed || crew.opening) return;
         crew.jammed = false;
         crew.entry = [];
-        if (crew.keyholder) ctx.controller.patch(crew.keyholder, keysId(crew), { locked: false, selected: [] });
+        if (crew.keyholder) patch(crew.keyholder, keysId(crew), { locked: false, selected: [] });
       });
     };
 
@@ -482,7 +494,7 @@ export default defineGame<Saved>({
         endsAt = now + LAST_CALL_MS;
         ctx.hud.timer({ endsAt, totalMs });
         const bar = clockBar();
-        for (const c of left) for (const p of c.members) ctx.controller.patch(p, 'clock', { endsAt: bar.endsAt, durationMs: bar.durationMs });
+        for (const c of left) for (const p of c.members) patch(p.id, 'clock', { endsAt: bar.endsAt, durationMs: bar.durationMs });
         ctx.time.after(1600, () => {
           if (!dead && phase === 'play') ctx.hud.banner('Last call', { tone: 'warn' });
         });
@@ -536,7 +548,7 @@ export default defineGame<Saved>({
       lastTick = -1;
       phase = 'play';
       for (const crew of crews) {
-        crew.map = symbolMap(createRandom(mix(seed, roomPos, crew.index)));
+        crew.map = crewMap(seed, roomPos, crew.index);
         crew.lockedIn = false;
         crew.current = null;
         crew.opening = false;
