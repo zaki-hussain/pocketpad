@@ -14,7 +14,7 @@ import { pilot } from '../../client/src/games/kart-dash/pilot.ts';
 import { MAX_BOOSTS } from '../../client/src/games/kart-dash/race.ts';
 import type { Race } from '../../client/src/games/kart-dash/race.ts';
 import { TRACK_IDS, nearest, pointAt, trackById } from '../../client/src/games/kart-dash/tracks.ts';
-import { STRIP_BOTTOM, layoutFor } from '../../client/src/games/kart-dash/views.ts';
+import { STRIP_BOTTOM, STRIP_TWO_ROWS, layoutFor } from '../../client/src/games/kart-dash/views.ts';
 import { STAGE_HEIGHT, STAGE_WIDTH, safeArea } from '../../client/src/sdk/helpers.ts';
 import type { GameDefinition, GameInstance } from '../../client/src/sdk/types.ts';
 import type { ButtonPart, GamepadScreen, MessageScreen } from '../../shared/controller.ts';
@@ -388,7 +388,8 @@ describe('Kart Dash: views', () => {
       expect(layout.mode).toBe('whole');
       expect(layout.views).toHaveLength(1);
       const v = layout.views[0]!;
-      expect(v.y).toBeGreaterThanOrEqual(STRIP_BOTTOM);
+      // From six karts the score strip wraps to a second row.
+      expect(v.y).toBeGreaterThanOrEqual(n >= 6 ? STRIP_TWO_ROWS : STRIP_BOTTOM);
       expect(v.x).toBeGreaterThanOrEqual(safe.x);
       expect(v.y + v.h).toBeLessThanOrEqual(safe.y + safe.h + 0.5);
     }

@@ -9,6 +9,10 @@ import type { Track } from './tracks.ts';
 
 /** The score strip and the clock sit above this line. */
 export const STRIP_BOTTOM = 150;
+/** From about six players the strip wraps to a second row, which reaches this far down. */
+export const STRIP_TWO_ROWS = 232;
+/** Karts at which the whole-track view leaves room for the strip's second row. */
+export const STRIP_WRAPS_AT = 6;
 /** The HUD clock's corner, top right (runner.css .run-hud__clock): labels keep left of it. */
 export const CLOCK_LEFT = STAGE_WIDTH - 96 - 176;
 export const CLOCK_BOTTOM = 214;
@@ -42,7 +46,8 @@ export function fitTrack(track: Track, room: Rect, padding = 0): Rect {
 export function layoutFor(karts: number, track: Track): Layout {
   const safe = safeArea();
   if (viewMode(karts) === 'whole') {
-    return { mode: 'whole', views: [{ x: safe.x, y: STRIP_BOTTOM, w: safe.w, h: safe.y + safe.h - STRIP_BOTTOM }], minimap: null };
+    const top = karts >= STRIP_WRAPS_AT ? STRIP_TWO_ROWS : STRIP_BOTTOM;
+    return { mode: 'whole', views: [{ x: safe.x, y: top, w: safe.w, h: safe.y + safe.h - top }], minimap: null };
   }
   const area = { x: 0, y: STRIP_BOTTOM, w: STAGE_WIDTH, h: STAGE_HEIGHT - STRIP_BOTTOM };
   const { views, spare } = splitViewports(karts, area, 12);

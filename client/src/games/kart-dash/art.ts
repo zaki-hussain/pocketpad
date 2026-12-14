@@ -567,10 +567,10 @@ export function drawCard(g: G, width: number, height: number, t: ThemeTokens): v
   g.lineWidth = 12;
   g.stroke();
   g.setLineDash([]);
-  // Chequers across the road on the left.
+  // Chequers across the road on the left, inside the part of the card that is never cropped.
   g.save();
-  g.translate(W * 0.1, 478);
-  g.rotate(0.03);
+  g.translate(W * 0.19, 452);
+  g.rotate(-0.1);
   for (let row = 0; row < 2; row++) {
     for (let i = 0; i < 10; i++) {
       g.fillStyle = (row + i) % 2 === 0 ? t['world-item'] : t.outline;
@@ -590,8 +590,8 @@ export function drawCard(g: G, width: number, height: number, t: ThemeTokens): v
     drawKart(g, t, { x, y, heading, color, scale: 4.2, steer: -0.4, boosting, rolled: 0 }, 0);
   };
   kart(W * 0.36, 430, -0.18, red, true);
-  kart(W * 0.8, 260, -0.12, blue, false);
+  kart(W * 0.75, 262, -0.12, blue, false);
   drawAvatar(g, { color: 'cherry', body: 'bean', face: 'cheeky', extra: 'cap' }, W * 0.36 - 22, 390, 236, { expression: 'happy' });
-  drawAvatar(g, { color: 'sky', body: 'round', face: 'wide', extra: 'none' }, W * 0.8 - 22, 222, 236, { expression: 'idle' });
+  drawAvatar(g, { color: 'sky', body: 'round', face: 'wide', extra: 'none' }, W * 0.75 - 22, 224, 236, { expression: 'idle' });
   g.restore();
 }
