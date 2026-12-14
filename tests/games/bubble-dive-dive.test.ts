@@ -105,6 +105,29 @@ describe('Bubble Dive: a cave', () => {
     expect(run(dive, SAFE_MS - 200).filter((e) => e.type === 'pop')).toHaveLength(0);
   });
 
+  it('bobs its jellies up and down, and a jelly stings without blocking', () => {
+    const dive = new Dive(3, SEED, starts(2, 4));
+    const jellies = dive.world.state.platforms.filter((p) => p.tag === 'jelly');
+    expect(jellies.length).toBeGreaterThan(0);
+    const jelly = jellies[0]!;
+    const y0 = jelly.y;
+    const ys: number[] = [];
+    for (let i = 0; i < 6; i++) {
+      run(dive, 500);
+      ys.push(jelly.y);
+    }
+    // It travels the full bob and comes back.
+    expect(Math.max(...ys.map((y) => Math.abs(y - y0)))).toBeGreaterThan(TILE_SIZE * 2);
+    expect(new Set(ys.map(Math.round)).size).toBeGreaterThan(3);
+
+    const body = dive.body('p1')!;
+    teleport(body, jelly.x + jelly.w / 2, jelly.y + jelly.h / 2);
+    const events = run(dive, STEP_MS * 2);
+    expect(events.find((e) => e.type === 'pop')).toMatchObject({ type: 'pop', diver: 'p1', reason: 'sting' });
+    // It passed through rather than resting on the jelly.
+    expect(body.support).toBeNull();
+  });
+
   it('lets another diver grab spilled pearls, counted as a theft; the owner only later', () => {
     const dive = new Dive(2, SEED, starts(2, 3));
     const urchin = firstTile(dive, 'urchin')!;

@@ -78,8 +78,12 @@ export function caveSeconds(cave: number, distance: number): number {
 // Divers
 // ---------------------------------------------------------------------------
 
-/** The body's box, and the drawn bubble. */
-export const DIVER_BOX = 60;
+/**
+ * The body's box, and the drawn bubble. The box is a little under a tile, so
+ * a diver level with a gap slips through it instead of catching on a corner
+ * (the kit's step-up and corner slip are for running bodies).
+ */
+export const DIVER_BOX = 48;
 export const DIVER_DRAWN = 88;
 /** A pearl is taken when it is this close to a diver's centre. */
 export const PEARL_REACH = 44;

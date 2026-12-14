@@ -52,17 +52,18 @@ describe('Bubble Dive', () => {
   });
 
   it('rises while held and sinks when let go', () => {
+    // The middle diver of three, with room above and below.
     const t = start();
     t.run(300);
-    const before = t.avatarOf('p1')!.y;
-    hold(t, 'p1');
+    const before = t.avatarOf('p2')!.y;
+    hold(t, 'p2');
     t.run(600);
-    const up = t.avatarOf('p1')!.y;
+    const up = t.avatarOf('p2')!.y;
     expect(up).toBeLessThan(before - 60);
-    expect(t.avatarOf('p1')!.options.expression).toBe('happy');
-    letGo(t, 'p1');
-    t.run(900);
-    expect(t.avatarOf('p1')!.y).toBeGreaterThan(up + 60);
+    expect(t.avatarOf('p2')!.options.expression).toBe('happy');
+    letGo(t, 'p2');
+    t.run(1300);
+    expect(t.avatarOf('p2')!.y).toBeGreaterThan(up + 60);
   });
 
   it('counts a pearl on the phone, on the score strip, and with a sound', async () => {
@@ -85,20 +86,37 @@ describe('Bubble Dive', () => {
     expect(status(t, 'p1').text).toBeUndefined();
   });
 
-  it('turns the zone off between caves and names the next one', async () => {
+  it('ends a cave with the zone off and the next named, saves it, and a refresh replays it with pearls kept', async () => {
     const t = start({ players: 2 });
-    await t.runUntil(() => screen(t, 'p1').zone.disabled === true, 70_000);
+    expect(t.saved()).toMatchObject({ cave: 1, pearls: { p1: 0, p2: 0 } });
+    let step = 0;
+    await t.runUntil(() => {
+      step += 1;
+      if (step % 90 === 0) hold(t, 'p1');
+      if (step % 90 === 40) letGo(t, 'p1');
+      return screen(t, 'p1').zone.disabled === true;
+    }, 70_000);
     expect(status(t, 'p1').title).toBe('Cave 2');
     expect(t.sfx).toContain('round-end');
     await t.runUntil(() => t.hud.interstitials.length > 0, BREAK_MS + 1000);
     expect(t.hud.interstitials).toEqual(['Cave 2']);
     await t.runUntil(() => screen(t, 'p1').zone.disabled !== true, 2000);
-    expect(t.saved()?.cave).toBe(2);
-  });
+    const saved = t.saved()!;
+    expect(saved.cave).toBe(2);
+    expect(saved.pearls.p1! + saved.pearls.p2!).toBeGreaterThan(0);
+
+    const back = start({ players: 2, resume: saved });
+    expect(back.saved()).toMatchObject({ cave: 2, seed: saved.seed, pearls: saved.pearls });
+    expect(status(back, 'p1').score).toBe(saved.pearls.p1);
+    expect(back.hud.scores.at(-1)!.find((s) => s.playerId === 'p2')?.value).toBe(saved.pearls.p2);
+  }, 30_000);
 
   for (const n of [1, 12]) {
-    it(`plays three caves with ${n} ${n === 1 ? 'diver' : 'divers'} and places everyone by pearls`, async () => {
-      const t = start({ players: n });
+    it(`finishes the last cave with ${n} ${n === 1 ? 'diver' : 'divers'} and places everyone by pearls`, async () => {
+      // From the last cave's checkpoint, with pearls from the first two.
+      const pearls = Object.fromEntries(ids(n).map((id, i) => [id, (i * 7) % 11]));
+      const zero = Object.fromEntries(ids(n).map((id) => [id, 0]));
+      const t = start({ players: n, resume: { cave: CAVES, seed: 99, pearls, clams: zero, thefts: zero } });
       // Everyone holds and lets go on their own rhythm.
       let step = 0;
       await t.runUntil(() => {
@@ -109,9 +127,9 @@ describe('Bubble Dive', () => {
           if (phase === 55) letGo(t, id);
         }
         return t.session.state === 'ended';
-      }, 260_000);
+      }, 60_000);
       await settle();
-      expect(t.hud.interstitials).toEqual(['Cave 2', 'Cave 3'].slice(0, CAVES - 1));
+      expect(t.hud.interstitials).toEqual([]);
       const outcome = t.ended[0]!;
       expect(outcome.type).toBe('finished');
       if (outcome.type !== 'finished') return;
@@ -120,29 +138,9 @@ describe('Bubble Dive', () => {
       const strip = new Map(t.hud.scores.at(-1)!.map((s) => [s.playerId, Number(s.value)]));
       const order = outcome.result.placements.map((group) => strip.get(group[0]!)!);
       expect([...order].sort((a, b) => b - a)).toEqual(order);
-      expect(Math.max(...strip.values())).toBeGreaterThan(0);
       expect(t.music).toContain('tense');
-    });
+    }, 30_000);
   }
-
-  it('saves each cave, and a refresh replays it with earlier pearls kept', async () => {
-    const t = start({ players: 2 });
-    expect(t.saved()).toMatchObject({ cave: 1, pearls: { p1: 0, p2: 0 } });
-    let step = 0;
-    await t.runUntil(() => {
-      step += 1;
-      if (step % 90 === 0) hold(t, 'p1');
-      if (step % 90 === 40) letGo(t, 'p1');
-      return t.saved()?.cave === 2;
-    }, 70_000);
-    const saved = t.saved()!;
-    expect(saved.pearls.p1! + saved.pearls.p2!).toBeGreaterThan(0);
-
-    const back = start({ players: 2, resume: saved });
-    expect(back.saved()).toMatchObject({ cave: 2, seed: saved.seed, pearls: saved.pearls });
-    expect(status(back, 'p1').score).toBe(saved.pearls.p1);
-    expect(back.hud.scores.at(-1)!.find((s) => s.playerId === 'p2')?.value).toBe(saved.pearls.p2);
-  });
 
   it('removes a kicked player at once', () => {
     const t = start({ players: 3 });

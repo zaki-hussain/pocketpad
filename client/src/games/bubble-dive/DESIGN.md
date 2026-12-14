@@ -45,7 +45,7 @@ Tap zone, status panel. Card: "Rise, sink, grab pearls", 1–12, 3 min. How to p
 - Hold: 1300 px/s² up. Let go: 1000 px/s² down. Water drag 2.5/s, so top speed is 520 up, 400 down.
 - Streams ±220 px/s along the screen. Vents 1400 px/s² up (they lift a diver who lets go); down-drafts 1100 px/s² down (a hold still rises, slowly).
 - Screen edges: the left edge pushes at x 100; the right holds divers back at x 1720.
-- Diver box 60 × 60 (drawn 88). Pearl reach 40. Clams open 1.5 s in every 4.
+- Diver box 48 × 48 (drawn 88), so a diver level with a one-tile gap slips through. Pearl reach 44. Clams open 1.5 s in every 4.
 - Popped: spill 3, tumble 0.5 s without control, safe 1.5 s.
 
 ## Joining
