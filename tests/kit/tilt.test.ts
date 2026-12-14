@@ -637,6 +637,31 @@ describe('tilt: steering', () => {
     expect(last(h)).toEqual([0, 0]);
   });
 
+  it('sends zero when the window loses focus, then carries on from the same centre', () => {
+    secure();
+    const h = start();
+    h.host(['s', kart(), 1]);
+    goLive(h, readingFor(90, 50, 0));
+    feed(readingFor(90, 50, 20));
+    window.dispatchEvent(new Event('blur'));
+    expect(h.released.at(-1)).toBe('steer');
+    feed(readingFor(90, 50, 15));
+    expect(last(h)[0]).toBeCloseTo(tiltValue(15, 0, 'x', 30).x, 3);
+  });
+
+  it('keeps maxAngle within sensible bounds', () => {
+    secure();
+    const h = start();
+    h.host(['s', kart({ maxAngle: -3 }), 1]);
+    goLive(h, readingFor(90, 50, 0));
+    // Read as 5 degrees: a 5 degree tilt is full lock.
+    feed(readingFor(90, 50, 5));
+    expect(last(h)).toEqual([1, 0]);
+    h.host(['p', 'steer', { maxAngle: 400 }, 1]);
+    feed(readingFor(90, 50, 45));
+    expect(last(h)[0]).toBeCloseTo(tiltValue(45, 0, 'x', 90).x, 3);
+  });
+
   it('lets go and stops listening when the screen changes', () => {
     secure();
     const h = start();

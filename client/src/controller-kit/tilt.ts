@@ -375,15 +375,23 @@ function bubble(): Indicator {
 }
 
 /**
- * A joystick, drawn like the shared icons (24 grid, round 2.4 strokes). The
- * icon set has none yet; the host library draws the same one for its cards.
+ * Two glyphs the shared icon set lacks, drawn in its style (24 grid, round 2.4
+ * strokes): a joystick (the host library draws the same one for its cards) and
+ * "centre", a target like a map's recentre button. If ICON_IDS gains them,
+ * these become icon('joystick') and icon('centre').
  */
-function stickGlyph(): SVGSVGElement {
+const GLYPHS = {
+  stick: '<path d="M5 19.6h14M12 19.6v-9"/><circle cx="12" cy="7" r="3.8" fill="currentColor" stroke="none"/>',
+  centre:
+    '<circle cx="12" cy="12" r="6.4"/><circle cx="12" cy="12" r="2.3" fill="currentColor" stroke="none"/>' +
+    '<path d="M12 2.6v2.6M12 18.8v2.6M2.6 12h2.6M18.8 12h2.6"/>',
+} as const;
+
+function glyph(name: keyof typeof GLYPHS): SVGSVGElement {
   const holder = document.createElement('div');
   holder.innerHTML =
-    '<svg class="pp-icon" data-glyph="stick" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" ' +
-    'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
-    '<path d="M5 19.6h14M12 19.6v-9"/><circle cx="12" cy="7" r="3.8" fill="currentColor" stroke="none"/></svg>';
+    `<svg class="pp-icon" data-glyph="${name}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" ` +
+    `stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${GLYPHS[name]}</svg>`;
   return holder.firstElementChild as SVGSVGElement;
 }
 
@@ -427,7 +435,7 @@ export const tiltPart: PartFactory<TiltPart> = (initial, ctx: PartContext): Part
   const switchButton = toolButton('ppk-tilt__switch', () => toggle());
   const centreButton = toolButton('ppk-tilt__centre', () => recentre());
   centreButton.setAttribute('aria-label', 'Centre');
-  centreButton.append(icon('rotate'));
+  centreButton.append(glyph('centre'));
   const el = h('div', { class: 'ppk-tilt' }, view, askButton, switchButton, centreButton);
 
   let mode: Mode = 'wait';
@@ -489,7 +497,7 @@ export const tiltPart: PartFactory<TiltPart> = (initial, ctx: PartContext): Part
       face = to;
       switchButton.dataset.to = to;
       switchButton.setAttribute('aria-label', to === 'tilt' ? 'Tilt' : 'Stick');
-      switchButton.replaceChildren(to === 'tilt' ? icon('phone') : stickGlyph());
+      switchButton.replaceChildren(to === 'tilt' ? icon('phone') : glyph('stick'));
     }
   };
 
