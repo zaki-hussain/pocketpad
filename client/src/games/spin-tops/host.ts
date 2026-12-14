@@ -46,7 +46,7 @@ export const SPIN_PIPS = 5;
 /** A clash that costs this much spin buzzes the phone. */
 export const BUZZ_LOSS = 6;
 const BREAK_MS = 2600;
-const RIDER_SIZE = 44;
+const RIDER_SIZE = 52;
 const DROP_MS = 550;
 
 interface Seat {

@@ -13,8 +13,8 @@ type G = CanvasRenderingContext2D;
 /** The rim's width outside the bowl's edge. */
 export const RIM_WIDTH = 26;
 /** The spin ring sits this far out from the top's middle. */
-export const RING_RADIUS = TOP_RADIUS + 13;
-export const RING_WIDTH = 9;
+export const RING_RADIUS = TOP_RADIUS + 14;
+export const RING_WIDTH = 10;
 
 export interface Scrape {
   angle: number;
@@ -255,6 +255,14 @@ export function drawSpinRing(g: G, t: ThemeTokens, x: number, y: number, spin: n
     g.strokeStyle = color.base;
     g.stroke();
   }
+  // A notch at twelve o'clock, where the gauge starts and ends: a full ring still reads as a gauge.
+  g.globalAlpha = 1;
+  g.beginPath();
+  g.moveTo(x, y - RING_RADIUS - RING_WIDTH / 2 - 3);
+  g.lineTo(x, y - RING_RADIUS + RING_WIDTH / 2 + 3);
+  g.lineWidth = 4;
+  g.strokeStyle = t.outline;
+  g.stroke();
   g.restore();
 }
 

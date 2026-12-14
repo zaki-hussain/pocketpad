@@ -17,7 +17,7 @@ import { TAU, clamp } from '../../sdk/helpers.ts';
 /** The bowl's middle on the stage: centred, under the score strip. */
 export const CX = 960;
 export const CY = 594;
-export const TOP_RADIUS = 40;
+export const TOP_RADIUS = 46;
 export const SPIN_MAX = 100;
 /** Steering pushes this hard at full spin; grip falls to GRIP_LOW of it at no spin. */
 export const STEER_ACCEL = 700;
@@ -47,7 +47,7 @@ export const SPIN_OFF = 120;
 export const CLASH_MIN = 80;
 /** A clash costs HIT_BASE plus HIT_K for each px/s the other top came at you. */
 export const HIT_BASE = 1;
-export const HIT_K = 0.01;
+export const HIT_K = 0.007;
 /** Boost: spin back, and a dash along the stick. */
 export const BOOST_SPIN = 15;
 export const DASH_SPEED = 750;
