@@ -10,7 +10,7 @@ Side-view arcade game. Everyone is a bouncy ball, drawn as their own avatar. Hol
 
 ## Rules
 - Three rounds. Everyone starts on a long ledge, spaced out in seat order; it crumbles 3 s after GO.
-- The view slides right by itself, slowly at first, faster through the round. Its left edge pushes you along; its right edge is a springy bumper that bounces you back.
+- The view slides right by itself, slowly at first, faster through the round, and keeps up with the front ball once it is 62 % of the way across. Its left edge pushes you along.
 - Hold anywhere to squash and charge; let go to leap forward and up. A tap is a small hop, a full charge (0.8 s) a long leap; leap length grows evenly with the charge, and holding past full keeps it full. No steering in the air.
 - Holding in the air does nothing until you land; still holding at touchdown starts the charge then.
 - A slab starts shaking when the first ball lands on it and drops 1.4 s later, with anyone still on it. It grows back 3 s after that.
@@ -28,10 +28,10 @@ Side-view arcade game. Everyone is a bouncy ball, drawn as their own avatar. Hol
 - One side-view scene sliding right: sky, soft far hills, floating clay slabs over a misty drop.
 - Each ball is the player's avatar, about 84 px, with squash and stretch: it flattens while charging (down to 60 % height), shivers at full charge, stretches in flight, splats on landing. While charging, three dots in the player's colour show the way the leap will head out. Name tags under the balls, drawn last.
 - A shaking slab jitters while cracks spread across it, then breaks into crumbs that fall away; a regrowing slab pops up with a wobble.
-- Left edge: a soft shadow band. Right edge: a striped bumper that flexes when hit.
+- Left edge: a soft shadow band.
 - Score strip on top: points and hearts per player, dimmed when out. The shared timer shows for a round's last 15 s.
 - Banners: "Sam is out", "Sam wins", "Shared win"; "Round 2" interstitials.
-- Sounds: `jump` on launch (the player's note, louder with charge); `bounce` on landing, boings and the bumper; `crumble` when a slab drops; `fall` and `hit` for a lost heart; `eliminated`; `round-end`.
+- Sounds: `jump` on launch (the player's note, louder with charge); `bounce` on landing and boings; `crumble` when a slab drops; `fall` and `hit` for a lost heart; `eliminated`; `round-end`.
 
 ## Results
 - Placements by total points; equal points share a place.
@@ -48,7 +48,8 @@ Starting values; a tile is the kit's tile, assumed 64 px.
 - Crumble delay 1.4 s, down to 0.9 s at 60 s. Regrow 3 s.
 - Slabs 2–5 tiles wide, gaps 1–4 tiles, steps of up to 2 tiles.
 - Hearts 3, safe 1.5 s, bubble pad 2.5 s.
-- Boing: needs a fall faster than 400 px/s, bounces back at 75 %. Bumper: back at 60 %.
+- Boing: needs a fall faster than 400 px/s, bounces back at 75 %.
+- The view keeps the front ball at most 62 % across.
 - Round cap 75 s, 3 rounds, round bonus 3.
 
 ## Joining
@@ -66,5 +67,5 @@ Starting values; a tile is the kit's tile, assumed 64 px.
 
 ## Kit use
 - Leans on: the level data format (pieces), solid tiles (jump-through tops for the upper tier, if the kit has them), gravity and bodies (velocity set at launch, a grounded flag), tile collisions (tops, sides, undersides), moving platforms (hard pieces, carrying a ball), the camera scrolling sideways at a speed set each step with the height fixed, and tile drawing from theme tokens.
-- In this folder: charge and launch, squash art, slab crumble and regrow, boings, bumper and edge push, bubble pads and sleep bubbles, stitching the course, scoring.
+- In this folder: charge and launch, squash art, crumbling whole slabs and moving slabs, boings, side bounces, bubble pads and sleep bubbles, stitching the course, scoring.
 - Needed from the kit, if not already planned: which slab (tile run or platform) a body landed on, and removing and restoring a slab at runtime.
