@@ -5,7 +5,7 @@ import { DRAW_PAD_INKS, DRAW_PAD_PAPER, DRAW_PAD_SIZES } from '../../shared/cont
 import type { ControllerScreen, Drawing, DrawPadPart, PartEvent, PartId, Stroke } from '../../shared/controller.ts';
 import { MAX_DRAWING_POINTS, MAX_DRAWING_STROKES, MAX_PHONE_MESSAGE_BYTES } from '../../shared/limits.ts';
 import type { HostToPhone, PlayerPublic, RoomSnapshot } from '../../shared/protocol.ts';
-import { CLEAR_HOLD_MS, InkLine, LIVE_BATCH_MS, MIN_STEP, STRAIGHT_TOLERANCE, drawPad } from '../../client/src/controller-kit/draw.ts';
+import { CLEAR_HOLD_MS, CORNER_REACH, InkLine, LIVE_BATCH_MS, MIN_STEP, STRAIGHT_TOLERANCE, drawPad, paintStroke } from '../../client/src/controller-kit/draw.ts';
 import { Frame, createControllerRuntime } from '../../client/src/controller-kit/index.ts';
 import type { Box, ControllerClient, ControllerRuntime, PartContext } from '../../client/src/controller-kit/index.ts';
 import { Bot } from '../../client/src/dev/wall-bots.ts';
@@ -845,6 +845,30 @@ describe('draw pad: painting', () => {
     // Undo is a repaint.
     q(h, '[data-tool="undo"]').click();
     expect(calls.fillRect).toBe(repaints + 1);
+  });
+
+  it('smooths close points through their midpoints but keeps the corners of long runs', () => {
+    const path: Array<[string, number[]]> = [];
+    const g = new Proxy({} as Record<string | symbol, unknown>, {
+      get: (target, key) => (key in target ? target[key] : (...args: number[]) => void path.push([String(key), args])),
+      set: (target, key, value) => ((target[key] = value), true),
+    }) as unknown as CanvasRenderingContext2D;
+    // An L of two long runs: straight to within CORNER_REACH of the corner, then a short curve.
+    paintStroke(g, { c: '#000000', w: 10, p: [0, 0, 400, 0, 400, 400] });
+    expect(path.filter(([k]) => k !== 'beginPath' && k !== 'stroke')).toEqual([
+      ['moveTo', [0, 0]],
+      ['lineTo', [400 - CORNER_REACH, 0]],
+      ['quadraticCurveTo', [400, 0, 400, CORNER_REACH]],
+      ['lineTo', [400, 400]],
+    ]);
+    // Close points: curves from midpoint to midpoint.
+    path.length = 0;
+    paintStroke(g, { c: '#000000', w: 10, p: [0, 0, 10, 0, 10, 10] });
+    expect(path.find(([k]) => k === 'quadraticCurveTo')![1]).toEqual([10, 0, 10, 5]);
+    // A single point is a dot.
+    path.length = 0;
+    paintStroke(g, { c: '#000000', w: 10, p: [50, 60] });
+    expect(path.map(([k]) => k)).toEqual(['beginPath', 'arc', 'fill']);
   });
 
   it('sizes the paper to its well at the aspect, for the screen’s density', () => {

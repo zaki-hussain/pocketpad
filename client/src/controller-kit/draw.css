@@ -267,7 +267,90 @@
   box-shadow: 0 0 0 var(--_edge);
 }
 
+/* ---- The form around a pad ----
+ * Only forms that hold a draw pad, so other parts are untouched. The form
+ * measures itself, so a drawing to copy (the prompt's) leaves the pad room.
+ */
+
+.ppk-form:has(> .ppk-form__content > .ppk-draw) {
+  container: ppk-draw-form / size;
+}
+
+/* A drawing to copy sits beside its words, at about a fifth of the height. */
+.ppk-form:has(> .ppk-form__content > .ppk-draw) > .ppk-prompt:has(.ppk-drawing) {
+  flex-direction: row;
+  justify-content: center;
+  gap: 0.7em;
+}
+
+.ppk-form:has(> .ppk-form__content > .ppk-draw) > .ppk-prompt .ppk-drawing {
+  width: auto;
+  height: clamp(4.5em, 20cqh, 12em);
+}
+
+/* A short phone: a slimmer Done. */
+@container ppk-draw-form (max-height: 660px) {
+  .ppk-draw__foot .ppk-btn {
+    min-height: 3.5em;
+  }
+}
+
 /* ---- Sideways: the paper on the left, the tools in a column on the right ---- */
+
+.ppk-stage[data-shape='wide'] .ppk-form:has(> .ppk-form__content > .ppk-draw) {
+  display: grid;
+  grid-template:
+    'strip prompt' auto
+    'timer timer' auto
+    'content content' minmax(0, 1fr)
+    'foot foot' auto / auto minmax(0, 1fr);
+  gap: 0.6em 1.2em;
+}
+
+.ppk-stage[data-shape='wide'] .ppk-form:has(> .ppk-form__content > .ppk-draw) > .ppk-strip {
+  grid-area: strip;
+}
+
+.ppk-stage[data-shape='wide'] .ppk-form:has(> .ppk-form__content > .ppk-draw) > .ppk-timer {
+  grid-area: timer;
+}
+
+/* The prompt reads beside the name, not on a line of its own. */
+.ppk-stage[data-shape='wide'] .ppk-form:has(> .ppk-form__content > .ppk-draw) > .ppk-prompt {
+  grid-area: prompt;
+  flex-direction: row;
+  justify-content: center;
+  align-self: end;
+  padding: 0;
+}
+
+.ppk-stage[data-shape='wide'] .ppk-form:has(> .ppk-form__content > .ppk-draw) > .ppk-form__content {
+  grid-area: content;
+}
+
+.ppk-stage[data-shape='wide'] .ppk-form:has(> .ppk-form__content > .ppk-draw) > .ppk-foot {
+  grid-area: foot;
+}
+
+/* A drawing to copy goes left of the pad, as big as the height allows. */
+.ppk-stage[data-shape='wide'] .ppk-form:has(> .ppk-form__content > .ppk-draw):has(> .ppk-prompt .ppk-drawing) {
+  grid-template:
+    'strip strip' auto
+    'timer timer' auto
+    'prompt content' minmax(0, 1fr)
+    'foot foot' auto / auto minmax(0, 1fr);
+}
+
+.ppk-stage[data-shape='wide'] .ppk-form:has(> .ppk-form__content > .ppk-draw) > .ppk-prompt:has(.ppk-drawing) {
+  flex-direction: column;
+  justify-content: center;
+  align-self: stretch;
+}
+
+.ppk-stage[data-shape='wide'] .ppk-form:has(> .ppk-form__content > .ppk-draw) > .ppk-prompt .ppk-drawing {
+  /* em here is the prompt's own, 1.6 of the stage's. */
+  height: clamp(3em, 58cqh, 10em);
+}
 
 .ppk-stage[data-shape='wide'] .ppk-draw {
   flex-direction: row;
@@ -275,20 +358,57 @@
 }
 
 .ppk-stage[data-shape='wide'] .ppk-draw__tools {
-  width: 13.2em;
-  justify-content: flex-end;
+  display: grid;
+  grid-template:
+    'inks inks inks' auto
+    'sizes sizes sizes' auto
+    'undo clear done' auto / auto auto minmax(0, 1fr);
+  align-content: end;
+  gap: 0.6em;
+  width: 15em;
+}
+
+.ppk-stage[data-shape='wide'] .ppk-draw__row {
+  display: contents;
+}
+
+.ppk-stage[data-shape='wide'] .ppk-draw__gap {
+  display: none;
 }
 
 .ppk-stage[data-shape='wide'] .ppk-draw__inks {
+  grid-area: inks;
   flex-wrap: wrap;
   justify-content: flex-start;
-  gap: 0.5em;
+  gap: 0.55em;
   padding: 0.25em;
 }
 
 .ppk-stage[data-shape='wide'] .ppk-draw__ink {
-  flex: 0 0 calc((100% - 1.5em) / 4);
-  max-width: 2.6em;
+  flex: 0 0 2.55em;
+}
+
+.ppk-stage[data-shape='wide'] .ppk-draw__sizes {
+  grid-area: sizes;
+  justify-self: start;
+  max-width: 100%;
+}
+
+.ppk-stage[data-shape='wide'] .ppk-draw__tool[data-tool='undo'] {
+  grid-area: undo;
+}
+
+.ppk-stage[data-shape='wide'] .ppk-draw__tool[data-tool='clear'] {
+  grid-area: clear;
+}
+
+.ppk-stage[data-shape='wide'] .ppk-draw__foot {
+  grid-area: done;
+}
+
+.ppk-stage[data-shape='wide'] .ppk-draw__foot .ppk-btn {
+  min-height: 2.9em;
+  gap: 0.35em;
 }
 
 @media (prefers-reduced-motion: reduce) {

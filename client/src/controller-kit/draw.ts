@@ -29,10 +29,9 @@
 // updates the part; the pad stays open until the host locks it.
 //
 // Painting is incremental: a move paints only its new curve segment (quadratic
-// curves through the midpoints), on a canvas sized for the screen's density.
+// curves through the midpoints, held close to sharp corners so a thinned
+// straight run keeps its shape), on a canvas sized for the screen's density.
 // The whole picture is painted again only on resize, undo, clear or a new value.
-
-import './draw.css';
 
 import { DRAW_COORD_MAX, DRAW_PAD_INKS, DRAW_PAD_PAPER, DRAW_PAD_SIZES } from '../../../shared/controller.ts';
 import type { DrawPadPart, Drawing, Stroke } from '../../../shared/controller.ts';
@@ -42,6 +41,8 @@ import { h } from '../ui/index.ts';
 import type { Box } from './geometry.ts';
 import { registerPart } from './runtime.ts';
 import type { PartFactory } from './runtime.ts';
+// After the kit's own styles (runtime.ts brings kit.css), which these refine.
+import './draw.css';
 
 // ---------------------------------------------------------------------------
 // Tuning
@@ -184,8 +185,31 @@ export class InkLine {
 // ---------------------------------------------------------------------------
 
 /**
+ * How far (drawing units) a curve may reach either side of a corner point.
+ * Close points are joined by quadratic curves through their midpoints; a corner
+ * between long straight runs, which thinning leaves as two far-apart points,
+ * is only rounded off this much instead of being smoothed into a blob.
+ */
+export const CORNER_REACH = 16;
+
+/**
+ * One corner of a smoothed stroke: the curve around (cx, cy) from the segment
+ * coming from (ax, ay) to the segment going on to (bx, by). Returns where the
+ * curve starts and ends, which are the midpoints when the points are close.
+ */
+function corner(ax: number, ay: number, cx: number, cy: number, bx: number, by: number): [number, number, number, number] {
+  const into = Math.hypot(cx - ax, cy - ay);
+  const out = Math.hypot(bx - cx, by - cy);
+  const r = Math.min(into / 2, out / 2, CORNER_REACH);
+  const k1 = into > 0 ? r / into : 0;
+  const k2 = out > 0 ? r / out : 0;
+  return [cx + (ax - cx) * k1, cy + (ay - cy) * k1, cx + (bx - cx) * k2, cy + (by - cy) * k2];
+}
+
+/**
  * Paints one stroke on a context whose transform is in drawing units: a dot for
- * a single point, otherwise quadratic curves through the midpoints.
+ * a single point, otherwise straight runs joined by quadratic curves through
+ * the midpoints, each reaching at most CORNER_REACH from its corner.
  */
 export function paintStroke(g: CanvasRenderingContext2D, stroke: Stroke): void {
   const p = stroke.p;
@@ -202,9 +226,11 @@ export function paintStroke(g: CanvasRenderingContext2D, stroke: Stroke): void {
   }
   g.moveTo(p[0]!, p[1]!);
   for (let i = 1; i < n - 1; i++) {
-    const x = p[i * 2]!;
-    const y = p[i * 2 + 1]!;
-    g.quadraticCurveTo(x, y, (x + p[i * 2 + 2]!) / 2, (y + p[i * 2 + 3]!) / 2);
+    const cx = p[i * 2]!;
+    const cy = p[i * 2 + 1]!;
+    const [sx, sy, ex, ey] = corner(p[i * 2 - 2]!, p[i * 2 - 1]!, cx, cy, p[i * 2 + 2]!, p[i * 2 + 3]!);
+    g.lineTo(sx, sy);
+    g.quadraticCurveTo(cx, cy, ex, ey);
   }
   g.lineTo(p[n * 2 - 2]!, p[n * 2 - 1]!);
   g.stroke();
@@ -268,10 +294,16 @@ interface Current {
   ink: InkLine;
   /** The canvas on the stage, measured when the stroke began. */
   box: Box;
-  /** Painting runs on the raw points, in drawing units: where the next curve starts, and its control point. */
+  /**
+   * Painting runs on the raw points, in drawing units, the way paintStroke runs
+   * on kept ones: where the pen is, the corner not yet painted, and the point
+   * before that corner.
+   */
   startX: number;
   startY: number;
   ctrl: { x: number; y: number } | null;
+  prevX: number;
+  prevY: number;
   /** The last raw point taken, to skip jitter under a pixel. */
   lastX: number;
   lastY: number;
@@ -527,19 +559,21 @@ export const drawPad: PartFactory<DrawPadPart> = (initial, ctx) => {
       c.ctrl = { x, y };
       return;
     }
-    const mx = (c.ctrl.x + x) / 2;
-    const my = (c.ctrl.y + y) / 2;
+    const [sx, sy, ex, ey] = corner(c.prevX, c.prevY, c.ctrl.x, c.ctrl.y, x, y);
     const p = pen();
     if (p) {
       p.strokeStyle = c.stroke.c;
       p.lineWidth = c.stroke.w;
       p.beginPath();
       p.moveTo(c.startX, c.startY);
-      p.quadraticCurveTo(c.ctrl.x, c.ctrl.y, mx, my);
+      p.lineTo(sx, sy);
+      p.quadraticCurveTo(c.ctrl.x, c.ctrl.y, ex, ey);
       p.stroke();
     }
-    c.startX = mx;
-    c.startY = my;
+    c.startX = ex;
+    c.startY = ey;
+    c.prevX = c.ctrl.x;
+    c.prevY = c.ctrl.y;
     c.ctrl = { x, y };
   };
 
@@ -574,6 +608,8 @@ export const drawPad: PartFactory<DrawPadPart> = (initial, ctx) => {
       startX: raw.x,
       startY: raw.y,
       ctrl: null,
+      prevX: raw.x,
+      prevY: raw.y,
       lastX: raw.x,
       lastY: raw.y,
       stopped: false,
