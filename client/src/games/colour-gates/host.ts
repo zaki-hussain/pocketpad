@@ -261,7 +261,10 @@ export default defineGame<Saved>({
       }
     };
 
+    // The score strip waits for the game to start, so it never covers the intro.
+    let started = false;
     const showScores = (): void => {
+      if (!started) return;
       const entries = [];
       for (const p of ctx.players) {
         const run = runOf(p.id);
@@ -439,7 +442,6 @@ export default defineGame<Saved>({
     });
 
     for (const run of runs) sendScreens(run);
-    showScores();
 
     // --- Drawing ---
 
@@ -612,10 +614,12 @@ export default defineGame<Saved>({
 
     return {
       start() {
+        started = true;
         for (const run of runs) {
           if (run.phase === 'done' || run.phase === 'empty') continue;
           beginLevel(run);
         }
+        showScores();
         save();
       },
 
