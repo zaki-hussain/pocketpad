@@ -1,0 +1,204 @@
+// Swing Rush's numbers and its pure rules: which ring a hold grabs, whether a
+// let-go is great, when a round is over, placements and awards. No ctx and no
+// kit world here, so all of it is tested directly.
+//
+// Units are world units, which are stage pixels: the course is 18 tiles of 60
+// high, so the scroll camera shows it at zoom 1 on the 1080-high stage.
+
+import type { PlayerId } from '../../../../shared/protocol.ts';
+
+// ---------------------------------------------------------------------------
+// The course's shape
+// ---------------------------------------------------------------------------
+
+export const TILE_SIZE = 60;
+export const COURSE_ROWS = 18;
+/** The tent roof fills rows 0–2, under the score strip; the play space starts here. */
+export const ROOF_BOTTOM = 3 * TILE_SIZE;
+/** The safety net's line, across row 16. */
+export const NET_Y = 16 * TILE_SIZE + 30;
+/** A metre, for the longest-flight award: one tile. */
+export const METRE = TILE_SIZE;
+
+// ---------------------------------------------------------------------------
+// Tuning (see DESIGN.md). Units/s, units/s², ms.
+// ---------------------------------------------------------------------------
+
+export const BODY_SIZE = 52;
+/** Avatars as drawn; a size smaller from SMALL_FROM players, so a full pack stays readable. */
+export const AVATAR_SIZE = 76;
+export const AVATAR_SMALL = 64;
+export const SMALL_FROM = 9;
+
+export const GRAVITY = 2400;
+export const MAX_FALL = 1400;
+export const TOP_SPEED = 1500;
+/** On a pedestal you run forward by yourself, easing to this speed. */
+export const RUN_SPEED = 320;
+export const RUN_EASE = 900;
+
+/** Rings further than this, or not above you, can't be grabbed. */
+export const REACH = 400;
+/** A ring must be at least this far above your middle. */
+export const ABOVE_MIN = 20;
+/** A ring this far behind still counts as ahead (you are just past it). */
+export const AHEAD_SLACK = 30;
+/** Shortest rope; grabbing a ring closer than this leaves the rope slack until it is taut. */
+export const ROPE_MIN = 110;
+/** Grabbing from a pedestal, the rope pulls in at this speed until you leave it. */
+export const REEL_SPEED = 520;
+/** Each grab of a new ring adds this share of speed. */
+export const GRAB_KICK = 1.06;
+/** A great release adds this share. */
+export const GREAT_BOOST = 1.1;
+/** The ring just let go of can't be grabbed again this soon. */
+export const REGRAB_MS = 250;
+
+/** A great release: moving forward, this far above level, this fast, after holding this long. */
+export const GREAT_MIN_DEG = 20;
+export const GREAT_MAX_DEG = 65;
+export const GREAT_MIN_SPEED = 500;
+export const GREAT_MIN_HOLD_MS = 150;
+
+/** The camera stands still, then scrolls on its own and speeds up. */
+export const CAMERA_WAIT_MS = 1500;
+export const CAMERA_START = 170;
+export const CAMERA_ACCEL = 5;
+export const CAMERA_MAX = 560;
+/** How far across the view the leader may get before the camera moves on for them. */
+export const CAMERA_LEAD = 0.7;
+
+/** The curtain's band at the left of the view; touching it costs a heart and flicks you forward. */
+export const CURTAIN_WIDTH = 70;
+export const CURTAIN_FLICK = 500;
+export const CURTAIN_LIFT = 700;
+/** The net bounces you up at this speed, and at least this much faster than the camera. */
+export const NET_BOUNCE = 1350;
+export const NET_PUSH = 150;
+/** After a lost heart: you blink, and the net and the curtain cost nothing. */
+export const SAFE_MS = 1600;
+
+export const HEARTS = 3;
+export const ROUNDS = 3;
+export const ROUND_LIMIT_MS = 90_000;
+export const STAR_POINTS = 1;
+export const WIN_BONUS = 3;
+/** A star's catch box, square. */
+export const STAR_SIZE = 64;
+
+// ---------------------------------------------------------------------------
+// Grabbing and letting go
+// ---------------------------------------------------------------------------
+
+export interface RingPoint {
+  id: string;
+  x: number;
+  y: number;
+}
+
+export interface Point {
+  x: number;
+  y: number;
+}
+
+/**
+ * The ring a hold grabs from `at`: the nearest ring ahead within reach and
+ * above, else the nearest within reach and above, else none. `skip` is a ring
+ * that can't be grabbed just now (the one just let go of).
+ */
+export function chooseRing<R extends RingPoint>(at: Point, rings: readonly R[], skip: string | null = null): R | null {
+  let ahead: R | null = null;
+  let aheadD = Infinity;
+  let any: R | null = null;
+  let anyD = Infinity;
+  for (const r of rings) {
+    if (r.id === skip) continue;
+    if (r.y > at.y - ABOVE_MIN) continue;
+    const dx = r.x - at.x;
+    if (Math.abs(dx) > REACH) continue;
+    const d = Math.hypot(dx, r.y - at.y);
+    if (d > REACH) continue;
+    if (d < anyD) {
+      any = r;
+      anyD = d;
+    }
+    if (dx >= -AHEAD_SLACK && d < aheadD) {
+      ahead = r;
+      aheadD = d;
+    }
+  }
+  return ahead ?? any;
+}
+
+/** The angle a velocity leaves at, in degrees above level (screen y points down). */
+export function launchAngle(vx: number, vy: number): number {
+  return (Math.atan2(-vy, vx) * 180) / Math.PI;
+}
+
+/** A let-go on the forward upswing: forward, 20°–65° above level, fast enough, held long enough. */
+export function isGreatRelease(vx: number, vy: number, heldMs: number): boolean {
+  if (vx <= 0 || heldMs < GREAT_MIN_HOLD_MS) return false;
+  if (Math.hypot(vx, vy) < GREAT_MIN_SPEED) return false;
+  const angle = launchAngle(vx, vy);
+  return angle >= GREAT_MIN_DEG && angle <= GREAT_MAX_DEG;
+}
+
+/** A velocity scaled by `k`, never faster than TOP_SPEED (but never slowed by the cap either). */
+export function speedUp(vx: number, vy: number, k: number): { vx: number; vy: number } {
+  const speed = Math.hypot(vx, vy);
+  if (speed === 0) return { vx, vy };
+  const target = Math.max(speed, Math.min(speed * k, TOP_SPEED));
+  return { vx: (vx * target) / speed, vy: (vy * target) / speed };
+}
+
+/** World units to whole metres, for the award. */
+export function metres(units: number): number {
+  return Math.round(units / METRE);
+}
+
+// ---------------------------------------------------------------------------
+// Rounds and the end
+// ---------------------------------------------------------------------------
+
+export interface Standing {
+  id: PlayerId;
+  out: boolean;
+  /** Game time it went out; ignored while in. */
+  outAt: number;
+}
+
+/**
+ * Whether the round is over, and who takes the win: null while it goes on.
+ * With two or more at the start, it ends when one is left (they win) or none
+ * (the last ones out together share it). Alone, it ends when you are out, with
+ * nobody to outlast: no winner.
+ */
+export function roundResult(standing: readonly Standing[], startedWith: number): PlayerId[] | null {
+  const left = standing.filter((s) => !s.out);
+  if (startedWith <= 1) return left.length === 0 ? [] : null;
+  if (left.length === 1) return [left[0]!.id];
+  if (left.length > 1) return null;
+  if (standing.length === 0) return [];
+  const last = Math.max(...standing.map((s) => s.outAt));
+  return standing.filter((s) => s.outAt === last).map((s) => s.id);
+}
+
+/** Groups by points, best first; equal points share a place. Input order breaks nothing: it only orders a shared place. */
+export function placementsByPoints(entries: readonly { id: PlayerId; points: number }[]): PlayerId[][] {
+  const ranked = entries.slice().sort((a, b) => b.points - a.points);
+  const placements: PlayerId[][] = [];
+  let last = Number.NaN;
+  for (const e of ranked) {
+    if (e.points === last) placements[placements.length - 1]!.push(e.id);
+    else placements.push([e.id]);
+    last = e.points;
+  }
+  return placements;
+}
+
+/** The entry with the most `value`, earliest first on a tie; none unless above zero. */
+export function bestOf<T extends { value: number }>(entries: readonly T[]): T | null {
+  let best: T | null = null;
+  for (const e of entries) if (e.value > 0 && (!best || e.value > best.value)) best = e;
+  return best;
+}

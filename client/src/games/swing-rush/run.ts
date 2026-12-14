@@ -1,0 +1,381 @@
+// One round of Swing Rush on the platform kit: the course, the acrobats'
+// bodies, their ropes, the camera and its curtain, the net and the stars. No
+// ctx: the host feeds it who is holding, steps it once per update, and hears
+// back through the events it returns. Tested directly.
+//
+// The kit does the physics (gravity, tiles, the rope, movers, the scrolling
+// camera and its edges). This file adds Swing Rush's own rules on top: which
+// ring a hold grabs, the speed a grab and a great let-go add, running on a
+// pedestal, the net's bounce, the curtain's flick, hearts, and stars.
+
+import type { PlayerId } from '../../../../shared/protocol.ts';
+import { STEP_MS, approach } from '../../sdk/helpers.ts';
+import {
+  addBody,
+  addLink,
+  cameraBounds,
+  createCamera,
+  createWorld,
+  getBody,
+  getLink,
+  getPlatform,
+  holdInView,
+  makeTileset,
+  overlaps,
+  parseLevel,
+  removeBody,
+  removeLink,
+  stepWorld,
+  thingsOf,
+  updateCamera,
+} from '../_platform-kit/index.ts';
+import type { Body, CameraState, Level, World } from '../_platform-kit/index.ts';
+import { COURSE_MIN_COLS, RING_TAG, SWING_TILES, courseSource, startOrder } from './course.ts';
+import {
+  BODY_SIZE,
+  CAMERA_ACCEL,
+  CAMERA_LEAD,
+  CAMERA_MAX,
+  CAMERA_START,
+  CAMERA_WAIT_MS,
+  CURTAIN_FLICK,
+  CURTAIN_LIFT,
+  CURTAIN_WIDTH,
+  GRAB_KICK,
+  GRAVITY,
+  GREAT_BOOST,
+  HEARTS,
+  MAX_FALL,
+  NET_BOUNCE,
+  NET_PUSH,
+  NET_Y,
+  REEL_SPEED,
+  REGRAB_MS,
+  ROPE_MIN,
+  RUN_EASE,
+  RUN_SPEED,
+  SAFE_MS,
+  STAR_SIZE,
+  TOP_SPEED,
+  chooseRing,
+  isGreatRelease,
+  speedUp,
+} from './rules.ts';
+
+/** How long a flyer's streak lasts behind it. */
+export const TRAIL_MS = 420;
+
+export interface Ring {
+  id: string;
+  /** Where it hangs now (movers carry theirs). */
+  x: number;
+  y: number;
+  /** The mover it rides, or null for a fixed ring. */
+  mover: string | null;
+}
+
+export interface Star {
+  id: string;
+  x: number;
+  y: number;
+}
+
+export type Cause = 'net' | 'curtain';
+
+export interface Acrobat {
+  readonly id: PlayerId;
+  hearts: number;
+  out: boolean;
+  /** Run time it went out, and where and how fast, for its tumble. */
+  outAt: number;
+  outX: number;
+  outY: number;
+  outVx: number;
+  /** Place in this round, given when out (the survivors' is set by the host). */
+  place: number;
+  cause: Cause | null;
+  /** Safe until this run time after a lost heart. */
+  safeUntil: number;
+  hitAt: number;
+  /** The ring it holds, and since when; null when holding none. */
+  ring: string | null;
+  heldSince: number;
+  /** The last ring it grabbed: only a new ring adds speed. */
+  lastRing: string | null;
+  /** Its last let-go, until it grabs again or lands: for regrabs and the flight's length. */
+  letGo: { ring: string; at: number; x: number } | null;
+  /** Has moved: it stands still on the start pedestal until it holds or the camera goes. */
+  started: boolean;
+  /** Stars it has flown through this round. */
+  stars: Set<string>;
+  roundStars: number;
+  greats: number;
+  /** Longest flight this round, world units. */
+  longest: number;
+  greatAt: number;
+  /** Where it has been while flying, newest first. */
+  trail: { x: number; y: number; at: number }[];
+}
+
+export interface Run {
+  readonly seed: number;
+  readonly level: Level;
+  readonly world: World;
+  readonly camera: CameraState;
+  readonly acrobats: Map<PlayerId, Acrobat>;
+  readonly rings: Ring[];
+  readonly stars: Star[];
+  /** Ms since the round began. */
+  time: number;
+  cameraGoing: boolean;
+  /** After the round: nothing costs a heart or scores; everyone just plays on. */
+  calm: boolean;
+}
+
+export type RunEvent =
+  | { type: 'grab'; id: PlayerId; ring: string }
+  | { type: 'letgo'; id: PlayerId; great: boolean }
+  | { type: 'star'; id: PlayerId; star: string }
+  /** Lost a heart and is still in. */
+  | { type: 'heart'; id: PlayerId; cause: Cause }
+  /** Hit the net or the curtain while safe: no cost. */
+  | { type: 'bounce'; id: PlayerId; cause: Cause }
+  | { type: 'out'; id: PlayerId; cause: Cause; place: number };
+
+const ropeId = (id: PlayerId): string => `rope:${id}`;
+
+/** Builds a round: the course from `seed`, and the players lined up on the start pedestal in an order drawn from it. */
+export function createRun(seed: number, players: readonly PlayerId[], minCols = COURSE_MIN_COLS): Run {
+  const level = parseLevel(courseSource(seed, minCols), makeTileset(SWING_TILES));
+  const world = createWorld(level, {
+    seed,
+    tuning: { gravity: GRAVITY, fallGravity: 1, maxFall: MAX_FALL, maxSpeed: TOP_SPEED, bodyContact: 'none' },
+  });
+  const rings: Ring[] = thingsOf(level, 'ring').map((t) => ({ id: t.id, x: t.x, y: t.y, mover: null }));
+  for (const p of world.state.platforms) {
+    if (p.tag === RING_TAG) rings.push({ id: p.id, x: p.x + p.w / 2, y: p.y + p.h / 2, mover: p.id });
+  }
+  const stars: Star[] = thingsOf(level, 'star').map((t) => ({ id: t.id, x: t.x, y: t.y }));
+  const spawns = thingsOf(level, 'spawn').sort((a, b) => b.x - a.x);
+  const acrobats = new Map<PlayerId, Acrobat>();
+  startOrder(seed, players).forEach((id, i) => {
+    const spot = spawns[i % spawns.length]!;
+    addBody(world, { id, x: spot.x, y: spot.y, w: BODY_SIZE, h: BODY_SIZE, control: 'free', facing: 1 });
+    acrobats.set(id, newAcrobat(id));
+  });
+  const camera = createCamera(world, { mode: 'scroll', axis: 'x', dir: 1, speed: 0, accel: 0, maxSpeed: CAMERA_MAX, lead: CAMERA_LEAD });
+  return { seed, level, world, camera, acrobats, rings, stars, time: 0, cameraGoing: false, calm: false };
+}
+
+function newAcrobat(id: PlayerId): Acrobat {
+  return {
+    id,
+    hearts: HEARTS,
+    out: false,
+    outAt: 0,
+    outX: 0,
+    outY: 0,
+    outVx: 0,
+    place: 0,
+    cause: null,
+    safeUntil: 0,
+    hitAt: -1e9,
+    ring: null,
+    heldSince: 0,
+    lastRing: null,
+    letGo: null,
+    started: false,
+    stars: new Set(),
+    roundStars: 0,
+    greats: 0,
+    longest: 0,
+    greatAt: -1e9,
+    trail: [],
+  };
+}
+
+export function ringById(run: Run, id: string): Ring | undefined {
+  return run.rings.find((r) => r.id === id);
+}
+
+export function bodyOf(run: Run, id: PlayerId): Body | undefined {
+  return getBody(run.world, id);
+}
+
+export function stillIn(run: Run): Acrobat[] {
+  return [...run.acrobats.values()].filter((a) => !a.out);
+}
+
+/** A kicked player: gone from the round at once, rope and all. */
+export function removeAcrobat(run: Run, id: PlayerId): void {
+  if (!run.acrobats.delete(id)) return;
+  removeBody(run.world, id);
+}
+
+/**
+ * One step. `holding(id)` says whether that player holds Grab now (a sleeping
+ * player counts as holding, so they hang on). Returns what happened, in order.
+ */
+export function stepRun(run: Run, holding: (id: PlayerId) => boolean, dtMs = STEP_MS): RunEvent[] {
+  const events: RunEvent[] = [];
+  const { world, camera } = run;
+  run.time += dtMs;
+  const now = run.time;
+  const dt = dtMs / 1000;
+
+  if (!run.cameraGoing && now >= CAMERA_WAIT_MS) {
+    run.cameraGoing = true;
+    camera.speed = CAMERA_START;
+    camera.accel = CAMERA_ACCEL;
+  }
+  for (const ring of run.rings) {
+    if (!ring.mover) continue;
+    const p = getPlatform(world, ring.mover);
+    if (!p) continue;
+    ring.x = p.x + p.w / 2;
+    ring.y = p.y + p.h / 2;
+  }
+
+  // Hands first: let go, grab, reel in, run.
+  for (const a of run.acrobats.values()) {
+    if (a.out) continue;
+    const body = getBody(world, a.id);
+    if (!body) continue;
+    const hold = holding(a.id);
+    if (hold) a.started = true;
+    if (a.ring && !hold) letGo(run, a, body, events);
+    else if (!a.ring && hold) grab(run, a, body, events);
+    if (a.ring && body.ground) {
+      const rope = getLink(world, ropeId(a.id));
+      if (rope) rope.length = Math.max(ROPE_MIN, rope.length - REEL_SPEED * dt);
+    }
+    if (!a.ring && body.ground) {
+      a.letGo = null;
+      body.vx = a.started || run.cameraGoing ? approach(body.vx, RUN_SPEED, RUN_EASE * dt) : 0;
+    }
+  }
+
+  stepWorld(world, dtMs);
+  const bodies = world.state.bodies.filter((b) => b.active);
+  updateCamera(camera, world, bodies, dtMs);
+
+  // The curtain flicks anyone it touches forward, then pushes along whoever is still behind it.
+  const left = cameraBounds(camera).x + CURTAIN_WIDTH;
+  const goingOut: Acrobat[] = [];
+  for (const a of run.acrobats.values()) {
+    if (a.out) continue;
+    const body = getBody(world, a.id);
+    if (!body) continue;
+    if (body.x - body.w / 2 < left) {
+      dropRope(run, a);
+      body.vx = Math.max(body.vx, camera.speed + CURTAIN_FLICK);
+      body.vy = -CURTAIN_LIFT;
+      hurt(run, a, body, 'curtain', events, goingOut);
+    } else if (body.y > NET_Y && body.vy > 0) {
+      dropRope(run, a);
+      body.vy = -NET_BOUNCE;
+      body.vx = Math.max(body.vx, camera.speed + NET_PUSH);
+      hurt(run, a, body, 'net', events, goingOut);
+    }
+  }
+  holdInView(camera, world, world.state.bodies.filter((b) => b.active), { push: true, hold: true });
+
+  // Stars and streaks.
+  for (const a of run.acrobats.values()) {
+    if (a.out) continue;
+    const body = getBody(world, a.id);
+    if (!body) continue;
+    if (!run.calm) {
+      for (const star of run.stars) {
+        if (Math.abs(star.x - body.x) > STAR_SIZE || a.stars.has(star.id)) continue;
+        if (!overlaps(body, { x: star.x - STAR_SIZE / 2, y: star.y - STAR_SIZE / 2, w: STAR_SIZE, h: STAR_SIZE })) continue;
+        a.stars.add(star.id);
+        a.roundStars += 1;
+        events.push({ type: 'star', id: a.id, star: star.id });
+      }
+    }
+    if (!a.ring && !body.ground) a.trail.unshift({ x: body.x, y: body.y, at: now });
+    while (a.trail.length > 0 && now - a.trail[a.trail.length - 1]!.at > TRAIL_MS) a.trail.pop();
+  }
+
+  // Everyone out in the same step shares the place.
+  if (goingOut.length > 0) {
+    const place = stillIn(run).length + 1;
+    for (const a of goingOut) {
+      a.place = place;
+      events.push({ type: 'out', id: a.id, cause: a.cause!, place });
+    }
+  }
+  return events;
+}
+
+function grab(run: Run, a: Acrobat, body: Body, events: RunEvent[]): void {
+  const skip = a.letGo && run.time - a.letGo.at < REGRAB_MS ? a.letGo.ring : null;
+  const ring = chooseRing(body, run.rings, skip);
+  if (!ring) return;
+  const length = Math.max(ROPE_MIN, Math.hypot(ring.x - body.x, ring.y - body.y));
+  if (ring.mover) {
+    const p = getPlatform(run.world, ring.mover)!;
+    addLink(run.world, { id: ropeId(a.id), a: a.id, on: p.id, x: p.w / 2, y: p.h / 2, length });
+  } else {
+    addLink(run.world, { id: ropeId(a.id), a: a.id, x: ring.x, y: ring.y, length });
+  }
+  if (ring.id !== a.lastRing && !body.ground) {
+    const v = speedUp(body.vx, body.vy, GRAB_KICK);
+    body.vx = v.vx;
+    body.vy = v.vy;
+  }
+  if (a.letGo) a.longest = Math.max(a.longest, body.x - a.letGo.x);
+  a.letGo = null;
+  a.ring = ring.id;
+  a.lastRing = ring.id;
+  a.heldSince = run.time;
+  events.push({ type: 'grab', id: a.id, ring: ring.id });
+}
+
+function letGo(run: Run, a: Acrobat, body: Body, events: RunEvent[]): void {
+  const ring = a.ring!;
+  removeLink(run.world, ropeId(a.id));
+  a.ring = null;
+  const great = !body.ground && !run.calm && isGreatRelease(body.vx, body.vy, run.time - a.heldSince);
+  if (great) {
+    const v = speedUp(body.vx, body.vy, GREAT_BOOST);
+    body.vx = v.vx;
+    body.vy = v.vy;
+    a.greats += 1;
+    a.greatAt = run.time;
+  }
+  a.letGo = { ring, at: run.time, x: body.x };
+  events.push({ type: 'letgo', id: a.id, great });
+}
+
+/** Lets go without a let-go: the net or the curtain tore it off. */
+function dropRope(run: Run, a: Acrobat): void {
+  if (!a.ring) return;
+  removeLink(run.world, ropeId(a.id));
+  a.ring = null;
+  a.letGo = null;
+}
+
+function hurt(run: Run, a: Acrobat, body: Body, cause: Cause, events: RunEvent[], goingOut: Acrobat[]): void {
+  if (run.calm || run.time < a.safeUntil) {
+    events.push({ type: 'bounce', id: a.id, cause });
+    return;
+  }
+  a.hearts -= 1;
+  a.hitAt = run.time;
+  a.safeUntil = run.time + SAFE_MS;
+  if (a.hearts > 0) {
+    events.push({ type: 'heart', id: a.id, cause });
+    return;
+  }
+  a.out = true;
+  a.outAt = run.time;
+  a.cause = cause;
+  a.outX = body.x;
+  a.outY = body.y;
+  a.outVx = Math.min(body.vx, 300);
+  a.trail = [];
+  body.active = false;
+  goingOut.push(a);
+}
