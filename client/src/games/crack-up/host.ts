@@ -45,6 +45,8 @@ export const ROUND_LIMIT_MS = 100_000;
 /** How long a fall takes to draw. */
 export const FALL_MS = 700;
 const BREAK_MS = 2600;
+/** Avatars, as a share of a tile. */
+const AVATAR = 0.74;
 
 interface Seat {
   player: Player;
@@ -363,7 +365,7 @@ export default defineGame<Saved>({
           if (!w.out) continue;
           const p = (now - w.outAt) / FALL_MS;
           if (p < 0 || p >= 1) continue;
-          ctx.drawAvatar(g, seat.player, px(w.x), py(w.y) + p * s * 0.2, s * 0.64 * (1 - 0.8 * p), {
+          ctx.drawAvatar(g, seat.player, px(w.x), py(w.y) + p * s * 0.2, s * AVATAR * (1 - 0.8 * p), {
             expression: 'hit',
             rotation: p * 5,
             alpha: 1 - 0.6 * p,
@@ -383,7 +385,7 @@ export default defineGame<Saved>({
           const y = py(w.y);
           const shoved = now < w.stunUntil;
           const winner = stage === 'break' && seat.place === 1;
-          ctx.drawAvatar(g, seat.player, x, y - s * 0.24, s * 0.64, {
+          ctx.drawAvatar(g, seat.player, x, y - s * 0.28, s * AVATAR, {
             expression: !seat.player.connected ? 'asleep' : winner ? 'cheer' : shoved ? 'hit' : 'idle',
             ...(shoved ? { scaleX: 1.14, scaleY: 0.88 } : {}),
             flip: Math.cos(w.face) < -0.2,
@@ -392,7 +394,7 @@ export default defineGame<Saved>({
           if (p >= 0 && p < 1) drawShovePuff(g, x, y - s * 0.1, s, w.face, p, seat.player.color);
         }
         g.restore();
-        for (const seat of alive) ctx.hud.nameTag(g, seat.player, px(seat.walker!.x), py(seat.walker!.y) - s * 0.74, { scale: 0.7 });
+        for (const seat of alive) ctx.hud.nameTag(g, seat.player, px(seat.walker!.x), py(seat.walker!.y) - s * 0.86, { scale: 0.72 });
       },
 
       destroy() {

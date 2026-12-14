@@ -438,7 +438,7 @@ function start(o: Parameters<typeof playGame<Saved>>[1] = {}) {
 function tileOf(t: ReturnType<typeof playGame<Saved>>, id: string, players: number): { x: number; y: number } {
   const geo = geometry(sizeFor(players));
   const at = t.avatarOf(id)!;
-  return { x: (at.x - geo.x) / geo.tile, y: (at.y + geo.tile * 0.24 - geo.y) / geo.tile };
+  return { x: (at.x - geo.x) / geo.tile, y: (at.y + geo.tile * 0.28 - geo.y) / geo.tile };
 }
 
 describe('Crack Up', () => {
