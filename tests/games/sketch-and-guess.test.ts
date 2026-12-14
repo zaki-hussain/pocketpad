@@ -118,6 +118,7 @@ const stroke = (t: Play, artist: string, points: number[]): void => {
 };
 const lastSheet = (): Drawing | null => (vi.mocked(kit.drawSheet).mock.calls.at(-1)?.[2] as Drawing | null | undefined) ?? null;
 /** Single letters drawn on the TV in the last frame: hint tiles. */
+const gotIts = (t: Game): number => t.frame.filter((x) => x === 'got it!').length;
 const tiles = (t: Game): string[] => t.frame.filter((s) => /^\p{L}$/u.test(s));
 
 // ---------------------------------------------------------------------------
@@ -231,8 +232,9 @@ describe('Sketch & Guess: the TV', () => {
     t.run(50);
     const text = t.tvText().toLowerCase();
     expect(text).not.toContain(word);
-    expect(t.hud.banners).toContain(`P${b.slice(1)} got it!`);
-    expect(t.frame).toContain('got it!');
+    // The feed says who got it, never what they typed.
+    expect(gotIts(t)).toBe(1);
+    expect(t.hud.banners).toEqual([]);
   });
 
   it('keeps a guess sent after the word was found, or after the turn, out of the feed', () => {
@@ -243,6 +245,8 @@ describe('Sketch & Guess: the TV', () => {
     // Sent from the old screen, a moment later: dropped, never shown.
     t.link.event(a, TEXT_ID, { n: 'text', text: word }, t.link.screensTo(a).at(-2)!.rev);
     t.link.event(a, TEXT_ID, { n: 'text', text: 'apple pie' }, t.link.screensTo(a).at(-2)!.rev);
+    t.run(50);
+    expect(gotIts(t)).toBe(1);
     t.run(40_000 + GRACE_MS + 200);
     guess(t, b, word);
     t.link.event(b, TEXT_ID, { n: 'text', text: word }, t.link.screensTo(b).at(-2)!.rev);
@@ -250,7 +254,7 @@ describe('Sketch & Guess: the TV', () => {
     t.run(100);
     const all = t.tvText().toLowerCase();
     expect(all).not.toContain('apple pie');
-    expect(t.hud.banners.filter((x) => x.endsWith('got it!'))).toEqual([`P${a.slice(1)} got it!`]);
+    expect(message(t, b).status.title).toBe('Missed');
     // The reveal is the one place the word shows.
     expect(tiles(t).join('').toLowerCase()).toBe(word.replace(/[^\p{L}]/gu, ''));
   });
@@ -285,7 +289,7 @@ describe('Sketch & Guess: guessing', () => {
     const done = message(t, a);
     expect(done.status).toMatchObject({ title: 'Got it', tone: 'good' });
     expect(done.status.score).toBeGreaterThan(0);
-    expect(t.hud.banners).toContain(`P${a.slice(1)} got it!`);
+    expect(gotIts(t)).toBe(1);
     expect(t.sfx).toContain('score');
     const strip = t.hud.scores.at(-1)!;
     expect(strip.find((s) => s.playerId === a)?.value).toBeGreaterThan(0);
@@ -362,7 +366,7 @@ describe('Sketch & Guess: guessing', () => {
     expect(t.link.patchesTo(guesser).length).toBeGreaterThan(0);
     t.link.event(guesser, TEXT_ID, { n: 'text', text: word }, rev);
     t.run(50);
-    expect(t.hud.banners).toContain(`P${guesser.slice(1)} got it!`);
+    expect(message(t, guesser).status.title).toBe('Got it');
   });
 
   it('counts a guess sent just before "Close!" showed', () => {
@@ -374,7 +378,7 @@ describe('Sketch & Guess: guessing', () => {
     t.run(50);
     t.link.event(guesser, TEXT_ID, { n: 'text', text: word }, rev);
     t.run(50);
-    expect(t.hud.banners).toContain(`P${guesser.slice(1)} got it!`);
+    expect(message(t, guesser).status.title).toBe('Got it');
   });
 
   it('does not send guessers a new screen when a hint letter comes out', () => {
@@ -394,7 +398,7 @@ describe('Sketch & Guess: guessing', () => {
     const guessers = ids(4).filter((x) => x !== artist);
     for (const id of guessers) guess(t, id, word);
     t.run(100);
-    expect(t.hud.banners).toContain('Everyone got it!');
+    expect(t.frame).toContain('Everyone got it!');
     expect(message(t, artist).status.icon).toBe('pencil');
     for (const id of guessers) {
       expect(message(t, id).status.title).toBe('Got it');
@@ -563,7 +567,7 @@ describe('Sketch & Guess: players coming and going', () => {
     const { artist } = pick(t, ids(3));
     t.link.disconnect(artist);
     t.run(ARTIST_AWAY_MS + 200);
-    expect(t.hud.banners).toContain(`P${artist.slice(1)} is away`);
+    expect(t.frame).toContain(`P${artist.slice(1)} is away`);
     expect(message(t, ids(3).find((x) => x !== artist)!).status.title).toBe('Missed');
   });
 

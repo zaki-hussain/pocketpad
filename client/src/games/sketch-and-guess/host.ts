@@ -245,8 +245,6 @@ export default defineGame<Saved>({
           ctx.time.after(500, () => {
             if (!dead && match.phase === 'reveal') ctx.audio.sfx('reveal');
           });
-          if (match.endReason === 'all') ctx.hud.banner('Everyone got it!', { tone: 'good' });
-          else if (match.endReason === 'artist-away' && artist) ctx.hud.banner(`${artist.name} is away`, { player: artist });
           save();
           return;
         case 'over':
@@ -284,8 +282,9 @@ export default defineGame<Saved>({
           if (!player) return;
           // Done for the turn: their box goes, so nothing more they send can count.
           show(player);
+          // No banner: it would cover the drawing and the hint while others guess.
+          // The feed says "got it!" and the row below ticks them off.
           panel?.finish(id);
-          ctx.hud.banner(`${player.name} got it!`, { player, tone: 'good' });
           ctx.audio.sfx('score', { color: colorIndex(player.color.id) });
           ctx.controller.buzz(player, 'win');
           const artist = match.artist ? ctx.player(match.artist) : undefined;
@@ -449,6 +448,20 @@ export default defineGame<Saved>({
       for (const [id, points] of match.guessed) {
         const player = ctx.player(id);
         if (player) rows.push({ player, points, artist: false });
+      }
+      // How the turn ended, over the list (banners would cover the word).
+      const title =
+        match.endReason === 'all' ? 'Everyone got it!' : match.endReason === 'artist-away' && artist ? `${artist.name} is away` : match.guessed.size === 0 ? 'Nobody got it' : null;
+      if (title) {
+        g.save();
+        g.globalAlpha = Math.min(1, Math.max(0, (now - revealAt - 150) / 250));
+        g.font = displayFont(t, 44);
+        g.fillStyle = match.endReason === 'all' ? t.good : t['on-bg'];
+        g.textAlign = 'left';
+        g.textBaseline = 'middle';
+        g.fillText(clipText(g, title, area.w), area.x, area.y + 28);
+        g.restore();
+        area = { x: area.x, y: area.y + 76, w: area.w, h: area.h - 76 };
       }
       const columns = rows.length > 6 ? 2 : 1;
       const perColumn = Math.ceil(rows.length / columns);
