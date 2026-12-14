@@ -20,36 +20,40 @@ export const CY = 594;
 export const TOP_RADIUS = 40;
 export const SPIN_MAX = 100;
 /** Steering pushes this hard at full spin; grip falls to GRIP_LOW of it at no spin. */
-export const STEER_ACCEL = 900;
+export const STEER_ACCEL = 700;
 export const GRIP_LOW = 0.6;
 /** Steering never takes a top faster than this. Only hits and dashes do. */
 export const STEER_MAX = 420;
 /** Velocity falls by this fraction a second (exponentially). */
 export const DRAG = 1.2;
-/** The slope's pull at the rim; it grows from nothing in the middle. */
-export const SLOPE = 600;
+/**
+ * The slope's pull at the rim. It grows with the square of the distance out, so
+ * the middle is nearly flat and the last stretch before the rim is steep: steering
+ * outward stalls short of the rim.
+ */
+export const SLOPE = 1300;
 /** Meeting the rim moving outward faster than this: over the rim and out. */
-export const LIP_SPEED = 520;
+export const LIP_SPEED = 650;
 /** Slower than LIP_SPEED, the rim bounces a top back with this much of its speed. */
 export const RIM_BOUNCE = 0.5;
 /** Spin a rim scrape costs, when the top meets the rim faster than SCRAPE_MIN. */
 export const RIM_COST = 5;
 export const SCRAPE_MIN = 60;
 /** Tops bounce off each other with this much of their closing speed. */
-export const RESTITUTION = 0.9;
+export const RESTITUTION = 1.2;
 /** The sideways kick a clash gives (scaled by the other top's spin): tops spin the same way, so they glance off. */
 export const SPIN_OFF = 120;
 /** Closing slower than this is a nudge: tops part, nobody loses spin. */
 export const CLASH_MIN = 80;
 /** A clash costs HIT_BASE plus HIT_K for each px/s the other top came at you. */
-export const HIT_BASE = 2;
-export const HIT_K = 0.025;
+export const HIT_BASE = 1;
+export const HIT_K = 0.01;
 /** Boost: spin back, and a dash along the stick. */
 export const BOOST_SPIN = 15;
-export const DASH_SPEED = 900;
+export const DASH_SPEED = 750;
 export const DASH_MS = 300;
 /** A dashing top is this much heavier. */
-export const DASH_MASS = 1.6;
+export const DASH_MASS = 2.2;
 export const BOOST_COOLDOWN_MS = 4500;
 /** A press this early still counts: the phone's ring and the host's clock can differ a little. */
 export const BOOST_SLACK_MS = 150;
@@ -57,7 +61,7 @@ export const BOOST_SLACK_MS = 150;
 export const WOBBLE_BELOW = 30;
 /** Spin lost a second, and after wind down. */
 export const DRAIN = 1.5;
-export const WIND_DRAIN = 7;
+export const WIND_DRAIN = 5;
 /** The last top to hit you this recently gets the knock-out. */
 export const CREDIT_MS = 3000;
 /** How long a top that went out is still drawn: sailing off, or toppling. */
@@ -182,7 +186,7 @@ export class World {
   }
 
   mass(top: Top, now: number): number {
-    return (0.6 + (0.4 * top.spin) / SPIN_MAX) * (now < top.dashUntil ? DASH_MASS : 1);
+    return (0.5 + (0.5 * top.spin) / SPIN_MAX) * (now < top.dashUntil ? DASH_MASS : 1);
   }
 
   boostReady(top: Top, now: number): boolean {
@@ -196,8 +200,12 @@ export class World {
     top.spin = Math.min(SPIN_MAX, top.spin + BOOST_SPIN);
     const len = Math.hypot(top.stickX, top.stickY);
     if (len >= 0.3) {
-      top.vx = (top.stickX / len) * DASH_SPEED + top.vx * 0.25;
-      top.vy = (top.stickY / len) * DASH_SPEED + top.vy * 0.25;
+      // The dash replaces the speed along it, and keeps half the speed across it.
+      const dx = top.stickX / len;
+      const dy = top.stickY / len;
+      const across = -top.vx * dy + top.vy * dx;
+      top.vx = dx * DASH_SPEED - dy * across * 0.5;
+      top.vy = dy * DASH_SPEED + dx * across * 0.5;
       top.dashUntil = now + DASH_MS;
     }
     return true;
@@ -211,11 +219,12 @@ export class World {
     for (const top of live) {
       if (!this.calm) top.spin = Math.max(0, top.spin - (this.windDown ? WIND_DRAIN : DRAIN) * dt);
       this.push(top, dt, now);
-      // The slope: nothing in the middle, SLOPE at the rim.
+      // The slope: nothing in the middle, SLOPE at the rim, steepening outward.
       const dx = top.x - CX;
       const dy = top.y - CY;
-      top.vx -= (SLOPE * dx * dt) / this.radius;
-      top.vy -= (SLOPE * dy * dt) / this.radius;
+      const k = (SLOPE * Math.hypot(dx, dy)) / (this.radius * this.radius);
+      top.vx -= k * dx * dt;
+      top.vy -= k * dy * dt;
       top.vx *= drag;
       top.vy *= drag;
       top.x += top.vx * dt;
@@ -261,7 +270,9 @@ export class World {
       const c = Math.cos(swing);
       const s = Math.sin(swing);
       [ax, ay] = [ax * c - ay * s, ax * s + ay * c];
-      const drift = now / 260 + top.seat * 2.1;
+      // Its wander turns with time, starting from where it is in the bowl (so the
+      // bowl stays fair: tops opposite each other wander opposite ways).
+      const drift = now / 260 + Math.atan2(top.y - CY, top.x - CX);
       ax += Math.cos(drift) * 140 * wobble;
       ay += Math.sin(drift) * 140 * wobble;
     }
