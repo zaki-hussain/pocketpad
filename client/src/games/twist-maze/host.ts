@@ -95,6 +95,16 @@ interface Team {
 
 type Stage = 'playing' | 'break' | 'over';
 
+/** What tests may read of a running game: its stage, level and each team's maze. */
+export interface Peek {
+  stage(): Stage;
+  level(): number;
+  teams(): { ids: PlayerId[]; maze: Maze; escapedAt: number | null; place: number }[];
+}
+
+/** The game running now, for tests. Nothing in the game reads it. */
+export const peek: { current: Peek | null } = { current: null };
+
 const ORDINALS = ['1st', '2nd', '3rd', '4th'];
 
 /** Splits players into teams of 2–4 whose sizes differ by one at most, in a shuffled order. */
@@ -491,6 +501,12 @@ export default defineGame<Saved>({
       if (seat?.team && stage === 'playing') tallyVotes(seat.team);
     });
 
+    peek.current = {
+      stage: () => stage,
+      level: () => levelIndex,
+      teams: () => teams.map((t) => ({ ids: t.members.map((s) => s.player.id), maze: t.maze, escapedAt: t.escapedAt, place: t.place })),
+    };
+
     // Phones are ready before GO.
     for (const seat of seats.values()) ctx.controller.set(seat.player, playScreen(seat));
 
@@ -641,6 +657,7 @@ export default defineGame<Saved>({
 
       destroy() {
         dead = true;
+        peek.current = null;
         teams = [];
         seats.clear();
       },

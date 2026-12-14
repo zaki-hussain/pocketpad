@@ -197,8 +197,6 @@ export interface ScriptResult {
   inWall: number;
 }
 
-const STEP = 1000 / 60;
-
 /** Whether a walker's square overlaps a tile that is wall for it. */
 export function overlapsWall(maze: Maze, w: Walker): boolean {
   const r = 0.3 - 1e-4;
@@ -213,19 +211,43 @@ export function overlapsWall(maze: Maze, w: Walker): boolean {
   return false;
 }
 
-/** Plays a solution through the real rules, walking every walker with a stick. */
-export function playSolution(layout: Layout, solution: Solution, limitMs = 600_000): ScriptResult {
-  const maze = new Maze(layout);
-  const graph = mazeGraph(layout);
-  const { cols } = graph;
-  let now = 0;
-  let inWall = 0;
-  const rots = (): number[] => maze.plates.map((p) => p.rot);
-  const tileOf = (w: Walker): number => Math.floor(w.y) * cols + Math.floor(w.x);
+/** What a scripted team wants this step: a stick per seat, and who presses Turn. */
+export interface ScriptMove {
+  sticks: [number, number][];
+  press: number[];
+  done: boolean;
+  failed?: string;
+}
+
+/**
+ * Plays a solution one step at a time, for any maze it can read: the bare rules
+ * in a test, or the game's own maze while phones do the moving. Each step it
+ * says where every stick points and who presses Turn.
+ */
+export class ScriptedTeam {
+  private readonly maze: Maze;
+  private readonly solution: Solution;
+  private readonly graph: ReturnType<typeof mazeGraph>;
+  private readonly tileOf: (w: Walker) => number;
+  private step = 0;
+  private phase: 'plan' | 'walk' | 'press' | 'started' | 'settle' | 'gate' | 'out' | 'done' = 'plan';
+  private routes = new Map<Walker, number[]>();
+  private waitUntil = 0;
+  private plate = -1;
+  failed: string | null = null;
+
+  constructor(maze: Maze, solution: Solution) {
+    this.maze = maze;
+    this.solution = solution;
+    this.graph = mazeGraph(maze.layout);
+    const cols = maze.cols;
+    this.tileOf = (w) => Math.floor(w.y) * cols + Math.floor(w.x);
+  }
 
   /** Tiles to walk through to the nearest goal tile, or null. */
-  const route = (w: Walker, goal: (i: number) => boolean): number[] | null => {
-    const from = tileOf(w);
+  private route(w: Walker, goal: (i: number) => boolean): number[] | null {
+    const { cols } = this.maze;
+    const from = this.tileOf(w);
     const prev = new Map<number, number>([[from, -1]]);
     const queue = [from];
     for (let h = 0; h < queue.length; h++) {
@@ -244,97 +266,166 @@ export function playSolution(layout: Layout, solution: Solution, limitMs = 600_0
         [0, -1],
       ] as const) {
         const k = (r + dr) * cols + c + dc;
-        if (prev.has(k) || maze.solidFor(w, c + dc, r + dr)) continue;
+        if (prev.has(k) || this.maze.solidFor(w, c + dc, r + dr)) continue;
         prev.set(k, i);
         queue.push(k);
       }
     }
     return null;
-  };
+  }
 
-  const tick = (sticks: Map<Walker, [number, number]>): void => {
+  private walkers(): Walker[] {
+    return this.maze.walkers.filter((w) => !w.gone);
+  }
+
+  private fail(why: string): ScriptMove {
+    this.failed = why;
+    this.phase = 'done';
+    return { sticks: [], press: [], done: true, failed: why };
+  }
+
+  /** Sticks that walk everyone along their routes; null when all have arrived. */
+  private walkSticks(): [number, number][] | null {
+    const { cols } = this.maze;
+    const sticks: [number, number][] = this.maze.walkers.map(() => [0, 0]);
+    let moving = false;
+    for (const [w, path] of this.routes) {
+      const i = path[0] ?? this.tileOf(w);
+      const tx = (i % cols) + 0.5;
+      const ty = Math.floor(i / cols) + 0.5;
+      let dx = tx - w.x;
+      let dy = ty - w.y;
+      let d = Math.hypot(dx, dy);
+      if (d < 0.06) {
+        if (path.length > 0) path.shift();
+        if (path.length === 0) continue;
+        const j = path[0]!;
+        dx = (j % cols) + 0.5 - w.x;
+        dy = Math.floor(j / cols) + 0.5 - w.y;
+        d = Math.hypot(dx, dy);
+      }
+      moving = true;
+      sticks[w.seat] = d < 1e-6 ? [0, 0] : [dx / d, dy / d];
+    }
+    return moving ? sticks : null;
+  }
+
+  next(now: number): ScriptMove {
+    const idle: [number, number][] = this.maze.walkers.map(() => [0, 0]);
+    const { layout } = this.maze;
+    const graph = this.graph;
+    switch (this.phase) {
+      case 'done':
+        return { sticks: idle, press: [], done: true, ...(this.failed ? { failed: this.failed } : {}) };
+      case 'plan': {
+        if (this.step >= this.solution.steps.length) {
+          this.routes.clear();
+          for (const w of this.walkers()) {
+            const path = this.route(w, (i) => layout.cells[i] === GATE);
+            if (!path) return this.fail(`seat ${w.seat + 1} cannot reach the gate`);
+            this.routes.set(w, path.slice(1));
+          }
+          this.phase = 'gate';
+          return this.next(now);
+        }
+        const step = this.solution.steps[this.step]!;
+        const before = this.maze.plates.map((p) => p.rot);
+        const label = graph.rooms(before);
+        const p = step.plate;
+        const dir = layout.plates[p]!.dir;
+        const after = before.slice();
+        after[p] = (((after[p]! + dir) % 4) + 4) % 4;
+        const next = graph.rooms(after);
+        this.routes.clear();
+        for (const w of this.walkers()) {
+          const want = step.after[w.seat]!;
+          const room = label[this.tileOf(w)];
+          let goal: (i: number) => boolean;
+          if (w.seat === step.by) {
+            const pads = layout.switches.map((sw, s) => ({ sw, s })).filter(({ sw }) => sw.plate === p);
+            const ok = pads.map(({ s }) => graph.switchAt(s, before)).filter((i) => label[i] === room && next[graph.carry(p, i, dir)] === want);
+            goal = (i) => ok.includes(i);
+          } else {
+            // On the plate it rides; off it, it stays.
+            goal = (i) => label[i] === room && next[graph.carry(p, i, dir)] === want;
+          }
+          const path = this.route(w, goal);
+          if (!path) return this.fail(`seat ${w.seat + 1} cannot get into place for plate ${layout.plates[p]!.id}`);
+          this.routes.set(w, path.slice(1));
+        }
+        this.plate = p;
+        this.phase = 'walk';
+        return this.next(now);
+      }
+      case 'walk': {
+        const sticks = this.walkSticks();
+        if (sticks) return { sticks, press: [], done: false };
+        this.phase = 'press';
+        this.waitUntil = now + 500;
+        return this.next(now);
+      }
+      case 'press': {
+        const plate = this.maze.plates[this.plate]!;
+        if (plate.state !== 'idle') {
+          this.phase = 'started';
+          return { sticks: idle, press: [], done: false };
+        }
+        if (now > this.waitUntil) return this.fail(`seat ${this.solution.steps[this.step]!.by + 1} could not turn ${plate.def.id}`);
+        return { sticks: idle, press: [this.solution.steps[this.step]!.by], done: false };
+      }
+      case 'started': {
+        const plate = this.maze.plates[this.plate]!;
+        if (plate.state === 'idle') {
+          this.phase = 'settle';
+          this.waitUntil = plate.readyAt;
+        }
+        return { sticks: idle, press: [], done: false };
+      }
+      case 'settle': {
+        if (now < this.waitUntil) return { sticks: idle, press: [], done: false };
+        const step = this.solution.steps[this.step]!;
+        const label = graph.rooms(this.maze.plates.map((p) => p.rot));
+        for (const w of this.walkers()) {
+          if (label[this.tileOf(w)] !== step.after[w.seat]) return this.fail(`seat ${w.seat + 1} ended in the wrong room after ${layout.plates[step.plate]!.id}`);
+        }
+        this.step += 1;
+        this.phase = 'plan';
+        return this.next(now);
+      }
+      case 'gate': {
+        const sticks = this.walkSticks();
+        if (sticks) return { sticks, press: [], done: false };
+        this.phase = 'out';
+        return { sticks: idle, press: [], done: true };
+      }
+      case 'out':
+        return { sticks: idle, press: [], done: true };
+    }
+  }
+}
+
+const STEP = 1000 / 60;
+
+/** Plays a solution through the bare rules, walking every walker with a stick. */
+export function playSolution(layout: Layout, solution: Solution, limitMs = 600_000): ScriptResult {
+  const maze = new Maze(layout);
+  const script = new ScriptedTeam(maze, solution);
+  let now = 0;
+  let inWall = 0;
+  while (now < limitMs) {
+    const move = script.next(now);
+    if (move.failed) return { ok: false, ms: now, why: move.failed, inWall };
+    if (move.done) break;
+    for (const seat of move.press) maze.press(maze.walkers[seat]!, now);
     now += STEP;
     maze.step(now);
     for (const w of maze.walkers) {
-      const s = sticks.get(w) ?? [0, 0];
+      const s = move.sticks[w.seat] ?? [0, 0];
       maze.move(w, s[0], s[1], STEP / 1000);
       if (!(w.riding >= 0 && maze.plates[w.riding]!.state === 'turn') && overlapsWall(maze, w)) inWall += 1;
     }
-  };
-
-  /** Walks everyone along their routes until all have arrived. */
-  const walk = (routes: Map<Walker, number[]>): boolean => {
-    const end = now + 60_000;
-    const left = new Map([...routes].map(([w, path]) => [w, path.slice(1)]));
-    while (now < end) {
-      const sticks = new Map<Walker, [number, number]>();
-      let moving = false;
-      for (const [w, path] of left) {
-        const i = path[0] ?? tileOf(w);
-        const tx = (i % cols) + 0.5;
-        const ty = Math.floor(i / cols) + 0.5;
-        const dx = tx - w.x;
-        const dy = ty - w.y;
-        const d = Math.hypot(dx, dy);
-        if (d < 0.06) {
-          if (path.length > 0) path.shift();
-          if (path.length === 0) continue;
-        }
-        moving = true;
-        sticks.set(w, d < 1e-6 ? [0, 0] : [dx / d, dy / d]);
-      }
-      if (!moving) return true;
-      tick(sticks);
-    }
-    return false;
-  };
-
-  const settle = (): void => {
-    while (maze.plates.some((p) => p.state !== 'idle' || now < p.readyAt)) tick(new Map());
-  };
-
-  for (const step of solution.steps) {
-    if (now > limitMs) return { ok: false, ms: now, why: 'too slow', inWall };
-    const before = rots();
-    const label = graph.rooms(before);
-    const p = step.plate;
-    const dir = layout.plates[p]!.dir;
-    const after = before.slice();
-    after[p] = (((after[p]! + dir) % 4) + 4) % 4;
-    const next = graph.rooms(after);
-    const routes = new Map<Walker, number[]>();
-    for (const w of maze.walkers) {
-      const want = step.after[w.seat]!;
-      const room = label[tileOf(w)];
-      let goal: (i: number) => boolean;
-      if (w.seat === step.by) {
-        const pads = layout.switches.map((sw, s) => ({ sw, s })).filter(({ sw }) => sw.plate === p);
-        const ok = pads.map(({ s }) => graph.switchAt(s, before)).filter((i) => label[i] === room && next[graph.carry(p, i, dir)] === want);
-        goal = (i) => ok.includes(i);
-      } else {
-        // On the plate it rides; off it, it stays.
-        goal = (i) => label[i] === room && next[graph.carry(p, i, dir)] === want;
-      }
-      const path = route(w, goal);
-      if (!path) return { ok: false, ms: now, why: `seat ${w.seat + 1} cannot get into place for plate ${layout.plates[p]!.id}`, inWall };
-      routes.set(w, path);
-    }
-    if (!walk(routes)) return { ok: false, ms: now, why: 'walking took too long', inWall };
-    const presser = maze.walkers[step.by]!;
-    if (!maze.press(presser, now)) return { ok: false, ms: now, why: `seat ${step.by + 1} could not turn ${layout.plates[p]!.id}`, inWall };
-    settle();
-    const label2 = graph.rooms(rots());
-    for (const w of maze.walkers) {
-      if (label2[tileOf(w)] !== step.after[w.seat]) return { ok: false, ms: now, why: `seat ${w.seat + 1} ended in the wrong room after ${layout.plates[p]!.id}`, inWall };
-    }
   }
-  const routes = new Map<Walker, number[]>();
-  for (const w of maze.walkers) {
-    const path = route(w, (i) => layout.cells[i] === GATE);
-    if (!path) return { ok: false, ms: now, why: `seat ${w.seat + 1} cannot reach the gate`, inWall };
-    routes.set(w, path);
-  }
-  if (!walk(routes)) return { ok: false, ms: now, why: 'walking to the gate took too long', inWall };
+  if (now >= limitMs) return { ok: false, ms: now, why: 'too slow', inWall };
   const out = maze.walkers.every((w) => maze.inGate(w));
   return out ? { ok: true, ms: now, inWall } : { ok: false, ms: now, why: 'not everyone is in the gate', inWall };
 }
