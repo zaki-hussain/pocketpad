@@ -83,8 +83,6 @@ export interface Saved {
 /** Where the level is drawn: the whole width, under the score strip, one world unit to a pixel. */
 export const VIEWPORT: Readonly<Rect> = { x: 0, y: VIEW_TOP, w: STAGE_WIDTH, h: ROWS * TILE };
 const AVATAR_SIZE = RUNNER_SIZE * AVATAR_SCALE;
-/** The avatar is drawn this far off the box's centre, away from its gravity, so its feet meet the surface. */
-const AVATAR_LIFT = 8;
 /** A runner this deep in a gap, then back in the corridor, made a close call (deeper than a one-tile trench). */
 const CLOSE_CALL_DEPTH = 1.5 * TILE;
 /** How long a flip's streak lasts, and its width at the runner. */
@@ -97,6 +95,7 @@ const FAN_TOTAL = 48;
 const FAN_STEP = 16;
 /** Name tags in a bunch stack this far apart. */
 const TAG_STEP = 36;
+const TAG_GAP = 26;
 const TAG_SCALE = 0.8;
 
 type Stage = 'ready' | 'running' | 'break' | 'over';
@@ -484,24 +483,26 @@ export default defineGame<Saved>({
     const drawRunner = (g: CanvasRenderingContext2D, r: Runner, alpha: number, now: number): void => {
       const b = r.body;
       if (!b) return;
-      const up = gravityVector(b.gravity);
+      const down = gravityVector(b.gravity);
       const x = lerp(b.px, b.x, alpha) + r.fan;
       const grounded = b.ground;
-      const bob = grounded ? Math.abs(Math.sin(now / 90 + r.player.index)) * 4 : 0;
-      const y = lerp(b.py, b.y, alpha) - up.y * (AVATAR_LIFT + bob);
-      const sx = stageX(x);
-      if (sx < EDGE_X + WARN) drawWarn(g, ctx.theme, x, y, AVATAR_SIZE * 0.62, 1 - (sx - EDGE_X) / WARN, now);
       const landed = world.state.time - b.landedAt;
       const squash = landed >= 0 && landed < 140 ? Math.min(1, b.landSpeed / 1400) * (1 - landed / 140) : 0;
+      const scaleY = 1 - squash * 0.2;
+      // Feet on the box's floor (the side its gravity points to), bobbing a little as it runs.
+      const bob = grounded ? Math.abs(Math.sin(now / 90 + r.player.index)) * 4 : 0;
+      const y = lerp(b.py, b.y, alpha) + down.y * (b.h / 2 - (AVATAR_SIZE * scaleY) / 2 - bob);
+      const sx = stageX(x);
+      if (sx < EDGE_X + WARN) drawWarn(g, ctx.theme, x, y, AVATAR_SIZE * 0.62, 1 - (sx - EDGE_X) / WARN, now);
       const safe = now < r.safeUntil;
       const blink = safe && Math.floor((r.safeUntil - now) / 110) % 2 === 0 ? 0.4 : 1;
       const expression = !r.player.connected ? 'asleep' : now - r.hitAt < 500 ? 'hit' : !grounded ? 'happy' : 'idle';
       ctx.drawAvatar(g, r.player, x, y, AVATAR_SIZE, {
         expression,
         rotation: b.angle + (grounded ? Math.sin(now / 90 + r.player.index) * 0.06 : 0),
-        flip: Math.cos(b.angle) < 0,
+        flip: b.gravity === 'up',
         scaleX: 1 + squash * 0.14,
-        scaleY: 1 - squash * 0.2,
+        scaleY,
         alpha: blink,
       });
     };
@@ -515,7 +516,7 @@ export default defineGame<Saved>({
       ctx.drawAvatar(g, r.player, gone.x, gone.y, AVATAR_SIZE, {
         expression: 'hit',
         rotation: gone.angle + age / 180,
-        flip: Math.cos(gone.angle) < 0,
+        flip: gone.gravity === 'up',
         alpha: fade,
       });
     };
@@ -524,9 +525,11 @@ export default defineGame<Saved>({
       for (const r of sorted()) {
         const b = r.body;
         if (r.out || !b) continue;
-        const up = gravityVector(b.gravity);
+        const down = gravityVector(b.gravity).y;
         const x = lerp(b.px, b.x, alpha) + r.fan;
-        const y = lerp(b.py, b.y, alpha) - up.y * (AVATAR_SIZE * 0.78 + r.rank * TAG_STEP);
+        // Off the top of its head (away from its gravity); a bunch's tags stack.
+        const head = lerp(b.py, b.y, alpha) + down * (b.h / 2 - AVATAR_SIZE);
+        const y = head - down * (TAG_GAP + r.rank * TAG_STEP);
         const at = worldToStage(camera, viewport, { x, y });
         ctx.hud.nameTag(g, r.player, at.x, at.y, { scale: TAG_SCALE });
       }

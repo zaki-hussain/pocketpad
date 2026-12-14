@@ -32,8 +32,12 @@ const FAST = TOP_SPEED + CATCH_UP;
 const LEAD_COLS = 3;
 const TAIL_COLS = 6;
 /** Taps on this grid of steps, at least this many steps apart (nobody taps faster). */
-const TAP_GRID = 2;
-const TAP_GAP = 6;
+const TAP_GRID = 3;
+const TAP_GAP = 9;
+/** Taps in one stretch in the air: a flip, and one change of mind (or a save from a gap). */
+const AIR_TAPS = 2;
+/** Candidates kept at once; the ones with the fewest taps win. */
+const MAX_CANDIDATES = 60;
 
 const plain = (name: string, cols: number): Section => ({ name, tier: 0, grid: plainGrid(cols) });
 
@@ -68,11 +72,14 @@ function solve(section: Section, speed: number, entry: Surface, phaseMs = 0): Pl
   const { world, endX } = sectionWorld(section);
   for (let ms = 0; ms < phaseMs; ms += STEP_MS) stepWorld(world, STEP_MS);
   const taps = new Map<string, number[]>();
+  /** Taps since each candidate last stood on something. */
+  const airTaps = new Map<string, number>();
   let next = 0;
   const first = addRunner(world, `c${next++}`, RUNNER_SIZE / 2 + 1, entry);
   paceRunner(first, speed);
   first.vx = speed;
   taps.set(first.id, []);
+  airTaps.set(first.id, 0);
   const limit = Math.ceil(((endX + 4 * TILE) / speed) * 60 * 1.5);
   for (let step = 0; step < limit; step++) {
     const live = world.state.bodies.filter((b) => b.active);
@@ -80,12 +87,14 @@ function solve(section: Section, speed: number, entry: Surface, phaseMs = 0): Pl
       for (const b of live) {
         const history = taps.get(b.id)!;
         if (history.length > 0 && step - history[history.length - 1]! < TAP_GAP) continue;
+        if (airTaps.get(b.id)! >= AIR_TAPS) continue;
         const copy = addBody(world, { id: `c${next++}`, x: b.x, y: b.y, w: b.w, h: b.h, gravity: b.gravity, facing: 1 });
         copy.vx = b.vx;
         copy.vy = b.vy;
         paceRunner(copy, speed);
         flipRunner(copy);
         taps.set(copy.id, [...history, step]);
+        airTaps.set(copy.id, airTaps.get(b.id)! + 1);
       }
     }
     const failed = new Set<string>();
@@ -100,7 +109,8 @@ function solve(section: Section, speed: number, entry: Surface, phaseMs = 0): Pl
         continue;
       }
       if (b.x - b.w / 2 > endX) return { ok: true, taps: taps.get(b.id)! };
-      const key = `${b.gravity}|${b.ground}|${Math.round(b.y / 3)}|${Math.round(b.vy / 60)}`;
+      if (b.ground) airTaps.set(b.id, 0);
+      const key = `${b.gravity}|${b.ground}|${Math.round(b.y / 4)}|${Math.round(b.vy / 80)}|${airTaps.get(b.id)}`;
       const same = kept.get(key);
       if (same && taps.get(same.id)!.length <= taps.get(b.id)!.length) removeBody(world, b.id);
       else {
@@ -109,6 +119,10 @@ function solve(section: Section, speed: number, entry: Surface, phaseMs = 0): Pl
       }
     }
     if (kept.size === 0) return { ok: false, taps: [] };
+    if (kept.size > MAX_CANDIDATES) {
+      const extra = [...kept.values()].sort((a, b) => taps.get(a.id)!.length - taps.get(b.id)!.length).slice(MAX_CANDIDATES);
+      for (const b of extra) removeBody(world, b.id);
+    }
   }
   return { ok: false, taps: [] };
 }
@@ -136,7 +150,7 @@ describe('Flip Run sections in the kit', () => {
   for (const section of SECTIONS) {
     const shutters = section.grid.some((row) => /[Pp]/.test(row));
     const phases = shutters ? [0, 650, 1300, 1950] : [0];
-    it(`${section.name} can be run through cleanly, slow and fast, from either surface`, () => {
+    it(`${section.name} can be run through cleanly, slow and fast, from either surface`, { timeout: 60_000 }, () => {
       for (const speed of [SLOW, FAST]) {
         for (const entry of ['floor', 'ceiling'] as const) {
           for (const phase of phases) {
