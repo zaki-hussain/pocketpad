@@ -308,21 +308,42 @@ describe('Crumble Floor rules', () => {
     expect(tile(2, 2)).toBe(WHOLE);
   });
 
-  it('bounces two lunges that meet back off each other', () => {
-    const { world, run, sounds, clock } = makeWorld(floor(13, 5));
+  it('bounces two lunges that meet back off each other, a short way', () => {
+    const { world, run, until, sounds, clock } = makeWorld(floor(13, 5));
     const a = world.addRunner('a', 3.5, 2.5);
     const b = world.addRunner('b', 5.5, 2.5);
     world.shove(a, 1, 0, clock.now);
     world.shove(b, -1, 0, clock.now);
-    run(100);
-    expect(sounds).toContain('bounce');
-    expect(a.fx).toBeLessThan(0);
-    expect(b.fx).toBeGreaterThan(0);
+    until(() => sounds.includes('bounce'), {}, 300);
     expect(a.stunUntil).toBeGreaterThan(clock.now);
-    run(400);
-    // Back where they lunged from: onto tiles they have just left, so they had better move.
-    expect(a.x).toBeLessThan(3.6);
-    expect(b.x).toBeGreaterThan(5.4);
+    const hitA = a.x;
+    const hitB = b.x;
+    run(600);
+    // Back about half a tile at most, and still on the tile each lunged onto.
+    expect(hitA - a.x).toBeGreaterThan(0);
+    expect(hitA - a.x).toBeLessThan(0.55);
+    expect(b.x - hitB).toBeGreaterThan(0);
+    expect(b.x - hitB).toBeLessThan(0.55);
+    // Here they met in the middle tile, which neither has left: both stand on it, whole.
+    expect(world.tileAt(a.x, a.y)).toBe(2 * 13 + 4);
+    expect(world.tileAt(b.x, b.y)).toBe(2 * 13 + 4);
+    expect(world.state[2 * 13 + 4]).toBe(WHOLE);
+    run(CRUMBLE_MS + 400);
+    expect(a.out || b.out).toBe(false);
+  });
+
+  it('leaves both standing after a head-on clash on a whole floor, from any distance', () => {
+    for (let gap = 0.8; gap <= 2.3; gap += 0.05) {
+      for (const lean of [0, 0.15, 0.3]) {
+        const { world, run, clock } = makeWorld(floor(13, 5));
+        const a = world.addRunner('a', 4.5, 2.5);
+        const b = world.addRunner('b', 4.5 + gap, 2.5 + lean);
+        world.shove(a, 1, 0, clock.now);
+        world.shove(b, -1, 0, clock.now);
+        run(3000);
+        if (a.out || b.out) throw new Error(`a clash ${gap.toFixed(2)} apart, ${lean} off line, knocked someone out`);
+      }
+    }
   });
 
   it('lets Shove go once every 1.2 s, and not while stunned', () => {

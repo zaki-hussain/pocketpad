@@ -23,8 +23,8 @@ with more knock-outs to score.
   get off in time. A tile that drops with a rival on it is a knock-out for whoever left it, so sharing
   is a trap you can spring (and walking onto someone's fresh trail is a gift to them).
 - **Shove**: a short lunge where the stick points. Anyone you touch is flung back about two and a half
-  tiles and can't steer for a moment. Two lunges meeting bounce both back. The lunge leaves your tile
-  too, and lunging over a hole drops you.
+  tiles and can't steer for a moment. Two lunges meeting bounce both back about half a tile, never
+  off the tile they lunged onto. The lunge leaves your tile too, and lunging over a hole drops you.
 - Your centre over a hole, or off the board: you fall, out for the round.
 - The edge closes: the outer ring falls at 41 s, then the next every 6 s, each blinking 2 s first, until
   nothing is left. A round always ends, by 59 s on the smallest board and 77 s on the largest.
@@ -69,7 +69,8 @@ Joystick, big button, status panel.
 - A tile drops 650 ms after you leave it, then takes 250 ms to fall. You have left it once your centre
   is 0.1 tile past its border, so wobbling on a border costs nothing.
 - Shove: lunge 9 tiles/s for 0.12 s (about 1.1 tiles); fling 9.5 tiles/s, slowing at 18 tiles/s² (about
-  2.5 tiles), no steering for 0.3 s; a clash flings both at 60%; cooldown 1.2 s.
+  2.5 tiles), no steering for 0.3 s; a clash recoils both at 45% (about half a tile, stopping at the
+  edge of their tile); cooldown 1.2 s.
 - Edge: first ring at 41 s, then one every 6 s, blinking 2 s first.
 
 ## Joining

@@ -29,8 +29,13 @@ export const FLING_SPEED = 9.5;
 /** Tiles a second, a second: a fling of 9.5 runs about 2.5 tiles. */
 export const FLING_DECEL = 18;
 export const STUN_MS = 300;
-/** Two lunges meeting fling both at this share. */
-export const CLASH_SHARE = 0.6;
+/** Two lunges meeting fling both back at this share: about half a tile. */
+export const CLASH_SHARE = 0.45;
+/**
+ * A clash never carries anyone off the tile they stand on (the one they lunged
+ * onto): the recoil stops this far inside its edge.
+ */
+export const RECOIL_INSET = 0.02;
 export const SHOVE_COOLDOWN_MS = 1200;
 /** A fall this soon after a shove is the shover's knock-out. */
 export const CREDIT_MS = 2000;
@@ -56,6 +61,8 @@ export interface Runner {
   /** Fling velocity from a shove, slowing on its own. */
   fx: number;
   fy: number;
+  /** The fling is a clash's recoil, which stops at the edge of their tile. */
+  recoil: boolean;
   /** Radians, 0 is right, clockwise: where a still Shove goes. */
   facing: number;
   /** The tile they stand on, `r * cols + c`. */
@@ -165,6 +172,7 @@ export class World {
       vy: 0,
       fx: 0,
       fy: 0,
+      recoil: false,
       facing,
       tile: this.tileAt(x, y),
       lungeUntil: -Infinity,
@@ -289,6 +297,7 @@ export class World {
           r.fx *= k;
           r.fy *= k;
         }
+        if (r.recoil) this.holdOnTile(r);
       }
       this.contacts(list, now);
     }
@@ -381,8 +390,8 @@ export class World {
         if ((aL || bL) && d < BODY_RADIUS * 2 + LUNGE_REACH) {
           if (aL && bL) {
             // Two lunges meet: both bounce back.
-            this.fling(a, b, -nx, -ny, CLASH_SHARE, now);
-            this.fling(b, a, nx, ny, CLASH_SHARE, now);
+            this.fling(a, b, -nx, -ny, CLASH_SHARE, now, true);
+            this.fling(b, a, nx, ny, CLASH_SHARE, now, true);
             this.puffs.push({ x: a.x + dx / 2, y: a.y + dy / 2, at: now, kind: 'clash' });
             this.events.sound('bounce', a);
           } else {
@@ -417,15 +426,33 @@ export class World {
     }
   }
 
-  private fling(victim: Runner, by: Runner, dx: number, dy: number, share: number, now: number): void {
+  private fling(victim: Runner, by: Runner, dx: number, dy: number, share: number, now: number, recoil = false): void {
     by.hit.add(victim.id);
     victim.fx = dx * FLING_SPEED * share;
     victim.fy = dy * FLING_SPEED * share;
+    victim.recoil = recoil;
     victim.vx = victim.vy = 0;
     victim.lungeUntil = Math.min(victim.lungeUntil, now);
     victim.stunUntil = now + STUN_MS;
     victim.shovedBy = by.id;
     victim.shovedAt = now;
+  }
+
+  /** A clash's recoil stops at the edge of the runner's own tile; it ends when they come to rest. */
+  private holdOnTile(r: Runner): void {
+    if (r.tile >= 0) {
+      const c = r.tile % this.cols;
+      const row = Math.floor(r.tile / this.cols);
+      if (r.x < c + RECOIL_INSET || r.x > c + 1 - RECOIL_INSET) {
+        r.x = Math.min(c + 1 - RECOIL_INSET, Math.max(c + RECOIL_INSET, r.x));
+        r.fx = 0;
+      }
+      if (r.y < row + RECOIL_INSET || r.y > row + 1 - RECOIL_INSET) {
+        r.y = Math.min(row + 1 - RECOIL_INSET, Math.max(row + RECOIL_INSET, r.y));
+        r.fy = 0;
+      }
+    }
+    if (r.fx === 0 && r.fy === 0) r.recoil = false;
   }
 
   /** Forgets old puffs. */
