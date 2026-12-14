@@ -334,9 +334,9 @@ export function drawShovePuff(g: G, x: number, y: number, s: number, face: numbe
 export function drawCard(g: G, width: number, height: number, t: ThemeTokens): void {
   g.fillStyle = t['world-void'];
   g.fillRect(0, 0, width, height);
-  // Three rows of floor right across the card.
+  // Big slabs: one row through the middle of the strip the card shows, the edges of two more.
   const rows = 3;
-  const tile = Math.floor(height / 2.45);
+  const tile = Math.round(height * 0.6);
   const cols = Math.ceil(width / tile) + 1;
   const geo: Geometry = { cols, rows, tile, x: Math.round((width - cols * tile) / 2), y: Math.round((height - rows * tile) / 2) };
   const cells = new Uint8Array(cols * rows).fill(WHOLE);
@@ -345,25 +345,19 @@ export function drawCard(g: G, width: number, height: number, t: ThemeTokens): v
     if (c >= 0 && c < cols && r >= 0 && r < rows) cells[r * cols + c] = v;
   };
   // A trail of cracks behind the shover; the rival is about to go into a hole.
-  for (let c = 0; c < mid - 1; c++) set(c, 1, CRACKED);
-  set(mid - 1, 1, CRACKED);
-  set(mid, 1, CRACKED);
+  for (let c = mid - 3; c <= mid; c++) set(c, 1, CRACKED);
   set(mid + 1, 1, HOLE);
   for (const [c, r] of [
-    [1, 0],
-    [3, 2],
-    [mid + 3, 0],
-    [mid + 4, 2],
-    [mid + 3, 2],
-    [cols - 2, 1],
+    [mid - 4, 0],
+    [mid + 2, 2],
+    [mid + 3, 1],
   ] as const) {
     set(c, r, CRACKED);
   }
-  set(mid + 5, 0, HOLE);
   const old = new Float64Array(cells.length).fill(-1e9);
   drawFloor(g, t, { geo, cells, crackedAt: old, brokeAt: old, shudder: 0, doomed: () => false, planned: new Set(), now: 0 });
   const at = (c: number, r: number): [number, number] => [geo.x + (c + 0.5) * tile, geo.y + (r + 0.5) * tile];
-  const size = tile * 1.15;
+  const size = tile * 0.95;
   const [ax, ay] = at(mid - 1, 1);
   const [bx, by] = at(mid, 1);
   drawShovePuff(g, ax + tile * 0.05, ay - tile * 0.1, tile * 0.9, 0, 0.3, playerColor('tangerine'));
