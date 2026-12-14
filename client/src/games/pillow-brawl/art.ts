@@ -583,92 +583,121 @@ export function drawEffect(g: G, t: ThemeTokens, e: Effect, now: number, lifeMs:
 // ---------------------------------------------------------------------------
 
 export function drawCard(g: G, width: number, height: number, t: ThemeTokens): void {
+  // Drawn in units where the card is 640 tall, whatever its width (the library's is about 4:1).
   const k = height / 640;
   g.save();
   g.scale(k, k);
   const W = width / k;
+  const H = 640;
   g.fillStyle = t['world-void'];
-  g.fillRect(0, 0, W, 640);
+  g.fillRect(0, 0, W, H);
   g.fillStyle = t['world-bg'];
   g.globalAlpha = 0.6;
   g.beginPath();
-  g.ellipse(W / 2, 330, W * 0.55, 300, 0, 0, TAU);
+  g.ellipse(W / 2, H / 2, W * 0.5, H * 0.62, 0, 0, TAU);
   g.fill();
   g.globalAlpha = 1;
   // Ripples.
   g.strokeStyle = t['world-line'];
-  g.lineWidth = 5;
+  g.lineWidth = 9;
   g.lineCap = 'round';
-  g.globalAlpha = 0.35;
-  for (const [x, y] of [
-    [80, 80],
-    [W - 120, 120],
-    [140, 560],
-    [W - 90, 540],
-    [W / 2, 600],
+  g.globalAlpha = 0.4;
+  for (const [fx, fy] of [
+    [0.04, 0.2],
+    [0.1, 0.75],
+    [0.9, 0.25],
+    [0.95, 0.7],
+    [0.16, 0.45],
   ] as const) {
+    const x = W * fx;
+    const y = H * fy;
     g.beginPath();
-    g.moveTo(x - 26, y);
-    g.quadraticCurveTo(x - 13, y - 10, x, y);
-    g.quadraticCurveTo(x + 13, y + 10, x + 26, y);
+    g.moveTo(x - 40, y);
+    g.quadraticCurveTo(x - 20, y - 16, x, y);
+    g.quadraticCurveTo(x + 20, y + 16, x + 40, y);
     g.stroke();
   }
   g.globalAlpha = 1;
-  // A raft of logs.
-  const rx = W / 2 - 300;
-  const ry = 170;
-  const rw = 600;
-  const rh = 330;
-  g.fillStyle = t['world-item'];
-  g.globalAlpha = 0.35;
+
+  // The raft across the middle, with foam round it.
+  const rx = W * 0.24;
+  const rw = W * 0.6;
+  const ry = 70;
+  const rh = H - 140;
+  g.strokeStyle = t['world-item'];
+  g.globalAlpha = 0.45;
+  g.lineWidth = 34;
   g.beginPath();
-  g.roundRect(rx - 14, ry - 14, rw + 28, rh + 28, 30);
-  g.fill();
+  g.roundRect(rx, ry, rw, rh, 50);
+  g.stroke();
   g.globalAlpha = 1;
   g.save();
   g.beginPath();
-  g.roundRect(rx, ry, rw, rh, 22);
+  g.roundRect(rx, ry, rw, rh, 50);
   g.fillStyle = t['world-ground'];
   g.fill();
   g.clip();
   g.fillStyle = t['world-ground-2'];
-  for (let x = rx + 60; x < rx + rw; x += 120) g.fillRect(x, ry, 60, rh);
+  for (let x = rx + 90; x < rx + rw; x += 180) g.fillRect(x, ry, 90, rh);
   g.fillStyle = t['world-wall-edge'];
-  g.fillRect(rx, ry + 60, rw, 16);
-  g.fillRect(rx, ry + rh - 76, rw, 16);
+  g.fillRect(rx, ry + 90, rw, 26);
+  g.fillRect(rx, ry + rh - 116, rw, 26);
   g.restore();
   g.beginPath();
-  g.roundRect(rx, ry, rw, rh, 22);
-  g.lineWidth = Math.max(4, t['outline-width'] * 3);
+  g.roundRect(rx, ry, rw, rh, 50);
+  g.lineWidth = Math.max(10, t['outline-width'] * 5);
   g.strokeStyle = t['world-wall-edge'];
   g.stroke();
 
+  // Red wallops blue towards the edge; feathers fly; green has already gone in.
   const red = playerColor('cherry');
   const blue = playerColor('sky');
-  // Red walloping blue towards the edge, feathers flying.
-  drawSmear(g, W / 2 - 110, 330, 0, 1.2, 230, 0.25, true, red);
-  drawPillow(g, t, W / 2 + 40, 300, 1.3, red, 2.1);
-  drawAvatar(g, { color: 'cherry', body: 'bean', face: 'cheeky', extra: 'cap' }, W / 2 - 110, 330, 150, { expression: 'happy' });
-  drawAvatar(g, { color: 'sky', body: 'round', face: 'wide', extra: 'none' }, W / 2 + 200, 350, 140, { expression: 'hit', rotation: 0.3 });
-  drawStars(g, t, W / 2 + 200, 262, 3, 900);
+  const ax = rx + rw * 0.36;
+  const bx = rx + rw * 0.7;
+  drawSmear(g, ax, 330, 0, 1.1, 380, 0.2, true, red);
+  drawPillow(g, t, ax + 200, 250, 1.5, red, 3.4);
+  drawAvatar(g, { color: 'cherry', body: 'bean', face: 'cheeky', extra: 'cap' }, ax, 340, 300, { expression: 'happy' });
+  drawAvatar(g, { color: 'sky', body: 'round', face: 'wide', extra: 'none' }, bx, 330, 290, { expression: 'hit', rotation: 0.35 });
+  g.save();
+  g.translate(bx, 150);
+  g.scale(2, 2);
+  drawStars(g, t, 0, 0, 3, 900);
+  g.restore();
   const feathers: [number, number, number][] = [
-    [W / 2 + 120, 220, 0.4],
-    [W / 2 + 160, 470, -0.6],
-    [W / 2 + 300, 250, 1.1],
-    [W / 2 + 90, 420, 2.2],
+    [bx - 160, 160, 0.4],
+    [bx - 120, 520, -0.6],
+    [bx + 190, 200, 1.1],
+    [bx - 210, 440, 2.2],
+    [bx + 170, 480, -1.2],
   ];
   for (const [x, y, a] of feathers) {
     g.save();
     g.translate(x, y);
     g.rotate(a);
     g.beginPath();
-    g.ellipse(0, 0, 22, 9, 0, 0, TAU);
+    g.ellipse(0, 0, 40, 15, 0, 0, TAU);
     g.fillStyle = red.light;
     g.fill();
-    g.lineWidth = 4;
+    g.lineWidth = 7;
     g.strokeStyle = red.dark;
     g.stroke();
     g.restore();
   }
+  // A swimmer by the raft, head above the water.
+  const sx = W * 0.12;
+  const sy = 400;
+  g.save();
+  g.beginPath();
+  g.rect(sx - 200, 0, 400, sy + 20);
+  g.clip();
+  drawAvatar(g, { color: 'clover', body: 'drop', face: 'dots', extra: 'none' }, sx, sy - 20, 230, { expression: 'hit' });
+  g.restore();
+  g.strokeStyle = t['world-item'];
+  g.lineWidth = 12;
+  g.globalAlpha = 0.8;
+  g.beginPath();
+  g.ellipse(sx, sy + 22, 150, 40, 0, 0, TAU);
+  g.stroke();
+  g.globalAlpha = 1;
   g.restore();
 }
