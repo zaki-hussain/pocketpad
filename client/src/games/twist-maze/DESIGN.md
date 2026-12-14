@@ -34,22 +34,22 @@ Top-down and co-operative. The maze has round turntables ("plates"), each in one
 - **Tuning** (starting values):
   - Walk 3.4 tiles/s; player radius 0.3 tile; corner help slides a player up to 0.35 tile into an opening.
   - Wind-up 400 ms, turn 600 ms, then 200 ms before that plate can turn again.
-  - Level clocks 60, 75, 90, 90, 105, 120 s; hurry 20 s.
+  - Level clocks 60, 75, 90, 90, 100, 120 s; hurry 20 s.
   - Reset hold 1200 ms; a vote lasts 8 s.
   - Mazes 13×9 to 15×11 tiles; tile size fits the view, at most 96 px (about 40 px with three copies).
 - **Joining:**
   - Late joiners wait as spectators and play the next game (platform).
   - Disconnected: drawn asleep, stick reads zero. Their switches work for any teammate (drawn with a neutral dashed ring) and the gate stops waiting for them. Back: they carry on where they stand.
-  - Kicked: gone at once; their switches work for any teammate for the rest of the level. At the next level owners are dealt again for the new team size, and a team left with one player joins the smallest other team.
+  - Kicked: gone at once; their switches work for any teammate for the rest of the level. At the next level owners are dealt again for the new team size, and a team left with one player joins the smallest other team (if that is full, all teams are dealt again).
   - Kicks that leave one player in the whole game: below the 2-player minimum, so the platform ends the game at once with no scores, and the game stops cleanly (its timers and handlers go quiet). Tested.
   - Host refresh: the current level replays from its start with a full clock; earlier results are kept. Checkpoint at each level start: level, teams, results, award counts.
 - **Secrets:** none; everything is on the TV.
-- **Levels:** walls and plates are fixed per level; starts, switches and owners are placed separately for teams of 2, 3 and 4, so every player owns at least one plate.
+- **Levels:** each level has its own map for teams of 2, 3 and 4, on the same idea (Two Ways keeps one set of walls and moves only starts and owners), so every player owns at least one plate.
   1. **Hello Turn**: everyone starts shut in a pen; your switch is in your pen and turns the plate that frees a teammate.
   2. **Ferry**: cup plates carry riders through walls; no owner can ride their own, so owners take turns ferrying each other.
-  3. **Crossing**: two straight plates in one corridor must line up at once, with their switches on opposite sides.
-  4. **Relay**: a chain of bend plates hands a rider from owner to owner toward the gate.
-  5. **Two Ways**: plates turn opposite ways, so one owner presses once where another presses three times; the order decides who gets through.
+  3. **Crossing**: a straight plate at a crossroads lets teammates down from side pens and then across; its owner turns it while they stand on it, and the pens' own switches open the way on.
+  4. **Relay**: a chain of bend plates with their switches on board: everyone climbs on, the owner turns it, and the next plate's owner takes over.
+  5. **Two Ways**: two bend plates in one wall turn opposite ways, so one crossing takes a single press and the other two; door plates on a side room and on the gate come first.
   6. **Last Out**: the plate in front of the gate is turned from inside the gate, so its owner must get out first and bring the rest through.
   - Bigger groups: teams of 2–4 from a seeded shuffle dealt round-robin (sizes differ by one at most), each on its own copy of the level, side by side, as a race.
   - Not solo: every player must be in the gate, and each plate turns only for its owner. Tests: a solver shows each level escapable for teams of 2, 3 and 4 and not escapable if any one player never turns; a scripted run plays each solution through the real rules; random turns under players never leave anyone in a wall.
