@@ -5,7 +5,7 @@ import game, { MAX_ROUNDS, RAIN_AT_S, WIN_ROUNDS } from '../../client/src/games/
 import type { Saved } from '../../client/src/games/water-fight/host.ts';
 import { HEARTS, PIPS } from '../../client/src/games/water-fight/world.ts';
 import { createRandom } from '../../client/src/sdk/helpers.ts';
-import type { ButtonPart, GamepadScreen, MessageScreen, StatusPanelPart } from '../../shared/controller.ts';
+import type { ButtonPart, GamepadScreen, MessageScreen, PartPatch, StatusPanelPart } from '../../shared/controller.ts';
 import { playGame, settle } from './harness.ts';
 
 type Play = ReturnType<typeof playGame<Saved>>;
@@ -139,9 +139,13 @@ describe('Water Fight', () => {
       hunt(t, 'p1', 'p2', h);
       return status(t, 'p2').title === 'Out';
     }, RAIN_AT_S * 1000 - 1000);
-    const hearts = t.link.patchesTo('p2').filter((p) => p.partId === 'state' && p.patch.hearts);
-    expect(hearts.map((p) => p.patch.hearts!.filled)).toEqual([3, 2, 1]);
-    expect(hearts.at(-1)!.patch.tone).toBe('warn');
+    const hearts = t.link
+      .patchesTo('p2')
+      .filter((p) => p.partId === 'state')
+      .map((p) => p.patch as PartPatch<StatusPanelPart>)
+      .filter((p) => p.hearts);
+    expect(hearts.map((p) => p.hearts!.filled)).toEqual([3, 2, 1]);
+    expect(hearts.at(-1)!.tone).toBe('warn');
     expect(status(t, 'p2')).toMatchObject({ title: 'Out', text: 'by P1', place: 2, tone: 'bad' });
     expect(status(t, 'p1')).toMatchObject({ title: 'Round win', icon: 'crown', pips: { filled: 1, total: WIN_ROUNDS }, tone: 'good' });
     expect(t.hud.banners.at(-1)).toBe('P1 wins');
@@ -192,8 +196,9 @@ describe('Water Fight', () => {
     const t = start({ players: 3 });
     let h = newHunt();
     let round = 1;
+    const ended = (): boolean => t.session.state === 'ended';
     await t.runUntil(() => {
-      if (t.session.state === 'ended') return true;
+      if (ended()) return true;
       if ((t.saved()?.round ?? round) !== round) {
         round = t.saved()!.round;
         h = newHunt();
@@ -205,7 +210,7 @@ describe('Water Fight', () => {
         t.link.event('p1', 'squirt', { n: 'up', ms: 1 });
         h.holding = false;
       }
-      return t.session.state === 'ended';
+      return ended();
     }, 400_000);
     await settle();
     const outcome = t.ended[0]!;
