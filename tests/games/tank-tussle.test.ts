@@ -4,7 +4,7 @@ import { ARENA, COLS, CRATE, MAX_SPAWNS, OPEN, ROWS, TILE, VOID, WALL, index, is
 import type { Layout } from '../../client/src/games/tank-tussle/arena.ts';
 import game, { WIN_ROUNDS } from '../../client/src/games/tank-tussle/host.ts';
 import type { Saved } from '../../client/src/games/tank-tussle/host.ts';
-import { AMMO, FIRE_GAP_MS, RELOAD_MS, SPEED_MS, TANK_RADIUS, World } from '../../client/src/games/tank-tussle/world.ts';
+import { AMMO, FIRE_GAP_MS, REFILL_MS, RELOAD_DELAY_MS, SPEED_MS, TANK_RADIUS, World } from '../../client/src/games/tank-tussle/world.ts';
 import type { KnockOut, WorldEvents } from '../../client/src/games/tank-tussle/world.ts';
 import { createRandom } from '../../client/src/sdk/helpers.ts';
 import type { GamepadScreen, MessageScreen, StatusPanelPart } from '../../shared/controller.ts';
@@ -138,34 +138,44 @@ describe('Tank Tussle world', () => {
     expect(a.y).toBeCloseTo(ARENA.y + TANK_RADIUS, 0);
   });
 
-  it('holds four shots with a short gap between them, and one comes back each second', () => {
+  it('holds three shots; nothing comes back while it keeps firing, then they refill quickly', () => {
     const { world, ammo, clock } = makeWorld();
     const a = world.addTank('a', ARENA.x + 100, midY, 0);
     expect(world.ready(a)).toBe(AMMO);
-    const first = clock.now;
     expect(world.fire(a, clock.now)).toBe(true);
     expect(world.fire(a, clock.now + FIRE_GAP_MS / 2)).toBe(false);
     for (let i = 1; i < AMMO; i++) {
       clock.run(FIRE_GAP_MS + 20);
       expect(world.fire(a, clock.now)).toBe(true);
     }
+    const last = clock.now;
     expect(world.ready(a)).toBe(0);
     clock.run(FIRE_GAP_MS + 20);
     expect(world.fire(a, clock.now)).toBe(false);
+    expect(world.charge(a, clock.now)).toBe(0);
     // Even with every shot gone from the air, nothing comes back early.
     world.shots = [];
     ammo.length = 0;
-    clock.run(first + RELOAD_MS - 50 - clock.now);
+    clock.run(last + RELOAD_DELAY_MS - 50 - clock.now);
     expect(world.ready(a)).toBe(0);
     clock.run(100);
     expect(world.ready(a)).toBe(1);
-    expect(world.charge(a, clock.now)).toBeLessThan(0.2);
-    clock.run(RELOAD_MS * (AMMO - 1));
+    clock.run(REFILL_MS * (AMMO - 1));
     expect(world.ready(a)).toBe(AMMO);
     expect(ammo).toEqual(Array(AMMO).fill('a'));
     expect(world.charge(a, clock.now)).toBe(0);
-    clock.run(RELOAD_MS * 2);
-    expect(world.ready(a)).toBe(AMMO);
+  });
+
+  it('starts the wait over with every shot, so firing steadily runs dry', () => {
+    const { world, clock } = makeWorld();
+    const a = world.addTank('a', ARENA.x + 100, midY, 0);
+    // A shot just before any would come back: none ever does.
+    for (let i = 0; i < AMMO; i++) {
+      expect(world.fire(a, clock.now)).toBe(true);
+      world.shots = [];
+      clock.run(RELOAD_DELAY_MS - 100);
+    }
+    expect(world.ready(a)).toBe(0);
   });
 
   it('bounces a shot off a wall once, and the next wall ends it', () => {
@@ -215,11 +225,22 @@ describe('Tank Tussle world', () => {
     expect(own.outs).toEqual([{ id: 'c', by: null, how: 'own' }]);
   });
 
-  it('lets a shot into a wall at point blank fly back over its own tank', () => {
+  it('knocks a tank out with its own shot fired point blank into a wall', () => {
     const { world, outs, clock } = makeWorld();
     const a = world.addTank('a', ARENA.x + TANK_RADIUS, midY, Math.PI);
     world.fire(a, clock.now);
     clock.run(300);
+    expect(outs).toEqual([{ id: 'a', by: null, how: 'own' }]);
+  });
+
+  it('lets a shot fired in the open leave its own tank, driving or turning', () => {
+    const { world, outs, clock } = makeWorld();
+    const a = world.addTank('a', ARENA.x + 300, midY, 0);
+    world.fire(a, clock.now);
+    clock.run(400, () => world.drive(a, 1, 0, DT, clock.now));
+    const b = world.addTank('b', ARENA.x + 300, midY + 200, 0);
+    world.fire(b, clock.now);
+    clock.run(400, () => world.drive(b, 0, 1, DT, clock.now));
     expect(outs).toEqual([]);
   });
 

@@ -65,6 +65,8 @@ export const ICON_IDS = [
   'mute',
   'arrow-left',
   'arrow-right',
+  // added after the freeze
+  'triple',
 ] as const;
 export type IconId = (typeof ICON_IDS)[number];
 

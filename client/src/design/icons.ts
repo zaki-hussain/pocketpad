@@ -58,6 +58,8 @@ const ICONS: Record<IconId, string> = {
   mute: `<path ${S} d="M3.5 9.5h3.3l4.7-3.9v12.8l-4.7-3.9H3.5z"/><path d="m15.8 9.5 5 5M20.8 9.5l-5 5"/>`,
   'arrow-left': `<path stroke-width="3.2" d="M19.5 12H5M11 5.5 4.5 12l6.5 6.5"/>`,
   'arrow-right': `<path stroke-width="3.2" d="M4.5 12H19M13 5.5l6.5 6.5-6.5 6.5"/>`,
+  // three shots at once, as the triple-shot pickup shows them
+  triple: `${dot(12, 6.6, 3.7)}${dot(6.4, 16, 3.7)}${dot(17.6, 16, 3.7)}`,
 };
 
 export interface IconOptions {

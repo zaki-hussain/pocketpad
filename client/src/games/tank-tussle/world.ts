@@ -20,13 +20,16 @@ export const TURN_RATE = 10;
 export const SHOT_RADIUS = 9;
 export const SHOT_SPEED = 700;
 /** Shots a tank holds when full. */
-export const AMMO = 4;
-/** One shot comes back this often, until the tank is full again. */
-export const RELOAD_MS = 1000;
+export const AMMO = 3;
+/**
+ * Nothing comes back until the tank has held fire this long; then the shots
+ * come back quickly, one every REFILL_MS. Firing again starts the wait over, so
+ * a tank that keeps firing runs dry rather than living on one shot at a time.
+ */
+export const RELOAD_DELAY_MS = 1000;
+export const REFILL_MS = 200;
 /** The quickest a tank can fire twice. */
 export const FIRE_GAP_MS = 200;
-/** A shot cannot hit its own tank this soon, so a shot into a wall at point blank flies back over it. */
-export const OWN_GRACE_MS = 260;
 export const SHOT_LIFE_MS = 5000;
 export const PICKUP_RADIUS = 24;
 export const PICKUP_LIFE_MS = 14_000;
@@ -40,7 +43,10 @@ export const MUZZLE = TANK_RADIUS + 16;
 export type PickupKind = 'shield' | 'triple' | 'speed';
 export const PICKUP_KINDS: readonly PickupKind[] = ['shield', 'triple', 'speed'];
 
-/** How a tank went out: a straight shot, one that bounced first, its own shot, or the closing arena. */
+/**
+ * How a tank went out: a straight shot, one that bounced first, its own shot, or
+ * the closing arena. A tank's own shot always counts, point blank into a wall too.
+ */
 export type KnockOut = 'shot' | 'bounce' | 'own' | 'ring';
 
 export interface Tank {
@@ -58,6 +64,8 @@ export interface Tank {
   ammo: number;
   /** When the next shot comes back, while it is not full. */
   reloadAt: number;
+  /** When it picked up its shield, to tell which power is newest. */
+  shieldAt: number;
   lastShotAt: number;
   /** How far the treads have rolled, for drawing them. */
   rolled: number;
@@ -124,7 +132,7 @@ export class World {
   }
 
   addTank(id: string, x: number, y: number, heading: number): Tank {
-    const tank: Tank = { id, x, y, heading, out: false, outAt: 0, shield: false, speedUntil: 0, tripleUntil: 0, ammo: AMMO, reloadAt: 0, lastShotAt: -1e9, rolled: 0 };
+    const tank: Tank = { id, x, y, heading, out: false, outAt: 0, shield: false, speedUntil: 0, tripleUntil: 0, ammo: AMMO, reloadAt: 0, shieldAt: 0, lastShotAt: -1e9, rolled: 0 };
     this.tanks.set(id, tank);
     return tank;
   }
@@ -159,10 +167,10 @@ export class World {
     return tank.ammo;
   }
 
-  /** How far the next shot is from coming back: 0 just fired, 1 back. 0 when full. */
+  /** How far the next shot is from coming back, 0 to 1: 0 while the tank is still holding fire, and when full. */
   charge(tank: Tank, now: number): number {
     if (tank.ammo >= AMMO) return 0;
-    return Math.min(1, Math.max(0, 1 - (tank.reloadAt - now) / RELOAD_MS));
+    return Math.min(1, Math.max(0, 1 - (tank.reloadAt - now) / REFILL_MS));
   }
 
   // --- Tanks ---------------------------------------------------------------
@@ -216,9 +224,8 @@ export class World {
       const h = tank.heading + a;
       this.shots.push({ owner: tank, x, y, vx: Math.cos(h) * SHOT_SPEED, vy: Math.sin(h) * SHOT_SPEED, bounces: 0, born: now, volley });
     }
-    // A full tank starts reloading now; otherwise the reload already running carries on.
-    if (tank.ammo >= AMMO) tank.reloadAt = now + RELOAD_MS;
     tank.ammo -= 1;
+    tank.reloadAt = now + RELOAD_DELAY_MS;
     tank.lastShotAt = now;
     this.events.sound('shoot', tank);
     this.events.ammo(tank);
@@ -309,7 +316,10 @@ export class World {
 
   private collect(tank: Tank, pickup: Pickup, now: number): void {
     this.pickups.splice(this.pickups.indexOf(pickup), 1);
-    if (pickup.kind === 'shield') tank.shield = true;
+    if (pickup.kind === 'shield') {
+      tank.shield = true;
+      tank.shieldAt = now;
+    }
     if (pickup.kind === 'speed') tank.speedUntil = now + SPEED_MS;
     if (pickup.kind === 'triple') tank.tripleUntil = now + TRIPLE_MS;
     this.bursts.push({ kind: 'pickup', x: pickup.x, y: pickup.y, at: now });
@@ -355,12 +365,12 @@ export class World {
   step(dt: number, now: number, live = true): void {
     const tanks = [...this.tanks.values()].filter((t) => !t.out);
 
-    // Shots come back one at a time, at a steady pace.
+    // Shots come back quickly once a tank has held fire for a moment.
     for (const tank of tanks) {
       let back = false;
       while (tank.ammo < AMMO && now >= tank.reloadAt) {
         tank.ammo += 1;
-        tank.reloadAt += RELOAD_MS;
+        tank.reloadAt += REFILL_MS;
         back = true;
       }
       if (back) this.events.ammo(tank);
@@ -403,7 +413,6 @@ export class World {
     for (const shot of [...this.shots]) {
       for (const tank of tanks) {
         if (tank.out || Math.hypot(tank.x - shot.x, tank.y - shot.y) > TANK_RADIUS + SHOT_RADIUS) continue;
-        if (tank === shot.owner && now - shot.born < OWN_GRACE_MS) continue;
         this.pop(shot, now, false);
         if (!live) break;
         if (tank.shield) {

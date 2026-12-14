@@ -115,6 +115,8 @@ describe('SDK version 1', () => {
       'heart', 'star', 'shield', 'skull', 'ghost', 'crown', 'trophy', 'clock', 'zzz',
       'check', 'cross', 'pencil', 'eraser', 'undo', 'trash', 'send', 'dice',
       'moon', 'sun', 'eye', 'eye-closed', 'tv', 'phone', 'rotate', 'lock', 'sound', 'mute', 'arrow-left', 'arrow-right',
+      // Added after the freeze: additions only go on the end.
+      'triple',
     ]);
   });
 
