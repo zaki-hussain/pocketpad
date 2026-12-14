@@ -28,7 +28,7 @@ A side-view puzzle game set in a toy workshop, played together. Every crew has b
   - 2 crews: two rooms, one above the other. Beside each room is that crew's panel: large avatars with role badges, points and reset dots.
   - 3 crews: a 2×2 grid. The fourth cell is the race board: each crew's members, roles, points and rooms cleared.
   - 4 crews: can't happen (12 players make three crews of four). If it ever did, the grid would hold all four, with the race board folded into each room's corner.
-  - Heavies are drawn big and wide, with a weight badge; Lights small, with a feather badge. Avatars are drawn larger than their bodies (1.3 times), and never under 56 px on screen: in split views that floor makes a Light about 1.8 times its body, so it pokes out of a vent a little. The badges are drawn on the stage at a fixed 34 px, beside the name tag, whatever the zoom. At the start of each room every avatar drops in at the start door, with its role word under it for 2 s.
+  - Heavies are drawn big and wide, with a weight badge; Lights small, with a feather badge. Avatars are drawn 1.1 times their body's box, and never under 56 px on screen (the kit's floor): in split views a Heavy is about 75 px and a Light 56 px, about 1.6 times its body, so it pokes out of a vent a little. The badges are drawn on the stage at a fixed 34 px, beside the name tag, whatever the zoom. At the start of each room every avatar drops in at the start door, with its role word under it for 2 s.
   - A pressed plate or switch makes its wires glow all the way to the lamps they light, so cause and effect read at a glance.
   - A crew that clears gets a `good` frame round its room, with its place stamped on it.
   - The score strip lists everyone, grouped by crew, valued by crew points. The shared timer shows the room's clock. When the first crew clears, a "Hurry" banner shows and the music turns from chill to tense.
@@ -60,11 +60,11 @@ A side-view puzzle game set in a toy workshop, played together. Every crew has b
   - In my folder: roles, plates, switches, wires and lamps, gates, bridges, cracked floor, crates (only heavy things push them), fans (an upward push on Lights only), the door, crews, reset votes, the split layout, scoring and the art.
   - To check when the API lands: tile changes during play, a body standing on another body, per-body physics, and several worlds at once.
 - **Levels** (one line each; *H* is a Heavy, *L* a Light):
-  1. **Hold Open:** a gate is wired to a plate on the near side and a high switch on the far side. H holds the plate, L runs through and holds the switch, then H follows.
+  1. **Hold Open:** a gate is wired to a plate on the near side and a high switch on the far side. H holds the plate, L runs through and holds the switch, then H follows. One-way steps two tiles up lead to the ledges: easy for L, out of H's reach.
   2. **Crack Down:** L crosses a cracked bridge over a pit and holds the switch for H's gate. H breaks through a cracked floor into the door room below, and L drops in through a one-tile hole.
-  3. **Lift Off:** a plate raises a lift. L rides it up to the top shelf and holds the switch for a bridge over the pit, then H crosses and L jumps down to join.
+  3. **Lift Off:** a plate raises a lift. L rides it up to the top shelf and holds the switch for a bridge over the pit, then H crosses and L leaps off the end of the shelf to join.
   4. **Vent Run:** a relay. H's plate opens a vent, L crawls through to a sealed room and holds the switch for H's gate, and from the far side H holds the plate that lets L out.
   5. **Piggyback:** a ledge too high to jump to. L rides up on H's head to hold the switch for H's gate. Past the gate, L's way down needs two plates held: H pushes a crate through onto one and stands on the other (a crew of 4 has no crate: a Heavy on each).
-  6. **Top Floor:** H holds the plate that runs a fan. L rides it to the top and holds a switch that lowers a lift for H, then H breaks a cracked floor to reach the door.
+  6. **Top Floor:** H holds the plate that runs a fan. L rides it to the top and holds a switch that lowers a lift for H, then H breaks a cracked floor to reach the door. With two Lights the second switch is beside the first, right of the fan shaft, so nobody is stranded in the shaft.
   - Bigger crews: each piece in the level data lists the crew sizes it appears for. A crew of 3 adds a switch that must be held at the same time as another (a second lamp on a key gate), and a crew of 4 adds a second plate in the same way, so every member holds something down at least once.
   - Each room comes with a scripted solution for crews of 2, 3 and 4, and a test plays each one through the rules.
