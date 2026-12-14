@@ -84,7 +84,8 @@ export function drawNameTag(
   g.fillStyle = player.connected ? player.color.base : theme['on-bg-soft'];
   g.fill();
   g.lineWidth = Math.max(2, theme['outline-width'] * scale);
-  g.strokeStyle = theme.outline;
+  // The edge stands off the floor: the dark outline on a pale floor, the pale item colour on a dark one.
+  g.strokeStyle = readableOn(theme['world-ground'], theme.outline, theme['world-item']);
   g.stroke();
   // Asleep, the pill is the soft backdrop colour: pale in a dark theme, mid grey in a light one.
   g.fillStyle = player.connected ? player.color.on : readableOn(theme['on-bg-soft'], theme.outline, theme.surface);
