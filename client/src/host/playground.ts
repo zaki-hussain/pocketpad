@@ -9,6 +9,10 @@
 // A player who never touches the stick stands where they appeared. A player
 // who stops drives no more and stands where they stopped; bumped out of place,
 // they spring back to it, so nobody can be shoved around the room.
+//
+// The ball keeps well inside the ground the avatars walk on, so wherever it
+// stops someone can get behind it; left resting against a wall it drifts back
+// out onto the open floor.
 
 import type { PlayerId } from '../../../shared/protocol.ts';
 
@@ -41,9 +45,17 @@ const BALL_KICK_BOUNCE = 0.85;
 /** A body walking into the ball adds this much, so even a slow touch moves it. */
 const KICK_LIFT = 110;
 const BALL_MAX_SPEED = 1150;
+/** The ball's centre keeps this far inside the avatars' ground, so it can always be reached from behind. */
+const BALL_INSET = BODY_RADIUS;
+/** A slow ball this close to a wall drifts back out (px, px/s², and below this speed, px/s). */
+const WALL_BAND = 40;
+const WALL_DRIFT = 90;
+const DRIFT_BELOW = 40;
 /** Closing speeds below these make no sound and no squash. */
 const BUMP_MIN_SPEED = 70;
 const KICK_MIN_SPEED = 90;
+/** A kick is heard only when the ball really leaves faster: this much more speed away from the kicker. */
+const KICK_GAIN = 120;
 /** The same pair, or the same kicker, is heard at most this often (seconds). */
 const EVENT_GAP = 0.28;
 /** Below this speed a body that has stopped driving counts as standing. */
@@ -51,6 +63,14 @@ const REST_SPEED = 12;
 
 /** Space kept clear around the walkable area: room for hats above and the name tag below. */
 const MARGIN = { left: BODY_RADIUS + 26, right: BODY_RADIUS + 26, top: AVATAR_SIZE * 0.64, bottom: AVATAR_SIZE * 0.78 } as const;
+
+/** A name tag's height (28 px type), and the least space kept between two tags side by side. */
+export const TAG_HEIGHT = 42;
+const TAG_GAP = 8;
+/** How wide an avatar reads on the floor: the least room a spot gives, however short the name. */
+const AVATAR_SPAN = AVATAR_SIZE * 0.8;
+/** How far apart two newcomers' bodies must be. */
+const SPAWN_CLEAR = BODY_RADIUS * 2.2;
 
 // ---------------------------------------------------------------------------
 // State
@@ -80,8 +100,10 @@ export interface Body {
   age: number;
   sinceBump: number;
   sinceKick: number;
-  /** The spawn spot it appeared at. */
+  /** The spawn spot it appeared at (see `spot`), or -1 for the clearest place left. */
   readonly spot: number;
+  /** How wide its name tag is drawn, in floor pixels (0 if unknown). */
+  tag: number;
 }
 
 export interface Ball {
@@ -102,6 +124,8 @@ export type PlaygroundEvent =
 export interface RosterEntry {
   id: PlayerId;
   connected: boolean;
+  /** How wide the player's name tag is drawn, so newcomers are placed where both tags can be read. */
+  tag?: number;
 }
 
 export interface SyncResult {
@@ -117,11 +141,20 @@ export interface Bounds {
   bottom: number;
 }
 
-/** Spawn spots in the order they are handed out: the middle first, then outwards, two rows. */
+/**
+ * Spawn spots in the order they are tried: two rows of six, the middle first,
+ * then outwards. Long names that would not fit side by side there take the
+ * half-columns between, then a middle row. Rows are a fraction of the ground's
+ * height; columns count sixths of its width (2.5 is the middle).
+ */
+const ROWS = [0.2, 0.8, 0.5] as const;
 const SPOT_ORDER: ReadonlyArray<readonly [row: number, col: number]> = [
   [0, 2], [0, 3], [1, 2], [1, 3],
   [0, 1], [0, 4], [1, 1], [1, 4],
   [0, 0], [0, 5], [1, 0], [1, 5],
+  [0, 2.5], [1, 2.5], [0, 1.5], [0, 3.5], [1, 1.5], [1, 3.5],
+  [0, 0.5], [0, 4.5], [1, 0.5], [1, 4.5],
+  [2, 2], [2, 3], [2, 1], [2, 4], [2, 0], [2, 5],
 ];
 
 const pairKey = (a: PlayerId, b: PlayerId): string => (a < b ? `${a}|${b}` : `${b}|${a}`);
@@ -161,6 +194,19 @@ export class Playground {
     return { left: MARGIN.left, top: MARGIN.top, right: this.width - MARGIN.right, bottom: this.height - MARGIN.bottom };
   }
 
+  /** Where the ball's centre may go: inside the walk, so an avatar can always get round it. */
+  ballRoom(): Bounds {
+    const walk = this.walk();
+    return { left: walk.left + BALL_INSET, top: walk.top + BALL_INSET, right: walk.right - BALL_INSET, bottom: walk.bottom - BALL_INSET };
+  }
+
+  /** Where a tag for a body at `x` is drawn: slid inward by a wall so it is never cut off. */
+  tagCentre(x: number, tag: number): number {
+    const half = tag / 2 + 6;
+    if (half * 2 >= this.width) return this.width / 2;
+    return Math.max(half, Math.min(this.width - half, x));
+  }
+
   /** The floor changed size: keep everyone (and their homes) on it. */
   resize(width: number, height: number): void {
     if (width === this.width && height === this.height) return;
@@ -177,15 +223,16 @@ export class Playground {
     }
     this.ball.x *= sx;
     this.ball.y *= sy;
+    this.keepBallIn();
   }
 
-  /** The centre of spawn spot `index` (0–11). */
+  /** The centre of spawn spot `index`: 0–11 are the two rows of six, the rest the spots between. */
   spot(index: number): { x: number; y: number } {
     const [row, col] = SPOT_ORDER[index % SPOT_ORDER.length]!;
     const walk = this.walk();
     const across = walk.right - walk.left;
     const down = walk.bottom - walk.top;
-    return { x: walk.left + (across * (col + 0.5)) / 6, y: walk.top + down * (row === 0 ? 0.2 : 0.8) };
+    return { x: walk.left + (across * (col + 0.5)) / 6, y: walk.top + down * ROWS[row as 0 | 1 | 2] };
   }
 
   /**
@@ -207,8 +254,10 @@ export class Playground {
     for (const player of players) {
       let body = this.byId.get(player.id);
       if (!body) {
-        body = this.spawn(player.id);
+        body = this.spawn(player.id, player.tag ?? 0);
         joined.push(player.id);
+      } else if (player.tag !== undefined) {
+        body.tag = player.tag;
       }
       if (body.connected !== player.connected) {
         body.connected = player.connected;
@@ -219,8 +268,8 @@ export class Playground {
     return { joined, left };
   }
 
-  private spawn(id: PlayerId): Body {
-    const at = this.freeSpot();
+  private spawn(id: PlayerId, tag: number): Body {
+    const at = this.freeSpot(tag);
     const body: Body = {
       id,
       x: at.x,
@@ -239,32 +288,51 @@ export class Playground {
       sinceBump: Infinity,
       sinceKick: Infinity,
       spot: at.spot,
+      tag,
     };
     this.list.push(body);
     this.byId.set(id, body);
     return body;
   }
 
-  /** The first spawn spot with nobody near it; failing that, the clearest place on the floor. */
-  private freeSpot(): { x: number; y: number; spot: number } {
-    const clear = (x: number, y: number): number => {
-      let nearest = Math.hypot(x - this.ball.x, y - this.ball.y) - BALL_RADIUS + BODY_RADIUS;
-      for (const body of this.list) nearest = Math.min(nearest, Math.hypot(x - body.x, y - body.y), Math.hypot(x - body.homeX, y - body.homeY));
-      return nearest;
-    };
+  /**
+   * How well a newcomer with a `tag`-wide name tag fits at (x, y): 1 or more is
+   * a clean fit, clear of everyone's body and the ball, and with its tag clear
+   * of the tags beside it; less is a squeeze.
+   */
+  private fit(x: number, y: number, tag: number): number {
+    let fit = (Math.hypot(x - this.ball.x, y - this.ball.y) - BALL_RADIUS + BODY_RADIUS) / SPAWN_CLEAR;
+    const mine = Math.max(tag, AVATAR_SPAN);
+    const tagX = this.tagCentre(x, mine);
+    for (const body of this.list) {
+      const theirs = Math.max(body.tag, AVATAR_SPAN);
+      const need = (mine + theirs) / 2 + TAG_GAP;
+      for (const [bx, by] of [
+        [body.x, body.y],
+        [body.homeX, body.homeY],
+      ] as const) {
+        fit = Math.min(fit, Math.hypot(x - bx, y - by) / SPAWN_CLEAR);
+        if (Math.abs(y - by) < TAG_HEIGHT + TAG_GAP) fit = Math.min(fit, Math.abs(tagX - this.tagCentre(bx, theirs)) / need);
+      }
+    }
+    return fit;
+  }
+
+  /** The first spawn spot where the newcomer fits cleanly; failing that, the roomiest place on the floor. */
+  private freeSpot(tag: number): { x: number; y: number; spot: number } {
     for (let i = 0; i < SPOT_ORDER.length; i++) {
       const at = this.spot(i);
-      if (clear(at.x, at.y) >= BODY_RADIUS * 2.2) return { ...at, spot: i };
+      if (this.fit(at.x, at.y, tag) >= 1) return { ...at, spot: i };
     }
     const walk = this.walk();
     let best = { x: this.width / 2, y: (walk.top + walk.bottom) / 2, spot: -1 };
-    let bestClear = -Infinity;
-    const step = BODY_RADIUS;
+    let bestFit = -Infinity;
+    const step = BODY_RADIUS / 2;
     for (let y = walk.top; y <= walk.bottom; y += step) {
       for (let x = walk.left; x <= walk.right; x += step) {
-        const c = clear(x, y);
-        if (c > bestClear) {
-          bestClear = c;
+        const fit = this.fit(x, y, tag);
+        if (fit > bestFit) {
+          bestFit = fit;
           best = { x, y, spot: -1 };
         }
       }
@@ -470,11 +538,13 @@ export class Playground {
 
   private moveBall(dt: number, events: PlaygroundEvent[]): void {
     const ball = this.ball;
+    const reach = BODY_RADIUS + BALL_RADIUS;
+    /** Who touched it this step, and how fast it was already going away from them. */
+    const touches: Array<{ body: Body; nx: number; ny: number; before: number }> = [];
     // Avatars knock it.
     for (const body of this.list) {
       let dx = ball.x - body.x;
       let dy = ball.y - body.y;
-      const reach = BODY_RADIUS + BALL_RADIUS;
       let d = Math.hypot(dx, dy);
       if (d >= reach) continue;
       if (d < 1e-6) {
@@ -488,6 +558,7 @@ export class Playground {
       ball.x = body.x + nx * reach;
       ball.y = body.y + ny * reach;
       const mb = body.driven ? DRIVEN_MASS : IDLE_MASS;
+      const before = ball.vx * nx + ball.vy * ny;
       const closing = (body.vx - ball.vx) * nx + (body.vy - ball.vy) * ny;
       if (closing <= 0) continue;
       const impulse = ((1 + BALL_KICK_BOUNCE) * closing) / (1 / mb + 1 / BALL_MASS);
@@ -501,10 +572,7 @@ export class Playground {
         ball.vx += nx * KICK_LIFT * pushing;
         ball.vy += ny * KICK_LIFT * pushing;
       }
-      if (closing >= KICK_MIN_SPEED && body.sinceKick >= EVENT_GAP) {
-        body.sinceKick = 0;
-        events.push({ type: 'kick', id: body.id, speed: Math.hypot(ball.vx, ball.vy) });
-      }
+      touches.push({ body, nx, ny, before });
     }
 
     const speed = Math.hypot(ball.vx, ball.vy);
@@ -515,33 +583,76 @@ export class Playground {
     const roll = Math.pow(BALL_ROLL, dt);
     ball.vx *= roll;
     ball.vy *= roll;
-    if (Math.hypot(ball.vx, ball.vy) < 4) {
+    // Come to rest against a wall, it drifts back out to where it can be played.
+    const room = this.ballRoom();
+    let driftX = 0;
+    let driftY = 0;
+    if (ball.x - room.left < WALL_BAND) driftX += 1;
+    if (room.right - ball.x < WALL_BAND) driftX -= 1;
+    if (ball.y - room.top < WALL_BAND) driftY += 1;
+    if (room.bottom - ball.y < WALL_BAND) driftY -= 1;
+    const drifting = (driftX !== 0 || driftY !== 0) && Math.hypot(ball.vx, ball.vy) < DRIFT_BELOW && touches.length === 0;
+    if (drifting) {
+      ball.vx += driftX * WALL_DRIFT * dt;
+      ball.vy += driftY * WALL_DRIFT * dt;
+    } else if (Math.hypot(ball.vx, ball.vy) < 4) {
       ball.vx = 0;
       ball.vy = 0;
     }
     ball.x += ball.vx * dt;
     ball.y += ball.vy * dt;
     ball.roll += Math.hypot(ball.vx, ball.vy) * dt;
+    this.keepBallIn();
 
-    // The walls: the ball keeps to the same floor the avatars walk on, with a
-    // little more room at the top, where it rolls behind their feet.
-    const walk = this.walk();
-    const left = BALL_RADIUS + 8;
-    const right = this.width - BALL_RADIUS - 8;
-    const top = walk.top - AVATAR_SIZE * 0.2;
-    const bottom = walk.bottom + BODY_RADIUS * 0.6;
-    if (ball.x < left) {
-      ball.x = left;
+    // Against a wall the ball does not give: an avatar leaning on it is the one held back.
+    for (const body of this.list) {
+      const dx = ball.x - body.x;
+      const dy = ball.y - body.y;
+      const d = Math.hypot(dx, dy);
+      if (d >= reach - 0.01 || d < 1e-6) continue;
+      const nx = dx / d;
+      const ny = dy / d;
+      body.x -= nx * (reach - d);
+      body.y -= ny * (reach - d);
+      const into = body.vx * nx + body.vy * ny;
+      if (into > 0) {
+        body.vx -= into * nx;
+        body.vy -= into * ny;
+      }
+      // Pressed together, the ball does not bounce back at them either.
+      const back = ball.vx * nx + ball.vy * ny;
+      if (back < 0) {
+        ball.vx -= back * nx;
+        ball.vy -= back * ny;
+      }
+      this.keepIn(body);
+    }
+
+    // A kick is the ball knocked free: leaving faster than it was, after the walls had their say.
+    for (const touch of touches) {
+      const after = ball.vx * touch.nx + ball.vy * touch.ny;
+      if (after < KICK_MIN_SPEED || after - touch.before < KICK_GAIN || touch.body.sinceKick < EVENT_GAP) continue;
+      touch.body.sinceKick = 0;
+      events.push({ type: 'kick', id: touch.body.id, speed: Math.hypot(ball.vx, ball.vy) });
+    }
+  }
+
+  /** Holds the ball in its room, bouncing it off the walls. */
+  private keepBallIn(): void {
+    const ball = this.ball;
+    const room = this.ballRoom();
+    if (ball.x < room.left) {
+      ball.x = room.left;
       ball.vx = Math.abs(ball.vx) * BALL_WALL_BOUNCE;
-    } else if (ball.x > right) {
-      ball.x = right;
+    } else if (ball.x > room.right) {
+      ball.x = room.right;
       ball.vx = -Math.abs(ball.vx) * BALL_WALL_BOUNCE;
     }
-    if (ball.y < top) {
-      ball.y = top;
+    if (ball.y < room.top) {
+      ball.y = room.top;
       ball.vy = Math.abs(ball.vy) * BALL_WALL_BOUNCE;
-    } else if (ball.y > bottom) {
-      ball.y = bottom;
+    } else if (ball.y > room.bottom) {
+      ball.y = room.bottom;
       ball.vy = -Math.abs(ball.vy) * BALL_WALL_BOUNCE;
     }
   }

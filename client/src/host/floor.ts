@@ -19,7 +19,7 @@ import { themeTokens } from '../design/index.ts';
 import type { Player } from '../sdk/types.ts';
 import { h } from '../ui/index.ts';
 import { drawNameTag } from './hud.ts';
-import { AVATAR_SIZE, BALL_RADIUS, MAX_SPEED, Playground } from './playground.ts';
+import { AVATAR_SIZE, BALL_RADIUS, MAX_SPEED, Playground, TAG_HEIGHT } from './playground.ts';
 import type { Body, PlaygroundEvent } from './playground.ts';
 
 /** The floor's size on the stage, as host.css lays the lobby out. Measured again when shown. */
@@ -34,6 +34,8 @@ const LAND_S = 0.22;
 const LEAVE_S = 0.24;
 const BUMP_S = 0.32;
 const KICK_S = 0.5;
+/** Standing tags that would overlap slide apart, up and down, this quickly (per second). */
+const TAG_EASE = 12;
 
 export interface FrameClock {
   request(callback: (time: number) => void): number;
@@ -72,6 +74,47 @@ interface Leaving {
   body: Body;
   player: Player;
   t: number;
+}
+
+/** A name tag where it belongs: its centre, half its width, and whether its avatar is standing still. */
+export interface TagBox {
+  x: number;
+  y: number;
+  half: number;
+  still: boolean;
+}
+
+/**
+ * How far each tag should slide up (negative) or down so that the tags of
+ * avatars standing side by side do not cover each other: of two that overlap,
+ * the lower moves down and the upper up, each kept between `top` and `bottom`
+ * (tag centres). Tags of moving avatars stay put; they are only passing.
+ */
+export function spreadTags(tags: readonly TagBox[], top: number, bottom: number): number[] {
+  const shifts = tags.map(() => 0);
+  for (let pass = 0; pass < 8; pass++) {
+    let moved = false;
+    for (let i = 0; i < tags.length; i++) {
+      const a = tags[i]!;
+      if (!a.still) continue;
+      for (let j = i + 1; j < tags.length; j++) {
+        const b = tags[j]!;
+        if (!b.still || Math.abs(a.x - b.x) >= a.half + b.half + 4) continue;
+        const dy = b.y + shifts[j]! - (a.y + shifts[i]!);
+        const need = TAG_HEIGHT + 4 - Math.abs(dy);
+        if (need <= 0.5) continue;
+        const down = dy > 0 || (dy === 0 && j > i) ? 1 : -1;
+        shifts[i]! -= (down * need) / 2;
+        shifts[j]! += (down * need) / 2;
+        moved = true;
+      }
+    }
+    tags.forEach((tag, i) => {
+      shifts[i] = Math.max(top - tag.y, Math.min(bottom - tag.y, shifts[i]!));
+    });
+    if (!moved) break;
+  }
+  return shifts;
 }
 
 function browserClock(): FrameClock {
@@ -114,6 +157,8 @@ export function createFloor(options: FloorOptions = {}): Floor {
   let themeFor: string | undefined;
   let hover: PlayerId | null = null;
   let seconds = 0;
+  /** How far each standing tag has slid up or down, out of its neighbour's way. */
+  const tagShift = new Map<PlayerId, number>();
 
   const tokens = (): ThemeTokens | null => {
     if (typeof document === 'undefined') return null;
@@ -329,7 +374,7 @@ export function createFloor(options: FloorOptions = {}): Floor {
     });
   };
 
-  const draw = (): void => {
+  const draw = (dt: number): void => {
     if (!g) return;
     const t = tokens();
     if (!t) return;
@@ -371,15 +416,33 @@ export function createFloor(options: FloorOptions = {}): Floor {
     }
 
     // Name tags last, so a crowd never hides whose avatar is whose. A long name
-    // by a wall slides inward, so it is never cut off.
+    // by a wall slides inward, so it is never cut off; tags of avatars standing
+    // side by side slide apart, up and down, so both can be read.
+    const tags: Array<TagBox & { body: Body; player: Player }> = [];
     for (const body of playground.bodies) {
       const player = players.get(body.id);
       if (!player) continue;
-      const alpha = body.age < DROP_S ? Math.min(1, body.age / DROP_S) : 1;
       const half = tagHalf(ctx, player.name, t);
-      const x = Math.max(half + 6, Math.min(playground.width - half - 6, body.x));
-      drawNameTag(ctx, player, x, body.y + feet + 26, t, { alpha });
+      const still = !body.driven && Math.hypot(body.vx, body.vy) < 30 && body.age >= DROP_S;
+      tags.push({ body, player, half, x: playground.tagCentre(body.x, half * 2), y: body.y + feet + 26, still });
     }
+    const shifts = spreadTags(tags, TAG_HEIGHT / 2 + 4, playground.height - Math.max(4, t.lip * 2) - TAG_HEIGHT / 2 - 4);
+    const ease = dt > 0 ? 1 - Math.exp(-TAG_EASE * dt) : 1;
+    tags.forEach((tag, i) => {
+      const was = tagShift.get(tag.body.id) ?? 0;
+      const shift = was + (shifts[i]! - was) * ease;
+      tagShift.set(tag.body.id, shift);
+      const alpha = tag.body.age < DROP_S ? Math.min(1, tag.body.age / DROP_S) : 1;
+      drawNameTag(ctx, tag.player, tag.x, tag.y + shift, t, { alpha });
+    });
+    if (tagShift.size > tags.length) for (const id of tagShift.keys()) if (!playground.body(id)) tagShift.delete(id);
+  };
+
+  /** How wide a player's tag is drawn, for placing newcomers where both tags can be read. */
+  const tagWidth = (name: string): number => {
+    const t = tokens();
+    if (g && t) return tagHalf(g, name, t) * 2;
+    return name.length * 17 + 28 * 1.1;
   };
 
   /** Half the width of a name tag, as drawNameTag will draw it (28 px type). */
@@ -415,7 +478,7 @@ export function createFloor(options: FloorOptions = {}): Floor {
     const dt = last === null ? 0 : Math.min(0.1, Math.max(0, (time - last) / 1000));
     last = time;
     sound(advance(dt));
-    draw();
+    draw(dt);
     frame = clock.request(loop);
   };
 
@@ -451,6 +514,10 @@ export function createFloor(options: FloorOptions = {}): Floor {
   });
 
   if (typeof window !== 'undefined') window.addEventListener('resize', onResize);
+  // Tags measured before the theme's font arrived are measured again.
+  const onFonts = (): void => tagWidths.clear();
+  const fonts = typeof document !== 'undefined' ? (document as Document & { fonts?: FontFaceSet }).fonts : undefined;
+  fonts?.addEventListener?.('loadingdone', onFonts);
 
   return {
     el,
@@ -459,7 +526,7 @@ export function createFloor(options: FloorOptions = {}): Floor {
       return running;
     },
     sync(room) {
-      const result = playground.sync(room.players.map((p) => ({ id: p.id, connected: p.connected })));
+      const result = playground.sync(room.players.map((p) => ({ id: p.id, connected: p.connected, tag: tagWidth(p.name) })));
       room.players.forEach((p, index) => {
         const was = players.get(p.id);
         players.set(p.id, asPlayer(p, was?.index ?? index));
@@ -493,7 +560,7 @@ export function createFloor(options: FloorOptions = {}): Floor {
       // Sticks held while the floor was away still count.
       for (const [id, stick] of sticks) playground.setStick(id, stick.x, stick.y);
       stopLoop();
-      draw();
+      draw(0);
       frame = clock.request(loop);
     },
     stop() {
@@ -512,6 +579,7 @@ export function createFloor(options: FloorOptions = {}): Floor {
       running = false;
       stopLoop();
       if (typeof window !== 'undefined') window.removeEventListener('resize', onResize);
+      fonts?.removeEventListener?.('loadingdone', onFonts);
       el.remove();
     },
   };
