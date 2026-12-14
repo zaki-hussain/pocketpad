@@ -449,7 +449,7 @@ export default defineGame<Saved>({
             y: guy.y,
             draw: () => {
               if (guy.out) {
-                ctx.drawAvatar(g, s.player, guy.x, guy.y - 16, AVATAR * 0.9, { expression: 'hit', alpha: 0.9 });
+                ctx.drawAvatar(g, s.player, guy.x, guy.y - 30, AVATAR * 0.9, { expression: 'hit', alpha: 0.9 });
                 drawMound(g, t, guy.x, guy.y + 4);
                 return;
               }
@@ -484,7 +484,7 @@ export default defineGame<Saved>({
           const guy = s.guy;
           if (!guy) continue;
           if (guy.out) {
-            ctx.hud.nameTag(g, s.player, guy.x, guy.y - 58, { scale: 0.6, alpha: 0.55 });
+            ctx.hud.nameTag(g, s.player, guy.x, guy.y - 72, { scale: 0.6, alpha: 0.55 });
             continue;
           }
           drawHearts(g, t, guy.x, guy.y + 30, guy.hearts, guy.maxHearts);

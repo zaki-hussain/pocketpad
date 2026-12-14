@@ -410,7 +410,7 @@ function where(t: Play, id: string): { x: number; y: number; up: boolean } | nul
   const a = t.avatarOf(id);
   if (!a) return null;
   const up = a.size === 64;
-  return { x: a.x, y: a.y + (up ? 26 : 16), up };
+  return { x: a.x, y: a.y + (up ? 26 : 30), up };
 }
 
 /**

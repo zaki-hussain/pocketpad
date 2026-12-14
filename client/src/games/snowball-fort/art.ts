@@ -497,51 +497,56 @@ export function drawPennants(g: G, t: ThemeTokens, wins: Readonly<Record<Side, n
 // ---------------------------------------------------------------------------
 
 export function drawCard(g: G, width: number, height: number, t: ThemeTokens): void {
-  const k = height / 640;
+  // The card shows a wide strip, cropped at the sides: keep it all in the middle.
+  const k = height / 184;
   g.save();
   g.scale(k, k);
   const W = width / k;
+  const H = 184;
   g.fillStyle = t['world-ground'];
-  g.fillRect(0, 0, W, 640);
+  g.fillRect(0, 0, W, H);
   for (const side of [1, 2] as const) {
     g.fillStyle = teamColor(t, side);
-    g.globalAlpha = 0.08;
-    g.fillRect(side === 1 ? 0 : W / 2, 0, W / 2, 640);
+    g.globalAlpha = 0.09;
+    g.fillRect(side === 1 ? 0 : W / 2, 0, W / 2, H);
     g.globalAlpha = 1;
   }
   g.fillStyle = t['world-void'];
   g.globalAlpha = 0.16;
-  g.fillRect(W / 2 - 20, 0, 40, 640);
+  g.fillRect(W / 2 - 12, 0, 24, H);
   g.globalAlpha = 1;
-  // A wall of three blocks on the left, two (one hit) on the right.
-  g.save();
-  g.scale(2, 2);
-  const blocks: Block[] = [
-    { side: 1, x: W * 0.17, y: 120, layers: 3, hitAt: -Infinity },
-    { side: 1, x: W * 0.17, y: 180, layers: 3, hitAt: -Infinity },
-    { side: 2, x: W * 0.36, y: 60, layers: 2, hitAt: -Infinity },
-    { side: 2, x: W * 0.36, y: 120, layers: 3, hitAt: -Infinity },
-  ];
-  for (const b of blocks) drawBlock(g, t, b, 0);
-  g.restore();
+  g.strokeStyle = t['world-line'];
+  g.lineWidth = 3;
+  g.beginPath();
+  g.moveTo(W / 2 - 12, 0);
+  g.lineTo(W / 2 - 12, H);
+  g.moveTo(W / 2 + 12, 0);
+  g.lineTo(W / 2 + 12, H);
+  g.stroke();
+  // A wall on each side, the right one already chipped.
+  drawBlock(g, t, { side: 1, x: W * 0.3, y: H - 84, layers: 3, hitAt: -Infinity }, 0);
+  drawBlock(g, t, { side: 2, x: W * 0.62, y: H - 84, layers: 2, hitAt: -Infinity }, 0);
   const red = playerColor('cherry');
   const blue = playerColor('sky');
-  // The arc of a throw from left to right.
-  const from = { x: W * 0.22, y: 420 };
-  const to = { x: W * 0.8, y: 330 };
-  g.save();
+  // A lob from the left over both walls, coming down on the right.
+  const from = { x: W * 0.24, y: H - 74 };
+  const to = { x: W * 0.78, y: H - 36 };
+  const arcAt = (s: number) => ({ x: from.x + (to.x - from.x) * s, y: from.y + (to.y - from.y) * s - 4 * 70 * s * (1 - s) });
+  drawLanding(g, t, { x: to.x, y: to.y, h: 0, block: null }, red, 0.9, 0, 0);
   g.fillStyle = red.base;
-  for (let i = 1; i < 10; i++) {
-    const s = i / 10;
+  for (let i = 1; i < 14; i++) {
+    if (i === 9) continue;
+    const p = arcAt(i / 14);
     g.beginPath();
-    g.arc(from.x + (to.x - from.x) * s, from.y + (to.y - from.y) * s - heightAt(s, 300) * 1.1, 9, 0, TAU);
+    g.arc(p.x, p.y, 4, 0, TAU);
     g.fill();
   }
-  g.restore();
-  drawBall(g, t, from.x + (to.x - from.x) * 0.6, from.y + (to.y - from.y) * 0.6 - heightAt(0.6, 300) * 2.2, 0, red, 26);
-  drawTeamRing(g, t, W * 0.2, 470, 1);
-  drawTeamRing(g, t, W * 0.82, 380, 2);
-  drawAvatar(g, { color: 'cherry', body: 'bean', face: 'cheeky', extra: 'cap' }, W * 0.2, 420, 130, { expression: 'happy' });
-  drawAvatar(g, { color: 'sky', body: 'round', face: 'wide', extra: 'none' }, W * 0.82, 330, 130, { expression: 'hit', flip: true });
+  drawTeamRing(g, t, W * 0.22, H - 26, 1);
+  drawTeamRing(g, t, W * 0.8, H - 26, 2);
+  drawAvatar(g, { color: 'cherry', body: 'bean', face: 'cheeky', extra: 'cap' }, W * 0.22, H - 64, 84, { expression: 'happy' });
+  drawAvatar(g, { color: 'sky', body: 'round', face: 'wide', extra: 'none' }, W * 0.8, H - 64, 84, { expression: 'hit', flip: true });
+  const ball = arcAt(9 / 14);
+  drawBall(g, t, ball.x, ball.y, 0, red, 15);
+  drawBall(g, t, W * 0.8 - 52, H - 70, 0, blue, 10);
   g.restore();
 }
