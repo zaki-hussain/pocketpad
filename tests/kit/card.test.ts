@@ -466,8 +466,11 @@ describe('private card: hold to reveal', () => {
     h.host(['s', form(ROLE), 1]);
     const card = q(h, '.ppk-card');
     pointer(card, 'pointerdown', 1);
+    // The cover coming off is animated; a change while held is not.
+    expect(q(h, '.ppk-card__face').classList.contains('is-in')).toBe(true);
     h.host(['p', 'role', { text: 'Detective' }, 1]);
     expectShown(h, 'Detective');
+    expect(q(h, '.ppk-card__face').classList.contains('is-in')).toBe(false);
     pointer(card, 'pointerup', 1);
     expectNoSecret(h, ['Detective']);
   });

@@ -68,7 +68,7 @@
   background: color-mix(in srgb, var(--tone) 9%, var(--surface));
 }
 
-.ppk-card[data-reveal='hold'] .ppk-card__face {
+.ppk-card__face.is-in {
   animation: ppk-card-in var(--dur) var(--ease-spring);
 }
 
@@ -351,7 +351,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .ppk-card[data-reveal='hold'] .ppk-card__face,
+  .ppk-card__face.is-in,
   .ppk-card__eye::before,
   .ppk-card__eye > .pp-icon {
     animation: none;

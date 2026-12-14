@@ -104,9 +104,12 @@ export const privateCard: PartFactory<PrivateCardPart> = (initial, ctx) => {
     el.dataset.reveal = hold ? 'hold' : 'always';
     el.classList.toggle('is-held', hold && fingers.size > 0);
     if (open) {
+      const opening = covered !== null;
       covered?.remove();
       covered = null;
       const next = face(part, ctx.players());
+      // Only the moment the cover comes off is animated, not a later patch while held.
+      next.classList.toggle('is-in', opening);
       if (shown) shown.replaceWith(next);
       else el.append(next);
       shown = next;
