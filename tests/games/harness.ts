@@ -14,7 +14,7 @@
 import { CheckpointStore } from '../../client/src/sdk/game.ts';
 import { STAGE_HEIGHT, STAGE_WIDTH, STEP_MS, safeArea } from '../../client/src/sdk/helpers.ts';
 import { GameSession } from '../../client/src/sdk/session.ts';
-import type { GameDefinition, GameServices, HudKit, HudScore, SavedCheckpoint, SessionOutcome, Stage } from '../../client/src/sdk/types.ts';
+import type { AvatarDrawOptions, GameDefinition, GameServices, HudKit, HudScore, SavedCheckpoint, SessionOutcome, Stage } from '../../client/src/sdk/types.ts';
 import type { ControllerScreen } from '../../shared/controller.ts';
 import type { PlayerId, PlayerPublic } from '../../shared/protocol.ts';
 import type { ThemeTokens } from '../../shared/theme.ts';
@@ -60,6 +60,8 @@ export class TestStage implements Stage {
   readonly overlay: HTMLElement;
   readonly g = nullContext();
   frames = 0;
+  /** Called at the start of every drawn frame. */
+  onBegin: (() => void) | null = null;
   private readonly listeners = new Set<() => void>();
 
   constructor() {
@@ -68,6 +70,7 @@ export class TestStage implements Stage {
 
   begin(): CanvasRenderingContext2D {
     this.frames += 1;
+    this.onBegin?.();
     return this.g;
   }
 
@@ -83,6 +86,15 @@ export class TestStage implements Stage {
   reset(): void {
     this.overlay.replaceChildren();
   }
+}
+
+/** An avatar as drawn in the last frame. */
+export interface DrawnAvatar {
+  color: string;
+  x: number;
+  y: number;
+  size: number;
+  options: AvatarDrawOptions;
 }
 
 /** What the game asked of the HUD, newest last. */
@@ -112,6 +124,10 @@ export function playGame<C>(game: GameDefinition<C>, o: PlayOptions<C> = {}) {
   const music: (string | null)[] = [];
   const said: string[] = [];
   const hudLog: HudRecord = { scores: [], timers: [], banners: [], interstitials: [] };
+  let drawn: DrawnAvatar[] = [];
+  stage.onBegin = () => {
+    drawn = [];
+  };
   const hud: HudKit = {
     scores: (entries) => void hudLog.scores.push(entries),
     timer: (spec) => void hudLog.timers.push(spec),
@@ -124,7 +140,7 @@ export function playGame<C>(game: GameDefinition<C>, o: PlayOptions<C> = {}) {
   };
   const services: GameServices = {
     theme: () => TEST_THEME,
-    drawAvatar() {},
+    drawAvatar: (_g, avatar, x, y, size, options = {}) => void drawn.push({ color: avatar.color, x, y, size, options }),
     audio: {
       sfx: (name) => void sfx.push(name),
       music: (mood) => void music.push(mood),
@@ -182,12 +198,16 @@ export function playGame<C>(game: GameDefinition<C>, o: PlayOptions<C> = {}) {
       frames.frame(0);
     },
     run,
-    /** Runs until `done()` is true, at most `limitMs`. Returns the ms it took. */
-    runUntil(done: () => boolean, limitMs = 600_000): number {
+    /**
+     * Runs until `done()` is true, at most `limitMs` of game time, letting promise
+     * callbacks run between steps (a HUD card resolves a promise). Returns the ms it took.
+     */
+    async runUntil(done: () => boolean, limitMs = 600_000): Promise<number> {
       let spent = 0;
       while (!done() && spent < limitMs) {
         run(STEP_MS);
         spent += STEP_MS;
+        await settle();
       }
       if (!done()) throw new Error(`still waiting after ${limitMs} ms`);
       return spent;
@@ -195,6 +215,15 @@ export function playGame<C>(game: GameDefinition<C>, o: PlayOptions<C> = {}) {
     /** The screen this player's phone shows now: the last one sent, with its patches. */
     screen(id: PlayerId): ControllerScreen | null {
       return session.ctx.controller.get(id);
+    },
+    /** The avatars drawn in the last frame, in drawing order. */
+    drawn(): DrawnAvatar[] {
+      return drawn;
+    },
+    /** Where a player's avatar was drawn in the last frame. */
+    avatarOf(id: PlayerId): DrawnAvatar | undefined {
+      const color = link.players.find((p) => p.id === id)?.avatar.color;
+      return drawn.find((d) => d.color === color);
     },
     /** The game's own last checkpoint. */
     saved(): C | null {
