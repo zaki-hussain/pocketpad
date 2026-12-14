@@ -41,7 +41,8 @@ declare global {
 // Manifest
 // ---------------------------------------------------------------------------
 
-export type GameCategory = 'arcade' | 'party' | 'drawing' | 'utility';
+/** `puzzle` (working together) and `battle` (against each other) were added after the freeze, for the Phase 3 extras. */
+export type GameCategory = 'arcade' | 'puzzle' | 'battle' | 'party' | 'drawing' | 'utility';
 
 /** A number that may depend on how many players are in the game. */
 export type PerPlayerCount = number | ((playerCount: number) => number);

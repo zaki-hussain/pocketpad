@@ -54,7 +54,7 @@ export const manifest: GameManifest = {
   id: 'tank-tussle',                 // the folder name: lowercase, digits, dashes
   name: 'Tank Tussle',
   pitch: 'Bounce shots, last tank wins',  // one line for the library card
-  category: 'arcade',                // 'arcade' | 'party' | 'drawing' | 'utility'
+  category: 'arcade',                // 'arcade' | 'puzzle' | 'battle' | 'party' | 'drawing' | 'utility' (puzzle: working together; battle: against each other)
   minPlayers: 2,
   maxPlayers: 8,                     // 12 at most
   minutes: 5,                        // typical length, for the card
