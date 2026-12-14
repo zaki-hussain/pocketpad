@@ -32,10 +32,11 @@ export const REST_SPEED = 60;
 export const TYRE_BOUNCE = 0.85;
 /** Where the pull equals a full engine, at the start of a round. */
 export const FOAM_START = 105;
-/** The foam ring grows to this fraction of the pool's radius. */
-export const FOAM_END = 0.7;
-/** The eye is this fraction of the foam ring. */
-export const EYE_FRACTION = 0.5;
+/** The foam ring grows to this fraction of the pool's radius: right out to the tyres, so in the end nowhere is safe. */
+export const FOAM_END = 1;
+/** The eye's radius at the start, and how much it widens for each pixel the foam ring grows. */
+export const EYE_START = 52;
+export const EYE_GROWTH = 0.25;
 /** The water's speed round the pool at the foam ring, px/s; it falls off as 1 / distance. */
 export const CURRENT = 150;
 export const CURRENT_MAX = 220;
@@ -43,8 +44,8 @@ export const CURRENT_MAX = 220;
 export const SPIN_UP_MS = 2000;
 /** When the round ends the drain closes over this long. */
 export const SPIN_DOWN_MS = 1000;
-export const GROW_FROM_S = 40;
-export const GROW_TO_S = 90;
+export const GROW_FROM_S = 30;
+export const GROW_TO_S = 75;
 /** A boat that goes in within this long of being rammed was dunked by the rammer. */
 export const DUNK_MS = 3000;
 /** Pushing into another boat this hard, px/s, counts as ramming it. */
@@ -54,7 +55,11 @@ export const HARD_HIT = 250;
 /** A close call: this long inside the foam ring, then this far clear of it. */
 export const CLOSE_CALL_MS = 300;
 export const CLEAR = 20;
-/** A boat that has dropped anchor drags this many times harder, and the water leaves it alone. */
+/**
+ * A boat that has dropped anchor drags this many times harder, and the water
+ * leaves it alone until the foam ring reaches it: a sleeper is safe from drifting,
+ * but can't outlast the others by sleeping.
+ */
 export const ANCHOR_DRAG = 4;
 /** Radians a second the motor swings round to the stick. */
 export const TURN_RATE = 9;
@@ -62,7 +67,7 @@ export const TURN_RATE = 9;
 export const SPAWN_FRACTION = 0.72;
 /** Pool radius for 2 players and for 9 or more; it grows evenly in between. */
 export const POOL_MIN = 320;
-export const POOL_MAX = 410;
+export const POOL_MAX = 400;
 /** How long a boat takes to spin down the drain, for drawing. */
 export const SINK_MS = 900;
 /** The tyres' middle sits this far outside the water's edge. */
@@ -174,7 +179,7 @@ export class Pool {
   }
 
   get eye(): number {
-    return this.foam * EYE_FRACTION;
+    return EYE_START + (this.foam - FOAM_START) * EYE_GROWTH;
   }
 
   /** GO for this round: the drain starts to open now. */
@@ -330,6 +335,11 @@ export class Pool {
     let drag = DRAG;
     if (boat.anchored) {
       drag = DRAG * ANCHOR_DRAG;
+      if (d < this.foam) {
+        const pull = this.strength * this.pullAt(d);
+        ax -= nx * pull;
+        ay -= ny * pull;
+      }
     } else {
       ax = ENGINE * boat.stickX;
       ay = ENGINE * boat.stickY;
