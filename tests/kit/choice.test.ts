@@ -6,7 +6,9 @@ import type { ColorId } from '../../shared/palette.ts';
 import type { HostToPhone, PlayerPublic, RoomSnapshot } from '../../shared/protocol.ts';
 import { createControllerRuntime } from '../../client/src/controller-kit/index.ts';
 import type { Box, ControllerClient, ControllerRuntime } from '../../client/src/controller-kit/index.ts';
-import { CHOICE_FIT, faceAndText, fitChoices } from '../../client/src/controller-kit/choice.ts';
+import { readFileSync } from 'node:fs';
+import { CHOICE_FIT, faceAndText, fitChoices, labelSize } from '../../client/src/controller-kit/choice.ts';
+import type { LabelMetrics } from '../../client/src/controller-kit/choice.ts';
 import { Store } from '../../client/src/net/clients.ts';
 
 // ---------------------------------------------------------------------------
@@ -709,6 +711,13 @@ describe('choice list: reconnecting', () => {
 // Fitting
 // ---------------------------------------------------------------------------
 
+/** Labels measured the way the part does without a canvas: a letter a little over half an em. */
+const words = (labels: string[], face = false): LabelMetrics[] =>
+  labels.map((label) => ({ words: label.split(' ').map((w) => w.length * 0.58), space: 0.28, face }));
+const people = (names: string[]): LabelMetrics[] => words(names, true);
+const LONG = ['Bartholomew', 'Maximiliana', 'Christopher', 'Wolfgang', 'Alexandria', 'Jo', 'Guinevere', 'Konstantinos', 'Priya', 'Oluwaseun', 'Evangeline', 'Mateo'];
+const WORDS40 = 'Apple Bridge Cactus Dragon Engine Falcon Guitar Hammock Igloo Jelly Kettle Ladder Magnet Noodle Octopus Parrot Rocket Saddle Tulip Walrus Anchor Banana Candle Donut Feather Glove Helmet Island Jacket Kite Lemon Mitten Nest Orange Pirate Quilt Robot Sandal Tiger Umbrella'.split(' ');
+
 describe('choice list: fitting', () => {
   // A 360 x 640 phone: the stage font is 360 / 23 px; a vote form with a prompt
   // and a timer leaves the options about 328 x 340.
@@ -749,9 +758,6 @@ describe('choice list: fitting', () => {
     const nine = fitChoices(9, 392, 540, 18.7, 'list')!;
     expect(nine.cols).toBe(2);
     expect(nine.cellH).toBeLessThanOrEqual(CHOICE_FIT.listMaxRowSplit * 18.7);
-    const sizes = faceAndText(nine, 18.7, 'list', true);
-    // The face leaves the name room for about eight letters.
-    expect(nine.cellW - sizes.face - 1.7 * 18.7).toBeGreaterThanOrEqual(sizes.text * 4.8 - 0.01);
     expect(fitChoices(4, 392, 540, 18.7, 'list')!.cols).toBe(1);
   });
 
@@ -759,7 +765,14 @@ describe('choice list: fitting', () => {
     const fit = fitChoices(40, W, H, EM, 'list')!;
     expect(fit.scroll).toBe(true);
     expect(fit.cols).toBe(3);
-    expect(fit.cellH).toBeCloseTo(CHOICE_FIT.listMinRow * EM);
+    expect(fit.cellH).toBeGreaterThanOrEqual(CHOICE_FIT.listMinRow * EM);
+    // The rows are sized so part of one shows at the foot: it reads as more below.
+    const rows = H / (fit.cellH + CHOICE_FIT.listGap * EM);
+    expect(rows % 1).toBeCloseTo(CHOICE_FIT.peek, 2);
+    // A grid that scrolls does the same.
+    const grid = fitChoices(40, W, H, EM, 'grid', false, words(WORDS40))!;
+    expect([grid.layout, grid.scroll]).toEqual(['grid', true]);
+    expect((H / (grid.cellH + CHOICE_FIT.gridGap * EM)) % 1).toBeCloseTo(CHOICE_FIT.peek, 2);
     expect(fitChoices(12, 0, 0, EM, 'list')).toBeNull();
   });
 
@@ -767,6 +780,76 @@ describe('choice list: fitting', () => {
     const fit = fitChoices(12, 780, 150, 17, 'list')!;
     expect(fit.scroll).toBe(false);
     expect(fit.cols).toBeGreaterThanOrEqual(4);
+  });
+
+  it('keeps twelve-letter names whole: fewer columns, a smaller face, a step down in size', () => {
+    const names = people(LONG);
+    // 430 x 932 upright: two columns, every name whole and readable.
+    const tall = fitChoices(12, 392, 540, 18.7, 'list', true, names)!;
+    expect([tall.cols, tall.scroll, tall.labelsFit]).toEqual([2, false, true]);
+    expect(Math.min(...tall.labels)).toBeGreaterThanOrEqual(CHOICE_FIT.textGood * 18.7 * 0.85);
+    // Short names keep the full size; only the long ones step down.
+    expect(tall.labels[LONG.indexOf('Jo')]).toBeCloseTo(tall.text);
+    // 844 x 390 sideways: fewer, wider columns than plain names get, and still no scroll.
+    const wide = fitChoices(12, 780, 175, 17, 'list', true, names)!;
+    expect(wide.labelsFit).toBe(true);
+    expect(wide.scroll).toBe(false);
+    expect(wide.cols).toBeLessThan(fitChoices(12, 780, 175, 17, 'list', true, people(NAMES))!.cols + 1);
+    expect(wide.cols).toBeLessThanOrEqual(4);
+    // 360 x 640 under a ready bar: still two columns, not three narrow ones.
+    const squeezed = fitChoices(12, W, 280, EM, 'list', true, names)!;
+    expect(squeezed.cols).toBe(2);
+    expect(squeezed.labelsFit).toBe(true);
+  });
+
+  it('wraps long text options onto two lines at a space, in a list as in a grid', () => {
+    const titles = words(['a monkey eating spaghetti', 'a jellyfish with an umbrella', 'grandma on a skateboard']);
+    const fit = fitChoices(3, W, H, EM, 'list', false, titles)!;
+    expect(fit.labelsFit).toBe(true);
+    expect(Math.min(...fit.labels)).toBeGreaterThanOrEqual(CHOICE_FIT.textGood * EM);
+    // On one line the longest would not fit at that size: it is on two.
+    const width = fit.cellW - 4.1 * EM;
+    expect(titles[1]!.words.reduce((a, b) => a + b, 0) * fit.labels[1]!).toBeGreaterThan(width);
+  });
+
+  it('never breaks inside a word: it steps down, or takes fewer columns', () => {
+    const m = words(['Octopus'])[0]!;
+    // Too narrow even at the floor: no fit, rather than "Octopu / s".
+    expect(labelSize(m, 30, 100, 20, 12, 3).fits).toBe(false);
+    const step = labelSize(m, 60, 100, 20, 12, 3);
+    expect(step.fits).toBe(true);
+    expect(m.words[0]! * step.px).toBeLessThanOrEqual(60.5);
+    // Two words wrap at the space.
+    const two = words(['Ice cream'])[0]!;
+    expect(labelSize(two, 50, 100, 16, 10, 3)).toEqual({ px: 16, fits: true });
+    // Thirty words in a grid: every word whole in its cell.
+    const grid = fitChoices(30, W, 414, EM, 'grid', false, words(WORDS40.slice(0, 30)))!;
+    expect(grid.labelsFit).toBe(true);
+  });
+
+  it('draws a grid that would have to scroll as rows, when rows fit', () => {
+    // Sideways and short: two rows of grid cells are too small, two rows of six names are not.
+    expect(fitChoices(12, 780, 130, 17, 'grid', true, people(NAMES))).toMatchObject({ layout: 'list', scroll: false, labelsFit: true });
+    // Where rows would scroll too, it stays a grid.
+    expect(fitChoices(40, W, H, EM, 'grid', false, words(WORDS40))!.layout).toBe('grid');
+  });
+
+  it('scrolls a grid from its first row: the scroll rule beats the grid centring', () => {
+    const style = document.createElement('style');
+    style.textContent = readFileSync(`${process.cwd()}/client/src/controller-kit/choice.css`, 'utf8');
+    document.head.append(style);
+    try {
+      const h = start();
+      h.host(['s', form({ options: WORDS, layout: 'grid' }), 1]);
+      const list = q(h, '.ppk-choice__list');
+      expect(q(h, '.ppk-choice').dataset.layout).toBe('grid');
+      list.classList.add('is-scroll');
+      expect(getComputedStyle(list).alignContent).toBe('start');
+      q(h, '.ppk-choice').dataset.layout = 'list';
+      expect(getComputedStyle(list).alignContent).toBe('start');
+    } finally {
+      style.remove();
+    }
   });
 
   it('sets the sizes on the list from the space it is given', () => {

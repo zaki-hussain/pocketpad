@@ -68,21 +68,181 @@ export const CHOICE_FIT = {
   gridMaxCell: 12,
   /** Room kept under the options for the last row's lip. */
   lip: 0.4,
+  /**
+   * A label steps down in size until it fits its option (wrapping at spaces,
+   * never inside a word), but not below this; a layout where one would have to
+   * is not used if another fits.
+   */
+  textFloor: 0.8,
+  /** Labels this size or bigger read well; smaller ones count against a layout. */
+  textGood: 1.0,
+  /** A label's line height, as in choice.css. */
+  lineHeight: 1.1,
+  /** A list that scrolls shows this much of a row at its foot, so it reads as more below. */
+  peek: 0.45,
 } as const;
 
+/**
+ * An option's own room around its label, in stage em, from choice.css: its
+ * padding, the gap beside the face, the tick of a text row, and both borders
+ * (about 0.4em), with a little to spare.
+ */
+const CHROME = {
+  listFace: 2.2,
+  listText: 4.2,
+  listY: 1.0,
+  gridX: 1.2,
+  gridY: 1.65,
+  gridYText: 1.4,
+} as const;
+
+/** A label, measured: each word's width and a space's, in em of the label's own size. */
+export interface LabelMetrics {
+  words: number[];
+  space: number;
+  /** The option shows a face (avatar or icon) beside or above its label. */
+  face: boolean;
+  /** Room kept beside the label in a one-column list (others' picks), in stage em. */
+  reserve?: number;
+}
+
 export interface ChoiceFit {
+  layout: 'list' | 'grid';
   cols: number;
   /** Cell size in stage pixels. */
   cellW: number;
   cellH: number;
   /** Even the smallest cells do not fit: the list scrolls inside itself. */
   scroll: boolean;
+  /** Face (avatar or icon) and the labels' top size, in pixels. */
+  face: number;
+  text: number;
+  /** Each label's size in pixels, in option order (empty without metrics). */
+  labels: number[];
+  /** Every label fits whole at its size. */
+  labelsFit: boolean;
+}
+
+type Cell = Pick<ChoiceFit, 'cols' | 'cellW' | 'cellH'>;
+
+const clamp = (v: number, lo: number, hi: number): number => Math.max(lo, Math.min(hi, v));
+
+/** Lines the words take at `size` px in `width` px, breaking at spaces; Infinity if a word alone is wider. */
+function linesAt(m: LabelMetrics, size: number, width: number): number {
+  let lines = 1;
+  let line = 0;
+  for (const word of m.words) {
+    const w = word * size;
+    if (w > width) return Infinity;
+    if (line === 0) line = w;
+    else if (line + (m.space + word) * size <= width) line += (m.space + word) * size;
+    else {
+      lines++;
+      line = w;
+    }
+  }
+  return lines;
+}
+
+/**
+ * The biggest size from `top` down to `floor` (px) at which a label fits a
+ * `width` x `height` box in at most `maxLines`. `fits` is false when not even
+ * the floor does, and the floor is used.
+ */
+export function labelSize(m: LabelMetrics, width: number, height: number, top: number, floor: number, maxLines: number): { px: number; fits: boolean } {
+  const ok = (s: number): boolean => {
+    const n = linesAt(m, s, width);
+    return n <= maxLines && n * CHOICE_FIT.lineHeight * s <= height + 0.5;
+  };
+  if (m.words.length === 0 || ok(top)) return { px: top, fits: true };
+  if (top <= floor || !ok(floor)) return { px: Math.min(top, floor), fits: false };
+  let lo = floor;
+  let hi = top;
+  for (let i = 0; i < 10; i++) {
+    const mid = (lo + hi) / 2;
+    if (ok(mid)) lo = mid;
+    else hi = mid;
+  }
+  return { px: lo, fits: true };
+}
+
+/** The narrowest a label can be at 1px, wrapped onto at most two lines at a space: roughly. */
+function needOf(m: LabelMetrics): number {
+  if (m.words.length === 0) return 0;
+  const longest = Math.max(...m.words);
+  const total = m.words.reduce((a, b) => a + b, 0) + m.space * (m.words.length - 1);
+  return m.words.length > 1 ? Math.max(longest, total / 2 + m.space) : total;
+}
+
+/** Face (avatar or icon) and label sizes for a cell, in pixels. */
+export function faceAndText(
+  fit: Cell,
+  em: number,
+  layout: 'list' | 'grid',
+  faces: boolean,
+  labels: readonly LabelMetrics[] = [],
+): { face: number; text: number } {
+  if (layout === 'list') {
+    let face = clamp(Math.min(fit.cellH - 1.0 * em, fit.cols > 1 ? fit.cellW * 0.32 : Infinity), 1.6 * em, 3.8 * em);
+    const text = clamp(fit.cellH * 0.3, CHOICE_FIT.textGood * em, 1.6 * em);
+    // In a narrow column the face gives way first, so the longest name keeps a good size.
+    if (fit.cols > 1) {
+      const need = Math.max(0, ...labels.filter((m) => m.face).map(needOf)) * CHOICE_FIT.textGood * em;
+      face = Math.max(1.6 * em, Math.min(face, fit.cellW - CHROME.listFace * em - need));
+    }
+    return { face, text };
+  }
+  const text = faces
+    ? clamp(Math.min(fit.cellW / 6.6, fit.cellH / 4.6), 0.95 * em, 1.5 * em)
+    : clamp(Math.min(fit.cellW / 6.4, fit.cellH / 3.2), 1.05 * em, 2 * em);
+  // The face takes what the name and the padding leave.
+  const face = clamp(Math.min(fit.cellW * 0.62, fit.cellH - text * 1.3 - 1.25 * em), 1.6 * em, 7 * em);
+  return { face, text };
+}
+
+/** Everything about a cell: face, text, and each label's size. */
+function sized(cell: Cell, scroll: boolean, em: number, layout: 'list' | 'grid', faces: boolean, labels: readonly LabelMetrics[]): ChoiceFit {
+  const { face, text } = faceAndText(cell, em, layout, faces, labels);
+  const floor = Math.min(text, CHOICE_FIT.textFloor * em);
+  let labelsFit = true;
+  const sizes = labels.map((m) => {
+    let width: number;
+    let height: number;
+    let lines: number;
+    if (layout === 'list') {
+      width = cell.cellW - (m.face ? CHROME.listFace * em + face : CHROME.listText * em) - (cell.cols === 1 ? (m.reserve ?? 0) * em : 0);
+      height = cell.cellH - CHROME.listY * em;
+      lines = 2;
+    } else {
+      width = cell.cellW - CHROME.gridX * em;
+      height = m.face ? cell.cellH - CHROME.gridY * em - face : cell.cellH - CHROME.gridYText * em;
+      lines = m.face ? 2 : 3;
+    }
+    const size = labelSize(m, width, height, text, floor, lines);
+    if (!size.fits) labelsFit = false;
+    return size.px;
+  });
+  return { layout, ...cell, scroll, face, text, labels: sizes, labelsFit };
+}
+
+/** Rows of `min` or more that fill `height` with `peek` of one more showing at the foot. */
+function peekRows(height: number, gap: number, min: number): number {
+  const peek = CHOICE_FIT.peek;
+  let best = min;
+  for (let k = 1; k < 200; k++) {
+    const row = (height - k * gap - peek * gap) / (k + peek);
+    if (row < min) break;
+    best = row;
+  }
+  return best;
 }
 
 /**
  * How `count` options share a `width` x `height` box (stage pixels) at a font
- * size of `em` pixels. `faces`: some options show an avatar or an icon, so
- * list columns want more width. Null while the box has no size.
+ * size of `em` pixels. `faces`: some options show an avatar or an icon.
+ * `labels`, when measured, keep every label whole at a readable size: fewer
+ * columns rather than cut names. A grid whose cells would have to scroll, but
+ * whose options fit as rows, comes back as a list. Null while the box has no size.
  */
 export function fitChoices(
   count: number,
@@ -91,76 +251,82 @@ export function fitChoices(
   em: number,
   layout: 'list' | 'grid',
   faces = true,
+  labels: readonly LabelMetrics[] = [],
 ): ChoiceFit | null {
   if (!(width > 0 && height > 0 && em > 0) || count < 1) return null;
-  const F = CHOICE_FIT;
-  if (layout === 'list') {
-    // Rows a thumb can hit, then whichever split keeps both the rows and the
-    // columns nearest their happy size. A tie goes to fewer columns.
-    const gap = F.listGap * em;
-    const minRow = F.listMinRow * em;
-    const goodCol = (faces ? F.listGoodCol : F.listGoodColText) * em;
-    let best: ChoiceFit | null = null;
-    let bestScore = -1;
-    let fallback: ChoiceFit = { cols: 1, cellW: width, cellH: minRow, scroll: true };
-    for (let cols = 1; cols <= count; cols++) {
-      const colW = (width - (cols - 1) * gap) / cols;
-      if (cols > 1 && colW < F.listMinCol * em) break;
-      const rows = Math.ceil(count / cols);
-      const rowH = (height - (rows - 1) * gap) / rows;
-      // The most columns the width allows scrolls the least.
-      fallback = { cols, cellW: colW, cellH: minRow, scroll: true };
-      if (rowH < minRow) continue;
-      const score = Math.min(1, rowH / (F.listGoodRow * em), colW / goodCol);
-      if (score > bestScore) {
-        bestScore = score;
-        const cap = (cols > 1 ? F.listMaxRowSplit : F.listMaxRow) * em;
-        best = { cols, cellW: colW, cellH: Math.min(rowH, cap), scroll: false };
-      }
-    }
-    return best ?? fallback;
+  if (layout === 'grid') {
+    const grid = fitGrid(count, width, height, em, faces, labels);
+    if (!grid.scroll) return grid;
+    const rows = fitList(count, width, height, em, faces, labels);
+    return rows.scroll ? grid : rows;
   }
+  return fitList(count, width, height, em, faces, labels);
+}
 
+function fitList(count: number, width: number, height: number, em: number, faces: boolean, labels: readonly LabelMetrics[]): ChoiceFit {
+  // Rows a thumb can hit and labels kept whole, then whichever split keeps the
+  // rows, the columns and the labels nearest their happy size. A tie goes to
+  // fewer columns.
+  const F = CHOICE_FIT;
+  const gap = F.listGap * em;
+  const minRow = F.listMinRow * em;
+  const goodCol = (faces ? F.listGoodCol : F.listGoodColText) * em;
+  let best: ChoiceFit | null = null;
+  let bestScore = -1;
+  let scrollCols = 1;
+  for (let cols = 1; cols <= count; cols++) {
+    const colW = (width - (cols - 1) * gap) / cols;
+    if (cols > 1 && colW < F.listMinCol * em) break;
+    const rows = Math.ceil(count / cols);
+    const rowH = (height - (rows - 1) * gap) / rows;
+    const cap = (cols > 1 ? F.listMaxRowSplit : F.listMaxRow) * em;
+    const trial = sized({ cols, cellW: colW, cellH: clamp(rowH, minRow, cap) }, false, em, 'list', faces, labels);
+    // Narrower columns only cut more.
+    if (cols > 1 && !trial.labelsFit) break;
+    scrollCols = cols;
+    if (rowH < minRow) continue;
+    const smallest = trial.labels.length ? Math.min(...trial.labels) : trial.text;
+    const score = Math.min(1, rowH / (F.listGoodRow * em), colW / goodCol, smallest / (F.textGood * em));
+    if (score > bestScore) {
+      bestScore = score;
+      best = trial;
+    }
+  }
+  if (best) return best;
+  // Scrolls: as many columns as keep the labels whole, and part of a row showing at the foot.
+  const colW = (width - (scrollCols - 1) * gap) / scrollCols;
+  return sized({ cols: scrollCols, cellW: colW, cellH: Math.min(peekRows(height, gap, minRow), F.listGoodRow * em) }, true, em, 'list', faces, labels);
+}
+
+function fitGrid(count: number, width: number, height: number, em: number, faces: boolean, labels: readonly LabelMetrics[]): ChoiceFit {
+  const F = CHOICE_FIT;
   const gap = F.gridGap * em;
-  let best = { cols: 1, colW: 0, rowH: 0, side: -1 };
+  const min = F.gridMinCell * em;
+  const max = F.gridMaxCell * em;
+  // The biggest cells whose labels stay whole; failing that, the biggest cells.
+  let best: { fit: ChoiceFit; side: number } | null = null;
   for (let cols = 1; cols <= count; cols++) {
     const colW = (width - (cols - 1) * gap) / cols;
     const rows = Math.ceil(count / cols);
     const rowH = (height - (rows - 1) * gap) / rows;
     const side = Math.min(colW, rowH);
-    if (side > best.side) best = { cols, colW, rowH, side };
+    // No taller than a little over square, so a few options do not become towers.
+    const cell = { cols, cellW: Math.min(colW, max * 1.6), cellH: Math.min(rowH, colW * 1.15, max) };
+    const fit = sized({ ...cell, cellH: Math.max(cell.cellH, Math.min(min, colW * 1.15)) }, false, em, 'grid', faces, labels);
+    const better = !best || (fit.labelsFit && !best.fit.labelsFit) || (fit.labelsFit === best.fit.labelsFit && side > best.side);
+    if (better) best = { fit: { ...fit, cellH: cell.cellH }, side };
   }
-  const min = F.gridMinCell * em;
-  const max = F.gridMaxCell * em;
-  if (best.side >= min) {
-    return {
-      cols: best.cols,
-      cellW: Math.min(best.colW, max * 1.6),
-      // No taller than a little over square, so a few options do not become towers.
-      cellH: Math.min(best.rowH, best.colW * 1.15, max),
-      scroll: false,
-    };
+  if (best && best.side >= min) return sized(best.fit, false, em, 'grid', faces, labels);
+  // Scrolls: as many columns of the smallest cells as fit across, fewer if their labels would be cut.
+  let cols = Math.max(1, Math.floor((width + gap) / (min + gap)));
+  let fit: ChoiceFit;
+  for (;;) {
+    const cellW = (width - (cols - 1) * gap) / cols;
+    const cellH = clamp(peekRows(height, gap, min), min, Math.max(min, cellW * 1.5));
+    fit = sized({ cols, cellW, cellH }, true, em, 'grid', faces, labels);
+    if (fit.labelsFit || cols === 1) return fit;
+    cols--;
   }
-  const cols = Math.max(1, Math.floor((width + gap) / (min + gap)));
-  return { cols, cellW: (width - (cols - 1) * gap) / cols, cellH: min, scroll: true };
-}
-
-/** Face (avatar or icon) and label sizes for a fit, in pixels. */
-export function faceAndText(fit: ChoiceFit, em: number, layout: 'list' | 'grid', faces: boolean): { face: number; text: number } {
-  const clamp = (v: number, lo: number, hi: number): number => Math.max(lo, Math.min(hi, v));
-  if (layout === 'list') {
-    // In a narrow column the face gives the name some room, and the name
-    // shrinks a little so about eight letters fit beside it.
-    const face = clamp(Math.min(fit.cellH - 1.0 * em, fit.cols > 1 ? fit.cellW * 0.32 : Infinity), 1.6 * em, 3.8 * em);
-    const room = fit.cellW - (faces ? face + 1.7 * em : 1.9 * em);
-    return { face, text: clamp(Math.min(fit.cellH * 0.3, room / 4.8), 1.0 * em, 1.6 * em) };
-  }
-  const text = faces
-    ? clamp(Math.min(fit.cellW / 6.6, fit.cellH / 4.6), 0.95 * em, 1.5 * em)
-    : clamp(Math.min(fit.cellW / 6.4, fit.cellH / 3.2), 1.05 * em, 2 * em);
-  // The face takes what the name and the padding leave.
-  const face = clamp(Math.min(fit.cellW * 0.62, fit.cellH - text * 1.3 - 1.25 * em), 1.6 * em, 7 * em);
-  return { face, text };
 }
 
 // ---------------------------------------------------------------------------
@@ -340,7 +506,7 @@ export const choiceList: PartFactory<ChoiceListPart> = (initial, ctx) => {
   };
 
   const render = (): void => {
-    el.dataset.layout = layout();
+    if (!fitKey) el.dataset.layout = layout();
     el.classList.toggle('is-locked', part.locked === true);
 
     // Options are keyed by id and kept while they stay, so a press or an avatar survives a patch.
@@ -400,44 +566,116 @@ export const choiceList: PartFactory<ChoiceListPart> = (initial, ctx) => {
     return px > 0 ? px : 16;
   };
 
+  // Labels are measured with the label's own font on a canvas: no layout needed.
+  // Without a canvas (a test DOM) a letter is taken as a little over half an em.
+  let pen: CanvasRenderingContext2D | null | undefined;
+  const widths = new Map<string, number>();
+  const widthOf = (font: string, spacing: number, word: string): number => {
+    const key = `${font}\u0000${spacing}\u0000${word}`;
+    let w = widths.get(key);
+    if (w === undefined) {
+      if (pen === undefined) {
+        try {
+          pen = document.createElement('canvas').getContext('2d');
+        } catch {
+          pen = null;
+        }
+      }
+      if (pen) {
+        pen.font = font;
+        w = pen.measureText(word).width / 100;
+      }
+      if (!(w !== undefined && w > 0)) w = word.length * 0.58;
+      w += spacing * word.length;
+      widths.set(key, w);
+    }
+    return w;
+  };
+
+  const measureLabels = (): LabelMetrics[] => {
+    const first = views.get(part.options[0]?.id ?? '');
+    const style = first && typeof getComputedStyle === 'function' ? getComputedStyle(first.label) : null;
+    const family = style?.fontFamily || 'sans-serif';
+    const font = `${style?.fontStyle || 'normal'} ${style?.fontWeight || '700'} 100px ${family}`;
+    const size = Number.parseFloat(style?.fontSize ?? '');
+    const spacing = size > 0 ? (Number.parseFloat(style?.letterSpacing ?? '') || 0) / size : 0;
+    return part.options.map((option) => {
+      const view = views.get(option.id);
+      const words = (view?.label.textContent ?? '').split(/\s+/).filter(Boolean);
+      const shown = view && !view.peers.hidden ? Math.min(view.peers.childElementCount, PEERS_SHOWN) : 0;
+      return {
+        words: words.map((word) => widthOf(font, spacing, word)),
+        space: widthOf(font, spacing, ' ') || 0.28,
+        face: kindOf(option) !== 'text',
+        // Others' picks at the end of a one-column row: about two em each, overlapping.
+        reserve: shown > 0 ? 0.6 + 2.1 * (1 + 0.66 * (shown - 1)) : 0,
+      };
+    });
+  };
+
   /** Lays the options out for the space they have. Needs the page's layout; harmless without one. */
   const fit = (): void => {
     if (!list.isConnected) return;
     const box = ctx.boxOf(list);
     const em = fontSize();
-    const lay = layout();
     const faces = el.dataset.faces === 'true';
-    const result = fitChoices(part.options.length, box.width, box.height - CHOICE_FIT.lip * em, em, lay, faces);
-    const sizes = result ? faceAndText(result, em, lay, faces) : null;
-    const key = result && sizes ? [lay, result.cols, result.cellW, result.cellH, result.scroll, sizes.face, sizes.text].join(',') : '';
+    const result = fitChoices(part.options.length, box.width, box.height - CHOICE_FIT.lip * em, em, layout(), faces, measureLabels());
+    const key = result
+      ? [result.layout, result.cols, result.cellW, result.cellH, result.scroll, result.face, result.text, ...result.labels.map((px) => px.toFixed(1))].join(',')
+      : '';
     if (key === fitKey) return;
     fitKey = key;
+    // A grid that only fits as rows is drawn as rows.
+    el.dataset.layout = result?.layout ?? layout();
     const vars: Array<[string, number | undefined]> = [
       ['--ppk-cell-w', result?.cellW],
       ['--ppk-cell-h', result?.cellH],
-      ['--ppk-face', sizes?.face],
-      ['--ppk-text', sizes?.text],
+      ['--ppk-face', result?.face],
+      ['--ppk-text', result?.text],
     ];
-    for (const [name, px] of vars) {
-      if (px === undefined) list.style.removeProperty(name);
-      // Rounded down, so a row of grid cells never comes out a hair too wide and wraps.
-      else list.style.setProperty(name, `${(Math.floor(px * 10) / 10).toFixed(1)}px`);
+    // Rounded down, so a row of grid cells never comes out a hair too wide and wraps.
+    const px = (v: number): string => `${(Math.floor(v * 10) / 10).toFixed(1)}px`;
+    for (const [name, v] of vars) {
+      if (v === undefined) list.style.removeProperty(name);
+      else list.style.setProperty(name, px(v));
     }
+    part.options.forEach((option, i) => {
+      const label = views.get(option.id)?.label;
+      const size = result?.labels[i];
+      if (!label) return;
+      // Only labels that step down get their own size.
+      if (size === undefined || !result || size >= result.text - 0.05) label.style.removeProperty('font-size');
+      else label.style.fontSize = px(size);
+    });
     if (result) list.style.setProperty('--ppk-cols', String(result.cols));
     else list.style.removeProperty('--ppk-cols');
     // Rows split into columns are narrow: others' picks move onto the corner.
-    list.classList.toggle('is-narrow', lay === 'list' && (result?.cols ?? 1) > 1);
+    list.classList.toggle('is-narrow', result?.layout === 'list' && result.cols > 1);
     const wasScrolling = list.classList.contains('is-scroll');
     const scroll = result?.scroll === true;
     list.classList.toggle('is-scroll', scroll);
-    if (!scroll) list.scrollTop = 0;
-    else if (!wasScrolling) {
+    if (!scroll) {
+      list.scrollTop = 0;
+      list.classList.remove('is-scrolled');
+    } else if (!wasScrolling) {
       // A long list: bring the selection into view.
       const first = selection()[0];
       const view = first === undefined ? undefined : views.get(first);
       if (view) list.scrollTop = Math.max(0, view.el.offsetTop - list.clientHeight / 2 + view.el.offsetHeight / 2);
     }
   };
+
+  // Web fonts land after the first layout: measure again with the real ones.
+  const fonts = typeof document !== 'undefined' ? (document as Document & { fonts?: FontFaceSet }).fonts : undefined;
+  const fontsLoaded = (): void => {
+    widths.clear();
+    fitKey = '';
+    fit();
+  };
+  fonts?.addEventListener?.('loadingdone', fontsLoaded);
+  void fonts?.ready?.then(() => {
+    if (observer) fontsLoaded();
+  });
 
   // ---- Input ----
 
@@ -644,6 +882,7 @@ export const choiceList: PartFactory<ChoiceListPart> = (initial, ctx) => {
     destroy() {
       observer?.disconnect();
       observer = null;
+      fonts?.removeEventListener?.('loadingdone', fontsLoaded);
       for (const timer of timers) clearTimeout(timer);
       timers.clear();
       press = null;
