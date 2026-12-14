@@ -1,0 +1,788 @@
+/*
+ * Controller kit. Everything is sized in em: the runtime sets the stage's font
+ * size from the phone's short side, so one layout fits small and large phones.
+ * Colours come from tokens. The screen is neutral; only the name chip, the main
+ * button, the stick's knob, the avatar's ring and meter fills take --player.
+ */
+
+.ppk {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  overflow: hidden;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+  --text: var(--ink);
+  --text-soft: var(--ink-soft);
+  --soft-fill: var(--surface-2);
+  --soft-edge: var(--surface-edge);
+  --soft-ink: var(--ink);
+  --well: var(--surface-2);
+}
+
+.ppk[hidden] {
+  display: none;
+}
+
+.ppk-area {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+
+/* Sized and, for a landscape screen on a portrait phone, turned by the runtime. */
+.ppk-stage {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: flex;
+  flex-direction: column;
+  transform-origin: 0 0;
+}
+
+/* ---- The strip: who you are, and a line of status ---- */
+
+.ppk-strip {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 0.75em;
+  min-height: 3.1em;
+  padding: 0.5em 0.75em 0.25em;
+  pointer-events: none;
+}
+
+.ppk-who {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 55%;
+  display: flex;
+}
+
+.ppk-who .pp-chip {
+  font-size: 1em;
+}
+
+/* ---- Gamepad: stick on the left, buttons on the right ---- */
+
+.ppk-pad {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template: 'strip strip' auto 'left right' minmax(0, 1fr) / minmax(0, 1fr) minmax(0, 1fr);
+}
+
+.ppk-pad > .ppk-strip {
+  grid-area: strip;
+}
+
+.ppk-pad__left {
+  grid-area: left;
+  position: relative;
+  margin: 0.25em 0.4em 0.75em 0.75em;
+}
+
+.ppk-pad__right {
+  grid-area: right;
+  display: grid;
+  gap: 0.6em;
+  margin: 0.25em 0.75em 0.75em 0.4em;
+  min-height: 0;
+}
+
+/* Most important button first: it gets the outer edge, where the thumb rests. */
+.ppk-pad__right--2 {
+  grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr);
+}
+
+.ppk-pad__right--2 > :first-child {
+  order: 2;
+}
+
+.ppk-pad__right--3 {
+  grid-template: 'b a' minmax(0, 1fr) 'c a' minmax(0, 1fr) / minmax(0, 0.85fr) minmax(0, 1.15fr);
+}
+
+.ppk-pad__right--3 > :nth-child(1) {
+  grid-area: a;
+}
+
+.ppk-pad__right--3 > :nth-child(2) {
+  grid-area: b;
+}
+
+.ppk-pad__right--3 > :nth-child(3) {
+  grid-area: c;
+}
+
+/* ---- Big button ---- */
+
+.ppk-btn {
+  --_fill: var(--player);
+  --_edge: var(--player-dark);
+  --_ink: var(--on-player);
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.35em;
+  min-width: 0;
+  min-height: 0;
+  margin: 0 0 var(--lp);
+  padding: 0.5em;
+  font-family: var(--font-display);
+  font-weight: var(--weight-display);
+  line-height: 1;
+  color: var(--_ink);
+  background: var(--_fill);
+  border: var(--ow) solid var(--_edge);
+  border-radius: var(--r-l);
+  box-shadow:
+    0 var(--lp) 0 var(--_edge),
+    inset 0 0.3em 0 color-mix(in srgb, var(--surface) 26%, transparent);
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+  outline: none;
+  transition:
+    transform var(--dur-fast) var(--ease-spring),
+    box-shadow var(--dur-fast) var(--ease-spring),
+    filter var(--dur) var(--ease-out);
+}
+
+.ppk-btn--secondary {
+  --_fill: var(--soft-fill);
+  --_edge: var(--soft-edge);
+  --_ink: var(--soft-ink);
+}
+
+.ppk-btn.is-pressed,
+.ppk-btn.is-cooling {
+  transform: translateY(var(--lp));
+  box-shadow:
+    0 0 0 var(--_edge),
+    inset 0 0.3em 0 color-mix(in srgb, var(--surface) 26%, transparent);
+  transition-duration: 40ms;
+}
+
+.ppk-btn.is-cooling {
+  filter: saturate(0.35) brightness(0.96);
+}
+
+.ppk-btn:disabled {
+  opacity: 0.4;
+  filter: saturate(0.3);
+}
+
+.ppk-btn__top {
+  display: grid;
+  place-items: center;
+  flex: none;
+}
+
+.ppk-btn__top > * {
+  grid-area: 1 / 1;
+}
+
+.ppk-btn__top[hidden],
+.ppk-btn__icon[hidden],
+.ppk-btn__pips[hidden],
+.ppk-btn__charge[hidden] {
+  display: none;
+}
+
+.ppk-btn__icon {
+  display: grid;
+  place-items: center;
+}
+
+.ppk-btn__icon .pp-icon {
+  width: 3.3em;
+  height: 3.3em;
+}
+
+.ppk-btn__label {
+  font-size: 1.55em;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+}
+
+/* The cooldown ring drains around the icon. */
+.ppk-btn__ring {
+  display: none;
+  width: 4.9em;
+  height: 4.9em;
+}
+
+.ppk-btn.has-ring .ppk-btn__ring {
+  display: block;
+}
+
+.ppk-btn__ring svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  transform: rotate(-90deg);
+}
+
+.ppk-btn__ring circle {
+  fill: none;
+  stroke-width: 7;
+  stroke-linecap: round;
+}
+
+.ppk-btn__ring-track {
+  stroke: color-mix(in srgb, var(--_ink) 16%, transparent);
+}
+
+.ppk-btn__ring-fill {
+  stroke: var(--_ink);
+  opacity: 0;
+}
+
+.ppk-btn.is-cooling .ppk-btn__ring-fill {
+  opacity: 1;
+}
+
+/* The charge meter fills while the button is held. */
+.ppk-btn__charge {
+  width: min(72%, 9em);
+  height: 0.6em;
+  margin-top: 0.15em;
+  overflow: hidden;
+  border-radius: var(--radius-pill);
+  background: color-mix(in srgb, var(--_edge) 55%, transparent);
+}
+
+.ppk-btn__charge > i {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--_ink);
+  transform-origin: left center;
+  transform: scaleX(0);
+}
+
+.ppk-btn.is-charged .ppk-btn__charge > i {
+  animation: ppk-pulse 320ms var(--ease-out) infinite alternate;
+}
+
+@keyframes ppk-pulse {
+  to {
+    opacity: 0.55;
+  }
+}
+
+/* Footer button of a form or message: one wide bar. */
+.ppk-foot {
+  flex: none;
+}
+
+.ppk-foot .ppk-btn {
+  flex-direction: row;
+  gap: 0.6em;
+  width: 100%;
+  min-height: 4.2em;
+}
+
+.ppk-foot .ppk-btn__icon .pp-icon {
+  width: 1.9em;
+  height: 1.9em;
+}
+
+.ppk-foot .ppk-btn__ring {
+  width: 3em;
+  height: 3em;
+}
+
+/* ---- Dots: shots left, bombs carried ---- */
+
+.ppk-dots {
+  display: inline-flex;
+  gap: 0.3em;
+}
+
+.ppk-dots > i {
+  width: 0.62em;
+  height: 0.62em;
+  border-radius: 50%;
+  border: 0.14em solid currentColor;
+  opacity: 0.35;
+}
+
+.ppk-dots > i.is-on {
+  background: currentColor;
+  opacity: 1;
+}
+
+/* ---- Joystick ---- */
+
+.ppk-stick {
+  --ppk-r: 56px;
+  position: absolute;
+  inset: 0;
+  border-radius: var(--r-l);
+  background: var(--well);
+  touch-action: none;
+}
+
+/* A point the runtime moves; the plate and the knob are drawn around it. */
+.ppk-stick__base {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 0;
+  height: 0;
+}
+
+.ppk-stick__base::before {
+  content: '';
+  position: absolute;
+  left: calc(var(--ppk-r) * -1.32);
+  top: calc(var(--ppk-r) * -1.32);
+  width: calc(var(--ppk-r) * 2.64);
+  height: calc(var(--ppk-r) * 2.64);
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--surface) 70%, transparent);
+  border: var(--ow) solid var(--soft-edge);
+}
+
+.ppk-stick[data-mode='horizontal'] .ppk-stick__base::before {
+  top: calc(var(--ppk-r) * -0.72);
+  height: calc(var(--ppk-r) * 1.44);
+  border-radius: var(--radius-pill);
+}
+
+.ppk-stick__knob {
+  position: absolute;
+  left: calc(var(--ppk-r) * -0.6);
+  top: calc(var(--ppk-r) * -0.6);
+  width: calc(var(--ppk-r) * 1.2);
+  height: calc(var(--ppk-r) * 1.2);
+  border-radius: 50%;
+  background: var(--player);
+  border: var(--ow) solid var(--player-dark);
+  box-shadow:
+    0 calc(var(--lp) * 0.7) 0 var(--player-dark),
+    inset 0 0.3em 0 color-mix(in srgb, var(--surface) 30%, transparent);
+}
+
+.ppk-stick.is-idle .ppk-stick__base {
+  opacity: 0.8;
+}
+
+.ppk-stick.is-idle .ppk-stick__knob {
+  transition: transform var(--dur) var(--ease-spring);
+}
+
+/* ---- Tap zone ---- */
+
+.ppk-tapscreen {
+  flex: 1;
+  min-height: 0;
+  position: relative;
+}
+
+.ppk-tapscreen > .ppk-strip {
+  position: relative;
+}
+
+.ppk-tap {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1em;
+  touch-action: none;
+}
+
+/* A soft ring behind the avatar that answers every tap. */
+.ppk-tap::before {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 150vmax;
+  height: 150vmax;
+  margin: -75vmax 0 0 -75vmax;
+  border-radius: 50%;
+  background: radial-gradient(closest-side, var(--well) 0 24%, transparent 24.4%);
+  pointer-events: none;
+}
+
+.ppk-tap__face {
+  position: relative;
+  flex: none;
+  width: min(60%, 16em);
+  aspect-ratio: 1;
+  padding: 3%;
+  border-radius: 50%;
+  background: var(--player-light);
+  border: calc(var(--ow) * 1.6) solid var(--player);
+  box-shadow: 0 var(--lp) 0 var(--player-dark);
+  pointer-events: none;
+}
+
+.ppk-stage[data-shape='wide'] .ppk-tap__face {
+  width: auto;
+  height: 64%;
+  padding: 1.5%;
+}
+
+.ppk-tap__face .pp-avatar {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.ppk-tap.is-pressed .ppk-tap__face {
+  animation: ppk-squash 220ms var(--ease-spring);
+}
+
+.ppk-tap.is-pressed::before {
+  animation: ppk-ripple 320ms var(--ease-out);
+}
+
+@keyframes ppk-squash {
+  0% {
+    transform: translateY(var(--lp)) scale(1.06, 0.9);
+    box-shadow: 0 0 0 var(--player-dark);
+  }
+  100% {
+    transform: none;
+  }
+}
+
+@keyframes ppk-ripple {
+  0% {
+    transform: scale(0.9);
+  }
+  100% {
+    transform: none;
+  }
+}
+
+.ppk-tap__label {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 0.4em;
+  font-family: var(--font-display);
+  font-weight: var(--weight-display);
+  font-size: 1.5em;
+  color: var(--text-soft);
+  pointer-events: none;
+}
+
+.ppk-tap__label[hidden] {
+  display: none;
+}
+
+.ppk-tap.is-disabled {
+  opacity: 0.45;
+  filter: saturate(0.3);
+}
+
+/* ---- Form and message ---- */
+
+.ppk-form,
+.ppk-msg {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.8em;
+  padding: 0 1em 1em;
+}
+
+.ppk-form > .ppk-strip,
+.ppk-msg > .ppk-strip {
+  padding: 0.6em 0 0;
+}
+
+.ppk-timer {
+  flex: none;
+  width: 100%;
+  font-size: 1.1em;
+}
+
+.ppk-prompt {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.4em;
+  padding: 0.3em 0;
+  text-align: center;
+  font-family: var(--font-display);
+  font-weight: var(--weight-display);
+  font-size: 1.6em;
+  line-height: 1.1;
+  color: var(--text);
+}
+
+.ppk-prompt[hidden] {
+  display: none;
+}
+
+.ppk-prompt > .pp-icon {
+  width: 1.6em;
+  height: 1.6em;
+  color: var(--text-soft);
+}
+
+.ppk-drawing {
+  display: block;
+  width: min(100%, 11em);
+  height: auto;
+  border: var(--ow) solid var(--soft-edge);
+  border-radius: var(--r-m);
+  background: var(--world-item);
+}
+
+.ppk-form__content,
+.ppk-msg__main {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.ppk-form__content > *,
+.ppk-msg__main > * {
+  flex: 1;
+  min-height: 0;
+}
+
+/* ---- Status panel ---- */
+
+.ppk-status {
+  font-family: var(--font-display);
+  font-weight: var(--weight-display);
+  line-height: 1.05;
+  color: var(--text);
+  --tone: var(--text);
+}
+
+.ppk-status[data-tone='good'] {
+  --tone: var(--good);
+}
+
+.ppk-status[data-tone='bad'] {
+  --tone: var(--bad);
+}
+
+.ppk-status[data-tone='warn'] {
+  --tone: var(--warn);
+}
+
+.ppk-status__title,
+.ppk-status__place {
+  color: var(--tone);
+}
+
+.ppk-status__icon {
+  display: grid;
+  place-items: center;
+  color: var(--tone);
+}
+
+.ppk-status__score {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25em;
+  font-variant-numeric: tabular-nums;
+}
+
+.ppk-status__score .pp-icon {
+  color: var(--warn);
+}
+
+/* As a strip: one line, pushed to the far side from the name. */
+.ppk-status--strip {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.8em;
+  font-size: 1.15em;
+  white-space: nowrap;
+}
+
+.ppk-status--strip .ppk-status__text {
+  color: var(--text-soft);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ppk-status--strip .pp-meter {
+  font-size: 1.05em;
+}
+
+/* Full size: the whole message. */
+.ppk-status--full {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.7em;
+  text-align: center;
+}
+
+.ppk-status--full .ppk-status__icon {
+  width: 6.4em;
+  height: 6.4em;
+  border-radius: 50%;
+  background: var(--well);
+  border: var(--ow) solid var(--soft-edge);
+}
+
+.ppk-status--full .ppk-status__icon .pp-icon {
+  width: 3.4em;
+  height: 3.4em;
+}
+
+.ppk-status--full .ppk-status__place {
+  font-size: 5.4em;
+  line-height: 0.9;
+}
+
+.ppk-status--full .ppk-status__title {
+  font-size: 2.6em;
+}
+
+.ppk-status--full .ppk-status__text {
+  font-size: 1.3em;
+  color: var(--text-soft);
+}
+
+.ppk-status--full .pp-meter {
+  font-size: 2.1em;
+}
+
+.ppk-status--full .ppk-dots {
+  font-size: 1.6em;
+}
+
+.ppk-status--full .ppk-status__score {
+  font-size: 1.9em;
+}
+
+/* In a wide (landscape) message the panel reads left to right to save height. */
+.ppk-stage[data-shape='wide'] .ppk-status--full {
+  flex-flow: row wrap;
+  align-content: center;
+  gap: 0.6em 1.2em;
+}
+
+.ppk-busy {
+  display: inline-flex;
+  gap: 0.45em;
+  padding: 0.3em 0;
+}
+
+.ppk-busy > i {
+  width: 0.7em;
+  height: 0.7em;
+  border-radius: 50%;
+  background: var(--text-soft);
+  animation: ppk-busy 900ms var(--ease-out) infinite alternate;
+}
+
+.ppk-busy > i:nth-child(2) {
+  animation-delay: 150ms;
+}
+
+.ppk-busy > i:nth-child(3) {
+  animation-delay: 300ms;
+}
+
+@keyframes ppk-busy {
+  from {
+    transform: translateY(0.25em);
+    opacity: 0.35;
+  }
+  to {
+    transform: translateY(-0.25em);
+    opacity: 1;
+  }
+}
+
+/* ---- A part nobody has built yet ---- */
+
+.ppk-missing {
+  display: grid;
+  place-items: center;
+  min-height: 4em;
+  border: var(--ow) dashed var(--soft-edge);
+  border-radius: var(--r-l);
+  color: var(--text-soft);
+}
+
+.ppk-missing .pp-icon {
+  width: 2.6em;
+  height: 2.6em;
+  opacity: 0.55;
+}
+
+/* ---- "Hold it sideways": shown briefly when a screen is drawn turned ---- */
+
+.ppk-turn {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+  opacity: 0;
+}
+
+.ppk-turn .pp-icon {
+  width: 5.5em;
+  height: 5.5em;
+  padding: 1.2em;
+  border-radius: 50%;
+  color: var(--on-accent);
+  background: var(--accent);
+  box-shadow: var(--shadow-soft);
+}
+
+.ppk-turn.is-on {
+  animation: ppk-turn 1900ms var(--ease-out) both;
+}
+
+@keyframes ppk-turn {
+  0% {
+    opacity: 0;
+    transform: rotate(0deg) scale(0.8);
+  }
+  18% {
+    opacity: 1;
+    transform: rotate(0deg) scale(1);
+  }
+  62% {
+    opacity: 1;
+    transform: rotate(90deg) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: rotate(90deg) scale(1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ppk-tap.is-pressed .ppk-tap__face,
+  .ppk-tap.is-pressed::before,
+  .ppk-busy > i,
+  .ppk-btn.is-charged .ppk-btn__charge > i {
+    animation: none;
+  }
+}
