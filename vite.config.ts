@@ -10,7 +10,8 @@ const modulesDir = realpathSync(resolve(repoRoot, 'node_modules'));
 export default defineConfig({
   root: resolve(repoRoot, 'client'),
   build: {
-    outDir: resolve(repoRoot, 'dist'),
+    // The server bundle goes to dist/server (vite.server.config.ts); see package.json `build`.
+    outDir: resolve(repoRoot, 'dist/client'),
     emptyOutDir: true,
     target: 'es2022',
   },

@@ -1,58 +1,54 @@
-// Server entry: one process serving the built website and the WebSocket.
+// Server entry. Everything is configured from the environment:
 //
-// Placeholder wiring only. The room logic (PLAN 2.4 – 2.6) is not here yet: the
-// WebSocket accepts a connection and answers every frame with a `not-allowed`
-// error. Replace `handleSocket` when the room store is built.
+//   PORT             port to listen on (default 3000)
+//   HOST             interface (default: all in production, this machine only otherwise)
+//   ROOM_FILE        where rooms are mirrored so a restart keeps them; `off` disables it
+//                    (default: pocketpad-rooms-<port>.json in the system temp folder)
+//   PUBLIC_URL       the site's address, if it should not be read from the browser
+//   TRUSTED_PROXIES  reverse proxies in front that append to X-Forwarded-For
+//                    (default: 1 in production, 0 otherwise)
+//   CLIENT_DIR       folder of the built client (default: found next to the server)
 
-import { createServer } from 'node:http';
-import { resolve } from 'node:path';
-import { WebSocketServer } from 'ws';
-import type { WebSocket } from 'ws';
-import { DEFAULT_PORT, HEALTH_PATH, MAX_HOST_MESSAGE_BYTES, WS_PATH } from '../shared/limits.ts';
-import type { ErrorMessage } from '../shared/protocol.ts';
-import { serveStatic } from './static.ts';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { DEFAULT_PORT } from '../shared/limits.ts';
+import { startServer } from './app.ts';
 
-const port = Number(process.env.PORT) || DEFAULT_PORT;
+const env = process.env;
+const production = env.NODE_ENV === 'production';
+const port = Number(env.PORT) || DEFAULT_PORT;
 // Hosting platforms need every interface; in development stay on this machine only.
-const host = process.env.HOST ?? (process.env.NODE_ENV === 'production' ? '0.0.0.0' : '127.0.0.1');
-const distDir = resolve(import.meta.dirname, '../dist');
+const host = env.HOST ?? (production ? '0.0.0.0' : '127.0.0.1');
+const roomFile =
+  env.ROOM_FILE === 'off' ? null : env.ROOM_FILE || join(tmpdir(), `pocketpad-rooms-${port}.json`);
+const trustedProxies = env.TRUSTED_PROXIES !== undefined ? Number(env.TRUSTED_PROXIES) || 0 : production ? 1 : 0;
 
-const server = createServer((req, res) => {
-  const url = new URL(req.url ?? '/', 'http://localhost');
-  if (url.pathname === HEALTH_PATH) {
-    res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' });
-    res.end(JSON.stringify({ ok: true }));
-    return;
-  }
-  void serveStatic(distDir, url.pathname, req, res);
+const log = (line: string): void => console.log(line);
+
+const running = await startServer({
+  port,
+  host,
+  roomFile,
+  trustedProxies,
+  publicUrl: env.PUBLIC_URL || null,
+  ...(env.CLIENT_DIR ? { clientDir: env.CLIENT_DIR } : {}),
+  log,
 });
+log(`pocketpad server on http://${host}:${running.port}`);
 
-const sockets = new WebSocketServer({ noServer: true, maxPayload: MAX_HOST_MESSAGE_BYTES });
-
-function handleSocket(socket: WebSocket): void {
-  socket.on('message', () => {
-    const reply: ErrorMessage = { t: 'error', code: 'not-allowed', detail: 'server not implemented yet' };
-    socket.send(JSON.stringify(reply));
-  });
-}
-
-server.on('upgrade', (req, rawSocket, head) => {
-  const url = new URL(req.url ?? '/', 'http://localhost');
-  if (url.pathname !== WS_PATH) {
-    rawSocket.destroy();
-    return;
-  }
-  sockets.handleUpgrade(req, rawSocket, head, handleSocket);
-});
-
-server.listen(port, host, () => {
-  console.log(`pocketpad server on http://${host}:${port}`);
-});
-
+let stopping = false;
 function shutdown(): void {
-  for (const client of sockets.clients) client.close(1001);
-  server.close(() => process.exit(0));
-  setTimeout(() => process.exit(0), 2_000).unref();
+  if (stopping) return;
+  stopping = true;
+  // Give up waiting after a moment: a hosting platform will not wait long either.
+  setTimeout(() => process.exit(0), 3_000).unref();
+  running.close().then(
+    () => process.exit(0),
+    (error: unknown) => {
+      console.error(error);
+      process.exit(1);
+    },
+  );
 }
 process.on('SIGINT', shutdown);
 process.on('SIGTERM', shutdown);
