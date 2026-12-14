@@ -34,6 +34,8 @@ export const DEMO_MANIFESTS: readonly GameManifest[] = [
   { id: 'sketch-and-guess', name: 'Sketch & Guess', pitch: 'One draws, everyone guesses', category: 'drawing', minPlayers: 3, maxPlayers: 12, minutes: 10, parts: ['draw', 'text'], howTo: [] },
   { id: 'plank-panic', name: 'Plank Panic', pitch: 'Shove rivals off the beams', category: 'arcade', minPlayers: 2, maxPlayers: 12, minutes: 4, parts: ['joystick', 'button'], howTo: [] },
   { id: 'boom-toss', name: 'Boom Toss', pitch: 'Lob bombs, grab power-ups', category: 'arcade', minPlayers: 2, maxPlayers: 12, minutes: 5, parts: ['joystick', 'button'], howTo: [] },
+  { id: 'paint-grab', name: 'Paint Grab', pitch: 'Paint the floor, steal it back', category: 'arcade', minPlayers: 2, maxPlayers: 12, minutes: 4, parts: ['joystick', 'button'], howTo: [] },
+  { id: 'tug-of-war', name: 'Tug of War', pitch: 'Pull in rhythm, not in a rush', category: 'arcade', minPlayers: 2, maxPlayers: 12, minutes: 3, parts: ['tap'], howTo: [] },
 ];
 
 /** The real library followed by the planned games it does not have yet. */

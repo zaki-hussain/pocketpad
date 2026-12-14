@@ -321,6 +321,13 @@ export interface GameTime {
    * game clock automatically.
    */
   timerBar(id: PartId, durationMs: number, leftMs?: number): TimerBarPart;
+  /**
+   * A `beat` for a tap zone: the next beat lands `nextInMs` of game time from
+   * now (default 0), then one every `everyMs`. Phones count beats on the server
+   * clock, which runs on through a pause, so send a fresh one when the game
+   * resumes. Added after the freeze, for Tug of War.
+   */
+  beat(everyMs: number, nextInMs?: number): { at: number; everyMs: number };
 }
 
 export type PlayerEvent = 'playerJoined' | 'playerLeft' | 'playerDisconnected' | 'playerReconnected';

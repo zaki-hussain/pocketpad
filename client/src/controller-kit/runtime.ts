@@ -221,7 +221,11 @@ export function createControllerRuntime(options: ControllerRuntimeOptions): Cont
     return { x: r.left, y: r.top, width: r.width, height: r.height };
   };
 
+  // A `quiet` screen silences the phone: every kit sound and vibration passes here.
+  let quiet = false;
+
   const vibrate = (pattern: number | number[]): void => {
+    if (quiet) return;
     if (options.vibrate) return options.vibrate(pattern);
     try {
       if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') navigator.vibrate(pattern);
@@ -231,6 +235,7 @@ export function createControllerRuntime(options: ControllerRuntimeOptions): Cont
   };
 
   const sfx = (name: SfxName): void => {
+    if (quiet) return;
     try {
       audio?.sfx(name);
     } catch {
@@ -467,6 +472,7 @@ export function createControllerRuntime(options: ControllerRuntimeOptions): Cont
   };
 
   const show = (screen: ControllerScreen | null, nextRev: number): void => {
+    quiet = screen?.quiet === true;
     if (!screen) {
       clear();
       rev = nextRev;
