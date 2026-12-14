@@ -147,52 +147,75 @@ export function drawPop(g: G, t: ThemeTokens, color: PlayerColor, x: number, y: 
   g.restore();
 }
 
-/** The library card: a floor and a ceiling with gaps, one player flipping a rival up into the void. Stage-free. */
+/**
+ * The library card (a wide strip, 776 x 184 in the library): a ceiling and a
+ * floor with gaps; one player has just flipped and takes a rival up with them,
+ * towards the gap; two others stand on the floor and hang from the ceiling.
+ */
 export function drawCard(g: G, width: number, height: number, t: ThemeTokens): void {
-  g.fillStyle = t['world-bg'];
-  g.fillRect(0, 0, width, height);
-  const k = height / 640;
+  const k = height / 184;
+  const W = width / k;
   g.save();
   g.scale(k, k);
-  const W = width / k;
-  const band = 92;
-  const slab = (x: number, y: number, w: number, h: number): void => {
+  g.fillStyle = t['world-ground'];
+  g.fillRect(0, 0, W, 184);
+  const band = 30;
+  const slab = (x: number, y: number, w: number): void => {
     g.fillStyle = t['world-wall'];
-    g.fillRect(x, y, w, h);
-    g.lineWidth = t['outline-width'] * 2;
+    g.fillRect(x, y, w, band);
+    g.lineWidth = t['outline-width'] * 1.5;
     g.strokeStyle = t['world-wall-edge'];
-    g.strokeRect(x, y, w, h);
+    g.strokeRect(x, y, w, band);
   };
-  // Ceiling with a gap on the right, floor with a gap on the left.
-  const ceilingGap = { x: W * 0.62, w: 170 };
-  const floorGap = { x: W * 0.16, w: 150 };
+  const ceilingGap = { x: W * 0.6, w: 112 };
+  const floorGap = { x: W * 0.12, w: 100 };
   drawVoidCell(g, t, ceilingGap.x, 0, ceilingGap.w, band, 3);
-  drawVoidCell(g, t, floorGap.x, 640 - band, floorGap.w, band, 5);
-  slab(-10, 0, ceilingGap.x + 10, band);
-  slab(ceilingGap.x + ceilingGap.w, 0, W - ceilingGap.x - ceilingGap.w + 10, band);
-  slab(-10, 640 - band, floorGap.x + 10, band);
-  slab(floorGap.x + floorGap.w, 640 - band, W - floorGap.x - floorGap.w + 10, band);
+  drawVoidCell(g, t, floorGap.x, 184 - band, floorGap.w, band, 5);
+  slab(-10, 0, ceilingGap.x + 10);
+  slab(ceilingGap.x + ceilingGap.w, 0, W - ceilingGap.x - ceilingGap.w + 10);
+  slab(-10, 184 - band, floorGap.x + 10);
+  slab(floorGap.x + floorGap.w, 184 - band, W - floorGap.x - floorGap.w + 10);
 
-  const size = 150;
+  const size = 74;
+  const box = size * 0.62;
+  const streaks = (x: number, y: number): void => {
+    g.strokeStyle = t['world-line'];
+    g.lineWidth = 4;
+    g.lineCap = 'round';
+    g.globalAlpha = 0.7;
+    for (const dx of [-14, 0, 14]) {
+      g.beginPath();
+      g.moveTo(x + dx, y + 8 + Math.abs(dx) * 0.4);
+      g.lineTo(x + dx, y + 26 + Math.abs(dx) * 0.4);
+      g.stroke();
+    }
+    g.globalAlpha = 1;
+  };
   const red = playerColor('cherry');
   const blue = playerColor('sky');
-  const grape = playerColor('grape');
-  // The flipper, just flipped: boots up, a ring going out.
-  const fx = W * 0.5;
-  const fy = 640 - band - size * 0.55 - 40;
-  drawRing(g, red, fx, fy, 0.35, size);
-  drawBoots(g, red, fx, fy, Math.PI * 0.85, size * 0.62, size * 0.62, 1);
-  drawAvatar(g, { color: 'cherry', body: 'bean', face: 'cheeky', extra: 'cap' }, fx, fy, size, { expression: 'happy', rotation: Math.PI * 0.85 });
-  // The rival, taken along towards the gap above, in a halo of the flipper's colour.
+  // The flipper and the rival it took along, rising; the rival heads for the gap.
+  const fx = ceilingGap.x - 70;
+  const fy = 96;
   const rx = ceilingGap.x + ceilingGap.w / 2;
-  const ry = band + size * 0.75;
-  drawHalo(g, red, rx, ry, size * 0.62, 0);
-  drawBoots(g, blue, rx, ry, Math.PI, size * 0.62, size * 0.62, -1);
+  const ry = 82;
+  streaks(fx, fy + size * 0.42);
+  streaks(rx, ry + size * 0.42);
+  drawRing(g, red, fx, fy, 0.3, size * 0.9);
+  drawHalo(g, red, rx, ry, size * 0.56, 0);
+  drawBoots(g, red, fx, fy, Math.PI, box, box, 1);
+  drawAvatar(g, { color: 'cherry', body: 'bean', face: 'cheeky', extra: 'cap' }, fx, fy, size, { expression: 'happy', rotation: Math.PI });
+  drawBoots(g, blue, rx, ry, Math.PI, box, box, -1);
   drawAvatar(g, { color: 'sky', body: 'round', face: 'wide', extra: 'none' }, rx, ry, size, { expression: 'hit', rotation: Math.PI });
-  // Someone safe on the ceiling, upside down.
-  const cx = W * 0.2;
-  const cy = band + size * 0.5;
-  drawBoots(g, grape, cx, cy, Math.PI, size * 0.62, size * 0.62, 1);
-  drawAvatar(g, { color: 'grape', body: 'drop', face: 'chill', extra: 'headphones' }, cx, cy, size * 0.9, { expression: 'idle', rotation: Math.PI });
+  // Someone hanging from the ceiling, someone on the floor.
+  const grape = playerColor('grape');
+  const lime = playerColor('lime');
+  const cx = W * 0.3;
+  const cy = band + size * 0.46;
+  drawBoots(g, grape, cx, cy, Math.PI, box, box, 1);
+  drawAvatar(g, { color: 'grape', body: 'drop', face: 'chill', extra: 'headphones' }, cx, cy, size, { expression: 'idle', rotation: Math.PI });
+  const lx = W * 0.88;
+  const ly = 184 - band - size * 0.46;
+  drawBoots(g, lime, lx, ly, 0, box, box, -1);
+  drawAvatar(g, { color: 'lime', body: 'square', face: 'beam', extra: 'propeller' }, lx, ly, size, { expression: 'happy' });
   g.restore();
 }

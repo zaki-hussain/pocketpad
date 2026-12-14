@@ -35,7 +35,9 @@ export const MOVER_WAIT_MS = 800;
 const mover = (dx: number): LegendEntry => ({
   thing: 'platform',
   merge: true,
-  props: { dx, speed: MOVER_SPEED, wait: MOVER_WAIT_MS },
+  // A block, not a plank: it is stood on from above and from below. It never waits for a body in its way
+  // (its track is clear, so none should be), which keeps it in step with its spiked cap.
+  props: { dx, speed: MOVER_SPEED, wait: MOVER_WAIT_MS, look: 'block', onBlock: 'crush' },
 });
 const cap = (dx: number, facing: 'left' | 'right'): LegendEntry => ({
   thing: 'platform',

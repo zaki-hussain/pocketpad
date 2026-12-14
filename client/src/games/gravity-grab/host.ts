@@ -91,6 +91,8 @@ const LOUD_LANDING = 9 * TILE;
 const BREAK_MS = 2600;
 const TENSE_AT_MS = ROUND_MS - 10_000;
 const EFFECT_MS = 900;
+/** The kit's play area, starting below the round clock so it never hides a corner of the arena. */
+const VIEW = { x: PLAY_AREA.x, y: 205, w: PLAY_AREA.w, h: PLAY_AREA.y + PLAY_AREA.h - 205 };
 
 type Stage = 'ready' | 'playing' | 'break' | 'over';
 
@@ -197,7 +199,7 @@ export default defineGame<Saved>({
         const body = addBody(world!, { id: p.id, x: spot.x, y: spot.y, w: BODY, h: BODY, gravity: spot.way, facing: spot.x < half ? 1 : -1 });
         body.angle = spot.way === 'up' ? Math.PI : 0;
       });
-      cam = createCamera(world, { mode: 'fit', viewport: PLAY_AREA });
+      cam = createCamera(world, { mode: 'fit', viewport: VIEW });
       crumbled = 0;
       winners = [];
       flips.length = 0;
