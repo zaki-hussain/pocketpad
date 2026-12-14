@@ -23,6 +23,14 @@ import type {
 // defineGame
 // ---------------------------------------------------------------------------
 
+/**
+ * The SDK games are written against. Version 1 is frozen (PLAN 9.2): it only
+ * grows, by optional additions, and nothing in it is removed or changes meaning.
+ * tests/sdk/surface.test.ts lists the frozen surface; docs/game-builder-guide.md
+ * explains it.
+ */
+export const SDK_VERSION = 1;
+
 /** Longest list of how-to-play bullets (PLAN 3.1). */
 export const MAX_HOW_TO = 3;
 

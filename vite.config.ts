@@ -6,6 +6,9 @@ const repoRoot = import.meta.dirname;
 // node_modules may be a symlink to another disk (scripts/link-storage.sh); the dev
 // server must be allowed to serve font files from wherever it really lives.
 const modulesDir = realpathSync(resolve(repoRoot, 'node_modules'));
+// `PORT=3301 VITE_PORT=5301 corepack pnpm dev` runs a second copy beside the first.
+const serverPort = Number(process.env.PORT) || 3000;
+const vitePort = Number(process.env.VITE_PORT) || 5173;
 
 export default defineConfig({
   root: resolve(repoRoot, 'client'),
@@ -25,11 +28,11 @@ export default defineConfig({
     },
   },
   server: {
-    port: 5173,
+    port: vitePort,
     strictPort: true,
     proxy: {
-      '/ws': { target: 'ws://127.0.0.1:3000', ws: true },
-      '/healthz': 'http://127.0.0.1:3000',
+      '/ws': { target: `ws://127.0.0.1:${serverPort}`, ws: true },
+      '/healthz': `http://127.0.0.1:${serverPort}`,
     },
     fs: { allow: [repoRoot, modulesDir] },
   },

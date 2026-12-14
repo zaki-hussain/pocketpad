@@ -9,7 +9,7 @@ Party games on one big screen, with phones as controllers. The design is in [PLA
 | Command | What it does |
 |---------|--------------|
 | `corepack pnpm install` | Installs dependencies from the lockfile. |
-| `corepack pnpm dev` | Server on `127.0.0.1:3000` (restarts on change) and Vite on `localhost:5173`, which proxies `/ws` and `/healthz` to the server. Open port 5173. |
+| `corepack pnpm dev` | Server on `127.0.0.1:3000` (restarts on change) and Vite on `localhost:5173`, which proxies `/ws` and `/healthz` to the server. Open port 5173. `PORT` and `VITE_PORT` pick other ports. |
 | `corepack pnpm build` | Builds the client into `dist/client` and the server into `dist/server` as plain JavaScript. |
 | `corepack pnpm start` | Production: runs the built server, which serves `dist/client` and the WebSocket on `PORT` (default 3000), all interfaces. |
 | `corepack pnpm test` | Runs the Vitest suite once. |

@@ -1,4 +1,5 @@
 // Runs the server (port 3000, restarts on change) and Vite (port 5173) together.
+// PORT and VITE_PORT choose other ports, e.g. for a second copy side by side.
 import { spawn } from 'node:child_process';
 import { resolve } from 'node:path';
 

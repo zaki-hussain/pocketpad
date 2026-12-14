@@ -26,7 +26,7 @@ Nothing is blocking. These were open and are now settled.
 
 ## 0.1 Status
 
-Last updated 2026-12-14. All work is on the branch `phase-1-platform`; `main` holds only the first version of this plan.
+Last updated 2026-12-14. Phase 1 is on the branch `phase-1-platform`, and Phase 2 on `phase-2-games`, taken from it. `main` holds only the first version of this plan.
 
 **Phase 1 (platform): built and checked; not yet tried on real devices.** Type-check is clean, 488 tests pass, the production build succeeds, a clean clone builds and starts from the documented commands, and the full loop (join by QR link, customise, a Playground round, results, refreshes on both sides, a server restart) was driven in headless Chrome against the production build.
 
@@ -38,12 +38,32 @@ Last updated 2026-12-14. All work is on the branch `phase-1-platform`; `main` ho
 | Design system, UI parts, avatars | `client/src/design/`, `ui/`, `avatar/` | Done, Cute theme only |
 | Sound engine | `client/src/audio/` | Done; levels measured, not yet heard by a person |
 | Game SDK | `client/src/sdk/` | Done |
-| Controller kit | `client/src/controller-kit/` | Tap zone, big button, joystick, status panel, timer bar. Choice, text, draw and card are placeholders; tilt falls back to a joystick |
+| Controller kit | `client/src/controller-kit/` | Tap zone, big button, joystick, status panel, timer (a bar, or a clock with digits). Choice, text, draw and card are placeholders; tilt falls back to a joystick |
 | Phone app | `client/src/phone/` | Done |
 | Host lobby and game runner | `client/src/host/` | Done |
-| Playground | `client/src/games/playground/` | A temporary test game (joystick, one button, stars) that proves the whole chain. Not part of the library; remove or hide it once real games exist |
+| Playground | `client/src/games/playground/` | A small test game (joystick, one button, stars). Now the annotated example in the builder guide; in development builds only, not in the real library |
 | Dev wall | `client/wall.html` | Host view plus simulated phones, bots and keyboard control. Included in the production build at `/wall.html`, not linked from the app |
 | Deployment | `deploy/`, README "Deploying" | Commands for any host, Render settings, and setup and update scripts for a Linux box. The scripts have only been syntax-checked |
+
+**Phase 2 (first games, SDK freeze): built and checked; not yet tried on real devices.** Type-check is clean, 551 tests pass, the production build succeeds, and each game was played on the dev wall in headless Chrome with bots and simulated phones, from the library card to the results and back to the lobby.
+
+| Piece | Where | State |
+|-------|-------|-------|
+| Timer | `client/src/games/timer/` | Done. Presets and a typed time, ring and digits on the TV, the same countdown as a clock on every phone, controls on the host screen (mouse and Space), late joiners get the countdown, survives a host refresh on the wall clock |
+| Flutter Rush | `client/src/games/flutter-rush/` | Done. 1–12 players, three rounds |
+| Tank Tussle | `client/src/games/tank-tussle/` | Done. 2–8 players, first to three round wins. Rules in `world.ts`, arena generation in `arena.ts` |
+| SDK version 1 | `client/src/sdk/` | Frozen. `SDK_VERSION = 1`; `tests/sdk/surface.test.ts` lists the frozen surface and fails on any change |
+| Game-builder guide | `docs/game-builder-guide.md` | Written: the interface, the 6.10 checklist, patterns from the first games, an annotated example, testing |
+| Game test harness | `tests/games/harness.ts` | `playGame()` runs a game on the real session with a fake room |
+| Headless look | `scripts/look.mjs` | Plays a game on the dev wall in headless Chrome and saves screenshots |
+
+Platform changes made for Phase 2: the timer part has a `clock` look; a utility takes in everyone in the room, late joiners too (the `playerJoined` event); `corepack pnpm dev` takes `PORT` and `VITE_PORT` so copies can run side by side.
+
+**Game details decided while building, worth knowing when testing:**
+
+- *Flutter Rush:* each tower passed is a point for everyone still flying, and a round win is three more. Flyers hover at staggered heights until their first flap (or 1.8 s), so each can find themselves. A round still going at 110 s is a shared win.
+- *Tank Tussle:* a shot can hit its own tank after bouncing, but not in its first quarter second. Two shots that meet cancel out. Pickups appear from 7 s, every 9–13 s, at most two at a time: shield (stops one hit), triple shot (8 s), speed (7 s). The arena starts closing at 60 s, one ring every 7 s, six rings; a tank caught by it is out. The last tanks going out together, or two still running at 110 s, is a draw. Ties on round wins are broken by knock-outs; after seven rounds most wins takes it.
+- Tuning to check on real phones: Flutter Rush's gravity and flap (`host.ts` constants), and Tank Tussle's turn rate, tank speed and shot speed (`world.ts`). All were set by eye in headless runs.
 
 **Never verified, because it needs real devices or a real host:**
 
@@ -71,10 +91,9 @@ Last updated 2026-12-14. All work is on the branch `phase-1-platform`; `main` ho
 
 **Next, in order:**
 
-1. Phase 2 (9.2): Timer, Flutter Rush, Tank Tussle, then freeze the SDK and write the game-builder guide. This goes ahead **without waiting** for the real-phone test (agreed with the user): every likely finding from that test is fixed in one shared piece (controller kit, phone app, sound engine, design tokens or network layer), not in the games.
-2. Whenever the user chooses: pick a host, deploy, and test on real phones (9.6).
-3. Phase 3 (9.3): the other eight games.
-4. Phase 4 (9.4): consistency review, the three extra themes, deployment polish.
+1. Whenever the user chooses: try Phases 1 and 2 on the dev wall, or pick a host, deploy and test on real phones (9.6). Phase 2 was built **without waiting** for this (agreed with the user): every likely finding is fixed in one shared piece (controller kit, phone app, sound engine, design tokens or network layer), not in the games.
+2. Phase 3 (9.3): the other eight games, each built by a fresh builder from `docs/game-builder-guide.md`. Wave A first (Kickabout, Plank Panic, Boom Toss), which needs no new kit parts.
+3. Phase 4 (9.4): consistency review, the three extra themes, deployment polish.
 
 ---
 
@@ -260,7 +279,7 @@ Adding the game to `games/index.ts` puts it in the library. Nothing on the serve
 
 ### 3.2 The interface a game is given
 
-The sketch below is the original design and shows the shape. The SDK is now built and has moved on in details, so **the code is the reference**: `client/src/sdk/types.ts` for every type, and `client/src/games/playground/` for a working game.
+The sketch below is the original design and shows the shape. The SDK is now built, frozen as version 1, and has moved on in details, so **the code is the reference**: `client/src/sdk/types.ts` for every type. `docs/game-builder-guide.md` explains it for game builders.
 
 ```ts
 defineGame({
@@ -730,12 +749,12 @@ Everything a new session needs is in the repository; nothing depends on an earli
 
 1. Read this plan (sections 0, 0.1, 3, 4 and 6.10 first), then `README.md` for commands and conventions.
 2. The contracts are in `shared/`. Read `shared/controller.ts` and `shared/protocol.ts` before touching anything that crosses the network.
-3. A game is written against `client/src/sdk/` (start at `index.ts` and `types.ts`). `client/src/games/playground/` is a complete small example.
-4. Run `corepack pnpm typecheck`, `test` and `build` before and after any change. Drive real pages with headless Chrome for anything visual; the dev wall is the quickest way to see a game with several players.
+3. A game is written against `client/src/sdk/` (start at `index.ts` and `types.ts`), as `docs/game-builder-guide.md` describes. `client/src/games/` holds four examples: Playground (the smallest), Timer, Flutter Rush and Tank Tussle.
+4. Run `corepack pnpm typecheck`, `test` and `build` before and after any change. Drive real pages with headless Chrome for anything visual; the dev wall is the quickest way to see a game with several players, and `scripts/look.mjs` plays one there and saves screenshots.
 5. Work on a branch, commit locally, never push (9.7).
 6. After each finished piece, update section 0.1.
 
-**Still to be written:** the game-builder guide (end of Phase 2). Until it exists, Phase 3 builders would have to work from this plan and the Playground example alone.
+Phase 3 builders start from `docs/game-builder-guide.md`, then this plan's entry for their game.
 
 ---
 
