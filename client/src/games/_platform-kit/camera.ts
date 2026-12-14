@@ -31,9 +31,10 @@
 //   const cams = teams.map((_, i) => createCamera(worlds[i]!, { mode: 'fit', viewport: views[i] }));
 //   // one world shown in several viewports at one camera height (wall-hop): viewOf(cam, alpha, views[i])
 
-import { STAGE_HEIGHT, STAGE_WIDTH } from '../../sdk/helpers.ts';
+import { STAGE_HEIGHT, STAGE_WIDTH, clamp, damp, lerp } from '../../sdk/helpers.ts';
 import type { Camera, Rect } from '../../sdk/helpers.ts';
 import type { Body } from './bodies.ts';
+import { moveWithCollision } from './physics.ts';
 import type { World } from './world.ts';
 
 /** The whole stage. The default viewport: the world runs under the score strip. */
@@ -109,17 +110,74 @@ export interface View {
 
 /** A camera on a world, placed at once (fit: the whole level; follow and scroll: the level's start). */
 export function createCamera(world: World, options: CameraOptions): CameraState {
-  throw new Error('platform-kit: not built yet');
+  const viewport = { ...(options.viewport ?? FULL_VIEW) };
+  const { level } = world;
+  const t = level.tile;
+  const mode = options.mode;
+  const axis = options.axis ?? 'x';
+  const dir = options.dir ?? 1;
+  let zoom: number;
+  if (options.zoom !== undefined) zoom = options.zoom;
+  else if (mode === 'fit') zoom = fitZoom(viewport, level.width, level.height);
+  else if (mode === 'scroll') zoom = axis === 'x' ? viewport.h / level.height : viewport.w / level.width;
+  else zoom = options.maxZoom ?? 1;
+  const cam: CameraState = {
+    mode,
+    viewport,
+    x: level.width / 2,
+    y: level.height / 2,
+    zoom,
+    px: 0,
+    py: 0,
+    pzoom: zoom,
+    speed: options.speed ?? 300,
+    minZoom: options.zoom ?? options.minZoom ?? 0.5,
+    maxZoom: options.zoom ?? options.maxZoom ?? 1,
+    margin: options.margin ?? 2 * t,
+    rate: options.rate ?? 5,
+    axis,
+    dir,
+    accel: options.accel ?? 0,
+    maxSpeed: options.maxSpeed ?? 0,
+    lead: options.lead ?? 0.7,
+    clamp: options.clamp ?? true,
+    shake: 0,
+    shakeMs: 0,
+  };
+  if (mode === 'scroll') {
+    // Start with the level's beginning at the trailing edge.
+    const hw = viewport.w / 2 / zoom;
+    const hh = viewport.h / 2 / zoom;
+    if (axis === 'x') cam.x = dir > 0 ? hw : level.width - hw;
+    else cam.y = dir > 0 ? hh : level.height - hh;
+  }
+  clampCamera(cam, world, mode === 'scroll' ? (axis === 'x' ? 'y' : 'x') : 'both');
+  cam.px = cam.x;
+  cam.py = cam.y;
+  cam.pzoom = cam.zoom;
+  return cam;
 }
 
 /** Moves the camera one step. `targets`: the bodies to follow or lead the scroll (inactive ones are ignored). */
 export function updateCamera(camera: CameraState, world: World, targets: readonly Body[], dtMs: number): void {
-  throw new Error('platform-kit: not built yet');
+  camera.px = camera.x;
+  camera.py = camera.y;
+  camera.pzoom = camera.zoom;
+  const dt = dtMs / 1000;
+  moveCamera(camera, world, targets, dt, false);
+  if (camera.shake > 0) {
+    camera.shakeMs += dtMs;
+    camera.shake *= Math.exp(-10 * dt);
+    if (camera.shake < 0.3) camera.shake = 0;
+  }
 }
 
 /** Puts a camera straight on its targets, no easing (a new round, a respawn). */
 export function snapCamera(camera: CameraState, world: World, targets: readonly Body[]): void {
-  throw new Error('platform-kit: not built yet');
+  moveCamera(camera, world, targets, 0, true);
+  camera.px = camera.x;
+  camera.py = camera.y;
+  camera.pzoom = camera.zoom;
 }
 
 /**
@@ -128,7 +186,14 @@ export function snapCamera(camera: CameraState, world: World, targets: readonly 
  * rectangle (one world shown in several viewports).
  */
 export function viewOf(camera: CameraState, alpha = 1, viewport?: Rect): View {
-  throw new Error('platform-kit: not built yet');
+  let x = lerp(camera.px, camera.x, alpha);
+  let y = lerp(camera.py, camera.y, alpha);
+  const zoom = lerp(camera.pzoom, camera.zoom, alpha);
+  if (camera.shake > 0) {
+    x += camera.shake * Math.sin(camera.shakeMs * 0.091);
+    y += camera.shake * Math.cos(camera.shakeMs * 0.077);
+  }
+  return { viewport: viewport ?? camera.viewport, camera: { x, y, zoom } };
 }
 
 /** Shakes the view by up to `strength` world units, fading over about 300 ms. Never moves the world. */
@@ -138,7 +203,9 @@ export function shakeCamera(camera: CameraState, strength: number): void {
 
 /** The world rectangle the camera shows now. */
 export function cameraBounds(camera: CameraState): Rect {
-  throw new Error('platform-kit: not built yet');
+  const hw = camera.viewport.w / 2 / camera.zoom;
+  const hh = camera.viewport.h / 2 / camera.zoom;
+  return { x: camera.x - hw, y: camera.y - hh, w: hw * 2, h: hh * 2 };
 }
 
 /**
@@ -147,7 +214,12 @@ export function cameraBounds(camera: CameraState): Rect {
  * `margin` world units. Always false for fit and follow cameras.
  */
 export function isBehind(camera: CameraState, body: Body, margin = 0): boolean {
-  throw new Error('platform-kit: not built yet');
+  if (camera.mode !== 'scroll') return false;
+  const b = cameraBounds(camera);
+  if (camera.axis === 'x') {
+    return camera.dir > 0 ? body.x + body.w / 2 < b.x - margin : body.x - body.w / 2 > b.x + b.w + margin;
+  }
+  return camera.dir > 0 ? body.y + body.h / 2 < b.y - margin : body.y - body.h / 2 > b.y + b.h + margin;
 }
 
 export interface EdgeOptions {
@@ -166,12 +238,54 @@ export interface EdgeOptions {
  * costs). Does nothing for fit and follow cameras.
  */
 export function holdInView(camera: CameraState, world: World, bodies: readonly Body[], options: EdgeOptions = {}): string[] {
-  throw new Error('platform-kit: not built yet');
+  if (camera.mode !== 'scroll') return [];
+  const margin = options.margin ?? 0;
+  const b = cameraBounds(camera);
+  const ax = camera.axis;
+  const d = camera.dir;
+  const lo = ax === 'x' ? b.x : b.y;
+  const hi = lo + (ax === 'x' ? b.w : b.h);
+  const trailing = d > 0 ? lo + margin : hi - margin;
+  const leading = d > 0 ? hi - margin : lo + margin;
+  const pinned: string[] = [];
+  for (const body of bodies) {
+    if (!body.active) continue;
+    const half = (ax === 'x' ? body.w : body.h) / 2;
+    const p = ax === 'x' ? body.x : body.y;
+    if (options.push) {
+      const back = p - d * half;
+      const need = d * (trailing - back);
+      if (need > 0) {
+        const moved = moveWithCollision(world, body, ax === 'x' ? d * need : 0, ax === 'y' ? d * need : 0);
+        const got = Math.abs(ax === 'x' ? moved.x : moved.y);
+        if (got < need - 0.5) pinned.push(body.id);
+        if (ax === 'x' ? body.vx * d < 0 : body.vy * d < 0) {
+          if (ax === 'x') body.vx = 0;
+          else body.vy = 0;
+        }
+      }
+    }
+    if (options.hold) {
+      const front = (ax === 'x' ? body.x : body.y) + d * half;
+      const over = d * (front - leading);
+      if (over > 0) {
+        moveWithCollision(world, body, ax === 'x' ? -d * over : 0, ax === 'y' ? -d * over : 0);
+        const v = ax === 'x' ? body.vx : body.vy;
+        const cap = camera.speed;
+        if (v * d > cap) {
+          if (ax === 'x') body.vx = d * cap;
+          else body.vy = d * cap;
+        }
+      }
+    }
+  }
+  return pinned;
 }
 
 /** Any of the rectangle is on screen, with `margin` world units to spare. */
 export function inView(camera: CameraState, rect: Rect, margin = 0): boolean {
-  throw new Error('platform-kit: not built yet');
+  const b = cameraBounds(camera);
+  return rect.x < b.x + b.w + margin && rect.x + rect.w > b.x - margin && rect.y < b.y + b.h + margin && rect.y + rect.h > b.y - margin;
 }
 
 /**
@@ -180,5 +294,137 @@ export function inView(camera: CameraState, rect: Rect, margin = 0): boolean {
  * a level of this `aspect` (width / height) biggest. In reading order.
  */
 export function splitViews(count: number, aspect: number, area: Rect = PLAY_AREA, gap = 24): Rect[] {
-  throw new Error('platform-kit: not built yet');
+  const n = Math.max(1, Math.floor(count));
+  const a = aspect > 0 ? aspect : 16 / 9;
+  if (n === 1) return [fitRect(area, a)];
+  const layouts: { cols: number; rows: number }[] = [
+    { cols: n, rows: 1 },
+    { cols: 1, rows: n },
+  ];
+  if (n === 3 || n === 4) layouts.push({ cols: 2, rows: 2 });
+  if (n > 4) layouts.push({ cols: Math.ceil(Math.sqrt(n)), rows: Math.ceil(n / Math.ceil(Math.sqrt(n))) });
+  let best = layouts[0]!;
+  let bestScale = -1;
+  for (const l of layouts) {
+    const w = (area.w - gap * (l.cols - 1)) / l.cols;
+    const h = (area.h - gap * (l.rows - 1)) / l.rows;
+    const scale = Math.min(w / a, h);
+    if (scale > bestScale + 1e-6) {
+      best = l;
+      bestScale = scale;
+    }
+  }
+  const w = (area.w - gap * (best.cols - 1)) / best.cols;
+  const h = (area.h - gap * (best.rows - 1)) / best.rows;
+  const views: Rect[] = [];
+  for (let i = 0; i < n; i += 1) {
+    const row = Math.floor(i / best.cols);
+    const inRow = Math.min(best.cols, n - row * best.cols);
+    const col = i % best.cols;
+    // A short last row is centred.
+    const rowLeft = area.x + ((best.cols - inRow) * (w + gap)) / 2;
+    const cell = { x: rowLeft + col * (w + gap), y: area.y + row * (h + gap), w, h };
+    views.push(fitRect(cell, a));
+  }
+  return views;
+}
+
+// ---------------------------------------------------------------------------
+// Inside
+// ---------------------------------------------------------------------------
+
+function fitZoom(viewport: Rect, width: number, height: number): number {
+  return Math.min(viewport.w / Math.max(1, width), viewport.h / Math.max(1, height));
+}
+
+/** The biggest rectangle of this aspect inside `cell`, centred. */
+function fitRect(cell: Rect, aspect: number): Rect {
+  let w = cell.w;
+  let h = w / aspect;
+  if (h > cell.h) {
+    h = cell.h;
+    w = h * aspect;
+  }
+  return { x: cell.x + (cell.w - w) / 2, y: cell.y + (cell.h - h) / 2, w, h };
+}
+
+/** Keeps the view inside the level on the given axes; a level smaller than the view is centred. */
+function clampCamera(cam: CameraState, world: World, axes: 'x' | 'y' | 'both'): void {
+  if (!cam.clamp) return;
+  const { width, height } = world.level;
+  const hw = cam.viewport.w / 2 / cam.zoom;
+  const hh = cam.viewport.h / 2 / cam.zoom;
+  if (axes !== 'y') cam.x = width <= hw * 2 ? width / 2 : clamp(cam.x, hw, width - hw);
+  if (axes !== 'x') cam.y = height <= hh * 2 ? height / 2 : clamp(cam.y, hh, height - hh);
+}
+
+function moveCamera(cam: CameraState, world: World, targets: readonly Body[], dt: number, snap: boolean): void {
+  const { level } = world;
+  const active = targets.filter((b) => b.active);
+  if (cam.mode === 'fit') {
+    cam.zoom = fitZoom(cam.viewport, level.width, level.height);
+    cam.x = level.width / 2;
+    cam.y = level.height / 2;
+    return;
+  }
+  if (cam.mode === 'follow') {
+    if (active.length === 0) return;
+    let x0 = Infinity;
+    let y0 = Infinity;
+    let x1 = -Infinity;
+    let y1 = -Infinity;
+    for (const b of active) {
+      x0 = Math.min(x0, b.x - b.w / 2);
+      y0 = Math.min(y0, b.y - b.h / 2);
+      x1 = Math.max(x1, b.x + b.w / 2);
+      y1 = Math.max(y1, b.y + b.h / 2);
+    }
+    const want = clamp(Math.min(cam.viewport.w / (x1 - x0 + cam.margin * 2), cam.viewport.h / (y1 - y0 + cam.margin * 2)), cam.minZoom, cam.maxZoom);
+    const cx = (x0 + x1) / 2;
+    const cy = (y0 + y1) / 2;
+    if (snap) {
+      cam.zoom = want;
+      cam.x = cx;
+      cam.y = cy;
+    } else {
+      cam.zoom = damp(cam.zoom, want, cam.rate, dt);
+      cam.x = damp(cam.x, cx, cam.rate, dt);
+      cam.y = damp(cam.y, cy, cam.rate, dt);
+    }
+    clampCamera(cam, world, 'both');
+    return;
+  }
+  // Scroll: on at its own pace, never back, catching up with a leader past `lead`.
+  const ax = cam.axis;
+  const d = cam.dir;
+  if (!snap) {
+    cam.speed += cam.accel * dt;
+    if (cam.maxSpeed > 0) cam.speed = Math.min(cam.speed, cam.maxSpeed);
+    if (ax === 'x') cam.x += d * cam.speed * dt;
+    else cam.y += d * cam.speed * dt;
+  }
+  const half = ax === 'x' ? cam.viewport.w / 2 / cam.zoom : cam.viewport.h / 2 / cam.zoom;
+  if (active.length > 0) {
+    let leader = -Infinity;
+    for (const b of active) leader = Math.max(leader, d * (ax === 'x' ? b.x : b.y));
+    const centre = ax === 'x' ? cam.x : cam.y;
+    const leadPoint = d * centre - half + cam.lead * half * 2;
+    if (leader > leadPoint) {
+      const push = leader - leadPoint;
+      if (ax === 'x') cam.x += d * push;
+      else cam.y += d * push;
+    }
+    // Across the scroll: follow the group if the level is bigger than the view that way.
+    const across = ax === 'x' ? 'y' : 'x';
+    const crossHalf = across === 'x' ? cam.viewport.w / 2 / cam.zoom : cam.viewport.h / 2 / cam.zoom;
+    const crossSize = across === 'x' ? level.width : level.height;
+    if (crossSize > crossHalf * 2) {
+      let sum = 0;
+      for (const b of active) sum += across === 'x' ? b.x : b.y;
+      const want = sum / active.length;
+      if (across === 'x') cam.x = snap ? want : damp(cam.x, want, cam.rate, dt);
+      else cam.y = snap ? want : damp(cam.y, want, cam.rate, dt);
+    }
+  }
+  clampCamera(cam, world, ax === 'x' ? 'y' : 'x');
 }
