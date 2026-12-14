@@ -107,15 +107,18 @@ export function drawCard(g: CanvasRenderingContext2D, width: number, height: num
     g.arc((dots() * 0.5 + 0.5) * width, (dots() * 0.5 + 0.5) * height, height * (0.05 + Math.abs(dots()) * 0.08), 0, TAU);
     g.fill();
   }
-  const size = height * 0.62;
+  // The library crops the card's sides: keep the sheets inside about x 120 to 656 of 776.
+  const left = width * 0.155;
+  const band = width * 0.69;
+  const size = height * 0.6;
   const sheets = [
-    { x: 0.2, tilt: -0.07, mess: 0 },
+    { x: 0.17, tilt: -0.07, mess: 0 },
     { x: 0.5, tilt: 0.05, mess: 0.035 },
-    { x: 0.8, tilt: -0.1, mess: 0.09 },
+    { x: 0.83, tilt: -0.1, mess: 0.09 },
   ];
-  sheets.forEach((s, i) => drawCardSheet(g, t, width * s.x, height * 0.5, size, s.tilt, s.mess, i + 3));
-  drawArrow(g, t, width * 0.35, height * 0.5, height * 0.16);
-  drawArrow(g, t, width * 0.65, height * 0.5, height * 0.16);
+  sheets.forEach((s, i) => drawCardSheet(g, t, left + band * s.x, height * 0.5, size, s.tilt, s.mess, i + 3));
+  drawArrow(g, t, left + band * 0.335, height * 0.5, height * 0.15);
+  drawArrow(g, t, left + band * 0.665, height * 0.5, height * 0.15);
 }
 
 // ---------------------------------------------------------------------------
