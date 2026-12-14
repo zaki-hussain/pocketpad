@@ -14,7 +14,7 @@ import type { PlayerId } from '../../../../shared/protocol.ts';
 import { defineGame } from '../../sdk/game.ts';
 import { clamp } from '../../sdk/helpers.ts';
 import type { Player } from '../../sdk/types.ts';
-import { drawDebris, drawEffects, drawFootShadow, drawLives, drawMitts, drawPit, drawPlanks, drawPointer, drawSafe } from './art.ts';
+import { PIT, drawDebris, drawEffects, drawFootShadow, drawLives, drawMitts, drawPit, drawPlanks, drawPointer, drawSafe } from './art.ts';
 import { manifest } from './manifest.ts';
 import { MAPS, buildLayout } from './maps.ts';
 import { FALL_MS, LIVES, PUSH_ARC, PUSH_COOLDOWN_MS, PUSH_REACH, SPEED, World } from './world.ts';
@@ -407,7 +407,13 @@ export default defineGame<Saved>({
         const list = sorted().filter((s) => s.walker);
         // Below the planks: whoever is falling, and the rings where they went.
         drawEffects(g, t, world.effects.filter((e) => e.kind === 'drop'), now, push, FALL_MS);
+        // Fallers drop into the pit, so they never show past its rim.
+        g.save();
+        g.beginPath();
+        g.rect(PIT.x, PIT.y, PIT.w, PIT.h);
+        g.clip();
         for (const s of list) if (s.walker!.state !== 'standing') drawFaller(g, s, now);
+        g.restore();
         drawPlanks(g, t, world.planks, now);
         drawDebris(g, t, world.planks, now);
         const up = list.filter((s) => s.walker!.state === 'standing').sort((a, b) => a.walker!.y - b.walker!.y);
