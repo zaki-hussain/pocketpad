@@ -69,7 +69,7 @@ export function makeTrack(random: Random, runners: number): Track {
   const end = FINISH_X - LAST_ROW_GAP;
   while (x < end) {
     const progress = (x - FIRST_ROW_X) / (end - FIRST_ROW_X);
-    const double = !lastDouble && random.chance(share);
+    const double: boolean = !lastDouble && random.chance(share);
     const lanes = random.shuffle([0, 1, 2]);
     const blocked = lanes.slice(0, double ? 2 : 1);
     const open = lanes.slice(double ? 2 : 1);
