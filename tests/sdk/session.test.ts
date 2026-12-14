@@ -145,6 +145,24 @@ describe('players', () => {
     link.reconnect('p2');
     expect(events).toEqual(['off:p2:false', 'on:p2:true:2']);
   });
+
+  it('redraws the score strip when a phone drops or comes back, without the game resending', () => {
+    const { probe, link, services, go } = setup();
+    go();
+    const hud = services.hud({} as never);
+    const drawn: string[] = [];
+    hud.scores = (entries) => {
+      drawn.push((entries ?? []).map((e) => `${e.playerId}:${probe.ctx.players.find((p) => p.id === e.playerId)?.connected}`).join(','));
+    };
+    // Nothing is redrawn before the game has sent a strip.
+    link.disconnect('p3');
+    link.reconnect('p3');
+    expect(drawn).toEqual([]);
+    probe.ctx.hud.scores([{ playerId: 'p1', value: 1 }, { playerId: 'p2', value: 0 }]);
+    link.disconnect('p2');
+    link.reconnect('p2');
+    expect(drawn).toEqual(['p1:true,p2:true', 'p1:true,p2:false', 'p1:true,p2:true']);
+  });
 });
 
 describe('controller', () => {
