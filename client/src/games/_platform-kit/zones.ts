@@ -67,11 +67,32 @@ export interface Zone {
 }
 
 export function addZone(world: World, def: ZoneDef): Zone {
-  throw new Error('platform-kit: not built yet');
+  if (world.state.zones.some((z) => z.id === def.id)) throw new Error(`platform-kit: a zone '${def.id}' already exists`);
+  const z: Zone = {
+    id: def.id,
+    x: def.x,
+    y: def.y,
+    w: def.w,
+    h: def.h,
+    flowX: def.flowX ?? 0,
+    flowY: def.flowY ?? 0,
+    pull: def.pull ?? 0,
+    gravity: def.gravity ?? 1,
+    drag: def.drag ?? 0,
+    liquid: def.liquid ?? false,
+    hazard: def.hazard ?? false,
+    rise: def.rise ?? 0,
+    riseTo: def.riseTo ?? 0,
+    look: def.look ?? 'none',
+    tag: def.tag ?? '',
+  };
+  world.state.zones.push(z);
+  return z;
 }
 
 export function removeZone(world: World, id: string): void {
-  throw new Error('platform-kit: not built yet');
+  world.state.zones = world.state.zones.filter((z) => z.id !== id);
+  for (const b of world.state.bodies) b.zones = b.zones.filter((zid) => zid !== id);
 }
 
 export function getZone(world: World, id: string): Zone | undefined {
