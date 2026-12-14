@@ -19,24 +19,24 @@ Everyone auto-runs along one long corridor and taps to flip gravity between floo
   - Round won: `message`, crown, **Round win**.
 - **TV:** one side view, rock above and below, the corridor between, scrolling left.
   - Runners are the shared avatars with a run bob, upside down on the ceiling, turning over mid-flip with a short streak in their colour. Tags above floor runners, below ceiling runners.
-  - A bunch on one surface fans out a few pixels behind its front, in seat order, so every colour shows; their tags stack.
+  - A bunch on one surface fans out a few pixels behind its front, in seat order, so every colour shows. Tags never cover each other: front runners' tags sit nearest, others step further out. After a flip a tag fades over to the other side.
   - The left edge is a dark band with chevrons, the void eating the corridor. A runner near it glows warn. How far each runner is from it shows who is in trouble at a glance.
   - Gates: small flags on floor and ceiling at each section's end, lit as runners pass.
-  - Score strip (points, out dimmed). Banners: "Sam is out", "Faster" at each step up, "Sam wins".
+  - Score strip (points, out dimmed). Banners: "Sam is out" once 3 or fewer are left (earlier outs show on the strip and phone), "Faster" at each step up, "Sam wins".
   - At GO the runners stand in a line along the floor in seat order, so each finds themselves; the corridor stays open while the line closes up.
 - **Results:** placed by points over three rounds, ties share. Awards when earned: **Most gates**, **Most flips**, **Close calls** (dropped into a gap and flipped back out).
 - **Parts:** tap zone, status panel.
 
 ## Tuning (stage px and seconds; tiles taken as 64 px until the kit fixes the size)
 
-- Corridor 8 tiles open, 3 tiles of rock above and below (y 172 to 1068). Runner box 44 × 60, drawn 80.
+- Corridor 8 tiles open, 3 tiles of rock above and below (y 168 to 1064). Runner box 56 square (the kit's size), drawn 81.
 - Gravity 4200, fall cap 1500, flip kick 240: across the corridor in about 0.45 s.
 - Screen speed 420, +4.5 a second, top 720 (at about 67 s). "Faster" at 20 s and 45 s.
 - Front line x 900: 1020 px of look-ahead (1.4 s at top speed). Catch-up +120 a second.
 - Start line spaced min(56, 420 / (n − 1)) back from the front line; 4 s of open run-up.
 - Spikes: knocked back 200 over 0.3 s, then 1 s safe (blinking). Taps still flip.
 - Out: wholly left of x 96 (the safe margin), or wholly outside the rock. Warn glow within 240 of the edge.
-- Sections 10–16 tiles long, about 8 per tier. Tier 1 until 20 s, tiers 1–2 until 45 s, then 2–3; a flat breather every 6. Every needed flip has a window of at least 0.35 s at top speed, for phone lag.
+- Sections 10–21 tiles long, 6–8 per tier. Tier 1 until 20 s, tiers 1–2 until 45 s, then 2–3; a flat breather every 6. Before each section, plain corridor worth 0.2 s at the pace there. Every needed tap has a window of at least 0.3 s at top speed, most 0.4–1 s (the section tests measure it).
 - Examples. Tier 1: a 3-wide floor gap, a ceiling gap, a 5-tall pillar, floor spikes. Tier 2: pillars from floor and ceiling in turn, a mid slab with spikes on top. Tier 3: pillars 4 apart, a bobbing slab between half-pillars, floor and ceiling gaps that overlap (flip in the gap).
 - 1 point a gate, +3 a round win, 3 rounds, 100 s limit, 2.6 s between rounds.
 
