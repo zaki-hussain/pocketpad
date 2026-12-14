@@ -68,6 +68,7 @@
   appearance: none;
   -webkit-user-select: text;
   user-select: text;
+  -webkit-touch-callout: default;
   touch-action: manipulation;
   -webkit-tap-highlight-color: transparent;
 }
@@ -114,6 +115,11 @@
   gap: 0.5em;
   min-height: 3.9em;
   padding: 0.4em 1.1em;
+}
+
+.ppk-text__send.is-off {
+  opacity: 0.4;
+  filter: saturate(0.3);
 }
 
 .ppk-text__send .ppk-btn__icon .pp-icon {

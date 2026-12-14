@@ -222,7 +222,7 @@ describe('text input', () => {
     expect(f.getAttribute('enterkeyhint')).toBe('send');
     expect(sendButton(h).textContent).toBe('Send');
     // Empty: nothing to send yet.
-    expect(sendButton(h).disabled).toBe(true);
+    expect(sendButton(h).getAttribute('aria-disabled')).toBe('true');
   });
 
   it('starts a written sentence with a capital, labels its button and drops a removed placeholder', () => {
@@ -262,22 +262,31 @@ describe('text input', () => {
     const h = start();
     h.host(['s', form(), 3]);
     type(h, '   big   red dog  ');
-    expect(sendButton(h).disabled).toBe(false);
+    expect(sendButton(h).getAttribute('aria-disabled')).toBe('false');
     sendButton(h).click();
     expect(h.events).toEqual([['guess', { n: 'text', text: 'big red dog' }, 3]]);
     expect(h.sounds).toContain('confirm');
   });
 
-  it('never sends an empty text: the button stays off and Enter shakes the field', () => {
+  it('never sends an empty text: Send is off, and it or Enter shakes the field', () => {
     const h = start();
     h.host(['s', form(), 1]);
+    field(h).focus();
     type(h, '    ');
-    expect(sendButton(h).disabled).toBe(true);
+    expect(sendButton(h).classList.contains('is-off')).toBe(true);
     enter(h);
-    sendButton(h).click();
-    expect(texts(h)).toEqual([]);
     expect(q(h, '.ppk-text__box').classList.contains('is-shaking')).toBe(true);
+    q(h, '.ppk-text__box').classList.remove('is-shaking');
+    const down = new Event('pointerdown', { bubbles: true, cancelable: true });
+    sendButton(h).dispatchEvent(down);
+    expect(down.defaultPrevented).toBe(true);
+    expect(sendButton(h).classList.contains('is-pressed')).toBe(false);
+    sendButton(h).click();
+    expect(q(h, '.ppk-text__box').classList.contains('is-shaking')).toBe(true);
+    expect(texts(h)).toEqual([]);
     expect(h.sounds).toContain('error');
+    // The keyboard stays up for another go.
+    expect(document.activeElement).toBe(field(h));
   });
 
   it('sends on Enter, without a line break, but not while an input method is composing', () => {

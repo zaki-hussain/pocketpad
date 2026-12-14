@@ -95,7 +95,10 @@ export const textInput: PartFactory<TextInputPart> = (initial, ctx) => {
     left.textContent = near ? String(Math.max(0, remaining)) : '';
     left.hidden = !near;
     el.classList.toggle('is-full', remaining <= 0);
-    send.disabled = locked() || cleanText(field.value, limit) === '';
+    // Off, not disabled: a tap on it still lands here, keeps the keyboard up, and shakes the field.
+    const off = locked() || cleanText(field.value, limit) === '';
+    send.classList.toggle('is-off', off);
+    send.setAttribute('aria-disabled', String(off));
     autosize();
   };
 
@@ -210,7 +213,7 @@ export const textInput: PartFactory<TextInputPart> = (initial, ctx) => {
   // keyboard up for the next guess, and the button stays where the thumb is.
   send.addEventListener('pointerdown', (event) => {
     event.preventDefault();
-    if (!send.disabled) send.classList.add('is-pressed');
+    if (!send.classList.contains('is-off')) send.classList.add('is-pressed');
   });
   send.addEventListener('mousedown', (event) => event.preventDefault());
   const unpress = (): void => send.classList.remove('is-pressed');
