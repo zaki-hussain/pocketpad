@@ -382,8 +382,9 @@ export default defineGame<Saved>({
             const b = room.body(id);
             const pole = room.poles[id];
             if (!b || !pole) continue;
+            // The kit stands a bigger avatar on the box's floor: ring its drawn centre.
             const x = lerp(b.px, b.x);
-            const y = lerp(b.py, b.y);
+            const y = lerp(b.py, b.y) + b.h / 2 - size / 2;
             drawPoleRing(gg, t, x, y, size * 0.56, Math.max(5 * px, size * 0.07), pole, 0.9);
             drawPoleBadge(gg, t, x + size * 0.42, y - size * 0.42, Math.max(15 * px, size * 0.2), pole);
           }
