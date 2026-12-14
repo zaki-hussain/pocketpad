@@ -1,0 +1,580 @@
+// Paint Grab's drawing: the painted floor, the share bar, the big countdown, the
+// round's reveal, the splat pickup, and the library card. Painted floor is drawn
+// in the players' colours (that is the game); every other colour comes from the theme.
+
+import { playerColor } from '../../../../shared/palette.ts';
+import type { PlayerColor } from '../../../../shared/palette.ts';
+import type { ThemeTokens } from '../../../../shared/theme.ts';
+import { drawAvatar } from '../../avatar/index.ts';
+import { TAU, clamp, ease } from '../../sdk/helpers.ts';
+import type { Rect } from '../../sdk/helpers.ts';
+import { CHUNK } from './rules.ts';
+import type { Floor } from './rules.ts';
+
+type G = CanvasRenderingContext2D;
+
+// ---------------------------------------------------------------------------
+// Where things go on the 1920×1080 stage
+// ---------------------------------------------------------------------------
+
+/**
+ * The share bar sits under the score strip, as wide as the strip (the HUD keeps
+ * the strip 96 px from the left and 290 px from the right, clear of the clock),
+ * so the two read as one block. The floor takes the rest of the TV-safe area.
+ */
+export const BAR: Rect = { x: 96, y: 150, w: 1920 - 96 - 290, h: 40 };
+/** The box the floor is fitted into, inside the TV-safe area (54 px top and bottom, 96 px each side). */
+export const AREA: Rect = { x: 112, y: 212, w: 1696, h: 802 };
+/** The wall round the floor. */
+export const FRAME = 12;
+
+/** Where the floor is drawn: its top-left on the stage and the size of a cell, in stage pixels. */
+export interface View {
+  x: number;
+  y: number;
+  zoom: number;
+  w: number;
+  h: number;
+}
+
+export function viewFor(cols: number, rows: number): View {
+  const zoom = Math.min(AREA.w / cols, AREA.h / rows);
+  const w = cols * zoom;
+  const h = rows * zoom;
+  return { x: AREA.x + (AREA.w - w) / 2, y: AREA.y + (AREA.h - h) / 2, zoom, w, h };
+}
+
+/** Theme numbers can be missing in odd themes: fall back to something sane. */
+const num = (value: number, fallback: number): number => (Number.isFinite(value) && value > 0 ? value : fallback);
+
+function roundRect(g: G, x: number, y: number, w: number, h: number, r: number): void {
+  g.beginPath();
+  if (typeof g.roundRect === 'function') g.roundRect(x, y, w, h, Math.min(r, w / 2, h / 2));
+  else g.rect(x, y, w, h);
+}
+
+// ---------------------------------------------------------------------------
+// The floor
+// ---------------------------------------------------------------------------
+
+/** A painted cell is a round blob a little bigger than the cell, so paint looks like paint, not tiles. */
+const BLOB = 0.74;
+/** And an edge in the player's dark shade, so pale colours (Snow) still show on a pale floor. */
+const RIM = 0.1;
+/** Unpainted floor has big tiles of this many cells, in the theme's two floor colours. */
+const TILE = 3;
+
+/** Makes a canvas to draw on off screen, or null where there is none (tests). */
+export type CanvasMaker = (width: number, height: number) => HTMLCanvasElement | null;
+
+/**
+ * The painted floor, kept on its own canvas and redrawn only where it changed:
+ * the rules mark 4×4-cell chunks dirty, and only those are drawn again. With
+ * twelve players that is a few dozen small patches a frame instead of the
+ * whole floor.
+ */
+export class PaintLayer {
+  private readonly make: CanvasMaker;
+  private canvas: HTMLCanvasElement | null = null;
+  private g: G | null = null;
+  private scale = 0;
+  private cols = 0;
+  private rows = 0;
+  private key = '';
+  private failed = false;
+
+  constructor(make: CanvasMaker) {
+    this.make = make;
+  }
+
+  /** Brings the layer up to date and draws it at `view`. `colors` is indexed by seat. */
+  draw(target: G, floor: Floor, colors: readonly (PlayerColor | undefined)[], t: ThemeTokens, view: View): void {
+    // Draw at the screen's real resolution (the stage may be scaled up on a big TV), within reason.
+    const transform = typeof target.getTransform === 'function' ? target.getTransform() : null;
+    const device = clamp(transform ? Math.hypot(transform.a, transform.b) : 1, 0.5, 2);
+    const scale = Math.max(4, Math.round(view.zoom * device));
+    if (!this.ensure(floor, scale)) return;
+    const g = this.g!;
+
+    const key = [t['world-ground'], t['world-ground-2'], ...colors.map((c) => c?.base ?? '')].join('|');
+    if (key !== this.key) {
+      this.key = key;
+      floor.allDirty = true;
+    }
+    if (floor.allDirty) {
+      floor.allDirty = false;
+      floor.dirty.fill(0);
+      for (let cy = 0; cy < floor.chunkRows; cy++) for (let cx = 0; cx < floor.chunkCols; cx++) this.chunk(g, floor, cx, cy, colors, t);
+    } else {
+      const { dirty, chunkCols } = floor;
+      for (let i = 0; i < dirty.length; i++) {
+        if (dirty[i] === 0) continue;
+        dirty[i] = 0;
+        this.chunk(g, floor, i % chunkCols, Math.floor(i / chunkCols), colors, t);
+      }
+    }
+    target.drawImage(this.canvas!, view.x, view.y, view.w, view.h);
+  }
+
+  private ensure(floor: Floor, scale: number): boolean {
+    if (this.failed) return false;
+    if (this.canvas && this.scale === scale && this.cols === floor.cols && this.rows === floor.rows) return true;
+    const canvas = this.canvas ?? this.make(floor.cols * scale, floor.rows * scale);
+    const g = canvas?.getContext('2d') ?? null;
+    if (!canvas || !g) {
+      this.failed = true;
+      return false;
+    }
+    canvas.width = floor.cols * scale;
+    canvas.height = floor.rows * scale;
+    this.canvas = canvas;
+    this.g = g;
+    this.scale = scale;
+    this.cols = floor.cols;
+    this.rows = floor.rows;
+    floor.allDirty = true;
+    return true;
+  }
+
+  /** Redraws one chunk: bare floor, then the blobs of every painted cell that reaches into it. */
+  private chunk(g: G, floor: Floor, cx: number, cy: number, colors: readonly (PlayerColor | undefined)[], t: ThemeTokens): void {
+    const s = this.scale;
+    const c0 = cx * CHUNK;
+    const r0 = cy * CHUNK;
+    const c1 = Math.min(floor.cols, c0 + CHUNK);
+    const r1 = Math.min(floor.rows, r0 + CHUNK);
+    g.save();
+    g.beginPath();
+    g.rect(c0 * s, r0 * s, (c1 - c0) * s, (r1 - r0) * s);
+    g.clip();
+    g.fillStyle = t['world-ground'];
+    g.fillRect(c0 * s, r0 * s, (c1 - c0) * s, (r1 - r0) * s);
+    g.fillStyle = t['world-ground-2'];
+    for (let tr = Math.floor(r0 / TILE); tr * TILE < r1; tr++) {
+      for (let tc = Math.floor(c0 / TILE); tc * TILE < c1; tc++) {
+        if ((tc + tr) % 2 === 0) g.fillRect(tc * TILE * s, tr * TILE * s, TILE * s, TILE * s);
+      }
+    }
+
+    // Blobs from the cells in the chunk and one cell round it. First every rim,
+    // then every fill in reading order, so where two colours meet neither one's
+    // rim shows, and which spills over the other depends only on position.
+    const lo = { c: Math.max(0, c0 - 1), r: Math.max(0, r0 - 1) };
+    const hi = { c: Math.min(floor.cols, c1 + 1), r: Math.min(floor.rows, r1 + 1) };
+    for (const pass of ['dark', 'base'] as const) {
+      const radius = (pass === 'dark' ? BLOB + RIM : BLOB) * s;
+      let current = -1;
+      for (let r = lo.r; r < hi.r; r++) {
+        for (let c = lo.c; c < hi.c; c++) {
+          const seat = floor.owner[r * floor.cols + c]!;
+          const color = seat === 0 ? undefined : colors[seat];
+          if (!color) continue;
+          if (seat !== current) {
+            if (current >= 0) g.fill();
+            current = seat;
+            g.fillStyle = color[pass];
+            g.beginPath();
+          }
+          const x = (c + 0.5) * s;
+          const y = (r + 0.5) * s;
+          g.moveTo(x + radius, y);
+          g.arc(x, y, radius, 0, TAU);
+        }
+      }
+      if (current >= 0) g.fill();
+    }
+    g.restore();
+  }
+}
+
+/** The wall round the floor, drawn under the paint layer. */
+export function drawFrame(g: G, t: ThemeTokens, view: View): void {
+  const radius = num(t['radius-l'], 24);
+  roundRect(g, view.x - FRAME, view.y - FRAME, view.w + FRAME * 2, view.h + FRAME * 2, radius);
+  g.fillStyle = t['world-wall'];
+  g.fill();
+  g.lineWidth = num(t['outline-width'], 3) * 2;
+  g.strokeStyle = t['world-wall-edge'];
+  g.stroke();
+  // Bare floor for frames drawn before the paint layer exists.
+  g.fillStyle = t['world-ground'];
+  g.fillRect(view.x, view.y, view.w, view.h);
+}
+
+// ---------------------------------------------------------------------------
+// The share bar
+// ---------------------------------------------------------------------------
+
+export interface BarEntry {
+  color: PlayerColor;
+  /** Where the segment starts and how long it is, as shares of the whole floor. */
+  from: number;
+  share: number;
+  /** Draws the player's face at (x, y), `size` across. */
+  face(x: number, y: number, size: number): void;
+}
+
+/**
+ * Each colour's share of the floor along the top, biggest first, with the
+ * unpainted floor as the bar's own track. `hidden` covers it for the last seconds.
+ */
+export function drawShareBar(g: G, t: ThemeTokens, entries: readonly BarEntry[], hidden: boolean, now: number): void {
+  const { x, y, w, h } = BAR;
+  const line = num(t['outline-width'], 3);
+  // The bar's lip, like the strip's pills above it.
+  roundRect(g, x, y + line * 1.5, w, h, h / 2);
+  g.fillStyle = t['surface-edge'];
+  g.fill();
+  roundRect(g, x, y, w, h, h / 2);
+  g.fillStyle = t['surface-2'];
+  g.fill();
+
+  g.save();
+  roundRect(g, x, y, w, h, h / 2);
+  g.clip();
+  if (hidden) {
+    // Who leads is a secret until the end: stripes sliding by, and a question mark.
+    g.fillStyle = t['surface'];
+    const stripe = 36;
+    const shift = (now / 40) % (stripe * 2);
+    g.beginPath();
+    for (let sx = x - stripe * 2 - h + shift; sx < x + w + stripe; sx += stripe * 2) {
+      g.moveTo(sx, y + h);
+      g.lineTo(sx + h, y);
+      g.lineTo(sx + h + stripe, y);
+      g.lineTo(sx + stripe, y + h);
+      g.closePath();
+    }
+    g.fill();
+  } else {
+    for (const e of entries) {
+      const sx = x + e.from * w;
+      const sw = e.share * w;
+      if (sw < 0.5) continue;
+      g.fillStyle = e.color.base;
+      g.fillRect(sx, y, sw, h);
+      g.fillStyle = e.color.dark;
+      g.fillRect(sx + sw - line, y, line, h);
+    }
+  }
+  g.restore();
+
+  roundRect(g, x, y, w, h, h / 2);
+  g.lineWidth = line;
+  g.strokeStyle = t.outline;
+  g.stroke();
+
+  if (hidden) {
+    label(g, t, '?', x + w / 2, y + h / 2, h * 0.9, t.ink);
+    return;
+  }
+  // A face and a number on every segment wide enough to hold them.
+  for (const e of entries) {
+    const sw = e.share * w;
+    const sx = x + e.from * w;
+    const pct = `${Math.round(e.share * 100)}%`;
+    if (sw >= 104) {
+      e.face(sx + h * 0.62, y + h / 2, h * 1.05);
+      label(g, t, pct, sx + h * 1.2 + (sw - h * 1.2) / 2, y + h / 2, h * 0.68, e.color.on);
+    } else if (sw >= 60) {
+      label(g, t, pct, sx + sw / 2, y + h / 2, h * 0.6, e.color.on);
+    } else if (sw >= 30) {
+      e.face(sx + sw / 2, y + h / 2, Math.min(h, sw) * 0.95);
+    }
+  }
+}
+
+function label(g: G, t: ThemeTokens, text: string, x: number, y: number, size: number, color: string, align: CanvasTextAlign = 'center'): void {
+  g.font = `${t['weight-display']} ${Math.round(size)}px ${t['font-display']}`;
+  g.textAlign = align;
+  g.textBaseline = 'middle';
+  g.fillStyle = color;
+  g.fillText(text, x, y + size * 0.04);
+}
+
+// ---------------------------------------------------------------------------
+// The big countdown
+// ---------------------------------------------------------------------------
+
+/** The last ten seconds, big over the middle of the floor. `k` runs 0 to 1 through each second. */
+export function drawCountdown(g: G, t: ThemeTokens, view: View, n: number, k: number): void {
+  const pop = k < 0.18 ? ease.outBack(k / 0.18) : 1;
+  const size = 300 * (0.6 + 0.4 * pop);
+  const x = view.x + view.w / 2;
+  const y = view.y + view.h / 2;
+  g.save();
+  g.globalAlpha = 0.78 - 0.28 * k;
+  g.font = `${t['weight-display']} ${Math.round(size)}px ${t['font-display']}`;
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  g.lineJoin = 'round';
+  g.lineWidth = num(t['outline-width'], 3) * 5;
+  g.strokeStyle = t.outline;
+  g.strokeText(String(n), x, y);
+  g.fillStyle = n <= 3 ? t.warn : t.surface;
+  g.fillText(String(n), x, y);
+  g.restore();
+}
+
+// ---------------------------------------------------------------------------
+// The reveal at the end of a round
+// ---------------------------------------------------------------------------
+
+export interface RevealEntry {
+  color: PlayerColor;
+  share: number;
+}
+
+export interface Podium {
+  color: PlayerColor;
+  share: number;
+  points: number;
+  place: number;
+  face(x: number, y: number, size: number, happy: boolean): void;
+}
+
+/**
+ * A big bar over the middle of the floor that fills from the left, biggest
+ * share first (`p` 0 to 1), then the round's scorers pop up under it (`q` 0 to 1).
+ */
+export function drawReveal(g: G, t: ThemeTokens, view: View, fade: number, entries: readonly RevealEntry[], p: number, podium: readonly Podium[], q: number): void {
+  const line = num(t['outline-width'], 3);
+  g.save();
+  g.globalAlpha = 0.55 * fade;
+  g.fillStyle = t.overlay;
+  g.fillRect(view.x, view.y, view.w, view.h);
+  g.restore();
+
+  const w = Math.min(1240, view.w - 80);
+  const h = podium.length > 0 ? 360 : 200;
+  const x = view.x + (view.w - w) / 2;
+  const y = view.y + (view.h - h) / 2 + (1 - ease.outBack(clamp(fade, 0, 1))) * 60;
+  g.save();
+  g.globalAlpha = clamp(fade, 0, 1);
+  const lip = num(t.lip, 6);
+  roundRect(g, x, y + lip, w, h, num(t['radius-l'], 24));
+  g.fillStyle = t['surface-edge'];
+  g.fill();
+  roundRect(g, x, y, w, h, num(t['radius-l'], 24));
+  g.fillStyle = t.surface;
+  g.fill();
+  g.lineWidth = line * 1.5;
+  g.strokeStyle = t.outline;
+  g.stroke();
+
+  const bx = x + 50;
+  const bw = w - 100;
+  const by = y + 50;
+  const bh = 100;
+  roundRect(g, bx, by, bw, bh, bh / 2);
+  g.fillStyle = t['surface-2'];
+  g.fill();
+  g.save();
+  roundRect(g, bx, by, bw, bh, bh / 2);
+  g.clip();
+  const edge = bx + bw * ease.inOutQuad(clamp(p, 0, 1));
+  let from = 0;
+  for (const e of entries) {
+    const sx = bx + from * bw;
+    const sw = Math.min(e.share * bw, edge - sx);
+    from += e.share;
+    if (sw <= 0) continue;
+    g.fillStyle = e.color.base;
+    g.fillRect(sx, by, sw, bh);
+    g.fillStyle = e.color.dark;
+    g.fillRect(sx + sw - line, by, line, bh);
+  }
+  g.restore();
+  roundRect(g, bx, by, bw, bh, bh / 2);
+  g.lineWidth = line * 1.5;
+  g.strokeStyle = t.outline;
+  g.stroke();
+  // Numbers on the segments, once the sweep has passed them.
+  from = 0;
+  for (const e of entries) {
+    const sx = bx + from * bw;
+    const sw = e.share * bw;
+    from += e.share;
+    if (sw < 76 || sx + sw > edge + 1) continue;
+    label(g, t, `${Math.round(e.share * 100)}%`, sx + sw / 2, by + bh / 2, 46, e.color.on);
+  }
+
+  // The scorers: face, share and the points they took, in place order.
+  const slot = 260;
+  const left = x + w / 2 - (slot * podium.length) / 2 + slot / 2;
+  podium.forEach((e, i) => {
+    const k = clamp(q * podium.length * 1.4 - (podium.length - 1 - i) * 0.9, 0, 1);
+    if (k <= 0) return;
+    const s = ease.outBack(k);
+    const cx = left + i * slot;
+    const cy = by + bh + 110;
+    g.save();
+    g.translate(cx, cy);
+    g.scale(s, s);
+    e.face(-58, 0, 112, e.place === 1);
+    label(g, t, `${Math.round(e.share * 100)}%`, 6, -22, 42, t.ink, 'left');
+    // The points, on a pill in the player's colour.
+    const pill = { x: 4, y: 8, w: 92, h: 50 };
+    roundRect(g, pill.x, pill.y, pill.w, pill.h, pill.h / 2);
+    g.fillStyle = e.color.base;
+    g.fill();
+    g.lineWidth = line;
+    g.strokeStyle = e.color.dark;
+    g.stroke();
+    label(g, t, `+${e.points}`, pill.x + pill.w / 2, pill.y + pill.h / 2, 36, e.color.on);
+    g.restore();
+  });
+  g.restore();
+}
+
+// ---------------------------------------------------------------------------
+// Pickups and effects
+// ---------------------------------------------------------------------------
+
+/** The splat pickup: a fat paint drop that bobs, with a ring that pulses round it. `left` is ms until it goes. */
+export function drawPickup(g: G, t: ThemeTokens, x: number, y: number, size: number, age: number, left: number): void {
+  const grow = ease.outBack(clamp(age / 400, 0, 1));
+  if (grow <= 0) return;
+  // Blinks in its last two seconds.
+  if (left < 2000 && Math.floor(left / 160) % 2 === 0) return;
+  const bob = Math.sin(age / 220) * size * 0.08;
+  const r = size * 0.5 * grow;
+  const line = num(t['outline-width'], 3);
+  // Shadow on the floor.
+  g.beginPath();
+  g.ellipse(x, y + size * 0.45, r * 0.8, r * 0.28, 0, 0, TAU);
+  g.fillStyle = t['world-shadow'];
+  g.fill();
+  // A ring that keeps spreading out, so it is seen from across the room.
+  const ring = (age % 1200) / 1200;
+  g.beginPath();
+  g.arc(x, y, r * (1.2 + ring * 1.4), 0, TAU);
+  g.lineWidth = line * 1.6 * (1 - ring);
+  g.strokeStyle = t['world-item'];
+  g.globalAlpha = 1 - ring;
+  g.stroke();
+  g.globalAlpha = 1;
+  // The drop: round at the bottom, pointed at the top, with a shine.
+  const cy = y - bob;
+  g.beginPath();
+  g.moveTo(x, cy - r * 1.35);
+  g.bezierCurveTo(x + r * 0.35, cy - r * 0.9, x + r, cy - r * 0.35, x + r, cy + r * 0.15);
+  g.arc(x, cy + r * 0.15, r, 0, Math.PI);
+  g.bezierCurveTo(x - r, cy - r * 0.35, x - r * 0.35, cy - r * 0.9, x, cy - r * 1.35);
+  g.closePath();
+  g.fillStyle = t['world-item'];
+  g.fill();
+  g.lineWidth = line * 1.4;
+  g.lineJoin = 'round';
+  g.strokeStyle = t.outline;
+  g.stroke();
+  g.beginPath();
+  g.ellipse(x - r * 0.38, cy - r * 0.05, r * 0.16, r * 0.3, -0.4, 0, TAU);
+  g.fillStyle = t.outline;
+  g.globalAlpha = 0.25;
+  g.fill();
+  g.globalAlpha = 1;
+}
+
+/** A splat going off: a ring in the taker's colour racing out to the splat's edge, and droplets. */
+export function drawSplatBurst(g: G, t: ThemeTokens, x: number, y: number, radius: number, color: PlayerColor, age: number): void {
+  const k = clamp(age / 520, 0, 1);
+  if (k >= 1) return;
+  const r = radius * ease.outCubic(k);
+  g.beginPath();
+  g.arc(x, y, r, 0, TAU);
+  g.lineWidth = 10 * (1 - k) + 2;
+  g.strokeStyle = color.dark;
+  g.globalAlpha = 1 - k;
+  g.stroke();
+  for (let i = 0; i < 10; i++) {
+    const a = (i / 10) * TAU + 0.4;
+    const d = r * (1.05 + 0.15 * (i % 3));
+    g.beginPath();
+    g.arc(x + Math.cos(a) * d, y + Math.sin(a) * d, radius * 0.07 * (1 - k) + 2, 0, TAU);
+    g.fillStyle = color.base;
+    g.fill();
+    g.lineWidth = num(t['outline-width'], 3);
+    g.strokeStyle = color.dark;
+    g.stroke();
+  }
+  g.globalAlpha = 1;
+}
+
+/** Little stars circling a stunned painter's head. */
+export function drawDizzy(g: G, t: ThemeTokens, x: number, y: number, size: number, now: number): void {
+  const line = num(t['outline-width'], 3);
+  for (let i = 0; i < 3; i++) {
+    const a = now / 180 + (i * TAU) / 3;
+    const sx = x + Math.cos(a) * size * 0.42;
+    const sy = y + Math.sin(a) * size * 0.14;
+    const r = size * 0.1 * (0.8 + 0.2 * Math.sin(a));
+    g.beginPath();
+    for (let j = 0; j < 10; j++) {
+      const b = -Math.PI / 2 + (j * Math.PI) / 5;
+      const d = j % 2 === 0 ? r : r * 0.48;
+      g.lineTo(sx + Math.cos(b) * d, sy + Math.sin(b) * d);
+    }
+    g.closePath();
+    g.fillStyle = t['world-item'];
+    g.fill();
+    g.lineWidth = line;
+    g.lineJoin = 'round';
+    g.strokeStyle = t.outline;
+    g.stroke();
+  }
+}
+
+// ---------------------------------------------------------------------------
+// The library card
+// ---------------------------------------------------------------------------
+
+export function drawCard(g: G, width: number, height: number, t: ThemeTokens): void {
+  g.fillStyle = t['world-ground'];
+  g.fillRect(0, 0, width, height);
+  const k = height / 640;
+  g.save();
+  g.scale(k, k);
+  const W = width / k;
+  const cell = 40;
+  g.fillStyle = t['world-ground-2'];
+  for (let r = 0; r * cell * TILE < 640; r++) for (let c = r % 2; c * cell * TILE < W; c += 2) g.fillRect(c * cell * TILE, r * cell * TILE, cell * TILE, cell * TILE);
+
+  // Three colours of paint fighting over the floor.
+  const blobs: { color: PlayerColor; cells: [number, number][] }[] = [
+    { color: playerColor('cherry'), cells: [] },
+    { color: playerColor('sky'), cells: [] },
+    { color: playerColor('honey'), cells: [] },
+  ];
+  const cols = Math.ceil(W / cell);
+  for (let r = 0; r < 16; r++) {
+    for (let c = 0; c < cols; c++) {
+      const x = c / cols;
+      const y = r / 16;
+      const red = Math.hypot((x - 0.22) * 2.4, y - 0.55) < 0.42 + 0.06 * Math.sin(c * 1.7 + r);
+      const blue = Math.hypot((x - 0.75) * 2.4, y - 0.45) < 0.44 + 0.06 * Math.cos(c * 1.3 + r * 0.7);
+      const yellow = Math.hypot((x - 0.5) * 3, y - 0.95) < 0.3;
+      if (yellow) blobs[2]!.cells.push([c, r]);
+      else if (red) blobs[0]!.cells.push([c, r]);
+      else if (blue) blobs[1]!.cells.push([c, r]);
+    }
+  }
+  for (const pass of ['dark', 'base'] as const) {
+    for (const b of blobs) {
+      g.fillStyle = b.color[pass];
+      g.beginPath();
+      for (const [c, r] of b.cells) {
+        const x = (c + 0.5) * cell;
+        const y = (r + 0.5) * cell;
+        const radius = (pass === 'dark' ? BLOB + RIM : BLOB) * cell;
+        g.moveTo(x + radius, y);
+        g.arc(x, y, radius, 0, TAU);
+      }
+      g.fill();
+    }
+  }
+  drawPickup(g, t, W * 0.5, 230, 110, 1000, 9000);
+  drawAvatar(g, { color: 'cherry', body: 'round', face: 'beam', extra: 'cap' }, W * 0.28, 330, 190, { expression: 'happy' });
+  drawAvatar(g, { color: 'sky', body: 'bean', face: 'wide', extra: 'headphones' }, W * 0.72, 300, 190, { expression: 'idle', flip: true });
+  g.restore();
+}
