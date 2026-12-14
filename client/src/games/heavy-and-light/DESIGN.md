@@ -64,7 +64,7 @@ A side-view puzzle game set in a toy workshop, played together. Every crew has b
   2. **Crack Down:** L crosses a cracked bridge over a pit and holds the switch for H's gate. H breaks through a cracked floor into the door room below, and L drops in through a one-tile hole.
   3. **Lift Off:** a plate raises a lift. L rides it up to the top shelf and holds the switch for a bridge over the pit, then H crosses and L jumps down to join.
   4. **Vent Run:** a relay. H's plate opens a vent, L crawls through to a sealed room and holds the switch for H's gate, and from the far side H holds the plate that lets L out.
-  5. **Piggyback:** a ledge too high to jump to. L rides up on H's head to hold the switch for H's gate, then H pushes a crate onto the plate that keeps L's way down open.
+  5. **Piggyback:** a ledge too high to jump to. L rides up on H's head to hold the switch for H's gate. Past the gate, L's way down needs two plates held: H pushes a crate through onto one and stands on the other (a crew of 4 has no crate: a Heavy on each).
   6. **Top Floor:** H holds the plate that runs a fan. L rides it to the top and holds a switch that lowers a lift for H, then H breaks a cracked floor to reach the door.
   - Bigger crews: each piece in the level data lists the crew sizes it appears for. A crew of 3 adds a switch that must be held at the same time as another (a second lamp on a key gate), and a crew of 4 adds a second plate in the same way, so every member holds something down at least once.
   - Each room comes with a scripted solution for crews of 2, 3 and 4, and a test plays each one through the rules.

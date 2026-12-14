@@ -278,9 +278,9 @@ const VENT_RUN: Room = {
 
 // ---------------------------------------------------------------------------
 // 5. Piggyback: a ledge too high to jump to. L rides up on H's head to hold
-// the switch for H's gate; H pushes the crate onto the plate that opens L's
-// hatch, jumps it and goes through. 3: a second switch on the gate. 4: a
-// second plate on the hatch, on the far side.
+// the switch for H's gate. Past the gate, the hatch that lets L down needs two
+// plates held: H pushes the crate through onto one and stands on the other.
+// 3: a second switch on the gate. 4: no crate, a Heavy on each plate.
 // ---------------------------------------------------------------------------
 
 const PIGGYBACK: Room = {
@@ -296,21 +296,22 @@ const PIGGYBACK: Room = {
       '#....HHHH2HHHH3O4###',
       '#.........1........#',
       '#.........G........#',
-      '#SSSS.B.p.G...q..EE#',
+      '#SSSS.B...G.p.q..EE#',
       '####################',
     ],
     legend: {
       ...COMMON,
       G: gate('g1'),
       O: gate('hatch'),
+      B: only('23', { thing: 'box' }),
       p: plate('p'),
-      q: only('4', plate('q')),
+      q: plate('q'),
       k: button('k'),
       n: only('34', button('n')),
       '1': lamp('l1'),
       '2': only('34', lamp('l2'), 'H'),
       '3': lamp('l3'),
-      '4': only('4', lamp('l4'), 'H'),
+      '4': lamp('l4'),
     },
     links: [
       ['k', 'l1'],

@@ -189,7 +189,7 @@ describe('Heavy & Light rooms', () => {
 // ---------------------------------------------------------------------------
 
 /** The kit pieces a room needs that are still to come: flip each when it lands. */
-const KIT = { movers: true, stand: false, push: false };
+const KIT = { movers: true, stand: true, push: true };
 
 const bodyOf = (r: CrewRoom, id: string): Body => getBody(r.world, id)!;
 /** The member stands near a column's centre. */
@@ -203,6 +203,9 @@ const liftAt = (id: string, stop: 0 | 1): Check => (r) => {
   return !!p && !!at && Math.abs(p.x - at.x) < 1 && Math.abs(p.y - at.y) < 1;
 };
 const lifted = (id: string): Check => liftAt(id, 1);
+/** These members are above a height (in tiles from the top), or below it. */
+const above = (...ids: string[]): Check => (r) => ids.every((id) => bodyOf(r, id).y < 5 * TILE);
+const below = (...ids: string[]): Check => (r) => ids.every((id) => bodyOf(r, id).y > 6 * TILE);
 /** These Lights stand on the top floor. */
 const up = (...ids: string[]): Check => (r) => ids.every((id) => bodyOf(r, id).y < 3 * TILE && bodyOf(r, id).ground);
 
@@ -330,14 +333,16 @@ const RUNS: Run[] = [
       [pressed('a', 'c'), wait(300), go(5), jump(7), go(13), pressed('b', 'd'), wait(400), go(15), door],
     ],
   },
-  // 5. Piggyback: H stands by the ledge, each Light jumps on H's head and up; H pushes the crate onto the plate.
+  // 5. Piggyback: Lights jump onto a Heavy's head and up to the switches; a
+  // lone Heavy pushes the crate through the gate onto p and stands on q;
+  // the Lights drop through the hatch.
   {
     room: 4,
     roles: ['H', 'L'],
     needs: 'push',
     scripts: [
-      [go(3), pressed('k'), go(6.81), pressed('p'), jump(9), door],
-      [until(near('H1', 3)), jump(3), jump(6), go(11), inDoor('H1'), go(15), door],
+      [go(3), until(above('L1')), pressed('k'), go(10.81), pressed('p'), go(9.5), jump(14), until(below('L1')), door],
+      [until(near('H1', 3)), jump(3), jump(6), go(11), pressed('p', 'q'), go(15), door],
     ],
   },
   {
@@ -345,20 +350,20 @@ const RUNS: Run[] = [
     roles: ['H', 'L', 'L'],
     needs: 'push',
     scripts: [
-      [go(3), pressed('k', 'n'), go(6.81), pressed('p'), jump(9), door],
-      [until(near('H1', 3)), jump(3), jump(6), go(11), inDoor('H1'), go(15), door],
-      [until((r) => near('H1', 3)(r) && bodyOf(r, 'L1').y < 5 * TILE), wait(300), jump(3), jump(6), go(14), inDoor('H1'), wait(500), go(15), door],
+      [go(3), until(above('L1', 'L2')), pressed('k', 'n'), go(10.81), pressed('p'), go(9.5), jump(14), until(below('L1', 'L2')), door],
+      [until(near('H1', 3)), jump(3), jump(6), go(11), pressed('p', 'q'), go(15), door],
+      [until((r) => near('H1', 3)(r) && above('L1')(r)), wait(300), jump(3), jump(6), go(14), pressed('p', 'q'), wait(400), go(15), door],
     ],
   },
   {
     room: 4,
     roles: ['H', 'H', 'L', 'L'],
-    needs: 'push',
+    needs: 'stand',
     scripts: [
-      [go(3), pressed('k', 'n'), go(6.81), pressed('p'), jump(9), door],
-      [pressed('k', 'n'), go(14), inDoor('H1', 'L1', 'L2'), door],
-      [until(near('H1', 3)), jump(3), jump(6), go(11), inDoor('H1'), go(15), door],
-      [until((r) => near('H1', 3)(r) && bodyOf(r, 'L1').y < 5 * TILE), wait(300), jump(3), jump(6), go(14), inDoor('H1'), wait(500), go(15), door],
+      [go(3), until(above('L1', 'L2')), pressed('k', 'n'), go(12), until(below('L1', 'L2')), door],
+      [pressed('k', 'n'), go(14), until(below('L1', 'L2')), door],
+      [until(near('H1', 3)), jump(3), jump(6), go(11), pressed('p', 'q'), go(15), door],
+      [until((r) => near('H1', 3)(r) && above('L1')(r)), wait(300), jump(3), jump(6), go(14), pressed('p', 'q'), wait(400), go(15), door],
     ],
   },
   // 6. Top Floor: the fan carries the Lights up; the lift carries the Heavies.
