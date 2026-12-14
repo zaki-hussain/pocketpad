@@ -6,6 +6,7 @@ import '../design/index.ts';
 import './host.css';
 
 import { colorIndex } from '../../../shared/palette.ts';
+import { LOBBY_STICK_ID, decodeAxis } from '../../../shared/protocol.ts';
 import type { PlayerPublic, RoomSnapshot } from '../../../shared/protocol.ts';
 import type { ThemeId } from '../../../shared/theme.ts';
 import { createHostAudio } from '../audio/index.ts';
@@ -208,6 +209,8 @@ export function mountHost(root: HTMLElement, options: HostOptions = {}): { dispo
     },
     leaveLobby() {
       inLobby = false;
+      // The playground stops the moment a game takes the screen.
+      lobby?.setActive(false);
       settings?.close();
       boot.hidden = true;
       lobbyLayer.hidden = true;
@@ -232,6 +235,7 @@ export function mountHost(root: HTMLElement, options: HostOptions = {}): { dispo
     inLobby = true;
     boot.hidden = true;
     lobbyLayer.hidden = false;
+    lobby?.setActive(true);
     audio.music(LOBBY_MUSIC);
   }
 
@@ -246,8 +250,12 @@ export function mountHost(root: HTMLElement, options: HostOptions = {}): { dispo
       onRefuse: () => audio.sfx('error'),
       onSettings: () => showSettings(),
       onFullscreen: () => void setFullscreen(!isFullscreen()),
+      sfx: (name, sfxOptions) => audio.sfx(name, sfxOptions),
     });
     lobbyLayer.append(lobby.el);
+    if (inLobby) lobby.setActive(true);
+    // In development the lobby (and its playground) is reachable from the console too.
+    if (import.meta.env?.DEV) (window as unknown as { __pocketpadLobby?: Lobby }).__pocketpadLobby = lobby;
     return lobby;
   }
 
@@ -283,12 +291,26 @@ export function mountHost(root: HTMLElement, options: HostOptions = {}): { dispo
       applyTheme(room.theme);
       audio.setTheme(room.theme);
     }
-    ensureLobby().render(room);
+    const shown = ensureLobby();
+    shown.render(room);
+    // A game got under way: the lobby comes back to the floor afterwards.
+    if (room.phase !== 'lobby') shown.setView('floor');
     settings?.sync(room);
   }
   cleanup.push(
     client.room.subscribe((room) => {
       if (room) onRoom(room);
+    }),
+  );
+
+  // The phones' lobby sticks (PLAN 5.4), relayed as ordinary continuous input.
+  cleanup.push(
+    client.onPlayerMessage((from, payload) => {
+      if (payload[0] !== 'a' || payload[1] !== LOBBY_STICK_ID) return;
+      const x = payload[2];
+      const y = payload[3];
+      if (typeof x !== 'number' || typeof y !== 'number' || !Number.isFinite(x) || !Number.isFinite(y)) return;
+      lobby?.input(from, decodeAxis(x), decodeAxis(y));
     }),
   );
 
@@ -315,6 +337,9 @@ export function mountHost(root: HTMLElement, options: HostOptions = {}): { dispo
 
   function onConnection(state: ConnectionState): void {
     clearTimeout(noticeTimer);
+    // While the link is down no phone can let go of its stick; the phones send
+    // what they still hold when the big screen is back.
+    if (state.status !== 'open') lobby?.clearInput();
     if (state.status === 'reconnecting') {
       noticeTimer = setTimeout(() => {
         notice.hidden = false;
