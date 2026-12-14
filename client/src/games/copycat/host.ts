@@ -82,6 +82,9 @@ export const SAVE_EVERY_MS = 5000;
 const STEPS_H = 110;
 /** The row of voters under the vote board. */
 const VOTERS_H = 150;
+/** With more players than this the score strip may wrap to a second row, down to about y 210. */
+const STRIP_ONE_ROW = 6;
+const BELOW_TWO_ROWS = 225;
 
 // ---------------------------------------------------------------------------
 // The checkpoint
@@ -376,6 +379,11 @@ export default defineGame<Saved>({
     const stepsArea: Rect = { x: safe.x, y: safe.y + safe.h - STEPS_H, w: safe.w, h: STEPS_H };
     const boardArea: Rect = { x: safe.x, y: BELOW_HUD, w: safe.w, h: safe.y + safe.h - VOTERS_H - BELOW_HUD };
     const votersArea: Rect = { x: safe.x, y: safe.y + safe.h - VOTERS_H, w: safe.w, h: VOTERS_H };
+    /** Below the score strip, which the results show; the album before that has the whole safe area below the HUD. */
+    const resultsArea = (): Rect | undefined => {
+      if (showing !== 'results' || ctx.players.length <= STRIP_ONE_ROW) return undefined;
+      return { x: safe.x, y: BELOW_TWO_ROWS, w: safe.w, h: safe.y + safe.h - BELOW_TWO_ROWS };
+    };
 
     return {
       start() {
@@ -405,7 +413,7 @@ export default defineGame<Saved>({
           phase?.render(g, panelArea);
           drawSteps(g, t, plan, step, stepsArea);
         } else if (album) {
-          album.render(g, showing === 'vote' ? boardArea : undefined);
+          album.render(g, showing === 'vote' ? boardArea : resultsArea());
           if (showing === 'vote') vote?.panel.render(g, votersArea, 'row');
         }
       },
