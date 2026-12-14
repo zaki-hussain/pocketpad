@@ -281,7 +281,8 @@ describe('Tank Tussle world', () => {
     clock.run(1500);
     expect(outs).toEqual([]);
     expect(world.shots).toHaveLength(0);
-    expect(world.ready(a)).toBe(AMMO);
+    // A shot gone from the air does not come back any sooner.
+    expect(world.ready(a)).toBe(AMMO - 1);
   });
 
   it('gives powers from pickups: triple shot fires three as one volley; speed runs out', () => {

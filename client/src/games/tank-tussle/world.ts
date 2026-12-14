@@ -26,8 +26,8 @@ export const AMMO = 3;
  * come back quickly, one every REFILL_MS. Firing again starts the wait over, so
  * a tank that keeps firing runs dry rather than living on one shot at a time.
  */
-export const RELOAD_DELAY_MS = 1000;
-export const REFILL_MS = 200;
+export const RELOAD_DELAY_MS = 3000;
+export const REFILL_MS = 500;
 /** The quickest a tank can fire twice. */
 export const FIRE_GAP_MS = 200;
 export const SHOT_LIFE_MS = 5000;
