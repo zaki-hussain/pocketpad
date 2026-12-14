@@ -7,6 +7,7 @@
 // cracked one sits lower, with no lip, split by bold jagged gaps; a broken one
 // is gone.
 
+import { playerColor } from '../../../../shared/palette.ts';
 import type { PlayerColor } from '../../../../shared/palette.ts';
 import type { ThemeTokens } from '../../../../shared/theme.ts';
 import { drawAvatar } from '../../avatar/index.ts';
@@ -331,20 +332,41 @@ export function drawShovePuff(g: G, x: number, y: number, s: number, face: numbe
 // ---------------------------------------------------------------------------
 
 export function drawCard(g: G, width: number, height: number, t: ThemeTokens): void {
-  g.fillStyle = t['world-bg'];
+  g.fillStyle = t['world-void'];
   g.fillRect(0, 0, width, height);
-  const cols = 7;
-  const rows = 4;
-  const tile = Math.floor(Math.min((width * 0.92) / cols, (height * 0.86) / rows));
+  // Three rows of floor right across the card.
+  const rows = 3;
+  const tile = Math.floor(height / 2.45);
+  const cols = Math.ceil(width / tile) + 1;
   const geo: Geometry = { cols, rows, tile, x: Math.round((width - cols * tile) / 2), y: Math.round((height - rows * tile) / 2) };
   const cells = new Uint8Array(cols * rows).fill(WHOLE);
-  for (const i of [8, 9, 10, 17, 18, 23, 12, 4]) cells[i] = CRACKED;
-  for (const i of [16, 3]) cells[i] = HOLE;
+  const mid = Math.floor(cols / 2);
+  const set = (c: number, r: number, v: number): void => {
+    if (c >= 0 && c < cols && r >= 0 && r < rows) cells[r * cols + c] = v;
+  };
+  // A trail of cracks behind the shover; the rival is about to go into a hole.
+  for (let c = 0; c < mid - 1; c++) set(c, 1, CRACKED);
+  set(mid - 1, 1, CRACKED);
+  set(mid, 1, CRACKED);
+  set(mid + 1, 1, HOLE);
+  for (const [c, r] of [
+    [1, 0],
+    [3, 2],
+    [mid + 3, 0],
+    [mid + 4, 2],
+    [mid + 3, 2],
+    [cols - 2, 1],
+  ] as const) {
+    set(c, r, CRACKED);
+  }
+  set(mid + 5, 0, HOLE);
   const old = new Float64Array(cells.length).fill(-1e9);
   drawFloor(g, t, { geo, cells, crackedAt: old, brokeAt: old, shudder: 0, doomed: () => false, planned: new Set(), now: 0 });
   const at = (c: number, r: number): [number, number] => [geo.x + (c + 0.5) * tile, geo.y + (r + 0.5) * tile];
-  const [ax, ay] = at(2, 1);
-  const [bx, by] = at(3, 2);
-  drawAvatar(g, { color: 'tangerine', body: 'round', face: 'cheeky', extra: 'none' }, ax - tile * 0.15, ay - tile * 0.2, tile * 0.85, { expression: 'happy' });
-  drawAvatar(g, { color: 'teal', body: 'bean', face: 'wide', extra: 'cap' }, bx + tile * 0.1, by - tile * 0.1, tile * 0.85, { expression: 'hit', rotation: 0.3 });
+  const size = tile * 1.15;
+  const [ax, ay] = at(mid - 1, 1);
+  const [bx, by] = at(mid, 1);
+  drawShovePuff(g, ax + tile * 0.05, ay - tile * 0.1, tile * 0.9, 0, 0.3, playerColor('tangerine'));
+  drawAvatar(g, { color: 'tangerine', body: 'round', face: 'cheeky', extra: 'none' }, ax - tile * 0.15, ay - tile * 0.25, size, { expression: 'happy' });
+  drawAvatar(g, { color: 'teal', body: 'bean', face: 'wide', extra: 'cap' }, bx + tile * 0.35, by - tile * 0.2, size, { expression: 'hit', rotation: 0.35, scaleX: 1.1, scaleY: 0.9 });
 }
