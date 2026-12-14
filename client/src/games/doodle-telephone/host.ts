@@ -291,10 +291,11 @@ export default defineGame<Saved>({
       }
       for (const id of [...Object.keys(drawSaved?.answers ?? {}), ...Object.keys(textSaved?.answers ?? {})]) panel.finish(id);
 
-      save();
       r.draw?.start();
       r.text?.start();
       if (jobs.length === 0) endStep(r);
+      // Saved once the clocks run, so the time left is the phase's own.
+      save();
     };
 
     /** Chains nobody started (their player left, or wrote nothing) get a prompt from the list. */

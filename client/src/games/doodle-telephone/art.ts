@@ -101,24 +101,27 @@ export function drawSteps(g: G, t: ThemeTokens, tasks: readonly Task[], current:
   g.restore();
 }
 
-/** The library card: words become a doodle, the doodle becomes words. */
+/**
+ * The library card: words become a doodle, the doodle becomes words. Laid out
+ * for the 776 x 184 strip, which the card crops to about x 120..656.
+ */
 export function drawCard(g: G, width: number, height: number, t: ThemeTokens): void {
   drawTable(g, t, width, height);
-  const k = height / 640;
+  const k = Math.min(width / 776, height / 184);
   g.save();
+  g.translate((width - 776 * k) / 2, (height - 184 * k) / 2);
   g.scale(k, k);
-  const W = width / k;
-  const line = t['outline-width'] * 2;
+  const line = t['outline-width'] * 1.2;
 
   const page = (cx: number, cy: number, w: number, h: number, tilt: number, inside: () => void): void => {
     g.save();
     g.translate(cx, cy);
     g.rotate(tilt);
     g.fillStyle = t['world-shadow'];
-    rounded(g, -w / 2 + 10, -h / 2 + 14, w, h, t['radius-m']);
+    rounded(g, -w / 2 + 5, -h / 2 + 7, w, h, t['radius-s']);
     g.fill();
     g.fillStyle = t.surface;
-    rounded(g, -w / 2, -h / 2, w, h, t['radius-m']);
+    rounded(g, -w / 2, -h / 2, w, h, t['radius-s']);
     g.fill();
     g.lineWidth = line;
     g.strokeStyle = t.outline;
@@ -129,54 +132,53 @@ export function drawCard(g: G, width: number, height: number, t: ThemeTokens): v
   const arrow = (x: number, y: number): void => {
     g.save();
     g.strokeStyle = t['on-bg'];
-    g.lineWidth = line * 1.6;
+    g.lineWidth = line * 2;
     g.lineCap = 'round';
     g.lineJoin = 'round';
     g.beginPath();
-    g.moveTo(x - 34, y);
-    g.lineTo(x + 30, y);
-    g.moveTo(x + 8, y - 22);
-    g.lineTo(x + 30, y);
-    g.lineTo(x + 8, y + 22);
+    g.moveTo(x - 16, y);
+    g.lineTo(x + 14, y);
+    g.moveTo(x + 3, y - 11);
+    g.lineTo(x + 14, y);
+    g.lineTo(x + 3, y + 11);
     g.stroke();
     g.restore();
   };
 
-  const cy = 300;
+  const cy = 86;
   // Words...
-  page(W * 0.17, cy, W * 0.24, 170, -0.08, () => scribbleLines(g, t, { x: -W * 0.09, y: -55, w: W * 0.18, h: 110 }, 3, 1));
-  arrow(W * 0.335, cy);
+  page(250, cy, 122, 82, -0.07, () => scribbleLines(g, t, { x: -44, y: -24, w: 88, h: 48 }, 3, 1));
+  arrow(320, cy);
   // ...a doodle of them: a sun over a little house...
-  page(W * 0.5, cy - 10, W * 0.24, 300, 0.05, () => {
+  page(388, cy - 2, 104, 134, 0.05, () => {
     g.strokeStyle = t.ink;
-    g.lineWidth = line * 1.3;
+    g.lineWidth = line * 1.4;
     g.lineCap = 'round';
     g.lineJoin = 'round';
     g.beginPath();
-    g.arc(-W * 0.045, -70, 30, 0, Math.PI * 2);
+    g.arc(-22, -36, 13, 0, Math.PI * 2);
     for (let a = 0; a < 8; a++) {
       const r = (a / 8) * Math.PI * 2;
-      g.moveTo(-W * 0.045 + Math.cos(r) * 42, -70 + Math.sin(r) * 42);
-      g.lineTo(-W * 0.045 + Math.cos(r) * 58, -70 + Math.sin(r) * 58);
+      g.moveTo(-22 + Math.cos(r) * 18, -36 + Math.sin(r) * 18);
+      g.lineTo(-22 + Math.cos(r) * 25, -36 + Math.sin(r) * 25);
     }
-    g.moveTo(-W * 0.06, 110);
-    g.lineTo(-W * 0.06, 30);
-    g.lineTo(W * 0.0, -10);
-    g.lineTo(W * 0.06, 30);
-    g.lineTo(W * 0.06, 110);
+    g.moveTo(-26, 52);
+    g.lineTo(-26, 14);
+    g.lineTo(4, -8);
+    g.lineTo(34, 14);
+    g.lineTo(34, 52);
     g.closePath();
-    g.moveTo(-W * 0.012, 110);
-    g.lineTo(-W * 0.012, 70);
-    g.lineTo(W * 0.016, 70);
-    g.lineTo(W * 0.016, 110);
+    g.moveTo(0, 52);
+    g.lineTo(0, 32);
+    g.lineTo(12, 32);
+    g.lineTo(12, 52);
     g.stroke();
   });
-  arrow(W * 0.665, cy);
+  arrow(456, cy);
   // ...and words again, not quite the same.
-  page(W * 0.83, cy, W * 0.24, 170, 0.07, () => scribbleLines(g, t, { x: -W * 0.09, y: -55, w: W * 0.18, h: 110 }, 3, 2));
+  page(526, cy, 122, 82, 0.06, () => scribbleLines(g, t, { x: -44, y: -24, w: 88, h: 48 }, 3, 2));
 
-  drawAvatar(g, { color: 'tangerine', body: 'round', face: 'beam', extra: 'none' }, W * 0.2, 535, 130, { expression: 'happy', rotation: -0.1 });
-  drawAvatar(g, { color: 'grape', body: 'bean', face: 'wide', extra: 'glasses' }, W * 0.5, 545, 130, { expression: 'idle' });
-  drawAvatar(g, { color: 'teal', body: 'drop', face: 'cheeky', extra: 'bow' }, W * 0.8, 535, 130, { expression: 'happy', rotation: 0.1 });
+  drawAvatar(g, { color: 'tangerine', body: 'round', face: 'beam', extra: 'none' }, 166, 128, 112, { expression: 'happy', rotation: -0.12 });
+  drawAvatar(g, { color: 'grape', body: 'bean', face: 'wide', extra: 'glasses' }, 612, 128, 112, { expression: 'idle', rotation: 0.1 });
   g.restore();
 }
