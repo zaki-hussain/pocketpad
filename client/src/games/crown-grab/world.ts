@@ -319,8 +319,9 @@ export class World {
   /** One step. Crown time only counts while `live` (not between rounds). */
   step(dt: number, now: number, live = true): void {
     for (const r of this.runners) this.move(r, dt, now);
-    this.separate();
+    // Lunges land before bodies are pushed apart, so the push never decides which lands first.
     this.contacts(now);
+    this.separate();
     if (!this.crown.holder) this.pickUp(now);
     const holder = this.crown.holder;
     if (live && holder) {
