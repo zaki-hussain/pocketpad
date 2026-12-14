@@ -26,30 +26,41 @@ export function drawBadge(g: G, t: ThemeTokens, role: Role, x: number, y: number
   const k = size / 34;
   g.scale(k, k);
   if (role === 'heavy') {
-    // A weight: a handle and a wide body.
-    g.lineWidth = 3.5;
+    // A weight: a small ring on a steep, wide body (not a padlock's box).
+    g.lineWidth = 3;
     g.beginPath();
-    g.arc(0, -5, 5, Math.PI, 0);
+    g.arc(0, -9, 3.6, 0, TAU);
     g.stroke();
     g.beginPath();
-    g.moveTo(-9, -3);
-    g.lineTo(9, -3);
-    g.lineTo(11, 9);
-    g.lineTo(-11, 9);
+    g.moveTo(-5, -5);
+    g.lineTo(5, -5);
+    g.lineTo(13, 11);
+    g.lineTo(-13, 11);
     g.closePath();
     g.fill();
   } else {
-    // A feather: a leaf on a quill.
-    g.rotate(-0.6);
+    // A feather: a curved vane with notches cut in its edge, on a quill.
+    g.rotate(-0.7);
     g.beginPath();
-    g.moveTo(0, -12);
-    g.quadraticCurveTo(8, -3, 0, 8);
-    g.quadraticCurveTo(-8, -3, 0, -12);
+    g.moveTo(0, -14);
+    g.bezierCurveTo(8, -9, 7, 4, 0, 9);
+    g.bezierCurveTo(-7, 4, -8, -9, 0, -14);
     g.fill();
-    g.lineWidth = 2.5;
+    g.strokeStyle = t.surface;
+    g.lineWidth = 1.8;
     g.beginPath();
-    g.moveTo(0, -6);
-    g.lineTo(0, 13);
+    g.moveTo(0, -11);
+    g.lineTo(0, 8);
+    g.moveTo(0, -3);
+    g.lineTo(7, -7);
+    g.moveTo(0, 3);
+    g.lineTo(-6.5, -1);
+    g.stroke();
+    g.strokeStyle = t.ink;
+    g.lineWidth = 2.4;
+    g.beginPath();
+    g.moveTo(0, 8);
+    g.lineTo(0, 15);
     g.stroke();
   }
   g.restore();
