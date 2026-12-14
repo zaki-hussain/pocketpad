@@ -91,6 +91,26 @@ export function drawEdge(g: CanvasRenderingContext2D, t: ThemeTokens, edgeX: num
   g.restore();
 }
 
+/** A puff where a runner who left was: little rings spreading and fading as k goes from 0 to 1. Any coordinates. */
+export function drawPuff(g: CanvasRenderingContext2D, t: ThemeTokens, x: number, y: number, k: number, color: string): void {
+  if (k <= 0 || k >= 1) return;
+  g.save();
+  g.globalAlpha = 1 - k;
+  g.fillStyle = color;
+  g.strokeStyle = t.outline;
+  g.lineWidth = 3;
+  const out = 20 + k * 46;
+  for (let i = 0; i < 7; i++) {
+    const a = (i / 7) * TAU + 0.4;
+    const r = 16 * (1 - k * 0.6);
+    g.beginPath();
+    g.arc(x + Math.cos(a) * out, y + Math.sin(a) * out, r, 0, TAU);
+    g.fill();
+    g.stroke();
+  }
+  g.restore();
+}
+
 /** A soft pulsing ring behind a runner close to the edge. Any coordinates. */
 export function drawWarn(g: CanvasRenderingContext2D, t: ThemeTokens, x: number, y: number, radius: number, strength: number, timeMs: number): void {
   const pulse = 0.5 + 0.5 * Math.sin((timeMs / 1000) * TAU * 2.4);

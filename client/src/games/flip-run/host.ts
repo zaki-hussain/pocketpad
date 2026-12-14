@@ -32,7 +32,7 @@ import {
   viewOf,
 } from '../_platform-kit/index.ts';
 import type { Body, CameraState, Dir, World } from '../_platform-kit/index.ts';
-import { drawEdge, drawGate, drawStreak, drawWarn } from './art.ts';
+import { drawEdge, drawGate, drawPuff, drawStreak, drawWarn } from './art.ts';
 import { tagReaches } from './tags.ts';
 import type { TagLayout } from './tags.ts';
 import type { StreakPoint } from './art.ts';
@@ -109,12 +109,14 @@ function liftFor(body: Body): number {
 const TAG_SWAP_S = 0.25;
 /** Name tags that would overlap stack this far apart, eased at this rate; this far off the head. */
 const TAG_STEP = 36;
-const TAG_EASE = 14;
+const TAG_EASE = 30;
 const TAG_GAP = 26;
 const TAG_SCALE = 0.8;
 /** Its width before it is first measured; the layout (the SDK's tag is 1.5 times its 28 px text). */
 const TAG_WIDTH_GUESS = 110;
 const TAGS: TagLayout = { reach: AVATAR_SIZE / 2 + TAG_GAP, step: TAG_STEP, height: 28 * TAG_SCALE * 1.5, gapX: 4, gapY: 2 };
+/** How long the puff lasts where a runner who left was. */
+const PUFF_MS = 450;
 /** "X is out" banners only once this few runners are left (with more, the strip and phone say it). */
 const OUT_BANNERS_LEFT = 3;
 
@@ -196,6 +198,8 @@ export default defineGame<Saved>({
     let world: World;
     let cam: CameraState;
     let gates: number[] = [];
+    /** Where runners who left were, for their puffs (world units). */
+    let puffs: { x: number; y: number; at: number; color: string }[] = [];
     let gateLit: boolean[] = [];
     /** The round whose course is built and waiting. */
     let builtRound = 0;
@@ -427,7 +431,10 @@ export default defineGame<Saved>({
     ctx.on('playerLeft', (player) => {
       const r = runners.get(player.id);
       if (!r) return;
-      if (r.body) removeBody(world, r.body.id);
+      if (r.body) {
+        if (!r.out) puffs.push({ x: r.body.x + r.fan, y: r.body.y + r.lift, at: ctx.time.now(), color: r.player.color.base });
+        removeBody(world, r.body.id);
+      }
       runners.delete(player.id);
       goneThisStep = goneThisStep.filter((g) => g !== r);
       showScores();
@@ -663,6 +670,8 @@ export default defineGame<Saved>({
             drawStreak(g, points, r.player.color.base, STREAK_WIDTH);
           }
           for (const r of list) if (r.out) drawGone(g, r, now);
+          puffs = puffs.filter((p) => now - p.at < PUFF_MS);
+          for (const p of puffs) drawPuff(g, t, p.x, p.y, (now - p.at) / PUFF_MS, p.color);
           // Back of each bunch first, so its front runner is on top.
           const live = list.filter((r) => !r.out).sort((a, b) => b.rank - a.rank || a.player.index - b.player.index);
           for (const r of live) drawRunner(g, r, alpha, now);
