@@ -1,7 +1,8 @@
 /*
  * The lobby screen's little stick (PLAN 5.4): the controller kit's joystick,
  * under the avatar, the name and the button, which keep their places. On a
- * short screen the avatar and the gaps give up a little height for it.
+ * short screen the stick gives up height first, down to a comfortable thumb's
+ * worth, and only then the avatar.
  */
 
 .ph-stickpad {
@@ -20,10 +21,11 @@
 
 @media (max-height: 740px) {
   .ph-room--lobby.has-stick {
-    gap: var(--space-3);
+    gap: var(--space-2);
   }
 
   .ph-room--lobby.has-stick .ph-room__body {
+    flex: 0 1 auto;
     gap: var(--space-2);
   }
 
@@ -32,24 +34,18 @@
     font-size: 1.6em;
   }
 
+  /* The avatar keeps what the stick's least height leaves it (29.25rem: the bar, name, words, button, gaps and stick). */
   .ph-room--lobby.has-stick .ph-room__face .pp-avatar {
-    width: min(46vw, 21vh);
-    height: min(46vw, 21vh);
+    width: max(4rem, min(56vw, calc(100vh - 29.25rem)));
+    height: max(4rem, min(56vw, calc(100vh - 29.25rem)));
   }
 
-  .ph-stickpad {
-    height: clamp(7.5rem, 21vh, 14rem);
-  }
-}
-
-@media (max-height: 600px) {
-  .ph-room--lobby.has-stick .ph-room__face .pp-avatar {
-    width: min(40vw, 17vh);
-    height: min(40vw, 17vh);
-  }
-
-  .ph-stickpad {
-    height: clamp(6.5rem, 20vh, 14rem);
+  /* The stick takes whatever height is left, between a thumb's worth and its full size. */
+  .ph-room--lobby.has-stick > .ph-stickpad {
+    flex: 1 1 auto;
+    height: 7.5rem;
+    min-height: 7.5rem;
+    max-height: 14rem;
   }
 }
 
