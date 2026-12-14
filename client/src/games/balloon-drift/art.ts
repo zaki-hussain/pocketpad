@@ -465,55 +465,56 @@ function cardWall(g: CanvasRenderingContext2D, t: ThemeTokens, x: number, w: num
   g.fillRect(edgeAt - 4, 0, 8, h);
 }
 
-/** The library card: three balloons rising past a spiked ledge and a bird. */
+/** The library card (a wide strip): three balloons rising past a spiked ledge and a bird, in the game's sky. */
 export function drawCard(g: CanvasRenderingContext2D, width: number, height: number, t: ThemeTokens): void {
-  g.fillStyle = t['world-bg'];
+  g.fillStyle = t['world-ground'];
   g.fillRect(0, 0, width, height);
   g.save();
-  const k = height / 640;
+  // Laid out 220 units tall, as wide as the card is.
+  const H = 220;
+  const k = height / H;
   g.scale(k, k);
   const W = width / k;
-  const H = 640;
   // Clouds far behind.
   g.fillStyle = t['world-ground-2'];
-  g.globalAlpha = 0.6;
   for (const [cx, cy, r] of [
-    [W * 0.3, 120, 60],
-    [W * 0.38, 110, 44],
-    [W * 0.7, 420, 70],
-    [W * 0.62, 430, 46],
+    [W * 0.25, 64, 30],
+    [W * 0.29, 56, 24],
+    [W * 0.58, 176, 34],
+    [W * 0.53, 182, 24],
+    [W * 0.86, 120, 26],
   ] as const) {
     g.beginPath();
     g.arc(cx, cy, r, 0, TAU);
     g.fill();
   }
-  g.globalAlpha = 1;
-  const wall = 90;
+  const wall = 30;
   cardWall(g, t, 0, wall, H, wall);
   cardWall(g, t, W - wall, wall, H, W - wall);
   // A ledge from the right wall with spikes underneath.
-  const ledgeY = 170;
+  const ledgeX = W * 0.66;
+  const ledgeH = 26;
   g.fillStyle = t['world-wall'];
-  g.fillRect(W * 0.52, ledgeY, W - wall - W * 0.52 + 2, 54);
+  g.fillRect(ledgeX, 0, W - wall - ledgeX + 2, ledgeH);
   g.fillStyle = t['world-wall-edge'];
-  g.fillRect(W * 0.52, ledgeY, 8, 54);
+  g.fillRect(ledgeX, 0, 6, ledgeH);
   g.beginPath();
-  for (let x = W * 0.52 + 6; x < W - wall - 10; x += 36) {
-    g.moveTo(x, ledgeY + 54);
-    g.lineTo(x + 18, ledgeY + 86);
-    g.lineTo(x + 36, ledgeY + 54);
+  for (let x = ledgeX + 4; x < W - wall - 8; x += 24) {
+    g.moveTo(x, ledgeH);
+    g.lineTo(x + 12, ledgeH + 20);
+    g.lineTo(x + 24, ledgeH);
   }
   g.fillStyle = t['world-void'];
   g.fill();
-  g.lineWidth = line(t);
+  g.lineWidth = line(t, 0.8);
   g.strokeStyle = t.outline;
   g.stroke();
-  drawStar(g, t, W * 0.3, 260, 26, 0.2);
-  drawBird(g, t, W * 0.66, 360, -1, 0.9);
+  drawStar(g, t, W * 0.47, 52, 18, 0.2);
+  drawBird(g, t, W * 0.8, 112, -1, 0.75);
   const riders = [
-    { color: 'cherry', body: 'round', face: 'beam', extra: 'none', x: 0.36, y: 450, s: 1.25 },
-    { color: 'sky', body: 'drop', face: 'wide', extra: 'cap', x: 0.17, y: 330, s: 1.05 },
-    { color: 'honey', body: 'bean', face: 'cheeky', extra: 'none', x: 0.82, y: 520, s: 0.95 },
+    { color: 'cherry', body: 'round', face: 'beam', extra: 'none', x: 0.16, y: 116, s: 1 },
+    { color: 'sky', body: 'drop', face: 'wide', extra: 'cap', x: 0.35, y: 140, s: 0.86 },
+    { color: 'honey', body: 'bean', face: 'cheeky', extra: 'none', x: 0.62, y: 150, s: 0.78 },
   ] as const;
   for (const r of riders) {
     g.save();
@@ -523,7 +524,7 @@ export function drawCard(g: CanvasRenderingContext2D, width: number, height: num
     g.translate(-x, -r.y);
     drawBalloon(g, t, playerColor(r.color), x, r.y, (ax, ay, size) =>
       drawAvatar(g, { color: r.color, body: r.body, face: r.face, extra: r.extra }, ax, ay, size, { expression: 'happy' }),
-    { flame: r.x < 0.3 ? 0.8 : 0 },
+    { flame: r.x < 0.2 ? 0.8 : 0 },
     );
     g.restore();
   }
