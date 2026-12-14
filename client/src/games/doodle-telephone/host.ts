@@ -10,8 +10,8 @@
 // clock and who has finished, and each phone is only ever handed the one entry
 // it works from. Nobody is handed their own chain again before the album.
 //
-// Checkpoints: at the start of every step, as each answer comes in, every few
-// seconds while pictures are being drawn, and through the album. A host refresh
+// Checkpoints: at the start and end of every step, as each answer comes in,
+// every few seconds through a step, and through the album. A host refresh
 // carries on in the same step with the answers and pictures so far, or at the
 // same chain of the album with the likes so far.
 
@@ -91,8 +91,8 @@ export interface Saved {
   likes: Likes;
 }
 
-/** How often the pictures so far are saved while people draw, ms. */
-export const SKETCH_SAVE_MS = 5000;
+/** How often a step is saved while it runs (its clock, the pictures so far), ms. */
+export const STEP_SAVE_MS = 5000;
 /** Likes are saved this long after they change, so a burst of taps is one save. */
 const LIKE_SAVE_MS = 1000;
 
@@ -114,8 +114,6 @@ interface StepRun {
   drawn: Map<PlayerId, Drawing> | null;
   written: Map<PlayerId, string> | null;
   ended: boolean;
-  /** Sum of the live pictures' versions at the last save, to save only after a change. */
-  savedVersion: number;
 }
 
 /** Likes being given on one chain of the album. */
@@ -181,17 +179,10 @@ export default defineGame<Saved>({
       return out;
     };
 
-    const liveVersion = (r: StepRun): number => {
-      let sum = 0;
-      if (r.live) for (const [id, job] of r.jobs) if (job.task === 'draw') sum += r.live.version(id);
-      return sum;
-    };
-
     const save = (): void => {
       if (dead || mode === 'over') return;
       const current = run && !run.ended && mode === 'steps' ? run : null;
       const drawSnap = current?.draw?.snapshot() ?? null;
-      if (current) current.savedVersion = liveVersion(current);
       ctx.checkpoint({
         order: order.save(),
         chains,
@@ -230,7 +221,7 @@ export default defineGame<Saved>({
       const durationMs = stepMs(jobs, times);
       const title = STEP_TITLES[mainTask(jobs)];
       const panel = new DonePanel(ctx, { title, players: seatOrder(byPlayer.keys()) });
-      const r: StepRun = { step: s, jobs: byPlayer, panel, live: null, draw: null, text: null, drawn: null, written: null, ended: false, savedVersion: 0 };
+      const r: StepRun = { step: s, jobs: byPlayer, panel, live: null, draw: null, text: null, drawn: null, written: null, ended: false };
       run = r;
 
       const drawers = seatOrder(jobs.filter((j) => j.task === 'draw').map((j) => j.player));
@@ -521,10 +512,11 @@ export default defineGame<Saved>({
     return {
       start() {
         ctx.hud.scores(null);
-        // While people draw, the pictures so far are saved now and then, so a refresh keeps them.
-        ctx.time.every(SKETCH_SAVE_MS, () => {
+        // Through a step, the clock and the pictures so far are saved now and then, so a
+        // refresh carries on where it was.
+        ctx.time.every(STEP_SAVE_MS, () => {
           const r = run;
-          if (mode === 'steps' && r && !r.ended && r.live && liveVersion(r) !== r.savedVersion) save();
+          if (mode === 'steps' && r && !r.ended) save();
         });
         if (step >= order.steps) startAlbum(albumAt ?? 0);
         else beginStep(step, resume);

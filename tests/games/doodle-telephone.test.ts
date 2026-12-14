@@ -70,6 +70,8 @@ interface Log {
  */
 async function playSteps(t: Play, players: PlayerId[], steps: number, skip: (id: PlayerId, step: number) => boolean = () => false): Promise<Log> {
   const log: Log = { handed: new Map(players.map((id) => [id, []])), made: new Map() };
+  /** The game's step when this was called: `s` counts from here. */
+  const s0 = t.saved()?.step ?? 0;
   for (let s = 0; s < steps; s++) {
     const here = players.filter((id) => t.ctx.player(id));
     await t.runUntil(() => here.every((id) => isWork(t.screen(id)) || skip(id, s)), 120_000);
@@ -88,6 +90,8 @@ async function playSteps(t: Play, players: PlayerId[], steps: number, skip: (id:
       }
     }
     await t.runUntil(() => here.every((id) => !isWork(t.screen(id)) || !t.ctx.player(id)), 200_000);
+    // The step is over once its end is saved (or the game is).
+    await t.runUntil(() => (t.saved()?.step ?? Number.POSITIVE_INFINITY) > s0 + s, 200_000);
   }
   return log;
 }
@@ -260,6 +264,22 @@ describe('Doodle Telephone', () => {
     expect(ids(4).filter((id) => asked(t.screen(id)) === 'describe')).toHaveLength(3);
   });
 
+  it('skips a silent describer: the next player describes the same drawing', async () => {
+    const t = start({ players: 4 });
+    await playSteps(t, ids(4), 2);
+    await t.runUntil(() => ids(4).every((id) => asked(t.screen(id)) === 'describe'));
+    const inkOf = new Map(ids(4).map((id) => [id, (t.screen(id) as FormScreen).prompt!.drawing!.strokes[0]!.c.toLowerCase()]));
+    // p1 writes nothing and runs out of time; the others describe.
+    for (const id of ['p2', 'p3', 'p4']) t.link.event(id, TEXT_ID, { n: 'text', text: word(id, 2) });
+    await t.runUntil(() => ids(4).every((id) => isWork(t.screen(id))), 120_000);
+    const describers = ids(4).filter((id) => asked(t.screen(id)) === 'describe');
+    expect(describers).toHaveLength(1);
+    expect((t.screen(describers[0]!) as FormScreen).prompt!.drawing!.strokes[0]!.c.toLowerCase()).toBe(inkOf.get('p1'));
+    expect(ids(4).filter((id) => asked(t.screen(id)) === 'draw')).toHaveLength(3);
+    // The chain p1 missed holds no entry by them, nor an empty one.
+    expect(t.saved()!.chains.flatMap((c) => c.entries).some((e) => e.author === 'p1' && e.kind === 'text' && e.text !== word('p1', 0))).toBe(false);
+  }, 30_000);
+
   it('deals a prompt from the list to a player who writes nothing', async () => {
     const t = start({ players: 4 });
     const log = await playSteps(t, ids(4), 2, (id, s) => id === 'p2' && s === 0);
@@ -295,7 +315,7 @@ describe('Doodle Telephone', () => {
     await t.runUntil(() => ids(4).every((id) => asked(t.screen(id)) === 'draw'));
     const prompts = new Map(ids(4).map((id) => [id, (t.screen(id) as FormScreen).prompt!.text]));
     t.link.event('p1', PAD_ID, { n: 'drawing', drawing: picture(INKS.p1!) });
-    t.run(10_000);
+    t.run(12_000);
     const saved = t.saved()!;
     expect(saved.step).toBe(1);
     expect(Object.keys(saved.draw!.answers)).toEqual(['p1']);
@@ -307,7 +327,8 @@ describe('Doodle Telephone', () => {
       const screen = again.screen(id) as FormScreen;
       expect(asked(screen)).toBe('draw');
       expect(screen.prompt!.text).toBe(prompts.get(id));
-      expect(screen.timer!.durationMs - (screen.timer!.endsAt - again.link.now)).toBeGreaterThan(9_000);
+      // Saved every few seconds: the clock goes on from at least 7 of the 12 seconds gone.
+      expect(screen.timer!.durationMs - (screen.timer!.endsAt - again.link.now)).toBeGreaterThan(7_000);
     }
     for (const id of ['p2', 'p3', 'p4']) again.link.event(id, PAD_ID, { n: 'drawing', drawing: picture(INKS[id]!) });
     await again.runUntil(() => ids(4).every((id) => asked(again.screen(id)) === 'describe'));
@@ -363,7 +384,8 @@ describe('Doodle Telephone', () => {
     const theirs = chains.find((c) => c.owner === 'p3')!;
     expect(theirs.entries[0]!.author).toBe('p3');
     expect(theirs.entries.length).toBeGreaterThan(2);
-    expect(chains.flatMap((c) => c.entries.slice(1)).filter((e) => e.author === 'p3')).toHaveLength(1);
+    // p3 left before drawing: their prompt is all they made.
+    expect(chains.flatMap((c) => c.entries).filter((e) => e.author === 'p3')).toEqual([theirs.entries[0]]);
     await playAlbum(t, () => []);
     const outcome = t.ended[0]!;
     if (outcome.type !== 'finished') throw new Error('not finished');
