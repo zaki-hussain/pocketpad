@@ -78,6 +78,8 @@ export const SAVE_CLOCK_MS = 5_000;
 /** Ticks for the last seconds of a drawing, and the tense music from here. */
 export const TICK_FROM_S = 5;
 export const TENSE_FROM_S = 10;
+/** An award shared by more players than this is not given. */
+export const MAX_SHARED_AWARD = 2;
 /** Shown in the empty guess box after a close guess. */
 export const CLOSE_NOTE = 'Close!';
 
@@ -117,6 +119,8 @@ export default defineGame<Saved>({
     const poppedAt = new Map<number, number>();
     let revealAt = 0;
     let artistDone = false;
+    /** The name of an artist who left during their turn, for the reveal. */
+    let leftArtist = '';
     /** The checkpoint says the artist had pressed Done (a host refresh mid-drawing). */
     let resumedDone = resume?.phase === 'draw' && resume.artistDone === true;
     let lastSecond = -1;
@@ -221,6 +225,7 @@ export default defineGame<Saved>({
       switch (phase) {
         case 'pick':
           live.reset();
+          leftArtist = '';
           artistDone = false;
           resumedDone = false;
           poppedAt.clear();
@@ -351,8 +356,12 @@ export default defineGame<Saved>({
 
     ctx.on('playerLeft', (player) => {
       panel?.remove(player.id);
+      const wasArtist = player.id === match.artist;
+      if (wasArtist) leftArtist = player.name;
       match.leave(player.id, ctx.time.now());
-      live.remove(player.id);
+      // An artist who leaves mid-drawing: their picture stays up for the reveal
+      // (the next turn clears the board).
+      if (!wasArtist) live.remove(player.id);
       showScores();
     });
 
@@ -384,7 +393,9 @@ export default defineGame<Saved>({
       const points = match.standings();
       const awards: { playerId: PlayerId; title: string; value?: string }[] = [];
       const drawn = new Map(ids.map((id) => [id, match.drawn.get(id) ?? 0]));
-      for (const id of leaders(ids, drawn)) awards.push({ playerId: id, title: 'Top artist', value: String(drawn.get(id)) });
+      // Shared by more than MAX_SHARED_AWARD, it says little and crowds the podium off the screen.
+      const top = leaders(ids, drawn);
+      if (top.length <= MAX_SHARED_AWARD) for (const id of top) awards.push({ playerId: id, title: 'Top artist', value: String(drawn.get(id)) });
       let quickest: PlayerId | null = null;
       for (const id of ids) {
         const ms = match.fastest.get(id);
@@ -475,7 +486,9 @@ export default defineGame<Saved>({
           ? 'Everyone got it!'
           : match.endReason === 'artist-away' && artist
             ? `${artist.name} is away`
-            : match.endReason === 'time' && match.guessed.size === 0
+            : match.endReason === 'artist-left' && leftArtist
+              ? `${leftArtist} left`
+              : match.endReason === 'time' && match.guessed.size === 0
               ? 'Nobody got it'
               : null;
       if (title) {

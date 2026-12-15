@@ -431,8 +431,8 @@ describe('Sketch & Guess: guessing', () => {
 });
 
 describe('Sketch & Guess: whole games', () => {
-  /** Plays to the end: each artist picks, draws a line, and one guesser in two gets it. */
-  async function playThrough(t: Game, n: number): Promise<{ artists: string[] }> {
+  /** Plays to the end: each artist picks, draws a line, and one guesser in two gets it (or all, with `everyone`). */
+  async function playThrough(t: Game, n: number, everyone = false): Promise<{ artists: string[] }> {
     const artists: string[] = [];
     /** Who was dealt each word. */
     const dealtTo = new Map<string, Set<string>>();
@@ -447,7 +447,7 @@ describe('Sketch & Guess: whole games', () => {
         stroke(t, drawing, [100, 100, 900, 900]);
         ids(n)
           .filter((id) => id !== drawing)
-          .forEach((id, i) => guess(t, id, i % 2 === 0 ? word : 'nothing like it'));
+          .forEach((id, i) => guess(t, id, everyone || i % 2 === 0 ? word : 'nothing like it'));
         turns += 1;
       }
       return false;
@@ -469,7 +469,8 @@ describe('Sketch & Guess: whole games', () => {
     expect(outcome.type).toBe('finished');
     if (outcome.type !== 'finished') return;
     expect(outcome.result.placements.flat().sort()).toEqual(ids(3));
-    expect(outcome.result.awards?.some((a) => a.title === 'Top artist')).toBe(true);
+    // Every artist made the same here, so nobody is Top artist.
+    expect(outcome.result.awards?.some((a) => a.title === 'Top artist')).toBe(false);
     expect(outcome.result.awards?.some((a) => a.title === 'Quickest guess')).toBe(true);
   }, 30_000);
 
@@ -481,6 +482,39 @@ describe('Sketch & Guess: whole games', () => {
     const outcome = t.ended[0]!;
     expect(outcome.type).toBe('finished');
     if (outcome.type === 'finished') expect(outcome.result.placements.flat().sort()).toEqual(ids(12).sort());
+  }, 30_000);
+
+  it('names the Top artist: the one whose drawings were got most', async () => {
+    const t = start(3, { options: { seconds: 40, rounds: 1 } });
+    const artists: string[] = [];
+    await t.runUntil(() => {
+      if (t.session.state === 'ended') return true;
+      const drawing = ids(3).find((id) => t.screen(id)?.template === 'form' && (t.screen(id) as FormScreen).content.type === 'choice');
+      if (drawing) {
+        const { word } = pick(t, ids(3));
+        // The first artist is got by both, the second by one, the third by nobody.
+        ids(3)
+          .filter((id) => id !== drawing)
+          .forEach((id, i) => guess(t, id, i < 2 - artists.length ? word : 'nothing like it'));
+        artists.push(drawing);
+      }
+      return false;
+    }, 600_000);
+    await settle();
+    const outcome = t.ended[0]!;
+    expect(outcome.type).toBe('finished');
+    if (outcome.type !== 'finished') return;
+    expect(outcome.result.awards?.filter((a) => a.title === 'Top artist')).toEqual([{ playerId: artists[0], title: 'Top artist', value: '10' }]);
+  }, 30_000);
+
+  it('gives no Top artist when more than two artists share the most, so the podium keeps its room', async () => {
+    const t = start(6, { options: { seconds: 40 } });
+    await playThrough(t, 6, true);
+    const outcome = t.ended[0]!;
+    expect(outcome.type).toBe('finished');
+    if (outcome.type !== 'finished') return;
+    expect(outcome.result.awards?.filter((a) => a.title === 'Top artist')).toEqual([]);
+    expect(outcome.result.awards?.filter((a) => a.title === 'Quickest guess')).toHaveLength(1);
   }, 30_000);
 });
 
@@ -579,11 +613,18 @@ describe('Sketch & Guess: players coming and going', () => {
   it('ends the turn at once when the artist is kicked, and reveals the word', () => {
     const t = start(4);
     const { artist, word } = pick(t, ids(4));
+    stroke(t, artist, [100, 100, 300, 300]);
+    const name = t.ctx.player(artist)!.name;
     t.link.remove(artist);
     t.run(100);
     const rest = ids(4).filter((x) => x !== artist);
     for (const id of rest) expect(message(t, id).status.title).toBe('Missed');
     expect(tiles(t).join('').toLowerCase()).toBe(word.replace(/[^\p{L}]/gu, ''));
+    // The room is told why, and the picture stays up until the next turn.
+    t.run(500);
+    expect(t.frame).toContain(`${name} left`);
+    expect(lastSheet()?.strokes).toHaveLength(1);
+    expect(t.hud.scores.at(-1)!.some((s) => s.playerId === artist)).toBe(false);
   });
 
   it('waits a little for an artist whose phone dropped, and gives the pad back with the picture', () => {
