@@ -54,10 +54,11 @@ knock-back that grows with hits taken; no lives, timed rounds scored by splashes
   Dizzy stars (`warn`) orbit heads and wind-up wedges show where wallops land, so who
   is fragile and who is dangerous reads at a glance.
 - Splash ring, "+1" in the scorer's colour; swimmers are heads in a ripple ring;
-  climbers blink while safe. Name tags at least 0.72, larger when zoomed, nudged apart
-  where they would overlap. Score strip: splashes, redrawn when a phone drops or comes
-  back. HUD round timer. Banners: "Storm", and at each round's end "Sam leads" (or
-  "wins"), or "Tied" when splashes are level; the raft glides down clear of it.
+  climbers blink while safe. Name tags at least 0.72, larger when zoomed, kept on screen
+  and nudged apart where they would overlap. Score strip: splashes, redrawn when a phone
+  drops or comes back. HUD round timer. Banners: "Storm", and at each round's end "Sam
+  leads" (or "wins"), or "Tied" when splashes are level; the view eases down and a touch
+  out so the raft clears it and the water's bottom stays on screen.
 
 ## Results
 

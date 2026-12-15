@@ -19,7 +19,7 @@ import { clamp, createRandom, damp, ease } from '../../sdk/helpers.ts';
 import type { Player } from '../../sdk/types.ts';
 import { drawEffect, drawPillow, drawPost, drawRaft, drawRipple, drawRubberRing, drawSmear, drawStars, drawSwell, drawWater, drawWedge } from './art.ts';
 import { manifest } from './manifest.ts';
-import { CENTRE, RAFT_ORDER, makeRaft, spawnSpots, viewZoom, waterAt } from './rafts.ts';
+import { CENTRE, RAFT_ORDER, WATER, makeRaft, spawnSpots, viewZoom, waterAt } from './rafts.ts';
 import { BODY_RADIUS, CLIMB_MS, EFFECT_MS, FULL_MS, SPLASH_MS, SWELL_ACCEL, SWING_SHOW_MS, WALLOP, World } from './world.ts';
 import type { Brawler, WorldEvents } from './world.ts';
 
@@ -55,8 +55,10 @@ const AVATAR = 58;
 const SWIM_AVATAR = 56;
 /** Name tags at full zoom (nine or more players); a closer view makes them bigger. */
 const TAG_SCALE = 0.72;
-/** The HUD's banner hangs down to about here, so a round's end moves the raft down clear of it. */
+/** The HUD's banner hangs down to about here, so at a round's end the view moves the raft clear of it. */
 const BANNER_CLEAR = 330;
+/** The bottom of the water on screen, which that move keeps in view. */
+const WATER_BOTTOM = WATER.y + WATER.h;
 
 /** Places, best first: most splashes, then fewest falls; players equal on both share a place. */
 export function placementsOf(players: readonly { id: PlayerId; splashes: number; falls: number }[]): PlayerId[][] {
@@ -79,11 +81,15 @@ export interface TagBox {
 }
 
 /**
- * How far to move each tag up (negative) or down so that none overlap: where
- * two would, the higher goes up and the lower down, a few passes over all.
+ * How far to move each tag up (negative) or down so that none overlap and all
+ * stay between `top` and `bottom`: where two would overlap, the higher goes up
+ * and the lower down, or all one way when the other is against the edge; a few
+ * passes over all.
  */
-export function spreadTags(tags: readonly TagBox[]): number[] {
-  const want = tags.map(() => 0);
+export function spreadTags(tags: readonly TagBox[], top = -Infinity, bottom = Infinity): number[] {
+  const lo = (t: TagBox): number => top + t.h / 2;
+  const hi = (t: TagBox): number => bottom - t.h / 2;
+  const want = tags.map((t) => clamp(t.y, lo(t), hi(t)) - t.y);
   for (let pass = 0; pass < 8; pass++) {
     for (let i = 0; i < tags.length; i++) {
       for (let j = i + 1; j < tags.length; j++) {
@@ -94,9 +100,14 @@ export function spreadTags(tags: readonly TagBox[]): number[] {
         const by = b.y + want[j]!;
         const gap = (a.h + b.h) / 2 - Math.abs(ay - by);
         if (gap <= 0) continue;
-        const dir = ay <= by ? 1 : -1;
-        want[i] = want[i]! - (dir * (gap + 0.5)) / 2;
-        want[j] = want[j]! + (dir * (gap + 0.5)) / 2;
+        // Level (both held at an edge): the one that wanted to be higher goes up.
+        const [up, down] = ay < by || (ay === by && a.y <= b.y) ? [i, j] : [j, i];
+        const total = gap + 0.5;
+        const roomUp = Math.max(0, tags[up]!.y + want[up]! - lo(tags[up]!));
+        const roomDown = Math.max(0, hi(tags[down]!) - (tags[down]!.y + want[down]!));
+        const rise = Math.min(roomUp, Math.max(total / 2, total - roomDown));
+        want[up] = want[up]! - rise;
+        want[down] = want[down]! + Math.min(roomDown, total - rise);
       }
     }
   }
@@ -433,37 +444,49 @@ export default defineGame<Saved>({
       if (b.state !== 'asleep') drawRipple(g, t, b.x, water + bob * 0.5, now);
     };
 
-    /** The view: this round's zoom, and at a round's end a glide down that keeps the raft clear of the banner. */
+    /**
+     * The view: this round's zoom, and at a round's end, if the banner would
+     * cover the raft's top, a glide down and a touch out, so the raft's top
+     * clears the banner and the water's bottom stays where it was on screen.
+     */
     const camera = (now: number): { z: number; dy: number } => {
       if (!world || (stage !== 'break' && stage !== 'over')) return { z: zoom, dy: 0 };
-      const top = CENTRE.y - world.raft.hh * zoom;
+      if (CENTRE.y - world.raft.hh * zoom >= BANNER_CLEAR) return { z: zoom, dy: 0 };
+      /** From the middle down to the bottom of the water the screen shows, in the world. */
+      const below = (WATER_BOTTOM - CENTRE.y) / zoom;
+      const z = (WATER_BOTTOM - BANNER_CLEAR) / (below + world.raft.hh);
+      const dy = WATER_BOTTOM - CENTRE.y - below * z;
       const u = ease.outCubic(clamp((now - breakAt) / 600, 0, 1));
-      return { z: zoom, dy: Math.max(0, BANNER_CLEAR - top) * u };
+      return { z: zoom + (z - zoom) * u, dy: dy * u };
     };
 
     /** How far each tag is nudged up or down to keep clear of the others, eased so tags don't jump. */
     const tagShift = new Map<PlayerId, number>();
     let tagsAt = 0;
-    /** Name tags in screen space under everyone, pushed apart where they would overlap and kept on screen. */
+    /** Name tags in screen space under everyone, kept on screen and pushed apart where they would overlap. */
     const drawTags = (g: CanvasRenderingContext2D, list: Seat[], cam: { z: number; dy: number }, now: number): void => {
       const t = ctx.theme;
-      const scale = TAG_SCALE * cam.z;
+      // Never under the floor, even while the view eases out at a round's end.
+      const scale = TAG_SCALE * Math.max(1, cam.z);
       const size = 28 * scale;
       g.save();
       g.font = `${t['weight-display']} ${size}px ${t['font-display']}`;
       const tags = list.map((seat) => {
         const b = seat.body!;
         const dry = b.state === 'aboard' || b.state === 'climb';
+        const w = g.measureText(seat.player.name).width + size * 1.1 + 8;
         return {
           seat,
-          x: CENTRE.x + (b.x - CENTRE.x) * cam.z,
+          x: clamp(CENTRE.x + (b.x - CENTRE.x) * cam.z, w / 2 + 8, ctx.stage.width - w / 2 - 8),
           y: CENTRE.y + cam.dy + (b.y + (dry ? 36 : 40) - CENTRE.y) * cam.z,
-          w: g.measureText(seat.player.name).width + size * 1.1 + 8,
+          w,
           h: size * 1.5 + 6,
         };
       });
       g.restore();
-      const wants = spreadTags(tags);
+      const top = 150;
+      const bottom = ctx.stage.height - 6;
+      const wants = spreadTags(tags, top, bottom);
       const dt = clamp((now - tagsAt) / 1000, 0, 0.1);
       tagsAt = now;
       tags.forEach((tag, i) => {
@@ -471,9 +494,8 @@ export default defineGame<Saved>({
         const want = wants[i]!;
         const shift = damp(tagShift.get(id) ?? want, want, 14, dt);
         tagShift.set(id, shift);
-        const x = clamp(tag.x, tag.w / 2 + 8, ctx.stage.width - tag.w / 2 - 8);
-        const y = clamp(tag.y + shift, 150 + tag.h / 2, ctx.stage.height - tag.h / 2 - 6);
-        ctx.hud.nameTag(g, tag.seat.player, x, y, { scale });
+        const y = clamp(tag.y + shift, top + tag.h / 2, bottom - tag.h / 2);
+        ctx.hud.nameTag(g, tag.seat.player, tag.x, y, { scale });
       });
     };
 

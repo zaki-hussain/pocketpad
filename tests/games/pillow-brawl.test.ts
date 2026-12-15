@@ -739,6 +739,23 @@ describe('Pillow Brawl', () => {
     expect(moved[0]!.y).toBeLessThan(moved[1]!.y);
   });
 
+  it('keeps spread tags on screen: two side by side at the bottom edge stack upwards', () => {
+    const bottom = 1074;
+    const tags = [
+      { x: 700, y: 1080, w: 120, h: 36 },
+      { x: 760, y: 1070, w: 120, h: 36 },
+      { x: 300, y: 100, w: 120, h: 36 },
+    ];
+    const shifts = spreadTags(tags, 150, bottom);
+    const moved = tags.map((t, i) => ({ ...t, y: t.y + shifts[i]! }));
+    for (const t of moved) {
+      expect(t.y - t.h / 2).toBeGreaterThanOrEqual(150 - 1e-6);
+      expect(t.y + t.h / 2).toBeLessThanOrEqual(bottom + 1e-6);
+    }
+    expect(Math.abs(moved[0]!.y - moved[1]!.y)).toBeGreaterThanOrEqual(36);
+    expect(moved[1]!.y).toBeLessThan(moved[0]!.y);
+  });
+
   it('takes a kicked player out at once, and plays on', () => {
     const t = start({ players: 3 });
     t.run(500);
