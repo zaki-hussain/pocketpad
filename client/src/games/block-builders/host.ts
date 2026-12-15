@@ -423,7 +423,7 @@ export default defineGame<Saved>({
       const labels = copy.members.flatMap((m) => {
         const body = getBody(world, m.id);
         const p = ctx.player(m.id);
-        if (!body || !p || !body.active) return [];
+        if (!body || !p || (!body.active && !m.bubble)) return [];
         const x = body.px + (body.x - body.px) * alpha;
         const y = body.py + (body.y - body.py) * alpha;
         const feet = worldToStage(view.camera, view.viewport, { x, y: y + body.h / 2 });
