@@ -9,6 +9,7 @@ import { manifest as bumperBoats } from './bumper-boats/manifest.ts';
 import { manifest as boomToss } from './boom-toss/manifest.ts';
 import { manifest as flutterRush } from './flutter-rush/manifest.ts';
 import { manifest as kartDash } from './kart-dash/manifest.ts';
+import { manifest as kickabout } from './kickabout/manifest.ts';
 import { manifest as heavyAndLight } from './heavy-and-light/manifest.ts';
 import { manifest as playground } from './playground/manifest.ts';
 import { manifest as rooftopRush } from './rooftop-rush/manifest.ts';
@@ -33,6 +34,7 @@ export const games = createRegistry([
   { manifest: flutterRush, load: () => import('./flutter-rush/host.ts') },
   { manifest: tankTussle, load: () => import('./tank-tussle/host.ts') },
   { manifest: kartDash, load: () => import('./kart-dash/host.ts') },
+  { manifest: kickabout, load: () => import('./kickabout/host.ts') },
   { manifest: heavyAndLight, load: () => import('./heavy-and-light/host.ts') },
   { manifest: boomToss, load: () => import('./boom-toss/host.ts') },
   // The SDK's worked example (docs/game-builder-guide.md): kept for development,
