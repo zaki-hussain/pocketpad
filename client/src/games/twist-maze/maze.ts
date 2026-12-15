@@ -325,6 +325,26 @@ export class Maze {
     return null;
   }
 
+  /**
+   * Whether this walker stands on a switch it may use, or is about to: one on
+   * the next tile, with nothing in between, its edge within `reach` tiles.
+   */
+  nearSwitch(w: Walker, reach: number): boolean {
+    if (this.usableSwitch(w)) return true;
+    if (w.gone || w.riding >= 0) return false;
+    const c = Math.floor(w.x);
+    const r = Math.floor(w.y);
+    for (const sw of this.switches) {
+      if (!this.mayUse(w, sw)) continue;
+      const at = this.switchTile(sw);
+      if (Math.abs(at.c - c) + Math.abs(at.r - r) !== 1 || this.solidFor(w, at.c, at.r)) continue;
+      const dx = Math.max(at.c - w.x, 0, w.x - (at.c + 1));
+      const dy = Math.max(at.r - w.y, 0, w.y - (at.r + 1));
+      if (Math.hypot(dx, dy) <= reach) return true;
+    }
+    return false;
+  }
+
   /** Turn: starts the plate of the switch this walker stands on. Returns the plate, or null if nothing happened. */
   press(w: Walker, now: number): Plate | null {
     const sw = this.usableSwitch(w);

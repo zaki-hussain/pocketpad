@@ -6,7 +6,9 @@
 //
 // The rules live in maze.ts and the levels in levels.ts; this file deals with
 // the platform: teams, phones, the clock, votes to start over, checkpoints and
-// drawing. Each level is a checkpoint, so a host refresh replays the level.
+// drawing. A checkpoint at each level's start makes a host refresh mid-level
+// replay that level; one at each level's end makes a refresh between levels go
+// on to the next, with the finished level's results kept.
 
 import { colorIndex } from '../../../../shared/palette.ts';
 import type { GamepadScreen, MessageScreen } from '../../../../shared/controller.ts';
@@ -16,18 +18,18 @@ import { defineGame } from '../../sdk/game.ts';
 import { clamp } from '../../sdk/helpers.ts';
 import type { Rect } from '../../sdk/helpers.ts';
 import type { Player } from '../../sdk/types.ts';
-import { drawFloor, drawGateDots, drawLink, drawPlate, drawStamp, drawSwitch, drawVotes, drawWalls, px, py } from './art.ts';
+import { drawFloor, drawGateDots, drawLink, drawPlate, drawStamp, drawSwitch, drawVoteChip, drawWalls, framePad, px, py, voteChipSize } from './art.ts';
 import type { Frame, OwnerColor } from './art.ts';
 import { LEVELS } from './levels.ts';
 import type { TeamSize } from './levels.ts';
-import { Maze, TURN_MS, layoutFor } from './maze.ts';
+import { Maze, TURN_MS, WALK, layoutFor } from './maze.ts';
 import type { MazeEvents, Walker } from './maze.ts';
 import { manifest } from './manifest.ts';
 
 export interface Saved {
-  /** The level to play, from 0. */
+  /** The level to play, from 0. At or past the last level, the game is over. */
   level: number;
-  /** More than one team: placed by levels escaped and time. One team shares first place. */
+  /** The game began with more than one team: placed by levels escaped and time. One team shares first place. */
   race: boolean;
   /** The teams, by player id, in seat order within each. */
   teams: PlayerId[][];
@@ -53,12 +55,31 @@ export const HURRY_MS = 20_000;
 /** The music turns tense with this long left. */
 export const TENSE_MS = 15_000;
 export const MAX_TEAM = 4;
+/** Turn lights up this long (of walking) before you reach a switch you may use, and a press that early waits for you. */
+export const TURN_EARLY_MS = 250;
 const BREAK_MS = 2600;
 /** Largest tile on the TV, stage pixels. */
 const MAX_TILE = 96;
-/** Room above each copy in a race for its team's avatars. */
-const HEAD = 62;
-const GAP = 32;
+/** Room above each copy in a race for its team's avatars and votes. */
+export const HEAD = 64;
+const GAP = 28;
+/** Name tags: never under about 20 px (0.72), bigger on bigger tiles. */
+const TAG_MIN = 0.72;
+const TAG_MAX = 1;
+/** The votes to start over on the TV: their size beside one maze, and in a race's row over a maze. */
+const VOTE_SIZE = 72;
+const VOTE_SIZE_RACE = 48;
+/** The round clock in the top-right corner, with a margin: no copy reaches under it. */
+export const CLOCK_BOX: Rect = { x: 1668, y: 0, w: 252, h: 202 };
+
+/**
+ * Where the score strip ends for this many players, all through the game: one
+ * row of big cells up to 8, of small ones up to 10, two rows of small ones from
+ * 11 (scores stay one digit: there are six levels at most).
+ */
+export function stripBottom(players: number): number {
+  return players >= 11 ? 210 : players > 8 ? 128 : 140;
+}
 
 interface Seat {
   player: Player;
@@ -77,6 +98,8 @@ interface Seat {
   gateSince: number;
   /** A vote to start over counts until this time. */
   voteUntil: number;
+  /** A Turn pressed a moment early waits for the switch until this time. */
+  pressUntil: number;
 }
 
 interface Team {
@@ -95,11 +118,12 @@ interface Team {
 
 type Stage = 'playing' | 'break' | 'over';
 
-/** What tests may read of a running game: its stage, level and each team's maze. */
+/** What tests may read of a running game: its stage, level and each team's maze and place on the TV. */
 export interface Peek {
   stage(): Stage;
   level(): number;
-  teams(): { ids: PlayerId[]; maze: Maze; escapedAt: number | null; place: number }[];
+  race(): boolean;
+  teams(): { ids: PlayerId[]; maze: Maze; escapedAt: number | null; place: number; view: Rect; frame: Frame }[];
 }
 
 /** The game running now, for tests. Nothing in the game reads it. */
@@ -119,7 +143,7 @@ export default defineGame<Saved>({
   manifest,
   create(ctx, resume) {
     const levelCount = clamp(Math.round(Number(ctx.options.levels ?? LEVELS.length)) || LEVELS.length, 1, LEVELS.length);
-    let levelIndex = Math.min(resume?.level ?? 0, LEVELS.length - 1);
+    let levelIndex = Math.max(0, Math.min(resume?.level ?? 0, levelCount));
     const seats = new Map<PlayerId, Seat>();
     for (const player of ctx.players) {
       seats.set(player.id, {
@@ -136,6 +160,7 @@ export default defineGame<Saved>({
         safe: false,
         gateSince: -1,
         voteUntil: 0,
+        pressUntil: 0,
       });
     }
     const bySeat = (a: Seat, b: Seat): number => a.player.index - b.player.index;
@@ -146,7 +171,12 @@ export default defineGame<Saved>({
     let groups: Seat[][] = resume
       ? resume.teams.map((ids) => ids.map((id) => seats.get(id)).filter((s): s is Seat => !!s).sort(bySeat)).filter((g) => g.length > 0)
       : dealTeams(sorted(), shuffle).map((g) => g.sort(bySeat));
-    const race = resume?.race ?? groups.length > 1;
+    /** Placed as a race at the end: the game began with more than one team. */
+    const raced = resume?.race ?? groups.length > 1;
+    /** More than one team on the TV this level: places, badges, Hurry. */
+    let race = false;
+    /** The strip's room is kept for the players who started, so nothing moves when it shrinks. */
+    const top = Math.max(150, stripBottom(ctx.players.length) + 12);
     let teams: Team[] = [];
     let stage: Stage = 'break';
     let levelStart = 0;
@@ -163,6 +193,7 @@ export default defineGame<Saved>({
 
     // --- Phones ---
 
+    // The score carries its own star, so the status has no icon of its own until there is news.
     const playScreen = (seat: Seat): GamepadScreen => ({
       template: 'gamepad',
       left: { type: 'joystick', id: 'move' },
@@ -170,11 +201,11 @@ export default defineGame<Saved>({
         { type: 'button', id: 'turn', label: 'Turn', icon: 'rotate', disabled: true },
         { type: 'button', id: 'reset', label: 'Reset', icon: 'undo', variant: 'secondary', chargeMs: RESET_HOLD_MS },
       ],
-      status: { type: 'status', id: 'state', icon: 'star', score: seat.escaped },
+      status: { type: 'status', id: 'state', score: seat.escaped },
     });
     const escapedScreen = (seat: Seat, place: number | null): MessageScreen => ({
       template: 'message',
-      status: { type: 'status', id: 'state', icon: 'star', title: 'Escaped', tone: 'good', score: seat.escaped, ...(place ? { place } : {}) },
+      status: { type: 'status', id: 'state', icon: 'check', title: 'Escaped', tone: 'good', score: seat.escaped, ...(place ? { place } : {}) },
     });
     const timeScreen = (seat: Seat): MessageScreen => ({
       template: 'message',
@@ -209,63 +240,60 @@ export default defineGame<Saved>({
       return list.map((g) => g.slice().sort(bySeat));
     };
 
+    /** Everything under the score strip, inside the safe area. */
     const arena = (): Rect => {
       const safe = ctx.stage.safe;
-      const top = 150;
       return { x: safe.x, y: top, w: safe.w, h: safe.y + safe.h - top };
     };
 
-    /** Places every copy: one fills the arena; more sit in columns, or a 2×2 grid when that gives bigger tiles. */
-    const layout = (): void => {
+    /** The copies' places: one fills the arena, two or three sit in columns, four (never dealt) in a 2×2 grid. */
+    const views = (n: number): Rect[] => {
       const area = arena();
-      const n = teams.length;
-      const head = race ? HEAD : 0;
-      const options: Rect[][] = [];
-      if (n <= 1) options.push([area]);
-      else {
+      if (n <= 1) return [area];
+      if (n <= 3) {
         const w = (area.w - GAP * (n - 1)) / n;
-        options.push(Array.from({ length: n }, (_, i) => ({ x: area.x + i * (w + GAP), y: area.y, w, h: area.h })));
-        if (n >= 3) {
-          const cw = (area.w - GAP) / 2;
-          const ch = (area.h - GAP) / 2;
-          const cells = Array.from({ length: n }, (_, i) => {
-            const row = Math.floor(i / 2);
-            const lastAlone = n % 2 === 1 && i === n - 1;
-            return { x: lastAlone ? area.x + (area.w - cw) / 2 : area.x + (i % 2) * (cw + GAP), y: area.y + row * (ch + GAP), w: cw, h: ch };
-          });
-          options.push(cells);
-        }
+        return Array.from({ length: n }, (_, i) => ({ x: area.x + i * (w + GAP), y: area.y, w, h: area.h }));
       }
-      const tileIn = (view: Rect, maze: Maze): number => Math.min(view.w / maze.cols, (view.h - head) / maze.rows, MAX_TILE);
-      let best = options[0]!;
-      let bestTile = -1;
-      for (const views of options) {
-        const tile = Math.min(...teams.map((team, i) => tileIn(views[i]!, team.maze)));
-        if (tile > bestTile + 0.5) {
-          best = views;
-          bestTile = tile;
-        }
+      const w = (area.w - GAP) / 2;
+      const h = (area.h - GAP) / 2;
+      return Array.from({ length: n }, (_, i) => ({ x: area.x + (i % 2) * (w + GAP), y: area.y + Math.floor(i / 2) * (h + GAP), w, h }));
+    };
+
+    /** The biggest tile that fits the maze, its frame (and in a race its row of avatars) in its view, clear of the clock. */
+    const fit = (view: Rect, maze: Maze, head: number): Frame => {
+      let tile = Math.floor(Math.min(view.w / maze.cols, (view.h - head) / maze.rows, MAX_TILE));
+      for (;;) {
+        const pad = framePad(tile);
+        const w = maze.cols * tile;
+        const h = maze.rows * tile;
+        const frame = { tile, ox: Math.round(view.x + (view.w - w) / 2), oy: Math.round(view.y + head + pad + (view.h - head - pad * 2 - h) / 2) };
+        const box = { x: frame.ox - pad, y: frame.oy - pad - head, w: w + pad * 2, h: h + pad * 2 + head };
+        const inside = box.x >= view.x - 1 && box.y >= view.y - 1 && box.x + box.w <= view.x + view.w + 1 && box.y + box.h <= view.y + view.h + 1;
+        const clear = box.x >= CLOCK_BOX.x + CLOCK_BOX.w || box.x + box.w <= CLOCK_BOX.x || box.y >= CLOCK_BOX.y + CLOCK_BOX.h;
+        if ((inside && clear) || tile <= 12) return frame;
+        tile -= 1;
       }
+    };
+
+    /** Places every copy for this level. The views stay put while the teams do; each maze is as big as it fits. */
+    const layout = (): void => {
+      const places = views(teams.length);
+      const head = race ? HEAD : 0;
       teams.forEach((team, i) => {
-        const view = best[i] ?? area;
-        const tile = Math.floor(tileIn(view, team.maze));
-        team.view = view;
-        team.frame = {
-          tile,
-          ox: Math.round(view.x + (view.w - team.maze.cols * tile) / 2),
-          oy: Math.round(view.y + head + (view.h - head - team.maze.rows * tile) / 2),
-        };
+        team.view = places[i] ?? arena();
+        team.frame = fit(team.view, team.maze, head);
       });
     };
 
     // --- Levels ---
 
-    const save = (): void => {
+    /** Saves where to pick up: this level from its start, or (when it has ended) the next one. */
+    const save = (level: number): void => {
       const all = sorted();
       const record = (key: 'escaped' | 'timeMs' | 'turns' | 'firsts' | 'rides'): Record<PlayerId, number> => Object.fromEntries(all.map((s) => [s.player.id, s[key]]));
       ctx.checkpoint({
-        level: levelIndex,
-        race,
+        level,
+        race: raced,
         teams: teams.map((t) => present(t).map((s) => s.player.id)),
         escaped: record('escaped'),
         timeMs: record('timeMs'),
@@ -311,6 +339,7 @@ export default defineGame<Saved>({
         seat.safe = false;
         seat.gateSince = -1;
         seat.voteUntil = 0;
+        seat.pressUntil = 0;
       });
       return team;
     };
@@ -318,6 +347,7 @@ export default defineGame<Saved>({
     const beginLevel = (): void => {
       groups = mendTeams();
       teams = groups.map(makeTeam);
+      race = teams.length > 1;
       layout();
       const now = ctx.time.now();
       levelStart = now;
@@ -325,7 +355,7 @@ export default defineGame<Saved>({
       tense = false;
       hurried = false;
       stage = 'playing';
-      save();
+      save(levelIndex);
       for (const team of teams) for (const seat of present(team)) ctx.controller.set(seat.player, playScreen(seat));
       ctx.hud.timer({ endsAt: levelEnd, totalMs: level().seconds * 1000 });
       ctx.audio.music('bouncy');
@@ -351,6 +381,8 @@ export default defineGame<Saved>({
       }
       ctx.hud.timer(null);
       showScores();
+      // A refresh from here on goes on to the next level with this one's results.
+      save(levelIndex + 1);
       ctx.time.after(BREAK_MS, () => {
         if (dead) return;
         levelIndex += 1;
@@ -405,7 +437,7 @@ export default defineGame<Saved>({
       stage = 'over';
       const ranked = sorted().sort((a, b) => b.escaped - a.escaped || a.timeMs - b.timeMs);
       const placements: PlayerId[][] = [];
-      if (!race) placements.push(ranked.map((s) => s.player.id));
+      if (!raced) placements.push(ranked.map((s) => s.player.id));
       else {
         let last: Seat | null = null;
         for (const s of ranked) {
@@ -456,11 +488,20 @@ export default defineGame<Saved>({
 
     // --- Input and players ---
 
+    /** Presses Turn for this seat; true if a plate started. */
+    const turn = (seat: Seat, team: Team): boolean => {
+      if (!seat.walker || !team.maze.press(seat.walker, ctx.time.now())) return false;
+      seat.pressUntil = 0;
+      ctx.controller.buzz(seat.player, 'tap');
+      return true;
+    };
+
     ctx.input.on('turn', 'down', (player) => {
       const seat = seats.get(player.id);
       const team = seat?.team;
       if (!seat || !team || !seat.walker || stage !== 'playing' || team.escapedAt !== null) return;
-      if (team.maze.press(seat.walker, ctx.time.now())) ctx.controller.buzz(player, 'tap');
+      // A moment early (still walking on, or the plate still settling): it waits.
+      if (!turn(seat, team)) seat.pressUntil = ctx.time.now() + TURN_EARLY_MS;
     });
 
     ctx.input.on('reset', 'up', (player, event) => {
@@ -504,7 +545,8 @@ export default defineGame<Saved>({
     peek.current = {
       stage: () => stage,
       level: () => levelIndex,
-      teams: () => teams.map((t) => ({ ids: t.members.map((s) => s.player.id), maze: t.maze, escapedAt: t.escapedAt, place: t.place })),
+      race: () => race,
+      teams: () => teams.map((t) => ({ ids: t.members.map((s) => s.player.id), maze: t.maze, escapedAt: t.escapedAt, place: t.place, view: t.view, frame: t.frame })),
     };
 
     // Phones are ready before GO.
@@ -561,8 +603,8 @@ export default defineGame<Saved>({
 
       drawGateDots(g, t, f, maze, awake(team).map((s) => (s.safe ? s.player.color : null)));
 
-      // Players, back to front; name tags last.
-      const size = f.tile * 0.82;
+      // Players, back to front; name tags last. Small race tiles still get a readable avatar.
+      const size = Math.max(f.tile * 0.82, 36);
       const list = present(team)
         .filter((s) => s.walker)
         .sort((a, b) => a.walker!.y - b.walker!.y);
@@ -576,18 +618,26 @@ export default defineGame<Saved>({
         const expression = !seat.player.connected ? 'asleep' : team.escapedAt !== null ? 'cheer' : seat.safe || w.riding >= 0 ? 'happy' : 'idle';
         ctx.drawAvatar(g, seat.player, px(f, w.x), py(f, w.y) - size * 0.1, size, { expression, rotation, flip: w.faceX < 0, shadow: t['world-shadow'] });
       }
-      const tag = clamp(f.tile / 84, 0.5, 0.85);
+      const tag = clamp(f.tile / 84, TAG_MIN, TAG_MAX);
       for (const seat of list) ctx.hud.nameTag(g, seat.player, px(f, seat.walker!.x), py(f, seat.walker!.y) + size * 0.5, { scale: tag });
 
-      // Above the copy in a race: who is on it, and any votes to start over.
+      // In a race, a row over the maze's top edge: who is on it at the left, votes to start over at the right.
+      const pad = framePad(f.tile);
+      const headY = f.oy - pad - HEAD / 2;
       if (race) {
-        const y = f.oy - HEAD / 2 - f.tile * 0.12;
-        present(team).forEach((seat, i) => ctx.drawAvatar(g, seat.player, team.view.x + 30 + i * 50, y, 44, { expression: seat.player.connected ? 'idle' : 'asleep' }));
+        present(team).forEach((seat, i) => ctx.drawAvatar(g, seat.player, f.ox + 22 + i * 50, headY, 44, { expression: seat.player.connected ? 'idle' : 'asleep' }));
       }
       const { votes, need } = votesOf(team, now);
       if (votes > 0 && team.escapedAt === null) {
-        const vy = race ? f.oy - HEAD / 2 - f.tile * 0.12 : f.oy + f.tile * 0.5;
-        drawVotes(g, t, race ? team.view.x + team.view.w - 40 - need * 22 : f.ox + f.tile * 0.6, vy, 44, votes, need);
+        if (race) {
+          const chip = voteChipSize(VOTE_SIZE_RACE, need, false);
+          drawVoteChip(g, t, f.ox + maze.cols * f.tile - chip.w, headY - chip.h / 2, VOTE_SIZE_RACE, votes, need, false);
+        } else {
+          // One team: standing up in the margin left of the maze, or over its corner if there is no margin.
+          const chip = voteChipSize(VOTE_SIZE, need, true);
+          const x = f.ox - pad - 20 - chip.w;
+          drawVoteChip(g, t, x >= team.view.x ? x : f.ox + f.tile * 0.2, f.oy + f.tile * 0.2, VOTE_SIZE, votes, need, true);
+        }
       }
       if (now - team.resetAt < 500) {
         g.fillStyle = t.warn;
@@ -604,7 +654,9 @@ export default defineGame<Saved>({
 
     return {
       start() {
-        beginLevel();
+        // Refreshed after the last level ended: straight to the results.
+        if (levelIndex >= levelCount) finishGame();
+        else beginLevel();
       },
 
       update(dt) {
@@ -623,7 +675,11 @@ export default defineGame<Saved>({
           for (const seat of present(team)) {
             const w = seat.walker;
             if (!w) continue;
-            const can = team.maze.usableSwitch(w) !== null;
+            if (seat.pressUntil > 0) {
+              if (now > seat.pressUntil) seat.pressUntil = 0;
+              else turn(seat, team);
+            }
+            const can = team.maze.nearSwitch(w, (WALK * TURN_EARLY_MS) / 1000);
             if (can !== seat.canTurn) {
               seat.canTurn = can;
               ctx.controller.patch(seat.player, 'turn', { disabled: !can });
@@ -632,7 +688,7 @@ export default defineGame<Saved>({
             if (safe !== seat.safe) {
               seat.safe = safe;
               seat.gateSince = safe ? now : -1;
-              ctx.controller.patch(seat.player, 'state', safe ? { icon: 'check', title: 'Safe', tone: 'good' } : { icon: 'star', title: null, tone: null });
+              ctx.controller.patch(seat.player, 'state', safe ? { icon: 'check', title: 'Safe', tone: 'good' } : { icon: null, title: null, tone: null });
               if (safe) ctx.audio.sfx('pickup', note(seat));
             }
           }

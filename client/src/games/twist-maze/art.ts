@@ -27,6 +27,9 @@ export const py = (f: Frame, y: number): number => f.oy + y * f.tile;
 
 const easeInOut = (t: number): number => (t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2);
 
+/** How far the frame round a maze reaches past its tiles, in stage pixels. */
+export const framePad = (tile: number): number => Math.max(6, tile * 0.16);
+
 // ---------------------------------------------------------------------------
 // Floor, walls and the gate
 // ---------------------------------------------------------------------------
@@ -35,7 +38,7 @@ const easeInOut = (t: number): number => (t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 
 export function drawFloor(g: G, t: ThemeTokens, f: Frame, maze: Maze, now: number): void {
   const w = maze.cols * f.tile;
   const h = maze.rows * f.tile;
-  const pad = Math.max(6, f.tile * 0.16);
+  const pad = framePad(f.tile);
   g.beginPath();
   g.roundRect(f.ox - pad, f.oy - pad, w + pad * 2, h + pad * 2, t['radius-m']);
   g.fillStyle = t['world-wall-edge'];
@@ -44,17 +47,18 @@ export function drawFloor(g: G, t: ThemeTokens, f: Frame, maze: Maze, now: numbe
   g.fillRect(f.ox, f.oy, w, h);
   g.fillStyle = t['world-ground-2'];
   for (let r = 0; r < maze.rows; r++) for (let c = r % 2; c < maze.cols; c += 2) g.fillRect(px(f, c), py(f, r), f.tile, f.tile);
-  // The gate: a bright mat with chevrons pointing out of the maze.
+  // The gate: a mat in the theme's `good` with chevrons pointing out of the maze.
+  // (`world-item` is white in the light themes: no contrast on a cream floor.)
   for (let r = 0; r < maze.rows; r++) {
     for (let c = 0; c < maze.cols; c++) {
       if (maze.cells[r * maze.cols + c] !== GATE) continue;
-      g.fillStyle = t['world-item'];
-      g.globalAlpha = 0.55;
+      g.fillStyle = t.good;
+      g.globalAlpha = 0.3;
       g.fillRect(px(f, c), py(f, r), f.tile, f.tile);
       g.globalAlpha = 1;
       const [ox, oy] = outward(maze, c, r);
       const shift = ((now / 900) % 1) * 0.22;
-      g.strokeStyle = t['world-item'];
+      g.strokeStyle = t.good;
       g.lineWidth = Math.max(2, f.tile * 0.08);
       g.lineCap = 'round';
       g.lineJoin = 'round';
@@ -366,7 +370,12 @@ export function drawSwitch(g: G, t: ThemeTokens, f: Frame, x: number, y: number,
 // Around the maze
 // ---------------------------------------------------------------------------
 
-/** One dot per player the gate waits for, filled in their colour while they stand in it. */
+/**
+ * One dot per player the gate waits for, filled in their colour while they
+ * stand in it. They sit on the wall either end of the gate, where nobody
+ * standing in it covers them: half at one end, the rest at the other, two
+ * side by side on a tile. Without a wall there, over the gate.
+ */
 export function drawGateDots(g: G, t: ThemeTokens, f: Frame, maze: Maze, dots: (PlayerColor | null)[]): void {
   let x0 = Infinity;
   let y0 = Infinity;
@@ -382,15 +391,21 @@ export function drawGateDots(g: G, t: ThemeTokens, f: Frame, maze: Maze, dots: (
     }
   }
   if (!Number.isFinite(x0) || dots.length === 0) return;
-  const across = x1 - x0 >= y1 - y0;
-  const size = Math.max(5, f.tile * 0.13);
-  const gap = Math.min(f.tile * 0.36, ((across ? x1 - x0 : y1 - y0) * f.tile) / (dots.length + 0.5));
-  const mx = px(f, (x0 + x1) / 2);
-  const my = py(f, (y0 + y1) / 2);
-  dots.forEach((color, i) => {
-    const k = (i - (dots.length - 1) / 2) * gap;
-    const x = across ? mx + k : mx;
-    const y = across ? my : my + k;
+  // Along a row (gate in the top or bottom wall) or down a column.
+  const [dx, dy] = outward(maze, x0, y0);
+  const across = x1 - x0 > y1 - y0 || (x1 - x0 === y1 - y0 && dx === 0);
+  const ends: [number, number][] = across
+    ? [
+        [x0 - 1, y0],
+        [x1, y0],
+      ]
+    : [
+        [x0, y0 - 1],
+        [x0, y1],
+      ];
+  const wall = ([c, r]: [number, number]): boolean => c >= 0 && r >= 0 && c < maze.cols && r < maze.rows && maze.cells[r * maze.cols + c] === WALL && maze.plateAt(c, r) < 0;
+  const size = Math.max(6, f.tile * 0.15);
+  const dot = (x: number, y: number, color: PlayerColor | null): void => {
     g.beginPath();
     g.arc(x, y, size, 0, TAU);
     g.fillStyle = color ? color.base : t['world-ground'];
@@ -398,6 +413,30 @@ export function drawGateDots(g: G, t: ThemeTokens, f: Frame, maze: Maze, dots: (
     g.lineWidth = Math.max(1.5, size * 0.35);
     g.strokeStyle = color ? color.dark : t['world-wall-edge'];
     g.stroke();
+  };
+  if (ends.every(wall) && dots.length <= 4) {
+    const first = Math.ceil(dots.length / 2);
+    const groups = [dots.slice(0, first), dots.slice(first)];
+    groups.forEach((group, k) => {
+      const [c, r] = ends[k]!;
+      group.forEach((color, i) => {
+        // Side by side across the line, so each keeps half a tile from the gate.
+        const off = (i - (group.length - 1) / 2) * f.tile * 0.4;
+        dot(px(f, c + 0.5) + (across ? 0 : off), py(f, r + 0.5) + (across ? off : 0), color);
+      });
+    });
+    return;
+  }
+  // Else along the wall just outside the gate, or failing that over the gate itself.
+  const band: [number, number][] = [];
+  for (let r = y0; r < y1; r++) for (let c = x0; c < x1; c++) band.push([c + dx, r + dy]);
+  const out = band.every(wall);
+  const gap = Math.min(f.tile * 0.36, ((across ? x1 - x0 : y1 - y0) * f.tile) / (dots.length + 0.5));
+  const mx = px(f, (x0 + x1) / 2 + (out ? dx : 0));
+  const my = py(f, (y0 + y1) / 2 + (out ? dy : 0));
+  dots.forEach((color, i) => {
+    const k = (i - (dots.length - 1) / 2) * gap;
+    dot(across ? mx + k : mx, across ? my : my + k, color);
   });
 }
 
@@ -421,33 +460,50 @@ export function drawStamp(g: G, t: ThemeTokens, x: number, y: number, size: numb
   g.restore();
 }
 
-/** Votes to start over, as a turn-back arrow and dots. */
-export function drawVotes(g: G, t: ThemeTokens, x: number, y: number, size: number, votes: number, need: number): void {
+/** The size of the votes chip: a turn-back arrow and one dot per vote needed, in a row or standing up. */
+export function voteChipSize(size: number, need: number, upright: boolean): { w: number; h: number } {
+  const long = size * (1.15 + need * 0.46);
+  const short = size * 1.05;
+  return upright ? { w: short, h: long } : { w: long, h: short };
+}
+
+/** Votes to start over: a chip with a turn-back arrow and dots, `votes` of `need` filled. (x, y) is its top-left. */
+export function drawVoteChip(g: G, t: ThemeTokens, x: number, y: number, size: number, votes: number, need: number, upright: boolean): void {
+  const { w, h } = voteChipSize(size, need, upright);
   g.save();
-  g.translate(x, y);
+  g.beginPath();
+  g.roundRect(x, y, w, h, Math.min(w, h) / 2);
+  g.fillStyle = t.surface;
+  g.fill();
+  g.lineWidth = Math.max(2, size * 0.06);
+  g.strokeStyle = t.warn;
+  g.stroke();
+  // The arrow, in the first square of the chip.
+  g.translate(x + size * 0.525, y + size * 0.525);
   g.strokeStyle = t.warn;
   g.fillStyle = t.warn;
-  g.lineWidth = size * 0.14;
+  g.lineWidth = size * 0.13;
   g.lineCap = 'round';
   g.beginPath();
-  g.arc(0, 0, size * 0.36, -Math.PI * 0.2, Math.PI * 1.25);
+  g.arc(0, 0, size * 0.27, -Math.PI * 0.2, Math.PI * 1.25);
   g.stroke();
   g.beginPath();
   const a = -Math.PI * 0.2;
-  const hx = Math.cos(a) * size * 0.36;
-  const hy = Math.sin(a) * size * 0.36;
-  g.moveTo(hx + size * 0.2, hy - size * 0.02);
-  g.lineTo(hx - size * 0.05, hy - size * 0.24);
-  g.lineTo(hx - size * 0.08, hy + size * 0.12);
+  const hx = Math.cos(a) * size * 0.27;
+  const hy = Math.sin(a) * size * 0.27;
+  g.moveTo(hx + size * 0.17, hy - size * 0.02);
+  g.lineTo(hx - size * 0.05, hy - size * 0.2);
+  g.lineTo(hx - size * 0.07, hy + size * 0.1);
   g.closePath();
   g.fill();
   for (let i = 0; i < need; i++) {
+    const along = size * (0.68 + i * 0.46);
     g.beginPath();
-    g.arc(size * 0.75 + i * size * 0.42, 0, size * 0.15, 0, TAU);
-    g.fillStyle = i < votes ? t.warn : t['world-ground'];
+    g.arc(upright ? 0 : along, upright ? along : 0, size * 0.16, 0, TAU);
+    g.fillStyle = i < votes ? t.warn : t['surface-2'];
     g.fill();
-    g.lineWidth = size * 0.06;
-    g.strokeStyle = t['world-wall-edge'];
+    g.lineWidth = size * 0.05;
+    g.strokeStyle = t.ink;
     g.stroke();
   }
   g.restore();
