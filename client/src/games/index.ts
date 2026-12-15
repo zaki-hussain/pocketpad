@@ -22,6 +22,7 @@ import { manifest as rooftopRush } from './rooftop-rush/manifest.ts';
 import { manifest as tankTussle } from './tank-tussle/manifest.ts';
 import { manifest as pillowBrawl } from './pillow-brawl/manifest.ts';
 import { manifest as timer } from './timer/manifest.ts';
+import { manifest as sketchAndGuess } from './sketch-and-guess/manifest.ts';
 import { manifest as dodgeball } from './dodgeball/manifest.ts';
 import { manifest as lightAndShadow } from './light-and-shadow/manifest.ts';
 import { manifest as wallHop } from './wall-hop/manifest.ts';
@@ -54,6 +55,7 @@ export const games = createRegistry([
   // The SDK's worked example (docs/game-builder-guide.md): kept for development,
   // left out of the library in a real build.
   ...(import.meta.env?.DEV ? [{ manifest: playground, load: () => import('./playground/host.ts') }] : []),
+  { manifest: sketchAndGuess, load: () => import('./sketch-and-guess/host.ts') },
   { manifest: crumbleFloor, load: () => import('./crumble-floor/host.ts') },
   // The doodle kit's demo (client/src/games/_doodle-kit/): development only.
   ...(import.meta.env?.DEV ? [{ manifest: doodleDemo, load: () => import('./doodle-demo/host.ts') }] : []),
