@@ -4,10 +4,10 @@
 
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { PAD_ID, PICK_ID, PROMPT_LENGTH, TEXT_ID } from '../../client/src/games/_doodle-kit/index.ts';
-import game, { STEP_TITLES } from '../../client/src/games/doodle-telephone/host.ts';
+import { PICK_ID, PROMPT_LENGTH, REVEAL_DRAWING_MS, REVEAL_TEXT_MS, TEXT_ID, stepPadId } from '../../client/src/games/_doodle-kit/index.ts';
+import game, { STEP_SAVE_MS, STEP_TITLES } from '../../client/src/games/doodle-telephone/host.ts';
 import type { Saved } from '../../client/src/games/doodle-telephone/host.ts';
-import { LIKE_MS, MAX_STEPS, WRITE_MS, stepCount } from '../../client/src/games/doodle-telephone/rules.ts';
+import { LIKE_MS, MAX_STEPS, WRITE_MS, albumChains, stepCount } from '../../client/src/games/doodle-telephone/rules.ts';
 import type { ControllerScreen, Drawing, FormScreen } from '../../shared/controller.ts';
 import type { PlayerId } from '../../shared/protocol.ts';
 import { player } from '../sdk/fakes.ts';
@@ -26,6 +26,9 @@ function start(o: Parameters<typeof playGame<Saved>>[1] = {}): Play {
 afterEach(() => {
   for (const t of active.splice(0)) t.session.destroy();
 });
+
+/** The pad of the step being played: each drawing step has its own. */
+const pad = (t: Play): string => stepPadId(t.saved()!.step);
 
 const ids = (n: number): PlayerId[] => Array.from({ length: n }, (_, i) => `p${i + 1}`);
 
@@ -84,7 +87,7 @@ async function playSteps(t: Play, players: PlayerId[], steps: number, skip: (id:
       if (skip(id, s)) continue;
       if (what === 'draw') {
         log.made.set(INKS[id]!.toLowerCase(), id);
-        t.link.event(id, PAD_ID, { n: 'drawing', drawing: picture(INKS[id]!) });
+        t.link.event(id, pad(t), { n: 'drawing', drawing: picture(INKS[id]!) });
       } else {
         log.made.set(word(id, s), id);
         t.link.event(id, TEXT_ID, { n: 'text', text: word(id, s) });
@@ -256,7 +259,7 @@ describe('Doodle Telephone', () => {
     const promptOf = new Map(ids(4).map((id) => [id, (t.screen(id) as FormScreen).prompt!.text!]));
     for (const id of ids(4)) {
       const drawing = id === 'p1' ? { v: 1 as const, aspect: 1, bg: '#ffffff', strokes: [] } : picture(INKS[id]!);
-      t.link.event(id, PAD_ID, { n: 'drawing', drawing });
+      t.link.event(id, pad(t), { n: 'drawing', drawing });
     }
     await t.runUntil(() => ids(4).every((id) => isWork(t.screen(id))));
     const drawers = ids(4).filter((id) => asked(t.screen(id)) === 'draw');
@@ -315,7 +318,7 @@ describe('Doodle Telephone', () => {
     await playSteps(t, ids(4), 1);
     await t.runUntil(() => ids(4).every((id) => asked(t.screen(id)) === 'draw'));
     const prompts = new Map(ids(4).map((id) => [id, (t.screen(id) as FormScreen).prompt!.text]));
-    t.link.event('p1', PAD_ID, { n: 'drawing', drawing: picture(INKS.p1!) });
+    t.link.event('p1', pad(t), { n: 'drawing', drawing: picture(INKS.p1!) });
     t.run(12_000);
     const saved = t.saved()!;
     expect(saved.step).toBe(1);
@@ -331,7 +334,7 @@ describe('Doodle Telephone', () => {
       // Saved every few seconds: the clock goes on from at least 7 of the 12 seconds gone.
       expect(screen.timer!.durationMs - (screen.timer!.endsAt - again.link.now)).toBeGreaterThan(7_000);
     }
-    for (const id of ['p2', 'p3', 'p4']) again.link.event(id, PAD_ID, { n: 'drawing', drawing: picture(INKS[id]!) });
+    for (const id of ['p2', 'p3', 'p4']) again.link.event(id, pad(again), { n: 'drawing', drawing: picture(INKS[id]!) });
     await again.runUntil(() => ids(4).every((id) => asked(again.screen(id)) === 'describe'));
     const after = again.saved()!;
     expect(after.step).toBe(2);
@@ -346,9 +349,9 @@ describe('Doodle Telephone', () => {
   async function sketchThenSave(t: Play): Promise<Saved> {
     await playSteps(t, ids(4), 1);
     await t.runUntil(() => ids(4).every((id) => asked(t.screen(id)) === 'draw'));
-    t.link.event('p2', PAD_ID, { n: 'stroke-start', c: INKS.p2!, w: 12, x: straight[0]!, y: straight[1]! });
-    t.link.event('p2', PAD_ID, { n: 'stroke-add', p: straight.slice(2) });
-    t.link.event('p2', PAD_ID, { n: 'stroke-end' });
+    t.link.event('p2', pad(t), { n: 'stroke-start', c: INKS.p2!, w: 12, x: straight[0]!, y: straight[1]! });
+    t.link.event('p2', pad(t), { n: 'stroke-add', p: straight.slice(2) });
+    t.link.event('p2', pad(t), { n: 'stroke-end' });
     t.run(6_000);
     return JSON.parse(JSON.stringify(t.saved())) as Saved;
   }
@@ -381,11 +384,11 @@ describe('Doodle Telephone', () => {
     again.run(100);
     // p3's pad sends its picture again at GO, with a stroke drawn after the save; p2's never does.
     const p3 = { c: INKS.p3!, w: 12 };
-    again.link.event('p3', PAD_ID, { n: 'clear' });
-    again.link.event('p3', PAD_ID, { n: 'stroke-start', ...p3, x: 100, y: 100 });
-    again.link.event('p3', PAD_ID, { n: 'stroke-add', p: [500, 500, 600, 520] });
-    again.link.event('p3', PAD_ID, { n: 'stroke-end' });
-    for (const id of ['p1', 'p4']) again.link.event(id, PAD_ID, { n: 'drawing', drawing: picture(INKS[id]!) });
+    again.link.event('p3', pad(again), { n: 'clear' });
+    again.link.event('p3', pad(again), { n: 'stroke-start', ...p3, x: 100, y: 100 });
+    again.link.event('p3', pad(again), { n: 'stroke-add', p: [500, 500, 600, 520] });
+    again.link.event('p3', pad(again), { n: 'stroke-end' });
+    for (const id of ['p1', 'p4']) again.link.event(id, pad(again), { n: 'drawing', drawing: picture(INKS[id]!) });
     await again.runUntil(() => (again.saved()?.step ?? 0) >= 2, 120_000);
     const entries = again.saved()!.chains.flatMap((c) => c.entries);
     const byP2 = entries.find((e) => e.author === 'p2' && e.kind === 'drawing');
@@ -448,7 +451,7 @@ describe('Doodle Telephone', () => {
     await playSteps(t, ids(5), 1);
     await t.runUntil(() => ids(5).every((id) => asked(t.screen(id)) === 'draw'));
     t.link.remove('p3');
-    for (const id of ['p1', 'p2', 'p4', 'p5']) t.link.event(id, PAD_ID, { n: 'drawing', drawing: picture(INKS[id]!) });
+    for (const id of ['p1', 'p2', 'p4', 'p5']) t.link.event(id, pad(t), { n: 'drawing', drawing: picture(INKS[id]!) });
     // The step ends with the four answers; nobody waits for p3.
     await t.runUntil(() => ['p1', 'p2', 'p4', 'p5'].every((id) => isWork(t.screen(id))), 10_000);
     const rest = ['p1', 'p2', 'p4', 'p5'];
@@ -477,9 +480,9 @@ describe('Doodle Telephone', () => {
     const t = start({ players: 4 });
     await playSteps(t, ids(4), 1);
     await t.runUntil(() => ids(4).every((id) => asked(t.screen(id)) === 'draw'));
-    t.link.event('p2', PAD_ID, { n: 'stroke-start', c: INKS.p2!, w: 12, x: 100, y: 100 });
-    t.link.event('p2', PAD_ID, { n: 'stroke-add', p: [200, 200, 300, 260] });
-    t.link.event('p2', PAD_ID, { n: 'stroke-end' });
+    t.link.event('p2', pad(t), { n: 'stroke-start', c: INKS.p2!, w: 12, x: 100, y: 100 });
+    t.link.event('p2', pad(t), { n: 'stroke-add', p: [200, 200, 300, 260] });
+    t.link.event('p2', pad(t), { n: 'stroke-end' });
     t.link.disconnect('p2');
     t.run(200);
     expect(t.avatarOf('p2')?.options.expression).toBe('asleep');
@@ -500,6 +503,131 @@ describe('Doodle Telephone', () => {
     await playSteps(t, ids(4), 1);
     expect(t.saved()!.chains.map((c) => c.owner)).toEqual(ids(4));
   });
+
+  /** What each player put into the chains, as texts and drawings. */
+  const madeBy = (t: Play, id: PlayerId): { texts: string[]; drawings: Drawing[] } => {
+    const entries = t.saved()!.chains.flatMap((c) => c.entries.filter((e) => e.author === id));
+    return { texts: entries.flatMap((e) => (e.kind === 'text' ? [e.text] : [])), drawings: entries.flatMap((e) => (e.kind === 'drawing' ? [e.drawing] : [])) };
+  };
+  /** The chain a player works on in the step being played. */
+  const chainOf = (t: Play, id: PlayerId): number => t.saved()!.jobs.find((j) => j.player === id)!.chain;
+
+  it('keeps the drawing of a player who leaves after Done, and the picture so far of one kicked mid-drawing', async () => {
+    const t = start({ players: 6 });
+    await playSteps(t, ids(6), 1);
+    await t.runUntil(() => ids(6).every((id) => asked(t.screen(id)) === 'draw'));
+    const chains = { p3: chainOf(t, 'p3'), p4: chainOf(t, 'p4') };
+    t.link.event('p3', pad(t), { n: 'drawing', drawing: picture(INKS.p3!) });
+    t.run(100);
+    t.link.remove('p3');
+    t.link.event('p4', pad(t), { n: 'stroke-start', c: INKS.p4!, w: 12, x: 100, y: 100 });
+    t.link.event('p4', pad(t), { n: 'stroke-add', p: [300, 300, 500, 320] });
+    t.link.event('p4', pad(t), { n: 'stroke-end' });
+    t.run(100);
+    t.link.remove('p4');
+    for (const id of ['p1', 'p2', 'p5', 'p6']) t.link.event(id, pad(t), { n: 'drawing', drawing: picture(INKS[id]!) });
+    await t.runUntil(() => t.saved()!.step === 2);
+    const after = t.saved()!.chains;
+    expect(after[chains.p3]!.entries.at(-1)).toMatchObject({ kind: 'drawing', author: 'p3', drawing: { strokes: [{ c: INKS.p3! }, { c: INKS.p3! }] } });
+    expect(after[chains.p4]!.entries.at(-1)).toMatchObject({ kind: 'drawing', author: 'p4', drawing: { strokes: [{ c: INKS.p4!, p: [100, 100, 300, 300, 500, 320] }] } });
+    // The game goes on with the four still in.
+    await t.runUntil(() => ['p1', 'p2', 'p5', 'p6'].every((id) => asked(t.screen(id)) === 'describe'));
+  }, 30_000);
+
+  it('keeps the drawing of a leaver over a host refresh, and the picture so far of one who left while the host was away', async () => {
+    const t = start({ players: 6 });
+    await playSteps(t, ids(6), 1);
+    await t.runUntil(() => ids(6).every((id) => asked(t.screen(id)) === 'draw'));
+    const chains = { p3: chainOf(t, 'p3'), p4: chainOf(t, 'p4') };
+    t.link.event('p3', pad(t), { n: 'drawing', drawing: picture(INKS.p3!) });
+    t.run(100);
+    t.link.remove('p3');
+    t.link.event('p4', pad(t), { n: 'stroke-start', c: INKS.p4!, w: 12, x: 100, y: 100 });
+    t.link.event('p4', pad(t), { n: 'stroke-add', p: [300, 300, 500, 320] });
+    t.link.event('p4', pad(t), { n: 'stroke-end' });
+    t.run(STEP_SAVE_MS + 100);
+    const saved = JSON.parse(JSON.stringify(t.saved())) as Saved;
+    expect(Object.keys(saved.draw!.answers)).toEqual(['p3']);
+    expect(saved.sketches.p4).toBeDefined();
+    // The host reloads; p4 has gone meanwhile.
+    const rest = ['p1', 'p2', 'p5', 'p6'];
+    const again = start({ players: rest.map((id) => player(id)), resume: saved });
+    again.run(100);
+    for (const id of rest) again.link.event(id, pad(again), { n: 'drawing', drawing: picture(INKS[id]!) });
+    await again.runUntil(() => again.saved()!.step === 2);
+    const after = again.saved()!.chains;
+    expect(after[chains.p3]!.entries.at(-1)).toMatchObject({ kind: 'drawing', author: 'p3' });
+    expect(after[chains.p4]!.entries.at(-1)).toMatchObject({ kind: 'drawing', author: 'p4', drawing: { strokes: [{ c: INKS.p4! }] } });
+  }, 30_000);
+
+  it('counts the words typed but not sent when the time runs out, never showing them before the album', async () => {
+    const t = start({ players: 5 });
+    await playSteps(t, ids(5), 2);
+    await t.runUntil(() => ids(5).every((id) => asked(t.screen(id)) === 'describe'));
+    // The field reports what is typed.
+    for (const id of ids(5)) expect(((t.screen(id) as FormScreen).content as { draft?: boolean }).draft).toBe(true);
+    const tv = watchTv(t);
+    t.link.event('p1', TEXT_ID, { n: 'draft', text: 'a cat' });
+    t.link.event('p1', TEXT_ID, { n: 'draft', text: 'zqdraftp1x on a mat' });
+    // p2 typed, then deleted it all.
+    t.link.event('p2', TEXT_ID, { n: 'draft', text: 'zqgonep2x' });
+    t.link.event('p2', TEXT_ID, { n: 'draft', text: '' });
+    // p3 sends: what it sent counts.
+    t.link.event('p3', TEXT_ID, { n: 'draft', text: 'zqhalfp3x' });
+    t.link.event('p3', TEXT_ID, { n: 'text', text: word('p3', 2) });
+    // p4 typed, then is kicked: the words so far still count.
+    t.link.event('p4', TEXT_ID, { n: 'draft', text: 'zqdraftp4x' });
+    t.link.event('p5', TEXT_ID, { n: 'text', text: word('p5', 2) });
+    t.run(100);
+    t.link.remove('p4');
+    await t.runUntil(() => t.saved()!.step === 3, 120_000);
+    expect(madeBy(t, 'p1').texts).toContain('zqdraftp1x on a mat');
+    expect(madeBy(t, 'p2').texts).not.toContain('zqgonep2x');
+    expect(madeBy(t, 'p2').texts).toHaveLength(1);
+    expect(madeBy(t, 'p3').texts).toContain(word('p3', 2));
+    expect(madeBy(t, 'p3').texts).not.toContain('zqhalfp3x');
+    expect(madeBy(t, 'p4').texts).toContain('zqdraftp4x');
+    expect(tv.texts.join(' ')).not.toMatch(/zq(draft|gone|half)/);
+  }, 30_000);
+
+  it('keeps a draft over a host refresh and counts it at the time-out', async () => {
+    const t = start({ players: 4 });
+    await playSteps(t, ids(4), 2);
+    await t.runUntil(() => ids(4).every((id) => asked(t.screen(id)) === 'describe'));
+    t.link.event('p1', TEXT_ID, { n: 'draft', text: 'zqdraftp1x' });
+    for (const id of ['p2', 'p3', 'p4']) t.link.event(id, TEXT_ID, { n: 'text', text: word(id, 2) });
+    t.run(STEP_SAVE_MS + 100);
+    const saved = JSON.parse(JSON.stringify(t.saved())) as Saved;
+    expect(saved.drafts).toEqual({ p1: 'zqdraftp1x' });
+    const again = start({ players: 4, resume: saved });
+    await again.runUntil(() => again.saved()!.step === 3, 120_000);
+    expect(madeBy(again, 'p1').texts).toContain('zqdraftp1x');
+  }, 30_000);
+
+  it('carries on after a host refresh in the album from the entry it was showing', async () => {
+    const t = start({ players: 4 });
+    await playSteps(t, ids(4), 4);
+    await t.runUntil(() => t.saved()?.album === 0 && t.saved()!.albumShown === 3, 120_000);
+    const saved = JSON.parse(JSON.stringify(t.saved())) as Saved;
+    const chain = albumChains(saved.chains)[0]!;
+    expect(chain.entries.length).toBe(4);
+    const again = playGame(game, { players: 4, resume: saved });
+    active.push(again);
+    const tv = watchTv(again);
+    again.go();
+    const from = again.link.now;
+    again.run(200);
+    // The three entries on show are back at once, the third replaying.
+    const third = chain.entries[2]!;
+    expect(third.kind).toBe('text');
+    expect(tv.texts).toContain(third.kind === 'text' ? third.text : '');
+    expect(again.saved()!.albumShown).toBe(3);
+    // The likes open once the third and fourth have had their time, not the whole chain's again.
+    await again.runUntil(() => asked(again.screen('p1')) === 'like', 60_000);
+    const took = again.link.now - from;
+    expect(took).toBeGreaterThanOrEqual(REVEAL_TEXT_MS + REVEAL_DRAWING_MS);
+    expect(took).toBeLessThan(REVEAL_TEXT_MS * 2 + REVEAL_DRAWING_MS);
+  }, 30_000);
 
   it('times the like window and moves on once everyone is done', async () => {
     const t = start({ players: 4 });

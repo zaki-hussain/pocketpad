@@ -3,12 +3,16 @@
 // the middle of drawing. The pad has strokes the host's last checkpoint does
 // not: they must all end up in the chain, and the pad must never be handed a
 // picture (a `value`) that replaces them.
+//
+// And a phone that drops across a step: it comes back in a later drawing step
+// on a fresh pad. Its old picture is not sent again as the new step's, and a
+// Done it pressed offline does not land in the new step.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createControllerRuntime } from '../../client/src/controller-kit/index.ts';
 import type { ControllerRuntime } from '../../client/src/controller-kit/index.ts';
-import { PAD_ID, TEXT_ID } from '../../client/src/games/_doodle-kit/index.ts';
+import { PassingOrder, TEXT_ID, stepPadId } from '../../client/src/games/_doodle-kit/index.ts';
 import game from '../../client/src/games/doodle-telephone/host.ts';
 import type { Saved } from '../../client/src/games/doodle-telephone/host.ts';
 import { PAD_ASPECT } from '../../client/src/games/doodle-telephone/rules.ts';
@@ -33,8 +37,11 @@ interface Phone {
   host: Play | null;
   /** How many of the host's messages it has taken. */
   read: number;
-  /** Everything the pad sent, in order. */
+  /** Everything the pad sent, in order, and the part each went from. */
   sent: PartEvent[];
+  from: string[];
+  /** The link is up. While it is down nothing goes either way, and what the host sends meanwhile is lost. */
+  online: boolean;
 }
 
 const runs: Play[] = [];
@@ -57,7 +64,7 @@ function makePhone(t: Play): Phone {
   } as RoomSnapshot);
   const mount = document.createElement('div');
   document.body.append(mount);
-  const out: Phone = { runtime: undefined as unknown as ControllerRuntime, mount, host: t, read: 0, sent: [] };
+  const out: Phone = { runtime: undefined as unknown as ControllerRuntime, mount, host: t, read: 0, sent: [], from: [], online: true };
   out.runtime = createControllerRuntime({
     mount,
     client: {
@@ -67,8 +74,9 @@ function makePhone(t: Play): Phone {
       },
       sendEvent(partId, event, rev) {
         const host = out.host;
-        if (!host) return false;
+        if (!host || !out.online) return false;
         out.sent.push(structuredClone(event));
+        out.from.push(partId);
         host.link.event(ME, partId, structuredClone(event), rev);
         return true;
       },
@@ -98,6 +106,7 @@ function deliver(p: Phone): void {
   const all = host.link.to(ME);
   const listeners = (p as Phone & { listeners: Set<(payload: HostToPhone) => void> }).listeners;
   for (; p.read < all.length; p.read++) {
+    if (!p.online) continue;
     const copy = JSON.parse(JSON.stringify(all[p.read])) as HostToPhone;
     for (const listener of [...listeners]) listener(copy);
   }
@@ -181,7 +190,7 @@ const drawnBy = (t: Play, id: PlayerId): Drawing | undefined => {
 
 const others = (t: Play): void => {
   for (const id of ['p1', 'p3', 'p4']) {
-    t.link.event(id, PAD_ID, { n: 'drawing', drawing: { v: 1, aspect: PAD_ASPECT, bg: '#ffffff', strokes: [{ c: '#2b2140', w: 12, p: [100, 100, 500, 500] }] } });
+    t.link.event(id, stepPadId(t.saved()!.step), { n: 'drawing', drawing: { v: 1, aspect: PAD_ASPECT, bg: '#ffffff', strokes: [{ c: '#2b2140', w: 12, p: [100, 100, 500, 500] }] } });
   }
 };
 
@@ -242,10 +251,123 @@ describe('Doodle Telephone with the real draw pad', () => {
     switchHost(phone, again);
     again.link.reconnect(ME);
     await wait(again, 3_000);
-    const patch = again.link.patchesTo(ME).find((p) => p.partId === PAD_ID && 'value' in p.patch);
+    const patch = again.link.patchesTo(ME).find((p) => p.partId === stepPadId(again.saved()!.step) && 'value' in p.patch);
     expect((patch?.patch as { value?: Drawing } | undefined)?.value?.strokes).toEqual(saved.sketches[ME]!.strokes);
     others(again);
     for (let i = 0; i < 200 && !drawnBy(again, ME); i++) await wait(again, 1_000, 250);
     expect(drawnBy(again, ME)?.strokes).toHaveLength(3);
+  }, 60_000);
+});
+
+// ---------------------------------------------------------------------------
+// A phone that drops across a step
+// ---------------------------------------------------------------------------
+
+const OTHERS: PlayerId[] = ['p1', 'p3', 'p4'];
+const scribble = (ink: string): Drawing => ({ v: 1, aspect: PAD_ASPECT, bg: '#ffffff', strokes: [{ c: ink, w: 12, p: [100, 100, 500, 500, 900, 200] }] });
+
+/** The fake phones do their work for the step being played, except `idle`. */
+function othersWork(t: Play, idle: PlayerId[] = []): void {
+  const step = t.saved()!.step;
+  for (const id of OTHERS) {
+    if (idle.includes(id)) continue;
+    const screen = t.screen(id);
+    if (screen?.template !== 'form') continue;
+    if (screen.content.type === 'draw') t.link.event(id, stepPadId(step), { n: 'drawing', drawing: scribble('#2456ec') });
+    if (screen.content.type === 'text') t.link.event(id, TEXT_ID, { n: 'text', text: `words ${id} ${step}` });
+  }
+}
+
+/** Runs on until step `s` is being played and has handed out its screens. */
+async function untilStep(t: Play, s: number): Promise<void> {
+  for (let i = 0; i < 1000 && !(t.saved()!.step === s && (t.saved()!.draw || t.saved()!.text)); i++) await wait(t, 250, 50);
+  expect(t.saved()!.step).toBe(s);
+}
+
+/** ME's drawings in the chains, in step order. */
+const drawingsBy = (t: Play): Drawing[] =>
+  t.saved()!.chains.flatMap((c) => c.entries.flatMap((e) => (e.kind === 'drawing' && e.author === ME ? [e.drawing] : [])));
+
+/** The link drops (the harness's link too, so the host draws the player asleep). */
+function drop(t: Play, p: Phone): void {
+  p.online = false;
+  t.link.disconnect(ME);
+}
+
+/** The link is back: the host sends the screen of the moment again. Returns how many events the phone had sent. */
+async function back(t: Play, p: Phone): Promise<number> {
+  const before = p.sent.length;
+  p.online = true;
+  t.link.reconnect(ME);
+  await wait(t, 1_500);
+  return before;
+}
+
+/** ME draws a new stroke and presses Done, online. */
+async function drawAndDone(t: Play, p: Phone): Promise<void> {
+  await stroke(t, p, 600);
+  (p.mount.querySelector('.ppk-draw__done') as HTMLElement).click();
+  await wait(t, 300);
+}
+
+describe('Doodle Telephone with the real draw pad: a phone that drops across a step', () => {
+  it('does not let a Done pressed offline land in the next drawing step', async () => {
+    const t = begin();
+    phone = makePhone(t);
+    await toDrawing(t);
+    deliver(phone);
+    // The chain ME works on next is left blank by its drawer now, so ME draws two steps in a row.
+    const order = PassingOrder.load(t.saved()!.order);
+    const next = order.chainOf(ME, 2);
+    const blank = OTHERS.find((id) => order.chainOf(id, 1) === next)!;
+    othersWork(t, [blank]);
+    await stroke(t, phone, 200);
+    // The link drops; Done, pressed with the link down, cannot go.
+    drop(t, phone);
+    (phone.mount.querySelector('.ppk-draw__done') as HTMLElement).click();
+    await wait(t, 200);
+    expect(phone.sent.some((e) => e.n === 'drawing')).toBe(false);
+    // Step 1 runs out: ME's picture so far is its step-1 drawing.
+    await untilStep(t, 2);
+    expect(drawingsBy(t)).toHaveLength(1);
+    expect(drawing(t)).toBe(true);
+
+    // Back in step 2, drawing again: a fresh pad, and the waiting Done is not sent into it.
+    const before = await back(t, phone);
+    expect(phone.sent.slice(before)).toEqual([]);
+    expect(phone.mount.querySelector('.ppk-draw__well')).not.toBeNull();
+    expect(t.saved()!.draw!.answers[ME]).toBeUndefined();
+    // What ME draws now is its step-2 drawing, from step 2's pad.
+    await drawAndDone(t, phone);
+    const sentDone = phone.sent.map((e, i) => (e.n === 'drawing' ? phone!.from[i] : null)).filter((id) => id !== null);
+    expect(sentDone).toEqual([stepPadId(2)]);
+    const answer = t.saved()!.draw!.answers[ME]!;
+    expect(answer.strokes).toHaveLength(1);
+    expect(answer.strokes[0]!.p).not.toEqual(drawingsBy(t)[0]!.strokes[0]!.p);
+  }, 60_000);
+
+  it('does not send the old picture again into a drawing step after missing a step', async () => {
+    const t = begin();
+    phone = makePhone(t);
+    await toDrawing(t);
+    deliver(phone);
+    othersWork(t);
+    await stroke(t, phone, 200);
+    // The link drops mid-drawing; step 1 runs out, and step 2 (describing) goes by without ME.
+    drop(t, phone);
+    await untilStep(t, 2);
+    expect(drawingsBy(t)).toHaveLength(1);
+    othersWork(t);
+    await untilStep(t, 3);
+    expect(drawing(t)).toBe(true);
+
+    // Back in step 3, drawing: a fresh pad, with nothing of the step-1 picture sent again.
+    const before = await back(t, phone);
+    expect(phone.sent.slice(before)).toEqual([]);
+    expect(t.saved()!.draw!.answers[ME]).toBeUndefined();
+    await drawAndDone(t, phone);
+    const answer = t.saved()!.draw?.answers[ME] ?? drawingsBy(t)[1]!;
+    expect(answer.strokes).toHaveLength(1);
+    expect(answer.strokes[0]!.p).not.toEqual(drawingsBy(t)[0]!.strokes[0]!.p);
   }, 60_000);
 });

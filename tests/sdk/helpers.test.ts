@@ -35,7 +35,7 @@ import type { Camera, CameraSurface, Rect } from '../../client/src/sdk/helpers.t
 import { ControllerDeck, FixedLoop, GameClock, InputStore, cleanEvent } from '../../client/src/sdk/runtime.ts';
 import type { GameDefinition, GameManifest, StepperOption } from '../../client/src/sdk/types.ts';
 import { applyPartPatch } from '../../shared/controller.ts';
-import type { ButtonPart, DrawPadPart, TimerBarPart } from '../../shared/controller.ts';
+import type { ButtonPart, DrawPadPart, TextInputPart, TimerBarPart } from '../../shared/controller.ts';
 import { MAX_DRAWING_STROKES } from '../../shared/limits.ts';
 import type { HostToPhone, RelayTarget } from '../../shared/protocol.ts';
 import { CODE, FakeFrames, GAMEPAD, MANIFEST, MemoryStorage } from './fakes.ts';
@@ -310,6 +310,18 @@ describe('checking events', () => {
     expect(cleanEvent(pad, { n: 'drawing', drawing: many })).toBeNull();
     expect(cleanEvent(pad, { n: 'drawing', drawing: { ...drawing, strokes: [{ c: '#000', w: 8, p: [0, 'x'] }] } })).toBeNull();
     expect(cleanEvent({ ...pad, locked: true }, { n: 'drawing', drawing })).toBeNull();
+  });
+
+  it("passes a text field's drafts only when it asks for them: tidied, cut, maybe empty, and none once locked", () => {
+    const text: TextInputPart = { type: 'text', id: 'words', maxLength: 5 };
+    expect(cleanEvent(text, { n: 'draft', text: 'a cat' })).toBeNull();
+    expect(cleanEvent({ ...text, draft: true }, { n: 'draft', text: '  a   cat on a mat ' })).toEqual({ n: 'draft', text: 'a cat' });
+    expect(cleanEvent({ ...text, draft: true }, { n: 'draft', text: '   ' })).toEqual({ n: 'draft', text: '' });
+    expect(cleanEvent({ ...text, draft: true }, { n: 'draft', text: 7 })).toBeNull();
+    expect(cleanEvent({ ...text, draft: true, locked: true }, { n: 'draft', text: 'a cat' })).toBeNull();
+    // A send is as before: never empty.
+    expect(cleanEvent({ ...text, draft: true }, { n: 'text', text: '  ' })).toBeNull();
+    expect(cleanEvent({ ...text, draft: true }, { n: 'text', text: 'a dog' })).toEqual({ n: 'text', text: 'a dog' });
   });
 });
 

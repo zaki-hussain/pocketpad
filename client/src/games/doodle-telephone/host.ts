@@ -17,6 +17,14 @@
 // too (the cast), so the album still shows the face and name of someone who
 // left before the refresh.
 //
+// Words typed but not sent: the text field sends them as a draft as they are
+// typed (to the host only), and at the time-out the latest draft counts.
+//
+// A player who leaves or is kicked keeps what they gave this step: a finished
+// drawing or words, else a picture so far or a draft. Each drawing step has a
+// pad of its own (`stepPadId`), so a phone that drops across a step cannot
+// carry its last picture, or a Done pressed offline, into the next one.
+//
 // A drawing in progress over a host refresh: the phones are left as they are
 // until GO, then get the same draw screen again with no `value`, so the pad
 // keeps its picture and sends it all again (its resend), which the live board
@@ -43,8 +51,11 @@ import {
   LiveDrawings,
   PICK_ID,
   PROMPT_LENGTH,
+  REVEAL_DRAWING_MS,
+  REVEAL_TEXT_MS,
   PassingOrder,
   TELEPHONE_PROMPTS,
+  TEXT_ID,
   TIMER_ID,
   cloneDrawing,
   compactDrawing,
@@ -58,6 +69,7 @@ import {
   likeScreen,
   placementsFromPoints,
   sanitizeText,
+  stepPadId,
   textPhase,
   watchScreen,
   writeScreen,
@@ -108,8 +120,14 @@ export interface Saved {
   text: PhaseSnapshot<string> | null;
   /** Pictures so far of those still drawing, unthinned (they may go back to a pad as its `value`). */
   sketches: Record<PlayerId, Drawing>;
+  /** Words typed but not sent by those still writing. */
+  drafts: Record<PlayerId, string>;
+  /** Who does what in the step being played, as it started (players who left since included). */
+  jobs: Job[];
   /** The album's chain on show (index into the chains it shows); null before the album. */
   album: number | null;
+  /** How many of that chain's entries were on show; its entry count + 1 once it was shown in full. */
+  albumShown: number;
   likes: Likes;
   /** Everyone who started, in seat order. */
   cast: CastMember[];
@@ -140,6 +158,10 @@ interface StepRun {
   live: LiveDrawings | null;
   draw: PrivatePhase<Drawing> | null;
   text: PrivatePhase<string> | null;
+  /** Who started the step with a job and has left since (also before a host refresh). */
+  gone: Map<PlayerId, Job>;
+  /** The latest words typed but not sent, by player. */
+  drafts: Map<PlayerId, string>;
   /** Answers by player, once each phase has ended. */
   drawn: Map<PlayerId, Drawing> | null;
   written: Map<PlayerId, string> | null;
@@ -194,6 +216,7 @@ export default defineGame<Saved>({
     let album: Album | null = null;
     let shown: Chain[] = [];
     let albumAt: number | null = resume?.album ?? null;
+    let albumShown = resume?.albumShown ?? 0;
     let liking: Liking | null = null;
     let likeSave: (() => void) | null = null;
     let dead = false;
@@ -232,7 +255,10 @@ export default defineGame<Saved>({
         },
         text: current?.text?.snapshot() ?? null,
         sketches: current ? sketches(current) : {},
+        drafts: current ? Object.fromEntries(current.drafts) : {},
+        jobs: current ? [...current.jobs.values(), ...current.gone.values()] : [],
         album: mode === 'album' ? albumAt : null,
+        albumShown: mode === 'album' ? albumShown : 0,
         likes,
         cast,
       });
@@ -245,14 +271,19 @@ export default defineGame<Saved>({
      * The draw pad never gets a `value` here: after a host refresh it keeps its
      * own picture and sends it again (see the header).
      */
-    const formFor = (job: Job, timer: TimerBarPart): ControllerScreen => {
+    const formFor = (s: number, job: Job, timer: TimerBarPart): ControllerScreen => {
       const handed = handedEntry(chains, job);
       if (job.task === 'draw') {
         const prompt = handed?.kind === 'text' ? handed.text : '';
-        return drawScreen({ prompt, timer, pad: { aspect: PAD_ASPECT } });
+        return drawScreen({ prompt, timer, pad: { id: stepPadId(s), aspect: PAD_ASPECT } });
       }
-      if (job.task === 'describe' && handed?.kind === 'drawing') return describeScreen({ drawing: handed.drawing, timer, maxLength: PROMPT_LENGTH });
-      return writeScreen({ timer, maxLength: PROMPT_LENGTH });
+      const screen =
+        job.task === 'describe' && handed?.kind === 'drawing'
+          ? describeScreen({ drawing: handed.drawing, timer, maxLength: PROMPT_LENGTH })
+          : writeScreen({ timer, maxLength: PROMPT_LENGTH });
+      // What is typed reaches the host as it is typed (not shown anywhere), so unsent words still count at the time-out.
+      if (screen.content.type === 'text') screen.content.draft = true;
+      return screen;
     };
 
     // --- Steps ---
@@ -265,13 +296,35 @@ export default defineGame<Saved>({
       const durationMs = stepMs(jobs, times);
       const title = STEP_TITLES[mainTask(jobs)];
       const panel = new DonePanel(ctx, { title, players: seatOrder(byPlayer.keys()) });
-      const r: StepRun = { step: s, jobs: byPlayer, panel, live: null, draw: null, text: null, drawn: null, written: null, ended: false };
+      const here = saved?.step === s ? saved : undefined;
+      const r: StepRun = {
+        step: s,
+        jobs: byPlayer,
+        panel,
+        live: null,
+        draw: null,
+        text: null,
+        gone: new Map((here?.jobs ?? []).filter((j) => !byPlayer.has(j.player) && !ctx.player(j.player)).map((j) => [j.player, j])),
+        drafts: new Map(Object.entries(here?.drafts ?? {})),
+        drawn: null,
+        written: null,
+        ended: false,
+      };
       run = r;
 
       const drawers = seatOrder(jobs.filter((j) => j.task === 'draw').map((j) => j.player));
       const writers = seatOrder(jobs.filter((j) => j.task !== 'draw').map((j) => j.player));
-      const drawSaved = saved?.step === s ? (saved.draw ?? undefined) : undefined;
-      const textSaved = saved?.step === s ? (saved.text ?? undefined) : undefined;
+      // Someone who left while the host was away keeps their picture so far or their draft, as on leaving.
+      const goneSketches: Record<PlayerId, Drawing> = {};
+      const goneDrafts: Record<PlayerId, string> = {};
+      for (const [id, job] of r.gone) {
+        const sketch = here?.sketches?.[id];
+        const draft = r.drafts.get(id);
+        if (job.task === 'draw' && sketch && !isBlankDrawing(sketch)) goneSketches[id] = sketch;
+        if (job.task !== 'draw' && draft) goneDrafts[id] = draft;
+      }
+      const drawSaved = here?.draw ? { leftMs: here.draw.leftMs, answers: { ...goneSketches, ...here.draw.answers } } : undefined;
+      const textSaved = here?.text ? { leftMs: here.text.leftMs, answers: { ...goneDrafts, ...here.text.answers } } : undefined;
       // One clock: a part that ended early (everyone in) saved 0 left, so the other's time is the step's.
       const leftMs = drawSaved && textSaved ? Math.max(drawSaved.leftMs, textSaved.leftMs) : (drawSaved?.leftMs ?? textSaved?.leftMs ?? durationMs);
       panel.timer({ endsAt: ctx.time.now() + leftMs, totalMs: durationMs });
@@ -291,7 +344,7 @@ export default defineGame<Saved>({
       };
 
       /** Pictures so far saved before a host refresh, for those who have not finished. */
-      const kept: Record<PlayerId, Drawing> = saved?.step === s ? (saved.sketches ?? {}) : {};
+      const kept: Record<PlayerId, Drawing> = here?.sketches ?? {};
       if (drawers.length > 0) {
         const live = new LiveDrawings({ aspect: PAD_ASPECT, bg: DRAW_PAD_PAPER, time: ctx.time });
         r.live = live;
@@ -299,11 +352,13 @@ export default defineGame<Saved>({
           players: drawers,
           durationMs,
           title,
+          // This step's pad only: a phone back from a drop cannot send an older step's picture or Done into it.
+          partId: stepPadId(s),
           live,
           aspect: PAD_ASPECT,
           bg: DRAW_PAD_PAPER,
           resume: drawSaved,
-          screen: (player, timer) => formFor(byPlayer.get(player.id)!, timer),
+          screen: (player, timer) => formFor(s, byPlayer.get(player.id)!, timer),
           onAnswer: (player) => answered(player),
           onEnd: (answers) => {
             r.drawn = answers;
@@ -319,7 +374,10 @@ export default defineGame<Saved>({
           maxLength: PROMPT_LENGTH,
           resume: textSaved,
           sounds: !both,
-          screen: (player, timer) => formFor(byPlayer.get(player.id)!, timer),
+          screen: (player, timer) => formFor(s, byPlayer.get(player.id)!, timer),
+          // Not sent by the time-out, or gone: the words typed so far count.
+          fallback: (player) => r.drafts.get(player.id),
+          leaver: (player, answer) => answer ?? r.drafts.get(player.id),
           onAnswer: (player) => answered(player, both),
           onEnd: (answers) => {
             r.written = answers;
@@ -362,12 +420,12 @@ export default defineGame<Saved>({
       r.panel.timer(null);
       // A blank page or no words: the chain skips this player and goes on from its last entry.
       for (const [id, drawing] of r.drawn ?? []) {
-        const job = r.jobs.get(id);
+        const job = r.jobs.get(id) ?? r.gone.get(id);
         if (job?.task !== 'draw' || isBlankDrawing(drawing)) continue;
         chains[job.chain]!.entries.push({ kind: 'drawing', author: id, drawing: compactDrawing(drawing) });
       }
       for (const [id, raw] of r.written ?? []) {
-        const job = r.jobs.get(id);
+        const job = r.jobs.get(id) ?? r.gone.get(id);
         const text = sanitizeText(raw, PROMPT_LENGTH);
         if (!job || job.task === 'draw' || !text) continue;
         chains[job.chain]!.entries.push({ kind: 'text', author: id, text });
@@ -416,6 +474,7 @@ export default defineGame<Saved>({
       liking = null;
       ctx.hud.timer(null);
       albumAt = i + 1;
+      albumShown = 0;
       save();
       album.next();
     };
@@ -435,13 +494,7 @@ export default defineGame<Saved>({
      * on the phones' roster, so their entries are shown by name (and a pencil for
      * a drawing) rather than by a face the phone cannot draw.
      */
-    const likeOptions = (chain: Chain, viewer: PlayerId): ChoiceOption[] =>
-      entryOptions(chain, viewer).map((option) => {
-        const author = option.playerId;
-        if (author === undefined || ctx.player(author)) return option;
-        const { playerId: _gone, ...rest } = option;
-        return { ...rest, label: everyone.get(author)?.name ?? '?' };
-      });
+    const likeOptions = (chain: Chain, viewer: PlayerId): ChoiceOption[] => entryOptions(chain, viewer, { ctx, known: (id) => everyone.get(id) });
 
     const openLikes = (i: number): void => {
       const chain = shown[i];
@@ -467,11 +520,17 @@ export default defineGame<Saved>({
       checkAllLiked();
     };
 
-    const startAlbum = (from: number): void => {
+    /**
+     * The album from chain `from`. After a host refresh, `upTo` is how many of
+     * that chain's entries were on show: they show again at once, and the
+     * reveal goes on from the last of them.
+     */
+    const startAlbum = (from: number, upTo = 0): void => {
       mode = 'album';
       step = order.steps;
       shown = albumChains(chains);
       albumAt = from;
+      albumShown = upTo;
       if (from >= shown.length) {
         finish();
         return;
@@ -481,12 +540,25 @@ export default defineGame<Saved>({
         style: 'reveal',
         holdMs: null,
         player: (id) => everyone.get(id),
+        entryMs: (entry, k, chain) => {
+          if (chain === shown[from] && k < upTo - 1) return 0;
+          return entry.kind === 'text' ? REVEAL_TEXT_MS : REVEAL_DRAWING_MS;
+        },
         onChainStart: (i) => {
           albumAt = i;
+          albumShown = 0;
           ctx.controller.set('all', watchScreen());
           save();
         },
-        onChainShown: (i) => openLikes(i),
+        onEntry: (_i, k) => {
+          albumShown = k + 1;
+          save();
+        },
+        onChainShown: (i) => {
+          albumShown = (shown[i]?.entries.length ?? 0) + 1;
+          save();
+          openLikes(i);
+        },
         onDone: () => finish(),
       });
       // Likes given before a host refresh show again.
@@ -499,6 +571,16 @@ export default defineGame<Saved>({
       showScores();
       album.play(from);
     };
+
+    // Words being typed, kept for the time-out (never shown anywhere before the album).
+    ctx.input.on(TEXT_ID, 'draft', (player, event) => {
+      const r = run;
+      if (mode !== 'steps' || !r || r.ended || !r.text?.running || r.text.has(player.id)) return;
+      if (r.jobs.get(player.id)?.task === 'draw') return;
+      const text = sanitizeText(event.text, PROMPT_LENGTH);
+      if (text) r.drafts.set(player.id, text);
+      else r.drafts.delete(player.id);
+    });
 
     ctx.input.on(PICK_ID, (player, event) => {
       const l = liking;
@@ -547,10 +629,8 @@ export default defineGame<Saved>({
 
     ctx.on('playerLeft', (player) => {
       if (order.has(player.id)) order.remove(player.id);
-      if (run && !run.ended) {
-        run.panel.remove(player.id);
-        run.live?.remove(player.id);
-      }
+      // Their picture so far stays on the live board: the drawing phase keeps it as their drawing.
+      if (run && !run.ended) run.panel.remove(player.id);
       if (liking) {
         liking.voters.delete(player.id);
         liking.done.delete(player.id);
@@ -595,7 +675,7 @@ export default defineGame<Saved>({
           const r = run;
           if (mode === 'steps' && r && !r.ended) save();
         });
-        if (step >= order.steps) startAlbum(albumAt ?? 0);
+        if (step >= order.steps) startAlbum(albumAt ?? 0, albumShown);
         else beginStep(step, resume);
       },
 

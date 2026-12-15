@@ -246,6 +246,12 @@ export interface TextInputPart {
   /** Text to show, e.g. after a reconnect. */
   value?: string;
   locked?: boolean;
+  /**
+   * Also report what is being typed, as `draft` events (at most a couple a
+   * second, the latest always sent; again when the screen comes again), so a
+   * game can count words never sent when its time runs out. Added after the freeze.
+   */
+  draft?: boolean;
 }
 
 /**
@@ -483,7 +489,7 @@ export const TEMPLATE_ORIENTATION: Record<TemplateId, Orientation> = {
  *
  *   tap, button   down · up
  *   choice        pick · choose
- *   text          text
+ *   text          text · draft (with `draft`: the words so far, unsent, maybe empty)
  *   draw          stroke-start · stroke-add · stroke-end · undo · clear · drawing
  */
 export type PartEvent =
@@ -497,6 +503,8 @@ export type PartEvent =
   | { n: 'pick'; ids: string[] }
   | { n: 'choose'; ids: string[] }
   | { n: 'text'; text: string }
+  /** What a text field with `draft` holds so far, not sent. Added after the freeze. */
+  | { n: 'draft'; text: string }
   | { n: 'stroke-start'; c: string; w: number; x: number; y: number }
   | { n: 'stroke-add'; p: number[] }
   | { n: 'stroke-end' }
