@@ -15,10 +15,11 @@
 //     });
 //   }
 //
-// Order inside drawScene: backdrop, zones behind (currents, wind), tiles,
-// movers, `under`, links, bodies, zones in front (water, lava), `over`, then
-// name tags in stage coordinates so they stay readable at any zoom. Each piece
-// is exported for a game that needs its own order.
+// Order inside drawScene: backdrop, zones behind (currents, wind, water's
+// depth), tiles, movers, `under`, links, bodies, zones in front (water's veil
+// and surface, lava), `over`, then name tags in stage coordinates so they stay
+// readable at any zoom. Each piece is exported for a game that needs its own
+// order.
 //
 // Token use, as in Flutter Rush, the first side-view game: world-ground for the
 // sky (shaded with world-void in a cave), world-ground-2 for the parallax
@@ -52,6 +53,11 @@ export const AVATAR_SCALE = 1.3;
 /** The cave backdrop: how far world-void shades its open space, and its near rocks. */
 const CAVE_SHADE = 0.3;
 const CAVE_ROCK = 0.22;
+/** Water: world-void behind the bodies, and a lighter veil over them. */
+const WATER_DEPTH = 0.3;
+const WATER_VEIL = 0.14;
+/** How deep lava's glow reaches under its surface. */
+const LAVA_GLOW = 60;
 
 /** What drawing needs from the game: pass `ctx`. */
 export type KitArt = Pick<GameContext, 'theme' | 'drawAvatar' | 'hud' | 'player'>;
@@ -284,19 +290,29 @@ export function drawPlatforms(g: CanvasRenderingContext2D, theme: ThemeTokens, w
   }
 }
 
-/** Zones: 'back' draws currents and wind, 'front' draws water and lava over the bodies. World coordinates. */
+/**
+ * Zones: 'back' draws currents, wind and the depth of water, behind the tiles;
+ * 'front' draws water's veil, ripples and surface, and lava, over the bodies.
+ * World coordinates.
+ */
 export function drawZones(g: CanvasRenderingContext2D, theme: ThemeTokens, world: World, view: View, layer: 'back' | 'front'): void {
   const time = world.state.time;
   const line = theme['outline-width'] * 2;
   for (const z of world.state.zones) {
     if (z.look === 'none' || z.w <= 0 || z.h <= 0) continue;
     const back = z.look === 'current' || z.look === 'wind';
-    if (back !== (layer === 'back')) continue;
+    const water = z.look === 'water';
+    if (!water && back !== (layer === 'back')) continue;
     g.save();
     g.beginPath();
     g.rect(z.x, z.y, z.w, z.h);
     g.clip();
-    if (back) {
+    if (water && layer === 'back') {
+      // The depth, behind the bodies: the pool reads at once, and a swimmer inside stays bright.
+      g.globalAlpha = WATER_DEPTH;
+      g.fillStyle = theme['world-void'];
+      g.fillRect(z.x, z.y, z.w, z.h);
+    } else if (back) {
       const len = Math.hypot(z.flowX, z.flowY);
       const ux = len > 0 ? z.flowX / len : 1;
       const uy = len > 0 ? z.flowY / len : 0;
@@ -322,10 +338,40 @@ export function drawZones(g: CanvasRenderingContext2D, theme: ThemeTokens, world
       }
     } else {
       const lava = z.look === 'lava';
-      g.globalAlpha = lava ? 0.92 : 0.3;
+      g.globalAlpha = lava ? 0.92 : WATER_VEIL;
       g.fillStyle = theme['world-void'];
       g.fillRect(z.x, z.y, z.w, z.h);
+      if (lava) {
+        // A glow under the surface, fading with depth, so lava never reads as a plain pit.
+        g.fillStyle = theme.bad;
+        const band = Math.min(z.h, LAVA_GLOW);
+        for (const [deep, a] of [
+          [1, 0.25],
+          [0.6, 0.35],
+          [0.3, 0.5],
+        ] as const) {
+          g.globalAlpha = a;
+          g.fillRect(z.x, z.y, z.w, band * deep);
+        }
+      }
       g.globalAlpha = 1;
+      if (water) {
+        // Ripples drifting along under the surface, so water never reads as a pit.
+        g.strokeStyle = theme['world-item'];
+        g.lineWidth = line * 0.7;
+        g.lineCap = 'round';
+        g.globalAlpha = 0.28;
+        g.beginPath();
+        for (let row = 1, y = z.y + 34; y < z.y + z.h - 10; row += 1, y += 46) {
+          const drift = (time * 0.012 * (row % 2 === 0 ? 1 : -1) + row * 53) % 150;
+          for (let x = z.x - 150 + drift; x < z.x + z.w; x += 150) {
+            g.moveTo(x, y);
+            g.lineTo(x + 34, y);
+          }
+        }
+        g.stroke();
+        g.globalAlpha = 1;
+      }
       // The surface: a gentle wave along the top, dark under light so it reads on any ground.
       g.beginPath();
       for (let x = z.x; x <= z.x + z.w + 8; x += 8) {

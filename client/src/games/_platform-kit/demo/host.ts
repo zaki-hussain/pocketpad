@@ -320,9 +320,14 @@ export default defineGame<Saved>({
               expression: (b) => (copy.done.includes(b.id) ? 'happy' : b.hazard ? 'hit' : undefined),
             },
             under: (gg) => {
-              for (const exit of thingsOf(level, 'exit')) drawMarker(gg, t, 'exit', exit.x, exit.y - 8, TILE * 1.2, { on: copy.open || mode === 'run' });
+              for (const exit of thingsOf(level, 'exit')) {
+                drawMarker(gg, t, 'exit', exit.x, exit.y - 8, TILE * 1.2, { on: copy.open || mode === 'run' });
+                // A plate before the door, down once someone is through.
+                drawMarker(gg, t, 'plate', exit.x - TILE, exit.y, TILE * 0.8, { on: copy.done.length > 0 });
+              }
               const lever = thingsOf(level, 'switch')[0];
               if (lever) drawMarker(gg, t, 'switch', lever.x, lever.y, TILE, { on: copy.open });
+              for (const lamp of thingsOf(level, 'lamp')) drawMarker(gg, t, 'lamp', lamp.x, lamp.y, TILE * 0.8, { on: copy.open });
               for (const anchor of thingsOf(level, 'anchor')) drawMarker(gg, t, 'anchor', anchor.x, anchor.y, TILE * 0.6);
               for (const gem of thingsOf(level, 'gem')) {
                 if (copy.taken.has(gem.id)) continue;

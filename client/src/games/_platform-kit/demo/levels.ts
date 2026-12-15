@@ -8,9 +8,10 @@ import type { TileType } from '../tiles.ts';
 export const DEMO_TILES: TileType[] = [
   { name: 'door', kind: 'solid', look: 'gate' },
   { name: 'slab', kind: 'solid', look: 'crumble', crumble: { ms: 450, backMs: 2500 } },
+  { name: 'panel', kind: 'solid', look: 'panel' },
 ];
 
-/** One room: a lift, a box, one-way floors, a crumbling bridge, water, gems, a swing, a lever and its gate. */
+/** One room: a lift, a box, one-way floors, a crumbling bridge, water, gems, a swing, a lever on panels, its gate and lamps. */
 export const DEMO_LEVEL: LevelSource = {
   name: 'demo',
   grid: [
@@ -20,9 +21,9 @@ export const DEMO_LEVEL: LevelSource = {
     '#..........................A...................#',
     '#..............................................#',
     '#..............................................#',
-    '#...........*..................................#',
+    '#...........*..........................Y...Y...#',
     '#..........====......................*..K......#',
-    '#...................................HHHHHH.....#',
+    '#...................................QQQQQQ.....#',
     '#.......*.......................*..............#',
     '#.....=====...................=====............#',
     '#.................*.......................HHHHH#',
@@ -37,6 +38,8 @@ export const DEMO_LEVEL: LevelSource = {
     '%': 'slab',
     G: { tile: 'door', thing: 'gate', id: 'gate', merge: true },
     K: { thing: 'switch', id: 'lever' },
+    Q: 'panel',
+    Y: { thing: 'lamp' },
     w: { thing: 'zone', merge: true, props: { look: 'water', liquid: true, gravity: 0.35, drag: 2.5 } },
     P: { thing: 'platform', merge: true, props: { dy: -4, speed: 120, wait: 900 } },
     '*': { thing: 'gem' },
@@ -131,6 +134,34 @@ const CRUMBLE = [
   '####%%%%%%%%####',
   '####^^^^^^^^####',
 ];
+const WIND = [
+  '################',
+  '................',
+  '................',
+  '................',
+  '................',
+  '..~~~~~~~~~~~~..',
+  '..~~~~~~~~~~~~..',
+  '..~~~~~~~~~~~~..',
+  '..~~~~~~~~~~~~..',
+  '..~~~~~~~~~~~~..',
+  '################',
+  '################',
+];
+const LAVA = [
+  '################',
+  '................',
+  '................',
+  '................',
+  '................',
+  '................',
+  '................',
+  '................',
+  '......====......',
+  '................',
+  '####........####',
+  '####LLLLLLLL####',
+];
 const END = [
   '################',
   '................',
@@ -146,9 +177,16 @@ const END = [
   '################',
 ];
 
+/** The course's own characters: crumbling slabs, a tailwind, a lava pit. */
+const RUN_LEGEND: LevelSource['legend'] = {
+  '%': 'slab',
+  '~': { thing: 'zone', merge: true, props: { look: 'wind', flowX: 700, pull: 1.2 } },
+  L: { thing: 'zone', merge: true, props: { look: 'lava', liquid: true, hazard: true } },
+};
+
 /** The runner's course: chunks side by side. */
 export const RUN_LEVEL: LevelSource = stitchLevels(
-  [START, RUNWAY, GAP, SPIKES, STEPS, ONEWAY, CRUMBLE, GAP, STEPS, SPIKES, ONEWAY, CRUMBLE, END].map((grid) => ({ grid, legend: { '%': 'slab' } })),
+  [START, RUNWAY, GAP, SPIKES, STEPS, WIND, ONEWAY, CRUMBLE, LAVA, GAP, STEPS, SPIKES, ONEWAY, CRUMBLE, END].map((grid) => ({ grid, legend: RUN_LEGEND })),
   'x',
   'run',
 );
