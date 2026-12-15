@@ -21,10 +21,11 @@
 // is exported for a game that needs its own order.
 //
 // Token use, as in Flutter Rush, the first side-view game: world-ground for the
-// sky, world-ground-2 for the parallax shapes and crates, world-wall and
-// world-wall-edge for solid tiles and outlines, world-line for planks, ropes
-// and markings, world-item for spikes and pickups, world-void for water, lava
-// and pits, world-shadow for shading, world-bg past the level's edge; good,
+// sky (shaded with world-void in a cave), world-ground-2 for the parallax
+// shapes and crates, world-wall and world-wall-edge for solid tiles and
+// outlines, world-line for planks, ropes and markings, world-item for spikes
+// and pickups, world-void for water, lava and pits, world-shadow for shading,
+// world-bg past the level's edge; good,
 // bad and warn for marker states. Player colours appear only through
 // `tileColors`, markers' `color` and the avatars. Outlines are
 // `outline-width` thick at zoom 1 and scale with the world.
@@ -48,11 +49,18 @@ export const AVATAR_MIN_PX = 56;
 export const TAG_MIN_SCALE = 0.6;
 /** Avatar size as a multiple of the body's box, by default. */
 export const AVATAR_SCALE = 1.3;
+/** The cave backdrop: how far world-void shades its open space, and its near rocks. */
+const CAVE_SHADE = 0.3;
+const CAVE_ROCK = 0.22;
 
 /** What drawing needs from the game: pass `ctx`. */
 export type KitArt = Pick<GameContext, 'theme' | 'drawAvatar' | 'hud' | 'player'>;
 
-/** Parallax shapes behind the level, in theme colours. `plain` is the flat sky (world-ground). */
+/**
+ * Parallax shapes behind the level, in theme colours. `plain` is the flat sky
+ * (world-ground); hills, city and sky add shapes in world-ground-2; cave shades
+ * the space with world-void and hangs darker rock from top and bottom.
+ */
 export type Backdrop = 'plain' | 'hills' | 'city' | 'cave' | 'sky';
 
 /** Colours for one tile, overriding its look's token colours. */
@@ -147,15 +155,24 @@ export function drawBackdrop(g: CanvasRenderingContext2D, theme: ThemeTokens, vi
   g.clip();
   g.fillStyle = theme['world-ground'];
   g.fillRect(vp.x, vp.y, vp.w, vp.h);
+  const cave = style === 'cave';
+  if (cave) {
+    // Rock all round: the open space in shade, so it reads as a hollow, never as land or sky.
+    g.globalAlpha = CAVE_SHADE;
+    g.fillStyle = theme['world-void'];
+    g.fillRect(vp.x, vp.y, vp.w, vp.h);
+    g.globalAlpha = 1;
+  }
   if (style !== 'plain') {
-    g.fillStyle = theme['world-ground-2'];
+    // Shapes a shade lighter than the sky; in a cave, darker rock in the gloom.
+    g.fillStyle = cave ? theme['world-void'] : theme['world-ground-2'];
     const k = Math.max(0.35, cam.zoom);
     // Two layers, the far one paler and slower.
     for (const [factor, alpha, size] of [
       [0.12, 0.5, 1.4],
       [0.3, 1, 1],
     ] as const) {
-      g.globalAlpha = alpha;
+      g.globalAlpha = cave ? alpha * CAVE_ROCK : alpha;
       const ox = cam.x * factor * cam.zoom;
       const oy = cam.y * factor * cam.zoom;
       drawLayer(g, style, vp, ox, oy, size * k, factor);

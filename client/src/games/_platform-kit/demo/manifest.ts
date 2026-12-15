@@ -27,6 +27,20 @@ export const manifest: GameManifest = {
       ],
       default: 'all',
     },
+    {
+      type: 'choice',
+      id: 'backdrop',
+      label: 'Backdrop',
+      choices: [
+        { id: 'auto', label: 'Auto' },
+        { id: 'plain', label: 'Plain' },
+        { id: 'hills', label: 'Hills' },
+        { id: 'city', label: 'City' },
+        { id: 'cave', label: 'Cave' },
+        { id: 'sky', label: 'Sky' },
+      ],
+      default: 'auto',
+    },
   ],
   music: 'action',
 };

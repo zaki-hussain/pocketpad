@@ -19,6 +19,7 @@
 //   // update:
 //   updateCamera(cam, world, runners, STEP_MS);
 //   const pinned = holdInView(cam, world, runners, { push: true, hold: true });
+//   holdInView(cam, world, divers, { push: true, hold: true, margin: { back: 120, front: 300 } });
 //   for (const b of runners) if (isBehind(cam, b)) knockOut(b);
 //   cam.speed = 400;                         // the game sets the pace whenever it likes
 //   shakeCamera(cam, 14);                    // a fall, a pop
@@ -304,8 +305,12 @@ export interface EdgeOptions {
   push?: boolean;
   /** Bodies past the leading edge are held back at it. */
   hold?: boolean;
-  /** World units inside the edges where this starts. Default 0. */
-  margin?: number;
+  /**
+   * World units inside the edges where this starts. Default 0. One number for
+   * both edges, or each its own: `{ back: 120, front: 300 }` (back is the
+   * trailing edge, front the leading one; a side left out is 0).
+   */
+  margin?: number | { back?: number; front?: number };
 }
 
 /**
@@ -316,14 +321,16 @@ export interface EdgeOptions {
  */
 export function holdInView(camera: CameraState, world: World, bodies: readonly Body[], options: EdgeOptions = {}): string[] {
   if (camera.mode !== 'scroll') return [];
-  const margin = options.margin ?? 0;
+  const m = options.margin ?? 0;
+  const back = typeof m === 'number' ? m : (m.back ?? 0);
+  const front = typeof m === 'number' ? m : (m.front ?? 0);
   const b = cameraBounds(camera);
   const ax = camera.axis;
   const d = camera.dir;
   const lo = ax === 'x' ? b.x : b.y;
   const hi = lo + (ax === 'x' ? b.w : b.h);
-  const trailing = d > 0 ? lo + margin : hi - margin;
-  const leading = d > 0 ? hi - margin : lo + margin;
+  const trailing = d > 0 ? lo + back : hi - back;
+  const leading = d > 0 ? hi - front : lo + front;
   const pinned: string[] = [];
   for (const body of bodies) {
     if (!body.active) continue;
