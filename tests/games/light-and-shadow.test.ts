@@ -18,7 +18,7 @@ import { parseLevel } from '../../client/src/games/_platform-kit/level.ts';
 import { makeTileset } from '../../client/src/games/_platform-kit/tiles.ts';
 import { BODY_SIZE } from '../../client/src/games/_platform-kit/tuning.ts';
 import { playArea } from '../../client/src/games/_platform-kit/camera.ts';
-import { STAR_DIGITS, TAG_BAND, placeCopies } from '../../client/src/games/light-and-shadow/layout.ts';
+import { STAR_DIGITS, TAG_BAND, TEAM_TAG_PX, placeCopies } from '../../client/src/games/light-and-shadow/layout.ts';
 import { STEP_MS } from '../../client/src/sdk/helpers.ts';
 import type { ButtonPart, GamepadScreen, StatusPanelPart } from '../../shared/controller.ts';
 import { playGame, settle } from './harness.ts';
@@ -209,6 +209,9 @@ describe('Light & Shadow', () => {
   it('lays the copies out clear of the strip and the clock, with a tag band over each, and avatars never under MIN_AVATAR_PX', () => {
     const level = parseLevel(LEVELS[0]!, TILES);
     const aspect = level.width / level.height;
+    // The team tag's text is no smaller than a name tag's, and its pill fits the band.
+    expect(TEAM_TAG_PX).toBeGreaterThanOrEqual(28);
+    expect(TEAM_TAG_PX * 1.5).toBeLessThanOrEqual(TAG_BAND);
     for (let players = 2; players <= 12; players += 1) {
       const count = Math.ceil(players / 4);
       const places = placeCopies(count, aspect, players);
