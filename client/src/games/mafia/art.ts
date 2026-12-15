@@ -58,6 +58,8 @@ export interface Box {
 export const MINI = 54;
 const FACE_STEP = MINI + 4;
 const ROW_STEP = MINI + 2;
+/** Seats whose place on the ring is at least this far round to the top or bottom (the sine of its angle) push groups up or down; the rest push across. */
+const UPRIGHT = 0.75;
 const PER_ROW = 4;
 /** Between a group's faces and its count. */
 const GAP = 10;
@@ -135,18 +137,24 @@ export function voteLayout(groups: readonly VoteGroup[], seats: readonly Box[]):
         const o = overlap(box, seat, CLEAR);
         if (!o) continue;
         moved = true;
-        // Off a seat towards the middle of the square, as far as clears it on one side.
+        // Off a seat towards the middle of the square, straight down from a seat along
+        // the top, straight up from one along the bottom, straight across from one at
+        // the sides: a slanting push would slide a group along the ring towards a
+        // neighbour. Every such push is towards the middle, so seats never trade a
+        // group back and forth. A group on a seat's far side slants towards the middle.
         const dx = RING.x - seat.x;
         const dy = RING.y - seat.y;
-        const length = Math.hypot(dx, dy) || 1;
-        const ux = dx / length;
-        const uy = dy / length;
-        const ways: number[] = [];
-        if (Math.abs(ux) > 0.05 && Math.sign(box.x - seat.x) !== -Math.sign(ux)) ways.push(o.x / Math.abs(ux));
-        if (Math.abs(uy) > 0.05 && Math.sign(box.y - seat.y) !== -Math.sign(uy)) ways.push(o.y / Math.abs(uy));
-        const d = Math.min(ways.length > 0 ? Math.min(...ways) : Math.max(o.x, o.y), 240) + 0.5;
-        box.x += ux * d;
-        box.y += uy * d;
+        const upright = Math.abs(dy / RING.ry) > UPRIGHT * Math.hypot(dx / RING.rx, dy / RING.ry);
+        if (upright && Math.sign(box.y - seat.y) !== -Math.sign(dy)) {
+          box.y += Math.sign(dy) * (Math.min(o.y, 240) + 0.5);
+        } else if (!upright && Math.sign(box.x - seat.x) !== -Math.sign(dx)) {
+          box.x += Math.sign(dx) * (Math.min(o.x, 240) + 0.5);
+        } else {
+          const length = Math.hypot(dx, dy) || 1;
+          const d = Math.min(Math.max(o.x, o.y), 240) + 0.5;
+          box.x += (dx / length) * d;
+          box.y += (dy / length) * d;
+        }
       }
     }
     for (let i = 0; i < boxes.length; i++) {
