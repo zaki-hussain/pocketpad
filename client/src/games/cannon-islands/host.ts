@@ -6,7 +6,9 @@
 //
 // The rules live in world.ts and the stick's stepping in aim.ts; this file
 // deals with the platform. Every aim phase is a checkpoint, so a host refresh
-// picks up at the aim it was in, with the islands as they were.
+// picks up at the aim it was in, with the islands as they were. A round is
+// also saved as it ends, with the next round's seed and its points banked, so
+// a refresh in the break goes on to the next round (or the results).
 
 import { colorIndex } from '../../../../shared/palette.ts';
 import type { ButtonPart, ControllerScreen, MessageScreen, StatusPanelPart } from '../../../../shared/controller.ts';
@@ -16,11 +18,31 @@ import { createRandom, ease } from '../../sdk/helpers.ts';
 import type { Player } from '../../sdk/types.ts';
 import { freshNudge, nudge } from './aim.ts';
 import type { Nudge } from './aim.ts';
-import { SKY_TOP, drawBarrel, drawFort, drawFx, drawHearts, drawLand, drawPath, drawPennant, drawReady, drawSea, drawShot, drawSky, drawSpark, drawWind, fxLife } from './art.ts';
+import {
+  POLE_H,
+  WIND_X,
+  WIND_Y,
+  drawBarrel,
+  drawCrumbleWarning,
+  drawFort,
+  drawFx,
+  drawHearts,
+  drawLand,
+  drawPath,
+  drawPennant,
+  drawReady,
+  drawSea,
+  drawShot,
+  drawSky,
+  drawSpark,
+  drawWind,
+  fxLife,
+  heartsPlate,
+} from './art.ts';
 import type { Fx } from './art.ts';
 import { manifest } from './manifest.ts';
 import { CRUMBLE_FROM, HEARTS, SEA_Y, STAGE_W, World, aimLabel, clampAngle, clampPower, makeLayout, nextWind, startAim } from './world.ts';
-import type { Cannon, Layout, Shot, WorldEvents } from './world.ts';
+import type { Cannon, Layout, OutHow, Shot, WorldEvents } from './world.ts';
 
 export interface SavedCannon {
   island: number;
@@ -30,11 +52,19 @@ export interface SavedCannon {
   out: boolean;
   /** Place in this round once out, else 0. */
   place: number;
+  /** Once out: how, and whose shot took the last heart. */
+  how?: OutHow | null;
+  by?: string | null;
 }
 
 export interface Saved {
+  /** The round being played, from 1; past ROUNDS, the results are next. */
   round: number;
-  /** The volley whose aim this is, from 1. */
+  /**
+   * The volley whose aim this is, from 1. 0: the round has not begun (saved as
+   * the last one ended), so its row is built afresh from `seed`, and the
+   * fields about the row are empty.
+   */
   volley: number;
   /** The round's islands: the same seed and count give the same row. */
   seed: number;
@@ -68,10 +98,14 @@ export const SWING_MS = 400;
 export const SETTLE_MS = 1200;
 const BREAK_MS = 2600;
 /** Aim updates to a phone, at most this often while the stick is held. */
-const AIM_PATCH_MS = 80;
+const AIM_PATCH_MS = 50;
 const SINK_MS = 1400;
 /** Ten pixels to a metre, for the Long shot award. */
 const PX_PER_M = 10;
+/** Name tags: full size in a single row, this in the two staggered rows of a crowded row. */
+const TAG_CROWDED = 0.86;
+/** Hearts over a fort: at least this many pixels, more on bigger forts. */
+const HEART_MIN = 22;
 
 type Stage = 'idle' | 'aim' | 'swing' | 'flight' | 'settle' | 'break' | 'over';
 
@@ -196,8 +230,32 @@ export default defineGame<Saved>({
     };
 
     const showScores = (): void => {
-      ctx.hud.scores(sorted().map((s) => ({ playerId: s.player.id, value: s.points, out: !!s.cannon?.out })));
+      ctx.hud.scores(
+        sorted().map((s) => ({
+          playerId: s.player.id,
+          value: s.points,
+          ...(s.cannon ? { hearts: { filled: s.cannon.out ? 0 : s.cannon.hearts, total: HEARTS } } : {}),
+          out: !!s.cannon?.out,
+        })),
+      );
     };
+
+    /** The players in finishing order, those level on points and hits together. */
+    const tiers = (): Seat[][] => {
+      const out: Seat[][] = [];
+      for (const s of sorted().sort((a, b) => b.points - a.points || b.hits - a.hits)) {
+        const last = out.at(-1)?.[0];
+        if (last && last.points === s.points && last.hits === s.hits) out.at(-1)!.push(s);
+        else out.push([s]);
+      }
+      return out;
+    };
+
+    /** Every round played (a refresh in the last break): the place and points, until the results. */
+    const doneScreen = (seat: Seat, place: number): MessageScreen => ({
+      template: 'message',
+      status: { type: 'status', id: 'state', ...(place === 1 ? { icon: 'crown' as const } : {}), place, score: seat.points },
+    });
 
     // --- What the world reports ---
 
@@ -302,8 +360,11 @@ export default defineGame<Saved>({
         seat.drawY = seat.cannon.ground;
         if (c.out) {
           seat.cannon.out = true;
-          seat.cannon.how = 'sunk';
+          seat.cannon.how = c.how ?? 'sunk';
+          seat.cannon.by = c.by ?? null;
           seat.place = c.place;
+          // The phone may still show its aim, or nothing: it gets its Out card back.
+          ctx.controller.set(seat.player, outScreen(seat));
         }
       }
       if (standing().length <= 1) {
@@ -315,28 +376,25 @@ export default defineGame<Saved>({
       beginAim();
     };
 
+    const stats = (): Pick<Saved, 'points' | 'hits' | 'oops' | 'longest'> => {
+      const of = (key: 'points' | 'hits' | 'oops' | 'longest'): Record<PlayerId, number> => Object.fromEntries(sorted().map((s) => [s.player.id, s[key]]));
+      return { points: of('points'), hits: of('hits'), oops: of('oops'), longest: of('longest') };
+    };
+
+    /** The aim being played, with the islands as they are. */
     const save = (): void => {
       if (!world) return;
-      const of = (key: 'points' | 'hits' | 'oops' | 'longest'): Record<PlayerId, number> => Object.fromEntries(sorted().map((s) => [s.player.id, s[key]]));
       const cannons: Record<PlayerId, SavedCannon> = {};
       for (const s of sorted()) {
         const c = s.cannon;
-        if (c) cannons[s.player.id] = { island: c.island, hearts: c.hearts, angle: c.angle, power: c.power, out: c.out, place: s.place };
+        if (c) cannons[s.player.id] = { island: c.island, hearts: c.hearts, angle: c.angle, power: c.power, out: c.out, place: s.place, ...(c.out ? { how: c.how, by: c.by } : {}) };
       }
-      ctx.checkpoint({
-        round,
-        volley,
-        seed,
-        count: world.islands.length,
-        wind: world.wind,
-        top: world.top.slice(),
-        crumbled: world.crumbled,
-        cannons,
-        points: of('points'),
-        hits: of('hits'),
-        oops: of('oops'),
-        longest: of('longest'),
-      });
+      ctx.checkpoint({ round, volley, seed, count: world.islands.length, wind: world.wind, top: world.top.slice(), crumbled: world.crumbled, cannons, ...stats() });
+    };
+
+    /** A round just ended: the next one (or the results), its seed, and the points banked. */
+    const saveBreak = (): void => {
+      ctx.checkpoint({ round, volley: 0, seed, count: 0, wind: 0, top: [], crumbled: 0, cannons: {}, ...stats() });
     };
 
     const beginAim = (): void => {
@@ -434,6 +492,11 @@ export default defineGame<Saved>({
 
     const nextVolley = (): void => {
       if (!world) return;
+      // Belt and braces: a round with one cannon left is over, whatever ended it.
+      if (standing().length <= 1) {
+        finishRound(standing()[0] ?? null);
+        return;
+      }
       volley += 1;
       world.wind = nextWind(ctx.random, world.wind);
       beginAim();
@@ -445,6 +508,8 @@ export default defineGame<Saved>({
       stage = 'break';
       stageAt = ctx.time.now();
       ctx.hud.timer(null);
+      // Anything still in the air (a kick ended it mid-volley) is gone.
+      if (world) world.shots = [];
       if (winner) {
         winner.place = 1;
         ctx.controller.set(winner.player, { template: 'message', status: { type: 'status', id: 'state', icon: 'crown', title: 'Round win', tone: 'good', score: winner.points } });
@@ -458,14 +523,16 @@ export default defineGame<Saved>({
       }
       ctx.audio.sfx('round-end');
       showScores();
+      // Saved before the break: a refresh now goes on to the next round, or to the results.
+      round += 1;
+      seed = ctx.random.int(1, 2 ** 31 - 1);
+      saveBreak();
       ctx.time.after(BREAK_MS, () => {
         if (dead) return;
-        if (seats.size < 2 || round >= ROUNDS) {
+        if (seats.size < 2 || round > ROUNDS) {
           finishGame();
           return;
         }
-        round += 1;
-        seed = ctx.random.int(1, 2 ** 31 - 1);
         // The card runs on real time, so the game may have been quit meanwhile.
         void ctx.hud.interstitial(`Round ${round}`).then(() => {
           if (!dead && stage === 'break') beginRound();
@@ -477,14 +544,9 @@ export default defineGame<Saved>({
       if (stage === 'over') return;
       stage = 'over';
       ctx.hud.timer(null);
-      const ranked = sorted().sort((a, b) => b.points - a.points || b.hits - a.hits);
-      const placements: PlayerId[][] = [];
-      let last: Seat | null = null;
-      for (const s of ranked) {
-        if (last && last.points === s.points && last.hits === s.hits) placements[placements.length - 1]!.push(s.player.id);
-        else placements.push([s.player.id]);
-        last = s;
-      }
+      const ranks = tiers();
+      const placements: PlayerId[][] = ranks.map((tier) => tier.map((s) => s.player.id));
+      const ranked = ranks.flat();
       const best = (key: 'hits' | 'oops' | 'longest'): Seat | undefined => ranked.slice().sort((a, b) => b[key] - a[key])[0];
       const awards = [];
       const hits = best('hits');
@@ -514,7 +576,13 @@ export default defineGame<Saved>({
       seats.delete(player.id);
       world?.removeCannon(player.id);
       showScores();
-      if (stage === 'aim' && standing().length <= 1) finishRound(standing()[0] ?? null);
+      if (standing().length > 1) return;
+      // One cannon or none left: the round is over, whatever part of it this is.
+      if (stage === 'swing' || stage === 'flight') {
+        // The volley ends here; those it already took out get their places and points.
+        if (world) world.shots = [];
+        closeVolley();
+      } else if (stage === 'aim' || stage === 'settle') finishRound(standing()[0] ?? null);
     });
 
     // The score strip shows who is asleep.
@@ -571,10 +639,21 @@ export default defineGame<Saved>({
       return 90;
     };
 
+    if (round > ROUNDS) {
+      // A refresh in the last break: every round is played. The phones show places until the results.
+      let ahead = 0;
+      for (const tier of tiers()) {
+        for (const s of tier) ctx.controller.set(s.player, doneScreen(s, ahead + 1));
+        ahead += tier.length;
+      }
+      showScores();
+    }
+
     return {
       start() {
-        if (resume) restore(resume);
-        else beginRound();
+        if (round > ROUNDS) finishGame();
+        else if (!resume || resume.volley === 0) beginRound();
+        else restore(resume);
       },
 
       update(dt) {
@@ -608,7 +687,9 @@ export default defineGame<Saved>({
         // While aiming, last volley's paths, to correct from.
         if (stage === 'aim') for (const s of sorted()) if (s.path && s.cannon && !s.cannon.out) drawPath(g, s.path, s.player.color);
 
-        drawLand(g, t, world.top, stage === 'aim' && volley >= CRUMBLE_FROM ? world.nextSlices() : [], now);
+        const due = stage === 'aim' && volley >= CRUMBLE_FROM ? world.nextSlices() : [];
+        drawLand(g, t, world.top, due, now);
+        drawCrumbleWarning(g, t, world.top, due, now);
 
         const order = sorted()
           .filter((s) => s.cannon)
@@ -652,23 +733,26 @@ export default defineGame<Saved>({
         }
         for (const f of fx) drawFx(g, t, f, now);
 
+        // Hearts on a plate over each fort, clear of the pennant's pole.
+        const heart = Math.max(HEART_MIN, 20 * k);
+        const plate = heartsPlate(HEARTS, heart);
         for (const s of showing) {
           const c = s.cannon!;
           if (c.out) continue;
+          drawHearts(g, t, c.x, s.drawY - POLE_H * k - 6 - plate.h / 2, c.hearts, HEARTS, heart);
           const head = s.drawY - 26 * k - size * 0.7;
-          drawHearts(g, t, c.x, head - 14, c.hearts, HEARTS, 15);
           if (stage === 'aim' && s.ready) drawReady(g, t, c.x + size * 0.46, head + 10, 14, now);
         }
 
-        drawWind(g, t, STAGE_W / 2, SKY_TOP + 18, world.wind, windSince, now);
+        drawWind(g, t, WIND_X, WIND_Y, world.wind, windSince, now);
 
-        // Name tags in the sea, in two staggered rows when the row is crowded.
+        // Name tags in the sea: one row at full size, or two staggered rows when the row is crowded.
         const crowded = world.islands.length > 6;
         for (const s of showing) {
           const c = s.cannon!;
           const row = crowded && c.island % 2 === 1 ? 1 : 0;
           const alpha = c.out ? Math.max(0, 1 - (now - s.outAt) / SINK_MS) : 1;
-          ctx.hud.nameTag(g, s.player, c.x, crowded ? SEA_Y + 40 + row * 36 : SEA_Y + 50, { scale: 0.72, alpha });
+          ctx.hud.nameTag(g, s.player, c.x, crowded ? SEA_Y + 30 + row * 44 : SEA_Y + 50, { scale: crowded ? TAG_CROWDED : 1, alpha });
         }
       },
 

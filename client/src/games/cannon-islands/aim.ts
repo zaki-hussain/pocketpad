@@ -8,10 +8,14 @@ export const PUSH = 0.5;
 export const LET_GO = 0.3;
 /** Held this long, the push starts repeating. */
 export const REPEAT_DELAY_MS = 300;
-/** Steps a second when repeating starts, and once held for REPEAT_TOP_MS. */
-export const REPEAT_START = 12;
-export const REPEAT_TOP = 40;
-export const REPEAT_TOP_MS = 1200;
+/**
+ * Steps a second when repeating starts, and once held for REPEAT_TOP_MS. The
+ * start is slow enough to stop on the step you want; the top is slow enough
+ * that a hand letting go as the phone shows the number overshoots by a few.
+ */
+export const REPEAT_START = 8;
+export const REPEAT_TOP = 20;
+export const REPEAT_TOP_MS = 1500;
 
 export interface Nudge {
   axis: 'x' | 'y' | null;

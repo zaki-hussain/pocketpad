@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { LET_GO, PUSH, REPEAT_DELAY_MS, REPEAT_TOP, freshNudge, nudge } from '../../client/src/games/cannon-islands/aim.ts';
-import game, { AIM_MS, FIRST_AIM_MS, READY_GRACE_MS, ROUNDS } from '../../client/src/games/cannon-islands/host.ts';
+import { drawCrumbleWarning, drawFx, drawHearts, drawPennant, drawSea } from '../../client/src/games/cannon-islands/art.ts';
+import game, { AIM_MS, FIRST_AIM_MS, READY_GRACE_MS, ROUNDS, SETTLE_MS } from '../../client/src/games/cannon-islands/host.ts';
 import type { Saved } from '../../client/src/games/cannon-islands/host.ts';
 import {
   ARM_S,
@@ -33,7 +34,8 @@ import {
 import type { Island, Layout, OutHow, WorldEvents } from '../../client/src/games/cannon-islands/world.ts';
 import { STEP_MS, createRandom, safeArea } from '../../client/src/sdk/helpers.ts';
 import type { GamepadScreen, MessageScreen, StatusPanelPart } from '../../shared/controller.ts';
-import { playGame, settle } from './harness.ts';
+import type { ThemeTokens } from '../../shared/theme.ts';
+import { TEST_THEME, playGame, settle } from './harness.ts';
 
 const DT = 1 / 60;
 
@@ -366,6 +368,16 @@ describe('Cannon Islands aim nudges', () => {
     expect(nextSecond).toBeLessThanOrEqual(REPEAT_TOP + 1);
   });
 
+  it('never runs away: a hand letting go a quarter second late overshoots by six steps at most', () => {
+    const n = freshNudge();
+    hold(n, 0, -1, 4000);
+    expect(hold(n, 0, -1, 250)).toBeLessThanOrEqual(6);
+    // The first repeats are slower still, to stop on the step you want.
+    const m = freshNudge();
+    hold(m, 1, 0, REPEAT_DELAY_MS + 20);
+    expect(hold(m, 1, 0, 250)).toBeLessThanOrEqual(3);
+  });
+
   it('only counts the stronger axis, and a push must pass the threshold', () => {
     const n = freshNudge();
     expect(hold(n, PUSH - 0.05, 0, 200)).toBe(0);
@@ -376,6 +388,63 @@ describe('Cannon Islands aim nudges', () => {
     expect(n.axis).toBe('y');
     hold(n, 0, 0, 20);
     expect(n.axis).toBeNull();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// The drawing
+// ---------------------------------------------------------------------------
+
+describe('Cannon Islands drawing', () => {
+  const xs = (log: string[]): number[] => log.filter((l) => l.startsWith('lineTo(')).map((l) => Number(l.slice(7).split(',')[0]));
+
+  it('draws the waves right across the sea, on the TV and on the library card', () => {
+    const tv: string[] = [];
+    drawSea(recorder(tv), TEST_THEME, 1234, 2);
+    expect(xs(tv).length).toBeGreaterThan(3 * 150);
+    expect(Math.max(...xs(tv))).toBeGreaterThanOrEqual(STAGE_W);
+    // The library card's sea: 640 by 360 drawn 1138 units wide.
+    const card: string[] = [];
+    drawSea(recorder(card), TEST_THEME, 0, 1, 520, 640 / (360 / 640), 640);
+    expect(Math.max(...xs(card))).toBeGreaterThanOrEqual(640 / (360 / 640));
+  });
+
+  it('gives the sea its own tone where a theme has the void the colour of its sky', () => {
+    const fills = (theme: Partial<ThemeTokens>): string[] => {
+      const log: string[] = [];
+      drawSea(recorder(log), { ...TEST_THEME, 'world-line': '#59637a', ...theme } as ThemeTokens, 0, 0);
+      return log.filter((l) => l.startsWith('fillStyle='));
+    };
+    expect(fills({ 'world-void': '#020203', 'world-bg': '#08090d' })).toContain('fillStyle=#59637a');
+    expect(fills({ 'world-void': '#24211d', 'world-bg': '#e6ddc9' })).not.toContain('fillStyle=#59637a');
+  });
+
+  it('warns of every slice due to fall with a band from the sea past the island top, even a thin foot', () => {
+    const layout = makeLayout(12, createRandom(4));
+    const { world } = makeWorld(layout);
+    const slices = world.nextSlices();
+    const log: string[] = [];
+    drawCrumbleWarning(recorder(log), TEST_THEME, world.top, slices, 0);
+    const bands = log.filter((l) => l.startsWith('fillRect(')).map((l) => l.slice(9, -1).split(',').map(Number));
+    expect(bands).toHaveLength(slices.length);
+    for (const [, y, , h] of bands) {
+      expect(y! + h!).toBeCloseTo(SEA_Y, 1);
+      expect(h).toBeGreaterThanOrEqual(HEIGHT_RANGE[0]);
+    }
+    // A crack line for each, too.
+    expect(log.filter((l) => l.startsWith('setLineDash(') && l !== 'setLineDash([])')).toHaveLength(slices.length);
+  });
+
+  it('outlines hearts, pennants and falling chunks with the outline width of the theme', () => {
+    const log: string[] = [];
+    const g = recorder(log);
+    const ink = { base: '#808080', dark: '#404040' };
+    drawHearts(g, TEST_THEME, 500, 500, 2, HEARTS, 22);
+    drawPennant(g, TEST_THEME, 500, 600, 1, 2, ink, 0);
+    drawFx(g, TEST_THEME, { kind: 'chunk', x: 500, y: 800, vx: 0, vy: 0, spin: 1, size: 14, at: 0 }, 100);
+    const widths = log.filter((l) => l.startsWith('lineWidth='));
+    expect(widths).not.toContain('lineWidth=2.00');
+    expect(widths.filter((w) => w === `lineWidth=${(TEST_THEME['outline-width'] as number).toFixed(2)}`).length).toBeGreaterThanOrEqual(3);
   });
 });
 
@@ -478,7 +547,8 @@ describe('Cannon Islands', () => {
       const x = layout.islands[saved.cannons[id]!.island]!.cx;
       expect(status(t, id).icon).toBe(x < STAGE_W / 2 ? 'arrow-right' : 'arrow-left');
     }
-    expect(t.hud.scores.at(-1)).toEqual(ids(4).map((id) => ({ playerId: id, value: 0, out: false })));
+    // The strip shows points and hearts.
+    expect(t.hud.scores.at(-1)).toEqual(ids(4).map((id) => ({ playerId: id, value: 0, hearts: { filled: HEARTS, total: HEARTS }, out: false })));
     expect(t.hud.timers.at(-1)).toMatchObject({ totalMs: FIRST_AIM_MS });
   });
 
@@ -598,6 +668,7 @@ describe('Cannon Islands', () => {
     await t.runUntil(() => t.saved()!.volley === 2, 30_000);
     expect(status(t, 'p2')).toMatchObject({ title: 'Out', place: 3, text: 'by P1', tone: 'bad' });
     const after = t.saved()!;
+    expect(after.cannons.p2).toMatchObject({ out: true, place: 3, how: 'wrecked', by: 'p1' });
     expect(after.points).toEqual({ p1: 2, p2: 0, p3: 1 });
     expect(after.hits).toEqual({ p1: 1, p2: 0, p3: 0 });
     expect(t.hud.banners).toContain('P2 sunk');
@@ -633,6 +704,8 @@ describe('Cannon Islands', () => {
     expect(t.saved()!.oops).toEqual({ p1: 1, p2: 0 });
     expect(t.saved()!.points).toEqual({ p1: 0, p2: 0 });
     expect(status(t, 'p1').hearts).toEqual({ filled: HEARTS - 1, total: HEARTS });
+    // The score strip shows the heart gone too.
+    expect(t.hud.scores.at(-1)!.find((e) => e.playerId === 'p1')!.hearts).toEqual({ filled: HEARTS - 1, total: HEARTS });
   });
 
   it('ends a round when one cannon is left, and names the winner', async () => {
@@ -646,7 +719,7 @@ describe('Cannon Islands', () => {
     await t.runUntil(() => t.hud.banners.includes('P1 wins'), 30_000);
     expect(status(t, 'p1')).toMatchObject({ title: 'Round win', icon: 'crown', tone: 'good' });
     expect(status(t, 'p2')).toMatchObject({ title: 'Out', place: 2 });
-    await t.runUntil(() => t.saved()!.round === 2, 30_000);
+    await t.runUntil(() => t.saved()!.round === 2 && t.saved()!.volley === 1, 30_000);
     expect(t.hud.interstitials).toContain('Round 2');
     // A fresh row, everyone back with full hearts.
     expect(status(t, 'p2')).toMatchObject({ hearts: { filled: HEARTS, total: HEARTS } });
@@ -681,15 +754,21 @@ describe('Cannon Islands', () => {
     expect(back.hud.timers.at(-1)).toMatchObject({ totalMs: AIM_MS });
   });
 
-  it('brings back a player who was out with their place, not a cannon', () => {
+  it('brings back a player who was out with their place and Out card, not a cannon', () => {
     const saved = firstAim(3);
-    Object.assign(saved.cannons.p3!, { out: true, hearts: 0, place: 3 });
-    saved.volley = 2;
-    const t = start({ players: 3, resume: saved });
+    Object.assign(saved.cannons.p3!, { out: true, hearts: 0, place: 3, how: 'wrecked', by: 'p1' });
+    Object.assign(saved.cannons.p2!, { out: true, hearts: 2, place: 2 });
+    saved.cannons.p2!.how = 'sunk';
+    saved.volley = 4;
+    const t = start({ players: 4, resume: { ...saved, cannons: { ...saved.cannons, p4: { ...saved.cannons.p1!, island: 2 } } } });
     t.run(100);
     expect(t.avatarOf('p3')).toBeUndefined();
-    expect(t.hud.scores.at(-1)!.find((s) => s.playerId === 'p3')!.out).toBe(true);
-    expect(t.screen('p3')?.template).not.toBe('gamepad');
+    expect(t.hud.scores.at(-1)!.find((s) => s.playerId === 'p3')).toMatchObject({ out: true, hearts: { filled: 0, total: HEARTS } });
+    // Their phones are sent the Out card again, as it was.
+    expect(t.screen('p3')).toMatchObject({ template: 'message', status: { title: 'Out', place: 3, text: 'by P1', tone: 'bad' } });
+    expect(t.screen('p2')).toMatchObject({ template: 'message', status: { title: 'Out', place: 2, text: 'Sunk' } });
+    expect(t.link.sent.some((m) => m.to === 'p3')).toBe(true);
+    expect(t.screen('p1')?.template).toBe('gamepad');
   });
 
   it('takes a kicked player out at once, shot and all, and plays on', () => {
@@ -713,6 +792,189 @@ describe('Cannon Islands', () => {
     t.run(100);
     await settle();
     expect(t.session.state).toBe('ended');
+  });
+
+  /** Mid-round, p3 already out, p1 and p2 standing with aims that hit nobody, calm air. */
+  function lastTwo(): Saved {
+    const saved = firstAim(3);
+    Object.assign(saved.cannons.p3!, { out: true, hearts: 0, place: 3, how: 'sunk', by: null });
+    saved.volley = 2;
+    const none = (lost: Record<string, number>): boolean => Object.values(lost).every((n) => n === 0);
+    Object.assign(saved.cannons.p1!, findAim(saved, 'p1', none));
+    Object.assign(saved.cannons.p2!, findAim(saved, 'p2', none));
+    return saved;
+  }
+
+  it('ends the round at once when a kick in the settle leaves one cannon: no lone aim', async () => {
+    const saved = lastTwo();
+    // How long the volley takes, Fire to the next aim; the settle is its last SETTLE_MS.
+    const probe = start({ players: 3, resume: saved });
+    fire(probe, 'p1');
+    fire(probe, 'p2');
+    const took = await probe.runUntil(() => probe.saved()!.volley === 3, 30_000);
+    probe.session.destroy();
+
+    const t = start({ players: 3, resume: saved });
+    fire(t, 'p1');
+    fire(t, 'p2');
+    t.run(took - SETTLE_MS / 2);
+    expect(t.saved()!.volley).toBe(2);
+    expect(t.sfx).toContain('shoot');
+    t.link.remove('p2');
+    t.run(100);
+    expect(t.hud.banners).toContain('P1 wins');
+    expect(status(t, 'p1')).toMatchObject({ title: 'Round win', icon: 'crown' });
+    expect(t.saved()).toMatchObject({ round: 2, volley: 0 });
+    // No aim for the lone cannon: no timer, no Fire.
+    t.run(1000);
+    expect(t.hud.timers.at(-1)).toBeNull();
+    expect(t.screen('p1')?.template).toBe('message');
+    // Round 2 for the two left.
+    await t.runUntil(() => t.saved()!.volley === 1, 20_000);
+    expect(Object.keys(t.saved()!.cannons).sort()).toEqual(['p1', 'p3']);
+  });
+
+  it('ends the round at once when a kick with shots in the air leaves one cannon, the shots gone', () => {
+    const t = start({ players: 3, resume: lastTwo() });
+    fire(t, 'p1');
+    fire(t, 'p2');
+    t.run(READY_GRACE_MS + 400 + 300);
+    expect(t.sfx).toContain('shoot');
+    expect(t.saved()!.volley).toBe(2);
+    t.link.remove('p2');
+    const heard = t.sfx.length;
+    t.run(100);
+    expect(t.hud.banners).toContain('P1 wins');
+    expect(t.saved()).toMatchObject({ round: 2, volley: 0 });
+    t.run(2000);
+    expect(t.sfx.slice(heard)).not.toContain('explode');
+    expect(t.sfx.slice(heard)).not.toContain('fall');
+  });
+
+  it('saves a round as it ends, points banked, and a refresh in the break plays the next round', async () => {
+    const saved = firstAim(2);
+    saved.cannons.p2!.hearts = 1;
+    Object.assign(saved.cannons.p1!, findAim(saved, 'p1', (lost) => lost.p2 === 1 && lost.p1 === 0));
+    Object.assign(saved.cannons.p2!, findAim(saved, 'p2', (lost) => lost.p1 === 0 && lost.p2 === 0));
+    const t = start({ players: 2, resume: saved, seed: 11 });
+    fire(t, 'p1');
+    fire(t, 'p2');
+    await t.runUntil(() => t.hud.banners.includes('P1 wins'), 30_000);
+    const between = t.saved()!;
+    expect(between).toMatchObject({ round: 2, volley: 0, points: { p1: 2, p2: 0 }, hits: { p1: 1, p2: 0 } });
+    expect(between.seed).not.toBe(saved.seed);
+    expect(t.hud.interstitials).toEqual([]);
+
+    // The refresh: round 2 at once, not round 1 again, on the row saved for it, the points kept.
+    const back = start({ players: 2, resume: between });
+    const resumed = back.saved()!;
+    expect(resumed).toMatchObject({ round: 2, volley: 1, seed: between.seed, points: { p1: 2, p2: 0 }, hits: { p1: 1, p2: 0 } });
+    expect(back.screen('p1')?.template).toBe('gamepad');
+    expect(status(back, 'p2')).toMatchObject({ hearts: { filled: HEARTS, total: HEARTS } });
+    expect(back.hud.scores.at(-1)!.map((e) => e.value)).toEqual([2, 0]);
+    expect(back.hud.timers.at(-1)).toMatchObject({ totalMs: FIRST_AIM_MS });
+
+    // Without one, round 2 is played on that same row.
+    await t.runUntil(() => t.saved()!.volley === 1, 20_000);
+    expect(t.hud.interstitials).toEqual(['Round 2']);
+    expect(t.saved()!.top).toEqual(resumed.top);
+    expect(t.saved()!.cannons).toEqual(resumed.cannons);
+  });
+
+  it('goes to the results on a refresh in the last break, points kept', async () => {
+    const saved: Saved = {
+      round: ROUNDS + 1,
+      volley: 0,
+      seed: 99,
+      count: 0,
+      wind: 0,
+      top: [],
+      crumbled: 0,
+      cannons: {},
+      points: { p1: 4, p2: 9, p3: 4 },
+      hits: { p1: 3, p2: 5, p3: 1 },
+      oops: { p1: 0, p2: 2, p3: 0 },
+      longest: { p1: 400, p2: 900, p3: 0 },
+    };
+    const t = playGame(game, { players: 3, resume: saved });
+    active.push(t);
+    // Under the platform's countdown: the final points on the strip, places on the phones.
+    expect(t.hud.scores.at(-1)!.map((e) => e.value)).toEqual([4, 9, 4]);
+    expect(status(t, 'p2')).toMatchObject({ place: 1, icon: 'crown', score: 9 });
+    expect(status(t, 'p1')).toMatchObject({ place: 2, score: 4 });
+    expect(status(t, 'p3')).toMatchObject({ place: 3, score: 4 });
+    t.go();
+    await settle();
+    expect(t.session.state).toBe('ended');
+    const outcome = t.ended[0]!;
+    expect(outcome.type).toBe('finished');
+    if (outcome.type !== 'finished') return;
+    expect(outcome.result.placements).toEqual([['p2'], ['p1'], ['p3']]);
+    expect(outcome.result.awards).toEqual([
+      { playerId: 'p2', title: 'Most hits', value: '5' },
+      { playerId: 'p2', title: 'Long shot', value: '90 m' },
+      { playerId: 'p2', title: 'Oops', value: '2' },
+    ]);
+  });
+
+  it('turns the barrel over the top and power to full inside the first aim', () => {
+    const t = start({ players: 2 });
+    const facing = status(t, 'p1').icon;
+    // 90 steps of turn: from 45° one way to 45° the other.
+    t.link.axis('p1', 'aim', facing === 'arrow-right' ? -1 : 1, 0);
+    let turn = 0;
+    while (!(status(t, 'p1').title === '45°' && status(t, 'p1').icon !== facing) && turn < FIRST_AIM_MS) {
+      t.run(STEP_MS);
+      turn += STEP_MS;
+    }
+    t.link.axis('p1', 'aim', 0, 0);
+    t.run(STEP_MS * 2);
+    // 40 steps of power.
+    t.link.axis('p1', 'aim', 0, -1);
+    let power = 0;
+    while (status(t, 'p1').text !== '100%' && power < FIRST_AIM_MS) {
+      t.run(STEP_MS);
+      power += STEP_MS;
+    }
+    t.link.axis('p1', 'aim', 0, 0);
+    expect(turn).toBeLessThan(5500);
+    expect(power).toBeLessThan(3000);
+    expect(turn + power).toBeLessThan(FIRST_AIM_MS - 1500);
+  });
+
+  it('draws name tags full size in one row up to 6 players, and in two rows of 20 px or more past that, inside the TV', () => {
+    for (const n of [2, 6, 7, 12]) {
+      const t = start({ players: n });
+      const tags: { y: number; scale: number }[] = [];
+      t.ctx.hud.nameTag = (_g, _p, _x, y, o) => void tags.push({ y, scale: o?.scale ?? 1 });
+      t.run(100);
+      expect(tags.length).toBeGreaterThanOrEqual(n);
+      const last = tags.slice(-n);
+      for (const tag of last) {
+        expect(tag.scale).toBe(n <= 6 ? 1 : 0.86);
+        expect(tag.scale * 28).toBeGreaterThanOrEqual(20);
+        // Clear of the waterline, and inside the TV's safe area.
+        expect(tag.y - (tag.scale * 42) / 2).toBeGreaterThan(SEA_Y + 4);
+        expect(tag.y + (tag.scale * 42) / 2).toBeLessThanOrEqual(safeArea().y + safeArea().h);
+      }
+      expect(new Set(last.map((tag) => tag.y)).size).toBe(n <= 6 ? 1 : 2);
+      t.session.destroy();
+    }
+  });
+
+  it('draws hearts of 22 px or more on a plate over every fort', () => {
+    const t = start({ players: 12 });
+    const log: string[] = [];
+    const begin = t.stage.begin.bind(t.stage);
+    t.stage.begin = () => {
+      begin();
+      return recorder(log);
+    };
+    log.length = 0;
+    t.run(STEP_MS);
+    // A plate is a pill 1.4 hearts high: one over each of the twelve forts.
+    const plates = log.filter((l) => l.startsWith('roundRect(') && l.endsWith(`,${((22 * 1.4) / 2).toFixed(2)})`));
+    expect(plates).toHaveLength(12);
   });
 
   it('shows a disconnected player asleep; they hold fire and never hold up the volley', () => {

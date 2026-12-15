@@ -132,6 +132,14 @@ export function islandSpan(island: Island, crumbled: number): { left: number; ri
 
 export type OutHow = 'wrecked' | 'sunk';
 
+/** A slice of an island due to fall: from x0 to x1, breaking off at `inner`; `top` is the island's height. */
+export interface Slice {
+  x0: number;
+  x1: number;
+  inner: number;
+  top: number;
+}
+
 export interface Cannon {
   id: string;
   island: number;
@@ -363,13 +371,14 @@ export class World {
   }
 
   /** Where the next slice of each island will fall from, for the warning flash. */
-  nextSlices(): { x0: number; x1: number }[] {
+  nextSlices(): Slice[] {
     if (this.crumbled >= CRUMBLE_SLICES) return [];
-    const out: { x0: number; x1: number }[] = [];
+    const out: Slice[] = [];
     for (const island of this.islands) {
       const now = islandSpan(island, this.crumbled);
       const next = islandSpan(island, this.crumbled + 1);
-      out.push({ x0: now.left, x1: next.left }, { x0: next.right, x1: now.right });
+      const top = SEA_Y - island.height;
+      out.push({ x0: now.left, x1: next.left, inner: next.left, top }, { x0: next.right, x1: now.right, inner: next.right, top });
     }
     return out;
   }

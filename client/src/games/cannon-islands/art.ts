@@ -6,13 +6,21 @@ import type { PlayerColor } from '../../../../shared/palette.ts';
 import type { ThemeTokens } from '../../../../shared/theme.ts';
 import { drawAvatar } from '../../avatar/index.ts';
 import { TAU } from '../../sdk/helpers.ts';
-import { COL_W, COLS, SEA_Y, STAGE_H, STAGE_W, colX } from './world.ts';
+import { COL_W, COLS, SEA_Y, STAGE_H, STAGE_W, colOf, colX } from './world.ts';
+import type { Slice } from './world.ts';
 
 type G = CanvasRenderingContext2D;
 type Ink = Pick<PlayerColor, 'base' | 'dark'>;
 
 /** Where the sky ends at the top: the score strip sits above it. */
 export const SKY_TOP = 150;
+/**
+ * The wind gauge's middle: under the HUD's clock in the top right corner, which
+ * the score strip (wrapping to two rows from 6 players, with hearts) and the
+ * banners (centred, from y 196) never reach.
+ */
+export const WIND_X = 1742;
+export const WIND_Y = 224;
 
 // ---------------------------------------------------------------------------
 // Sky and sea
@@ -44,26 +52,53 @@ export function drawSky(g: G, t: ThemeTokens, drift: number): void {
   g.restore();
 }
 
+/** Relative luminance of a `#rgb` or `#rrggbb` colour; null for any other form. */
+function luminance(color: string): number | null {
+  const hex = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(color.trim())?.[1];
+  if (!hex) return null;
+  const full = hex.length === 3 ? [...hex].map((c) => c + c).join('') : hex;
+  const [r, g, b] = [0, 2, 4].map((i) => {
+    const c = Number.parseInt(full.slice(i, i + 2), 16) / 255;
+    return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  }) as [number, number, number];
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
+/** Whether two theme colours are too close to tell apart across a room. */
+function alike(a: string, b: string): boolean {
+  const la = luminance(a);
+  const lb = luminance(b);
+  if (la === null || lb === null) return false;
+  return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05) < 1.25;
+}
+
 /** The sea over everything below the waterline, with waves moving downwind. */
 export function drawSea(g: G, t: ThemeTokens, now: number, wind: number, top = SEA_Y, width = STAGE_W, bottom = STAGE_H): void {
   g.save();
   g.fillStyle = t['world-void'];
   g.globalAlpha = 0.9;
   g.fillRect(0, top, width, bottom - top);
+  if (alike(t['world-void'], t['world-bg'])) {
+    // A theme whose void is its sky (Midnight): a wash of the line colour, so the sea is its own tone.
+    g.fillStyle = t['world-line'];
+    g.globalAlpha = 0.14;
+    g.fillRect(0, top, width, bottom - top);
+  }
   g.globalAlpha = 1;
   const flow = (now / 1000) * (24 + 22 * Math.abs(wind)) * (wind < 0 ? -1 : 1);
   g.lineCap = 'round';
   g.strokeStyle = t['world-line'];
-  for (const [row, alpha, width, amp] of [
-    [0, 0.75, 5, 5],
-    [42, 0.32, 4, 4],
-    [92, 0.2, 4, 3],
+  // The waterline first, strong; two fainter rows of waves under it.
+  for (const [row, alpha, thick, amp] of [
+    [0, 0.9, 6, 5],
+    [42, 0.38, 4, 4],
+    [92, 0.24, 4, 3],
   ] as const) {
     g.globalAlpha = alpha;
-    g.lineWidth = width;
+    g.lineWidth = thick;
     g.beginPath();
     const shift = flow * (1 - row / 200);
-    for (let x = 0; x <= width; x += 12) {
+    for (let x = 0; x <= width + 12; x += 12) {
       const y = top + row + Math.sin((x + shift) / 38 + row) * amp;
       if (x === 0) g.moveTo(x, y);
       else g.lineTo(x, y);
@@ -104,8 +139,11 @@ function landPath(g: G, top: readonly number[], a: number, b: number): void {
   g.closePath();
 }
 
+/** 0 to 1 and back, for the crumble warning. */
+const pulse = (now: number): number => 0.5 + 0.5 * Math.sin(now / 110);
+
 /** Every island: rock, a sandy top that follows the ground, an outline. `flash` marks edges about to fall. */
-export function drawLand(g: G, t: ThemeTokens, top: readonly number[], flash: readonly { x0: number; x1: number }[], now: number): void {
+export function drawLand(g: G, t: ThemeTokens, top: readonly number[], flash: readonly Slice[], now: number): void {
   const line = t['outline-width'] * 1.5;
   for (const [a, b] of runs(top)) {
     g.save();
@@ -135,10 +173,10 @@ export function drawLand(g: G, t: ThemeTokens, top: readonly number[], flash: re
       g.stroke();
     }
     g.globalAlpha = 1;
-    // Edges about to crumble.
+    // Edges about to crumble: the land in them glows.
     if (flash.length > 0) {
       g.fillStyle = t.warn;
-      g.globalAlpha = 0.35 + 0.45 * (0.5 + 0.5 * Math.sin(now / 110));
+      g.globalAlpha = 0.4 + 0.45 * pulse(now);
       for (const f of flash) g.fillRect(f.x0, SEA_Y - 300, f.x1 - f.x0, 300);
       g.globalAlpha = 1;
     }
@@ -149,6 +187,36 @@ export function drawLand(g: G, t: ThemeTokens, top: readonly number[], flash: re
     g.strokeStyle = t['world-wall-edge'];
     g.stroke();
   }
+}
+
+/**
+ * The slices due to fall, so even a thin foot reads from across a room: a
+ * glowing band from the sea up past the island's top, and a dashed crack where
+ * the land will break. Slices with no land left in them are skipped.
+ */
+export function drawCrumbleWarning(g: G, t: ThemeTokens, top: readonly number[], slices: readonly Slice[], now: number): void {
+  const p = pulse(now);
+  g.save();
+  for (const f of slices) {
+    let land = false;
+    for (let i = colOf(f.x0); i <= colOf(f.x1 - 0.01); i++) if ((top[i] ?? SEA_Y) < SEA_Y) land = true;
+    if (!land) continue;
+    const y0 = f.top - 24;
+    g.fillStyle = t.warn;
+    g.globalAlpha = 0.12 + 0.16 * p;
+    g.fillRect(f.x0, y0, f.x1 - f.x0, SEA_Y - y0);
+    g.globalAlpha = 0.55 + 0.45 * p;
+    g.strokeStyle = t.warn;
+    g.lineWidth = t['outline-width'] * 1.5;
+    g.lineCap = 'round';
+    g.setLineDash([12, 9]);
+    g.beginPath();
+    g.moveTo(f.inner, y0);
+    g.lineTo(f.inner, SEA_Y);
+    g.stroke();
+    g.setLineDash([]);
+  }
+  g.restore();
 }
 
 // ---------------------------------------------------------------------------
@@ -225,10 +293,13 @@ export function drawFort(g: G, t: ThemeTokens, x: number, y: number, color: Ink,
   g.restore();
 }
 
+/** The pennant's pole reaches this far above the ground (× k): the top of a fort. */
+export const POLE_H = 78;
+
 /** A pennant on a pole at the fort's back, streaming downwind. */
 export function drawPennant(g: G, t: ThemeTokens, x: number, y: number, k: number, wind: number, color: Ink, now: number): void {
   const poleX = x - 30 * k;
-  const poleTop = y - 78 * k;
+  const poleTop = y - POLE_H * k;
   g.save();
   g.lineCap = 'round';
   g.strokeStyle = t['world-wall-edge'];
@@ -254,7 +325,7 @@ export function drawPennant(g: G, t: ThemeTokens, x: number, y: number, k: numbe
   g.closePath();
   g.fillStyle = color.base;
   g.fill();
-  g.lineWidth = 2;
+  g.lineWidth = t['outline-width'];
   g.strokeStyle = color.dark;
   g.stroke();
   g.restore();
@@ -268,23 +339,40 @@ function heartPath(g: G, x: number, y: number, s: number): void {
   g.closePath();
 }
 
-/** A row of hearts centred on (x, y): full ones filled, lost ones as faint outlines. */
+/** The size of the plate drawHearts puts `total` hearts of `size` on. */
+export function heartsPlate(total: number, size: number): { w: number; h: number } {
+  return { w: (total - 1) * size * 1.2 + size * 1.6, h: size * 1.4 };
+}
+
+/**
+ * A row of hearts on a little plate centred on (x, y), so they read on any sky:
+ * full ones filled, lost ones as soft outlines.
+ */
 export function drawHearts(g: G, t: ThemeTokens, x: number, y: number, filled: number, total: number, size: number): void {
-  const gap = size * 1.15;
+  const gap = size * 1.2;
   const left = x - ((total - 1) * gap) / 2;
+  const { w, h } = heartsPlate(total, size);
   g.save();
-  g.lineWidth = 2;
-  g.strokeStyle = t.outline;
+  g.beginPath();
+  g.roundRect(x - w / 2, y - h / 2, w, h, h / 2);
+  g.fillStyle = t.surface;
+  g.fill();
+  g.lineWidth = t['outline-width'];
+  g.strokeStyle = t['surface-edge'];
+  g.stroke();
+  g.lineJoin = 'round';
   for (let i = 0; i < total; i++) {
-    heartPath(g, left + i * gap, y, size);
+    heartPath(g, left + i * gap, y + size * 0.02, size);
     if (i < filled) {
       g.fillStyle = t.bad;
-      g.globalAlpha = 1;
       g.fill();
+      g.strokeStyle = t.outline;
       g.stroke();
     } else {
-      g.globalAlpha = 0.35;
+      g.strokeStyle = t['ink-soft'];
+      g.globalAlpha = 0.75;
       g.stroke();
+      g.globalAlpha = 1;
     }
   }
   g.restore();
@@ -502,7 +590,7 @@ export function drawFx(g: G, t: ThemeTokens, fx: Fx, now: number): void {
     g.rect(-fx.size / 2, -fx.size / 2, fx.size, fx.size * 0.8);
     g.fillStyle = t['world-ground-2'];
     g.fill();
-    g.lineWidth = 2;
+    g.lineWidth = t['outline-width'];
     g.strokeStyle = t['world-wall-edge'];
     g.stroke();
   }
@@ -516,12 +604,12 @@ export function drawFx(g: G, t: ThemeTokens, fx: Fx, now: number): void {
 /** Chevrons pointing downwind, one per level; a ring when calm. `since` is when this wind arrived. */
 export function drawWind(g: G, t: ThemeTokens, x: number, y: number, wind: number, since: number, now: number): void {
   const pop = Math.max(0, 1 - (now - since) / 350);
-  // 0.82: fits between a one-row score strip (bottom 141) and the banners (top 196).
+  // 0.82: 164 by 52, between the clock (bottom ~182) and the row's top; right of the score strip (to x 1630).
   const s = 0.82 * (1 + 0.25 * Math.sin(pop * Math.PI));
   g.save();
   g.translate(x, y);
   g.scale(s, s);
-  const w = 230;
+  const w = 200;
   const h = 64;
   g.beginPath();
   g.roundRect(-w / 2, -h / 2, w, h, h / 2);
