@@ -27,7 +27,6 @@ export function playerRange(manifest: GameManifest): string {
  * be loaded. A game drops out of this list once it is registered.
  */
 export const DEMO_MANIFESTS: readonly GameManifest[] = [
-  { id: 'colour-gates', name: 'Colour Gates', pitch: 'Open the way for each other', category: 'puzzle', minPlayers: 2, maxPlayers: 12, minutes: 10, parts: ['joystick', 'button'], howTo: [] },
   { id: 'escape-crew', name: 'Escape Crew', pitch: 'Share clues, beat the clock', category: 'puzzle', minPlayers: 2, maxPlayers: 8, minutes: 15, parts: ['card', 'choice'], howTo: [] },
 ];
 

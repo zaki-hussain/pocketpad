@@ -4,6 +4,7 @@
 // lazy import of its host code, which is only fetched when the game is picked.
 
 import { createRegistry } from '../sdk/game.ts';
+import { manifest as colourGates } from './colour-gates/manifest.ts';
 import { manifest as crumbleFloor } from './crumble-floor/manifest.ts';
 import { manifest as doodleDemo } from './doodle-demo/manifest.ts';
 import { manifest as flipRun } from './flip-run/manifest.ts';
@@ -64,6 +65,7 @@ export const games = createRegistry([
   // left out of the library in a real build.
   ...(import.meta.env?.DEV ? [{ manifest: playground, load: () => import('./playground/host.ts') }] : []),
   { manifest: doodleTelephone, load: () => import('./doodle-telephone/host.ts') },
+  { manifest: colourGates, load: () => import('./colour-gates/host.ts') },
   { manifest: sketchAndGuess, load: () => import('./sketch-and-guess/host.ts') },
   { manifest: crumbleFloor, load: () => import('./crumble-floor/host.ts') },
   { manifest: copycat, load: () => import('./copycat/host.ts') },
