@@ -113,8 +113,7 @@ The library then shows the card. The placeholder card for a planned game in
    countdown begins (and again on a resize), so what `create` builds is the still
    picture behind 3-2-1: build the first round's world there (Paint Grab does).
    `update` does not run yet. A `utility` skips all of these screens.
-3. **GO.** The runner calls `start()`, and the game clock starts. It first moves on the
-   frame after `start()` (and after `paused(false)`).
+3. **GO.** The runner calls `start()`, and the game clock starts.
 4. **The loop.** `update(dt)` runs at a fixed 60 steps a second, and `dt` is in
    **seconds** (1/60). `render(g, alpha)` runs once per displayed frame. `g` is a
    canvas context scaled to the 1920×1080 stage and already cleared. `alpha` (0–1)
@@ -225,10 +224,9 @@ file in `client/src/controller-kit/` says more):
 - `tilt`: `{ type: 'tilt', id, axes?: 'x' | 'xy', maxAngle?, allowSwitch? }`. Read it with
   `ctx.input.axis` like a joystick. The part asks for motion permission, takes the
   way the phone is held when tilt starts as centre, and falls back to a stick where
-  there is no sensor or the player declines. A screen with a new layout makes a new
-  tilt part, which centres again: keep one layout through a race and `patch` it
-  (Kart Dash).
-  `allowSwitch` (default true) lets the player swap to the stick for good.
+  there is no sensor or the player declines. `allowSwitch` (default true) lets the
+  player swap to the stick for good. A screen with a new layout makes a new tilt
+  part, which centres again: keep one layout through a race and `patch` it (Kart Dash).
 - `choice`: `{ type: 'choice', id, options, min?, max?, submitLabel?, live?, selected?, peerPicks?, layout?, locked? }`.
   Sends `choose` with the ids, and `pick` on every change when `live`. With `max` 1
   and no `submitLabel` a tap chooses at once; with a `submitLabel` a button confirms.
