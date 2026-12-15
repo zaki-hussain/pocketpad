@@ -17,7 +17,7 @@ import { STAGE_WIDTH, clamp, withCamera, worldToStage } from '../../sdk/helpers.
 import type { Player } from '../../sdk/types.ts';
 import { viewOf } from '../_platform-kit/camera.ts';
 import { TAG_MIN_SCALE, drawTiles, drawZones } from '../_platform-kit/draw.ts';
-import { drawBubbleBack, drawBubbleFront, drawBurst, drawClam, drawFizz, drawGain, drawHaul, drawJelly, drawPearl, drawUrchin, drawWater } from './art.ts';
+import { drawBubbleBack, drawBubbleFront, drawBurst, drawClam, drawFizz, drawGain, drawHaul, drawHaulPanel, drawJelly, drawPearl, drawUrchin, drawWater } from './art.ts';
 import { Dive } from './dive.ts';
 import type { DiveEvent, Diver } from './dive.ts';
 import { manifest } from './manifest.ts';
@@ -302,6 +302,7 @@ export default defineGame<Saved>({
       const packX = divers.reduce((sum, v) => sum + v.x, 0) / divers.length;
       const x = packX < STAGE_WIDTH / 2 ? STAGE_WIDTH * 0.66 : STAGE_WIDTH * 0.2;
       const y0 = (top + bottom) / 2 - (line * (lines.length - 1)) / 2;
+      drawHaulPanel(g, t, x - line * 0.7, y0 - line * 0.6, line * 3, line * (lines.length + 0.2), clamp((now - breakAt) / HAUL_IN_MS, 0, 1));
       lines.forEach(({ s, d }, i) => {
         const k = clamp((now - breakAt - i * HAUL_STAGGER_MS) / HAUL_IN_MS, 0, 1);
         if (k <= 0) return;

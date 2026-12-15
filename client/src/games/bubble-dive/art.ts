@@ -206,6 +206,17 @@ export function drawGain(g: CanvasRenderingContext2D, t: ThemeTokens, text: stri
   });
 }
 
+/** Clear water behind the hauls at a cave's end, so pearls and rock behind them don't clutter the lines. */
+export function drawHaulPanel(g: CanvasRenderingContext2D, t: ThemeTokens, x: number, y: number, w: number, h: number, alpha = 1): void {
+  faded(g, alpha * 0.82, () => {
+    g.beginPath();
+    if (typeof g.roundRect === 'function') g.roundRect(x, y, w, h, Math.min(w, h) * 0.25);
+    else g.rect(x, y, w, h);
+    g.fillStyle = t['world-bg'];
+    g.fill();
+  });
+}
+
 /** A diver's haul at a cave's end, left-aligned at (x, y) in its colour, outlined so it reads on any water. */
 export function drawHaul(g: CanvasRenderingContext2D, t: ThemeTokens, text: string, color: string, x: number, y: number, size: number, alpha = 1): void {
   faded(g, alpha, () => {
