@@ -12,6 +12,7 @@ import { manifest as heavyAndLight } from './heavy-and-light/manifest.ts';
 import { manifest as playground } from './playground/manifest.ts';
 import { manifest as rooftopRush } from './rooftop-rush/manifest.ts';
 import { manifest as tankTussle } from './tank-tussle/manifest.ts';
+import { manifest as pillowBrawl } from './pillow-brawl/manifest.ts';
 import { manifest as timer } from './timer/manifest.ts';
 import { manifest as wallHop } from './wall-hop/manifest.ts';
 import { manifest as crackUp } from './crack-up/manifest.ts';
@@ -33,6 +34,7 @@ export const games = createRegistry([
   { manifest: crackUp, load: () => import('./crack-up/host.ts') },
   { manifest: crownGrab, load: () => import('./crown-grab/host.ts') },
   { manifest: bumperBoats, load: () => import('./bumper-boats/host.ts') },
+  { manifest: pillowBrawl, load: () => import('./pillow-brawl/host.ts') },
   { manifest: rooftopRush, load: () => import('./rooftop-rush/host.ts') },
   { manifest: ropePals, load: () => import('./rope-pals/host.ts') },
   { manifest: swingRush, load: () => import('./swing-rush/host.ts') },
