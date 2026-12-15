@@ -153,7 +153,7 @@ describe('Bubble Dive', () => {
   }, 30_000);
 
   it('takes no pearls in the break, so the totals shown at a cave\'s end are the ones the next cave starts from', async () => {
-    // Eight divers holding at random, as the checker's probe did: in this game some coast onto pearls in the break.
+    // Eight divers holding at random, as the checker's probe did. (The cave tests put a diver right on a pearl and an urchin after the end.)
     const n = 8;
     const t = start({ players: n, seed: 1 });
     let r = 10;
