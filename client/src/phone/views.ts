@@ -270,6 +270,8 @@ export type RoomKind = 'lobby' | 'intro' | 'watch' | 'next' | 'results';
 export interface RoomView extends View {
   readonly kind: RoomKind;
   update(info: RoomInfo): void;
+  /** Greys the lobby stick out (true) while the big screen's floor is stopped, or brings it back. */
+  setStickOff?(off: boolean): void;
 }
 
 /** Where the lobby screen's little stick sends its value (PLAN 5.4). */
@@ -289,6 +291,8 @@ export interface RoomViewOptions extends MenuOptions {
   onReady(ready: boolean): void;
   /** On the lobby screen: a small joystick under everything else, for the lobby playground. */
   stick?: LobbyStick;
+  /** The stick starts greyed out: the big screen's floor is stopped. */
+  stickOff?: boolean;
 }
 
 function boxOf(el: Element): Box {
@@ -300,7 +304,7 @@ function boxOf(el: Element): Box {
  * The controller kit's own joystick, on the phone's lobby screen. It is never
  * drawn turned, so the glass and the stick share one set of coordinates.
  */
-function lobbyStick(stick: LobbyStick, me: () => PlayerPublic): { el: HTMLElement; handle: PartHandle; dispose(): void } {
+function lobbyStick(stick: LobbyStick, me: () => PlayerPublic): { el: HTMLElement; handle: PartHandle; setOff(off: boolean): void; dispose(): void } {
   const el = h('div', { class: 'ph-stickpad' });
   const context: PartContext = {
     slot: 'left',
@@ -324,6 +328,12 @@ function lobbyStick(stick: LobbyStick, me: () => PlayerPublic): { el: HTMLElemen
   return {
     el,
     handle,
+    setOff(off: boolean) {
+      if (el.classList.contains('is-off') === off) return;
+      el.classList.toggle('is-off', off);
+      el.setAttribute('aria-disabled', String(off));
+      if (off) handle.release?.();
+    },
     dispose() {
       observer?.disconnect();
       handle.release?.();
@@ -347,7 +357,10 @@ export function roomView(options: RoomViewOptions): RoomView {
   let stick: ReturnType<typeof lobbyStick> | null = null;
   if (kind === 'lobby') {
     foot.append(button({ label: 'Edit', icon: 'pencil', variant: 'player', size: 'l', block: true, onPress: options.onEdit }));
-    if (options.stick) stick = lobbyStick(options.stick, () => info.me);
+    if (options.stick) {
+      stick = lobbyStick(options.stick, () => info.me);
+      stick.setOff(options.stickOff === true);
+    }
   } else if (kind === 'intro') {
     ready = button({ label: 'Ready', icon: 'check', variant: 'player', size: 'l', block: true, onPress: () => options.onReady(!info.me.ready) });
     ready.classList.add('ph-ready');
@@ -403,6 +416,9 @@ export function roomView(options: RoomViewOptions): RoomView {
       info = next;
       paint();
       stick?.handle.resize?.();
+    },
+    setStickOff(off) {
+      stick?.setOff(off);
     },
     dispose() {
       stick?.dispose();

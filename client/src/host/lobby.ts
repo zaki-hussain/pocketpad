@@ -99,6 +99,8 @@ export interface LobbyOptions {
   sfx?(name: SfxName, options?: SfxOptions): void;
   /** For tests: the floor's animation frames. */
   clock?: FrameClock;
+  /** The floor started (true) or stopped (false): the library opened, or a game took the screen. */
+  onFloor?(running: boolean): void;
 }
 
 /** floor: the playground, while people gather · library: the players and the games. */
@@ -287,9 +289,14 @@ export function createLobby(options: LobbyOptions): Lobby {
   drawJoin();
 
   /** The floor runs only while the lobby is on screen and showing it. */
+  let floorOn: boolean | null = null;
   const runFloor = (): void => {
-    if (active && view === 'floor') floor.start();
+    const on = active && view === 'floor';
+    if (on) floor.start();
     else floor.stop();
+    if (on === floorOn) return;
+    floorOn = on;
+    options.onFloor?.(on);
   };
 
   function setView(next: LobbyView): void {

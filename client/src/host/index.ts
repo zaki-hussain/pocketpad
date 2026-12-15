@@ -7,7 +7,7 @@ import './host.css';
 
 import { colorIndex } from '../../../shared/palette.ts';
 import { LOBBY_STICK_ID, decodeAxis } from '../../../shared/protocol.ts';
-import type { PlayerPublic, RoomSnapshot } from '../../../shared/protocol.ts';
+import type { PlayerId, PlayerPublic, RelayTarget, RoomSnapshot } from '../../../shared/protocol.ts';
 import type { ThemeId } from '../../../shared/theme.ts';
 import { createHostAudio } from '../audio/index.ts';
 import type { HostAudio } from '../audio/index.ts';
@@ -256,6 +256,10 @@ export function mountHost(root: HTMLElement, options: HostOptions = {}): { dispo
       onSettings: () => showSettings(),
       onFullscreen: () => void setFullscreen(!isFullscreen()),
       sfx: (name, sfxOptions) => audio.sfx(name, sfxOptions),
+      onFloor: (running) => {
+        floorRunning = running;
+        tellSticks('*');
+      },
     });
     lobbyLayer.append(lobby.el);
     if (inLobby) lobby.setActive(true);
@@ -302,6 +306,27 @@ export function mountHost(root: HTMLElement, options: HostOptions = {}): { dispo
   cleanup.push(
     client.room.subscribe((room) => {
       if (room) onRoom(room);
+    }),
+  );
+
+  // The phones grey their lobby stick while the floor is stopped (the library is
+  // open, or a game has the screen), so nobody steers an avatar nobody can see.
+  // It goes as a patch to the stick's own part id, which a controller screen
+  // never has: a page that does not know it ignores it.
+  let floorRunning: boolean | null = null;
+  const stickSessions = new Map<PlayerId, number>();
+  function tellSticks(to: RelayTarget): void {
+    if (floorRunning !== null) client.send(to, ['p', LOBBY_STICK_ID, { disabled: !floorRunning }, 0]);
+  }
+  cleanup.push(
+    client.room.subscribe((room) => {
+      if (!room) return;
+      // A phone that joins, reloads or comes back hears where the floor is.
+      for (const player of room.players) {
+        if (!player.connected || stickSessions.get(player.id) === player.session) continue;
+        stickSessions.set(player.id, player.session);
+        tellSticks(player.id);
+      }
     }),
   );
 
@@ -356,6 +381,8 @@ export function mountHost(root: HTMLElement, options: HostOptions = {}): { dispo
       case 'open':
         blocker?.close();
         blocker = null;
+        // Anything said about the floor while the link was down is said again.
+        tellSticks('*');
         break;
       case 'replaced':
         block('Open in another tab', [button({ label: 'Use this tab', onPress: () => void open(false) })]);
