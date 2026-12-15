@@ -304,7 +304,10 @@ export default defineGame<Saved>({
 
     // Phones are ready to try out before GO. A fresh game deals its sides again
     // whenever the host changes an option, so the pad names no side until GO.
-    for (const seat of seats.values()) ctx.controller.set(seat.player, playScreen(seat, resume !== undefined));
+    // Back from a refresh after the final whistle, they keep the result.
+    for (const seat of seats.values()) {
+      ctx.controller.set(seat.player, resume?.phase === 'over' ? endScreen(seat) : playScreen(seat, resume !== undefined));
+    }
 
     // --- Messages under the scoreboard ---
     // A short pill between the scoreboard and the pitch, one at a time, so the
@@ -687,7 +690,9 @@ export default defineGame<Saved>({
         return { seat, x: k.x, y, w: g.measureText(seat.player.name).width + size * 1.1 };
       });
       g.restore();
-      // Push overlapping tags apart, a few rounds; the higher one goes up.
+      // Push overlapping tags apart, a few rounds; the higher one goes up, but
+      // never above the boards, into the strip under the scoreboard.
+      const top = PITCH.y - 4 + h / 2;
       for (let round = 0; round < 6; round++) {
         let moved = false;
         for (let i = 0; i < tags.length; i++) {
@@ -699,8 +704,9 @@ export default defineGame<Saved>({
             if (gap <= 0) continue;
             const up = a.y < b.y || (a.y === b.y && a.seat.kicker.y <= b.seat.kicker.y) ? a : b;
             const down = up === a ? b : a;
-            up.y -= gap / 2;
-            down.y += gap / 2;
+            const rise = Math.min(gap / 2, Math.max(0, up.y - top));
+            up.y -= rise;
+            down.y += gap - rise;
             moved = true;
           }
         }

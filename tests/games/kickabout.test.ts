@@ -369,6 +369,10 @@ describe('Kickabout', () => {
     const t = fromKickOff(['left', 'right', 'left'], { score: { left: 0, right: 2 }, leftMs: 1000, goals: { p2: 2 } });
     await t.runUntil(() => t.saved()?.phase === 'over', 5000);
     expect(t.saved()).toMatchObject({ phase: 'over', winner: 'right', score: { left: 0, right: 2 } });
+    // Under the countdown that runs again, the phones already show the result.
+    const counting = playGame(game, { players: 3, resume: t.saved()! });
+    expect((counting.screen('p2') as MessageScreen).status).toMatchObject({ title: 'Win' });
+    expect((counting.screen('p1') as MessageScreen).status).toMatchObject({ title: 'Beaten' });
     const back = start({ players: 3, resume: t.saved()! });
     expect((back.screen('p2') as MessageScreen).status).toMatchObject({ title: 'Win' });
     await back.runUntil(() => back.session.state === 'ended', END_MS + 1000);
