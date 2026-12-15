@@ -13,9 +13,24 @@ export const CENTRE: Vec2 = { x: FLOOR.x + FLOOR.w / 2, y: FLOOR.y + FLOOR.h / 2
 /** Players start on this circle round the crown, all the same distance away. */
 export const START_RADIUS = 300;
 
+/**
+ * The HUD's round clock in the top-right corner of the stage (runner.css: 96 px
+ * from the right, 44 from the top, about 140 px across with its rim and lip),
+ * with a few px of room. Nothing in the courtyard is drawn under it.
+ */
+export const CLOCK = { x: 1676, y: 0, w: 1920 - 1676, h: 200 };
+
+/**
+ * Each corner of the floor is walled off this far, so a runner never stands
+ * where its crown (the heaviest is about 58 px either side of its centre and
+ * 111 px above it) would reach under the clock. Every corner gets the same,
+ * so the courtyard stays mirrored both ways.
+ */
+export const CORNER = { w: 140, h: 72 };
+
 export type Obstacle =
   | { shape: 'circle'; look: 'pillar'; x: number; y: number; r: number }
-  | { shape: 'rect'; look: 'hedge' | 'planter'; x: number; y: number; w: number; h: number };
+  | { shape: 'rect'; look: 'hedge' | 'planter' | 'corner'; x: number; y: number; w: number; h: number };
 
 export type CourtId = 'hall' | 'garden' | 'court';
 
@@ -25,7 +40,10 @@ export interface Court {
 }
 
 /** A shape in the bottom-right quarter, as an offset of its centre from the middle. */
-type Quarter = { look: 'pillar'; dx: number; dy: number; r: number } | { look: 'hedge' | 'planter'; dx: number; dy: number; w: number; h: number };
+type Quarter = { look: 'pillar'; dx: number; dy: number; r: number } | { look: 'hedge' | 'planter' | 'corner'; dx: number; dy: number; w: number; h: number };
+
+/** The walled-off corners, in every courtyard. */
+const CORNERS: Quarter = { look: 'corner', dx: (FLOOR.w - CORNER.w) / 2, dy: (FLOOR.h - CORNER.h) / 2, w: CORNER.w, h: CORNER.h };
 
 /** The shape in all four quarters. One on an axis is not doubled. */
 function mirrored(shapes: readonly Quarter[]): Obstacle[] {
@@ -54,6 +72,7 @@ export const COURTS: readonly Court[] = [
     obstacles: mirrored([
       { look: 'pillar', dx: 430, dy: 220, r: 52 },
       { look: 'pillar', dx: 680, dy: 0, r: 52 },
+      CORNERS,
     ]),
   },
   // Round 2: a garden of hedges with lanes between them.
@@ -62,6 +81,7 @@ export const COURTS: readonly Court[] = [
     obstacles: mirrored([
       { look: 'hedge', dx: 400, dy: 290, w: 280, h: 44 },
       { look: 'hedge', dx: 660, dy: 0, w: 44, h: 260 },
+      CORNERS,
     ]),
   },
   // Round 3: square planters and two posts.
@@ -70,6 +90,7 @@ export const COURTS: readonly Court[] = [
     obstacles: mirrored([
       { look: 'planter', dx: 520, dy: 215, w: 130, h: 130 },
       { look: 'pillar', dx: 700, dy: 0, r: 40 },
+      CORNERS,
     ]),
   },
 ];

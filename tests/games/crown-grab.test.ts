@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
-import { CENTRE, COURTS, FLOOR, START_RADIUS, courtFor, startSpots } from '../../client/src/games/crown-grab/courts.ts';
+import { CROWN_SIZE } from '../../client/src/games/crown-grab/art.ts';
+import { CENTRE, CLOCK, CORNER, COURTS, FLOOR, START_RADIUS, courtFor, startSpots } from '../../client/src/games/crown-grab/courts.ts';
 import type { Court } from '../../client/src/games/crown-grab/courts.ts';
 import game, { FINAL_STRETCH_MS, ROUNDS, ROUND_MS } from '../../client/src/games/crown-grab/host.ts';
 import type { Saved } from '../../client/src/games/crown-grab/host.ts';
@@ -74,6 +75,7 @@ describe('Crown Grab courtyards', () => {
   it('leaves room for a runner between every obstacle and the wall', () => {
     for (const court of COURTS) {
       for (const o of court.obstacles) {
+        if (o.look === 'corner') continue;
         const box = o.shape === 'circle' ? { x: o.x - o.r, y: o.y - o.r, w: o.r * 2, h: o.r * 2 } : o;
         const gaps = [box.x - FLOOR.x, FLOOR.x + FLOOR.w - (box.x + box.w), box.y - FLOOR.y, FLOOR.y + FLOOR.h - (box.y + box.h)];
         expect(Math.min(...gaps)).toBeGreaterThanOrEqual(RUNNER_RADIUS * 2 + 12);
@@ -131,6 +133,32 @@ function crownTo(w: ReturnType<typeof makeWorld>, r: Runner): void {
 }
 
 describe('Crown Grab world', () => {
+  it('never lets a runner stand where its crown would reach under the HUD clock', () => {
+    // The heaviest crown, with its band, bob and tilt: how far it reaches either side and above.
+    const heavy = CROWN_SIZE * 1.6;
+    const side = heavy / 2 + 14;
+    const above = CROWN_LIFT + (heavy - CROWN_SIZE) * 0.35 + heavy * 0.35 + 3 + 14;
+    for (const court of COURTS) {
+      const ends: Runner[] = [];
+      for (let k = 0; k <= 8; k++) {
+        const w = makeWorld(2, court);
+        const [a] = w.runners as [Runner];
+        // From below and to the left of the corner, running up and right at every angle.
+        put(a, FLOOR.x + FLOOR.w - 300 + k * 30, FLOOR.y + 300 - k * 25);
+        const angle = -Math.PI / 2 + (k / 8) * (Math.PI / 2);
+        w.world.steer(a, Math.cos(angle), Math.sin(angle));
+        w.clock.run(3000, () => {
+          const clear = a.x + side <= CLOCK.x || a.y - above >= CLOCK.y + CLOCK.h;
+          expect(clear, `${court.id} ${a.x.toFixed(0)},${a.y.toFixed(0)}`).toBe(true);
+        });
+        ends.push(a);
+      }
+      // Runners did get right up to the corner: stopped by it along the top wall and along the side wall.
+      expect(ends.some((r) => r.y < FLOOR.y + RUNNER_RADIUS + 1 && r.x > FLOOR.x + FLOOR.w - CORNER.w - RUNNER_RADIUS - 1)).toBe(true);
+      expect(ends.some((r) => r.x > FLOOR.x + FLOOR.w - RUNNER_RADIUS - 1 && r.y < FLOOR.y + CORNER.h + RUNNER_RADIUS + 1)).toBe(true);
+    }
+  });
+
   it('runs where the stick points, at running speed, and stays put at rest', () => {
     const w = makeWorld();
     const [a, b] = w.runners as [Runner, Runner];
@@ -148,11 +176,19 @@ describe('Crown Grab world', () => {
   it('keeps runners on the floor and out of pillars', () => {
     const w = makeWorld(2, courtFor(1));
     const [a] = w.runners as [Runner];
-    put(a, FLOOR.x + 100, FLOOR.y + 100);
+    put(a, FLOOR.x + 100, CENTRE.y + 60);
+    w.world.steer(a, -1, 0);
+    w.clock.run(1000);
+    expect(a.x).toBeCloseTo(FLOOR.x + RUNNER_RADIUS, 3);
+    put(a, CENTRE.x + 100, FLOOR.y + 100);
+    w.world.steer(a, 0, -1);
+    w.clock.run(1000);
+    expect(a.y).toBeCloseTo(FLOOR.y + RUNNER_RADIUS, 3);
+    // And out of the walled-off corners.
+    put(a, FLOOR.x + 200, FLOOR.y + 100);
     w.world.steer(a, -1, -1);
     w.clock.run(2000);
-    expect(a.x).toBeCloseTo(FLOOR.x + RUNNER_RADIUS, 3);
-    expect(a.y).toBeCloseTo(FLOOR.y + RUNNER_RADIUS, 3);
+    expect(a.x > FLOOR.x + CORNER.w + RUNNER_RADIUS - 1 || a.y > FLOOR.y + CORNER.h + RUNNER_RADIUS - 1).toBe(true);
     const pillar = courtFor(1).obstacles[0]!;
     if (pillar.shape !== 'circle') throw new Error('hall starts with a pillar');
     put(a, pillar.x - 200, pillar.y);

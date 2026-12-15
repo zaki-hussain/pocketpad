@@ -78,6 +78,17 @@ export function drawCourt(g: G, t: ThemeTokens, court: Court, glow: number): voi
 
 function drawObstacle(g: G, t: ThemeTokens, o: Obstacle): void {
   const line = t['outline-width'] * 2;
+  if (o.look === 'corner') {
+    // A corner walled off: the low wall comes in, rounded on its inner corner.
+    const left = o.x <= FLOOR.x;
+    const top = o.y <= FLOOR.y;
+    const r = t['radius-l'];
+    g.beginPath();
+    g.roundRect(o.x, o.y, o.w, o.h, [!left && !top ? r : 0, left && !top ? r : 0, left && top ? r : 0, !left && top ? r : 0]);
+    g.fillStyle = t['world-wall-edge'];
+    g.fill();
+    return;
+  }
   if (o.shape === 'circle') {
     g.beginPath();
     g.ellipse(o.x + 6, o.y + 12, o.r, o.r * 0.85, 0, 0, TAU);
