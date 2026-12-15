@@ -27,11 +27,11 @@ Not Bumper Boats: here the middle is the safe place. The bowl slopes gently down
 
 ### TV
 - One round bowl centred under the score strip: concentric bands of `world-ground` / `world-ground-2`, faint rings and radial ticks in `world-line` (no spiral, so it never reads as a whirlpool), a thick rim in `world-wall` / `world-wall-edge` that flashes `warn` where a top scrapes, `world-void` beyond.
-- Each top: a disc in the player's colour with light curved stripes that turn at a speed set by its spin, a `world-shadow` under the tip, the avatar riding on the hub, the name tag last (full size up to 4 players, down to 0.72 at 12; never up under the score strip).
+- Each top: a disc in the player's colour with light curved stripes that turn at a speed set by its spin, a `world-shadow` under the tip, the avatar riding on the hub, the name tag last (sized by the tops still spinning: 0.72 in a full twelve, growing to full size by four, easing as tops go out; never up under the score strip).
 - **Spin at a glance:** a ring gauge round every top, filled clockwise from 12 o'clock in the player's colour over a `world-shadow` track; it blinks under 30, the top wobbles round its tip and the stripes visibly slow.
 - Clashes throw sparks (`world-item` and both players' colours) and squash the avatars to `hit`; a dash leaves streaks.
 - Out: over the rim, the top sails past the edge, shrinking as it falls; stopped, it tips onto its side and fades. Its name tag goes with it, so the TV shows who is out.
-- Score strip: points, dimmed when out. HUD timer to 90 s. **No HUD banners:** they sit across the top of the bowl, where knock-outs happen. Words are drawn on the bowl's floor instead, under the tops so they never hide one, in the display font with a thick outline: **Wind down** (`warn`, 2.6 s), and in the break **Sam wins** (in Sam's colour) or **Draw**. Music `action`, then `tense` from wind down.
+- Score strip: points, dimmed when out. HUD timer to 90 s. **No HUD banners:** they sit across the top of the bowl, where knock-outs happen. Words are drawn on the bowl's floor instead, under the tops so they never hide one, in the display font with a thick `outline`: **Wind down** (`warn`, 2.6 s), and in the break **Sam wins** (in Sam's colour) or **Draw** (in whichever of `surface`, `on-bg` and `world-item` stands out most from the outline, as do Ready and GO). Music `action`, then `tense` from wind down.
 - Library card: two tops clashing in a bowl with sparks, theme colours only.
 
 ### Results
