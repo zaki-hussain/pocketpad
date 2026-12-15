@@ -319,6 +319,8 @@ describe('Flip Run name tags', () => {
       { side: -1, reach: 70 },
       { side: -1, reach: 106 },
     ]);
+    // Still above a runner nearing the ceiling, it would be in the rock: below instead.
+    expect(placeTags([{ ...spot(500, 250), reach: 70 }], layout)).toEqual([{ side: 1, reach: 70 }]);
   });
 
   it('fits eleven tags of one bunch on the floor inside the corridor', () => {

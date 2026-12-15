@@ -14,9 +14,8 @@ export interface TagSpot {
   side: number;
   width: number;
   /**
-   * Where it is now, if it is easing towards its place: kept on its side at
-   * this reach while that covers no tag already placed, else moved to the
-   * nearest free place on that side.
+   * Where it is now, if it is easing towards its place: kept there while that
+   * covers no tag already placed and is in the corridor, else placed afresh.
    */
   reach?: number;
 }
@@ -62,8 +61,11 @@ export function placeTags(spots: readonly TagSpot[], layout: TagLayout): TagPlac
     const side = s.side < 0 ? -1 : 1;
     const place =
       s.reach !== undefined
-        ? // Where it is, if that is clear; else the nearest clear place on its side.
-          (!covers(s, s.centre + side * s.reach) ? { side, reach: s.reach } : null) ?? free(s, side, false) ?? free(s, side, true) ?? { side, reach: s.reach }
+        ? // Where it is, if that is clear and in the corridor; else as below.
+          (!covers(s, s.centre + side * s.reach) && inside(s.centre + side * s.reach) ? { side, reach: s.reach } : null) ??
+          free(s, side, false) ??
+          free(s, -side, false) ??
+          free(s, side, true) ?? { side, reach: s.reach }
         : // Its own side; else the other (a runner mid-flip); else its own side, wherever it falls.
           free(s, side, false) ?? free(s, -side, false) ?? free(s, side, true) ?? { side, reach: layout.reach };
     placed.push({ x: s.x, y: s.centre + place.side * place.reach, w: s.width });
