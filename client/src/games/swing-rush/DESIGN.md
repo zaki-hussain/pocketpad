@@ -65,7 +65,7 @@ A circus big top at show time. Acrobats swing from ring to ring under the tent r
 ## Kit use
 - Tiles: roof rail, pedestals, pillars, low beams, drawn by the kit from theme tokens. Gravity and tile collision for the acrobat's body. Level format for the chunks, with my own markers for rings, stars and the start row.
 - Moving platforms: sliding rings ride a path along the rail; bobbing rings and moving pedestals too.
-- Camera: horizontal scroll only, the game setting a rising minimum speed plus the leader push; something that reports bodies caught by the left edge (the keep-up games want it too).
+- Camera: the kit's scroll camera along x, the game setting a rising speed, with the leader push; the game's own curtain check at its left edge, and holdInView to push stragglers along.
 - Play area: `playArea` says where the score strip ends for the player count (cells with hearts are up to 272 wide, 244 from 9 players, measured under the four themes), for the name tags; the roof is deep enough for any count.
-- **Swing constraint**, not on the kit's announced list: a body tied to a point (fixed, or on a moving platform) by a rope of set length that only pulls, keeps the body's speed along the arc, and still lets it collide with tiles. Rope Pals needs a rope as well. If the kit won't have it, I report it rather than write my own physics.
+- Ropes: the kit's links, a rope from the body to a ring's point (or to the mover a ring rides) that only pulls, keeps the swing's speed and still lets the body hit tiles. The game sets its length to reel in, climb and kick off.
 - Mine, in this folder: choosing the ring, judging the release, the net bounce and curtain flick, the course chunks and their order, stars, scoring, art (rail, rings, chains, net, curtain, ropes, sparkle).
