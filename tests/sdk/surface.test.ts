@@ -29,7 +29,7 @@ import type {
 } from '../../client/src/sdk/types.ts';
 import type { AvatarSpec } from '../../shared/avatar.ts';
 import { BUZZ_PATTERNS, DRAW_PAD_INKS, DRAW_PAD_PAPER, DRAW_PAD_SIZES, ICON_IDS, MAX_ACTION_BUTTONS, PART_TYPES, TEMPLATE_IDS } from '../../shared/controller.ts';
-import type { TapZonePart } from '../../shared/controller.ts';
+import type { ScreenOptions, TapZonePart } from '../../shared/controller.ts';
 import type { GameResult } from '../../shared/scoring.ts';
 import { THEME_TOKEN_NAMES } from '../../shared/theme.ts';
 
@@ -78,8 +78,8 @@ const surface = {
   stage: { width: true, height: true, safe: true, canvas: true, overlay: true, begin: true, toStage: true, onResize: true, reset: true } satisfies Keys<Stage>,
   controller: { set: true, patch: true, buzz: true, get: true } satisfies Keys<GameController>,
   input: { axis: true, held: true, pressed: true, released: true, on: true } satisfies Keys<GameInput>,
-  // `beat` added after the freeze, for Tug of War.
-  time: { now: true, after: true, every: true, timerBar: true, beat: true } satisfies Keys<GameTime>,
+  // `beat` added after the freeze, for Tug of War; `serverNow` for cooldowns set on the server clock.
+  time: { now: true, after: true, every: true, timerBar: true, beat: true, serverNow: true } satisfies Keys<GameTime>,
   audio: { sfx: true, music: true, say: true } satisfies Keys<GameAudio>,
   hud: { scores: true, timer: true, banner: true, interstitial: true, nameTag: true, frame: true, destroy: true } satisfies Keys<HudKit>,
   hudScore: { playerId: true, value: true, hearts: true, out: true } satisfies Keys<HudScore>,
@@ -87,6 +87,8 @@ const surface = {
   result: { placements: true, awards: true } satisfies Keys<GameResult>,
   // `beat` and `team` added after the freeze, for Tug of War.
   tapZone: { type: true, id: true, label: true, icon: true, disabled: true, beat: true, team: true } satisfies Keys<TapZonePart>,
+  // Added after the freeze: a silent phone while the screen is up (Mafia's night).
+  screenOptions: { quiet: true } satisfies Keys<ScreenOptions>,
 };
 
 describe('SDK version 1', () => {
