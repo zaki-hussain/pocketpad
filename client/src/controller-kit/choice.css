@@ -1,0 +1,406 @@
+/*
+ * Choice list. Sized in em of the stage, like the rest of the kit; choice.ts
+ * measures the space and sets the cell, face and text sizes as variables on the
+ * list (--ppk-cols, --ppk-cell-w, --ppk-cell-h, --ppk-face, --ppk-text). The
+ * fallbacks here are what shows before the first measurement.
+ *
+ * Options are neutral. The selected ones take the player's colour; a tick marks
+ * a selection that has been sent. Gaps and the bottom padding match CHOICE_FIT.
+ */
+
+.ppk-choice {
+  --ppk-lip: calc(var(--lp) * 0.6);
+  display: flex;
+  flex-direction: column;
+  gap: 0.8em;
+  min-height: 0;
+}
+
+.ppk-choice__list {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: repeat(var(--ppk-cols, 1), minmax(0, 1fr));
+  grid-auto-rows: var(--ppk-cell-h, minmax(2.9em, auto));
+  align-content: center;
+  /* Never centred past the top: what overflows goes below, where it can be scrolled to. */
+  align-content: safe center;
+  gap: 0.5em;
+  padding: 0 0 0.4em;
+  touch-action: none;
+}
+
+.ppk-choice[data-layout='grid'] .ppk-choice__list {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-content: center;
+  align-content: safe center;
+  gap: 0.6em;
+}
+
+/*
+ * Only when even the smallest rows do not fit: the list scrolls inside itself,
+ * by drag, from the top. choice.ts sizes the rows so part of one shows at the
+ * foot, under a short fade: it reads as more below. The fades never take more
+ * than a fifth of the list, so a short list still shows its rows plainly.
+ */
+.ppk-choice[data-layout] .ppk-choice__list.is-scroll {
+  align-content: start;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+  /* Room for the first row's corner badges, as CHOICE_FIT.scrollPad. */
+  padding-top: 0.5em;
+  padding-bottom: 1.6em;
+  -webkit-mask-image: linear-gradient(to bottom, var(--ink) calc(100% - min(1.8em, 20%)), transparent);
+  mask-image: linear-gradient(to bottom, var(--ink) calc(100% - min(1.8em, 20%)), transparent);
+}
+
+/* Scrolled down: the top fades too, so the cut-off row reads as more above. */
+.ppk-choice[data-layout] .ppk-choice__list.is-scroll.is-scrolled {
+  -webkit-mask-image: linear-gradient(
+    to bottom,
+    transparent,
+    var(--ink) min(1.2em, 12%),
+    var(--ink) calc(100% - min(1.8em, 20%)),
+    transparent
+  );
+  mask-image: linear-gradient(to bottom, transparent, var(--ink) min(1.2em, 12%), var(--ink) calc(100% - min(1.8em, 20%)), transparent);
+}
+
+.ppk-choice__list.is-scroll::-webkit-scrollbar {
+  display: none;
+}
+
+/* ---- An option ---- */
+
+.ppk-choice__opt {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 0.55em;
+  min-width: 0;
+  min-height: 0;
+  margin: 0;
+  padding: 0.25em 0.75em 0.25em 0.4em;
+  font-family: var(--font-display);
+  font-weight: var(--weight-display);
+  line-height: 1.1;
+  text-align: left;
+  color: var(--text);
+  background: var(--soft-fill);
+  border: var(--ow) solid var(--soft-edge);
+  border-radius: var(--r-m);
+  box-shadow: 0 var(--ppk-lip) 0 var(--soft-edge);
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+  outline: none;
+  transition:
+    transform var(--dur-fast) var(--ease-spring),
+    box-shadow var(--dur-fast) var(--ease-spring),
+    background-color var(--dur-fast) var(--ease-out),
+    border-color var(--dur-fast) var(--ease-out),
+    opacity var(--dur) var(--ease-out);
+}
+
+.ppk-choice__opt:focus-visible {
+  outline: var(--ow) solid var(--text);
+  outline-offset: 0.15em;
+}
+
+.ppk-choice__opt[data-kind='text'] {
+  padding-left: 0.9em;
+}
+
+.ppk-choice__opt.is-selected {
+  color: var(--on-player);
+  background: var(--player);
+  border-color: var(--player-dark);
+  box-shadow: 0 var(--ppk-lip) 0 var(--player-dark);
+}
+
+.ppk-choice__opt.is-pressed {
+  transform: translateY(var(--ppk-lip));
+  box-shadow: 0 0 0 var(--soft-edge);
+  transition-duration: 40ms;
+}
+
+.ppk-choice__opt.is-selected.is-pressed {
+  box-shadow: 0 0 0 var(--player-dark);
+}
+
+.ppk-choice__opt:disabled,
+.ppk-choice__opt.is-disabled {
+  opacity: 0.38;
+  filter: saturate(0.2);
+  transform: translateY(var(--ppk-lip));
+  box-shadow: 0 0 0 var(--soft-edge);
+}
+
+/* Locked: the choice is made. Everything sits flat; only the choice keeps its colour. */
+.ppk-choice.is-locked .ppk-choice__opt {
+  transform: translateY(var(--ppk-lip));
+  box-shadow: 0 0 0 var(--soft-edge);
+}
+
+.ppk-choice.is-locked .ppk-choice__opt:not(.is-selected) {
+  opacity: 0.45;
+}
+
+.ppk-choice__opt.is-pop {
+  animation: ppk-choice-pop 260ms var(--ease-spring);
+}
+
+.ppk-choice__opt.is-nope {
+  animation: ppk-choice-nope 320ms var(--ease-out);
+}
+
+@keyframes ppk-choice-pop {
+  from {
+    scale: 0.93;
+  }
+  to {
+    scale: 1;
+  }
+}
+
+@keyframes ppk-choice-nope {
+  20% {
+    translate: -0.35em 0;
+  }
+  45% {
+    translate: 0.3em 0;
+  }
+  70% {
+    translate: -0.15em 0;
+  }
+}
+
+/* ---- Face: the player's avatar, or the option's icon ---- */
+
+.ppk-choice__face {
+  position: relative;
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: var(--ppk-face, 2.4em);
+  height: var(--ppk-face, 2.4em);
+  border-radius: 50%;
+  background: var(--surface);
+  color: var(--text);
+}
+
+.ppk-choice__opt.is-selected .ppk-choice__face {
+  background: var(--player-light);
+  color: var(--player-dark);
+}
+
+/* The avatar's head pokes out of its circle a little, like the name chip's. */
+.ppk-choice__face > .pp-avatar {
+  display: block;
+  width: 100%;
+  height: 100%;
+  margin-top: -14%;
+}
+
+.ppk-choice__face > .pp-icon {
+  width: 60%;
+  height: 60%;
+}
+
+/*
+ * A label wraps onto a second line at a space, never inside a word. choice.ts
+ * sizes each one so it fits whole; a label that steps down gets its own size.
+ */
+.ppk-choice__label {
+  flex: 1;
+  min-width: 0;
+  padding: 0.1em 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: normal;
+  overflow-wrap: normal;
+  word-break: normal;
+  hyphens: none;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  font-size: var(--ppk-text, 1.2em);
+}
+
+.ppk-choice__face[hidden],
+.ppk-choice__label[hidden],
+.ppk-choice__peers[hidden],
+.ppk-choice__foot[hidden] {
+  display: none;
+}
+
+/* ---- The tick on a choice that has been sent ---- */
+
+.ppk-choice__mark {
+  display: none;
+  flex: none;
+  place-items: center;
+  width: 1.5em;
+  height: 1.5em;
+  border-radius: 50%;
+  color: var(--player);
+  background: var(--on-player);
+}
+
+.ppk-choice__mark > .pp-icon {
+  width: 70%;
+  height: 70%;
+}
+
+.ppk-choice__opt.is-chosen .ppk-choice__mark {
+  display: grid;
+  animation: ppk-choice-pop var(--dur) var(--ease-spring);
+}
+
+/* On a face it is a badge on the corner. */
+.ppk-choice__face > .ppk-choice__mark {
+  position: absolute;
+  right: -12%;
+  bottom: -8%;
+  width: max(1.25em, 40%);
+  height: max(1.25em, 40%);
+  border: calc(var(--ow) * 0.8) solid var(--player);
+}
+
+/* ---- Others' picks: small avatars on the option ---- */
+
+.ppk-choice__peers {
+  --ppk-peer: clamp(1.5em, calc(var(--ppk-face, 2.4em) * 0.52), 2.4em);
+  flex: none;
+  display: flex;
+  align-items: center;
+}
+
+.ppk-choice__peer,
+.ppk-choice__more {
+  flex: none;
+  height: var(--ppk-peer);
+  margin-left: calc(var(--ppk-peer) * -0.34);
+}
+
+.ppk-choice__peer {
+  width: var(--ppk-peer);
+}
+
+.ppk-choice__peers > :first-child {
+  margin-left: 0;
+}
+
+.ppk-choice__peer > .pp-avatar {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+/* The rest, counted: a small pill in the same size. */
+.ppk-choice__more {
+  display: grid;
+  place-items: center;
+  min-width: var(--ppk-peer);
+  padding: 0 0.25em;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+  background: var(--surface);
+  border: calc(var(--ow) * 0.6) solid var(--outline);
+  border-radius: var(--radius-pill);
+}
+
+/* Sized on an inner span: --ppk-peer is in em, so the pill itself keeps the font size it is measured in. */
+.ppk-choice__more > span {
+  font-size: calc(var(--ppk-peer) * 0.5);
+}
+
+/* A row split into columns has no room beside the name: the picks sit on its
+   top corner, like a badge. */
+.ppk-choice__list.is-narrow .ppk-choice__peers,
+.ppk-choice[data-layout='grid'] .ppk-choice__peers {
+  --ppk-peer: clamp(1.7em, calc(var(--ppk-face, 2.4em) * 0.62), 2.4em);
+  position: absolute;
+  z-index: 1;
+  top: -0.4em;
+  right: -0.3em;
+}
+
+/* In a grid cell the face is in the middle: the picks stack down the right edge, beside it. */
+.ppk-choice[data-layout='grid'] .ppk-choice__peers {
+  --ppk-peer: clamp(1.4em, calc(var(--ppk-face, 2.4em) * 0.36), 2.2em);
+  flex-direction: column;
+  top: -0.35em;
+  right: -0.35em;
+}
+
+.ppk-choice[data-layout='grid'] .ppk-choice__peers > * {
+  margin-left: 0;
+  margin-top: calc(var(--ppk-peer) * -0.3);
+}
+
+.ppk-choice[data-layout='grid'] .ppk-choice__peers > :first-child {
+  margin-top: 0;
+}
+
+/* ---- Grid: a face over its name, in cells sized by choice.ts ---- */
+
+.ppk-choice[data-layout='grid'] .ppk-choice__opt {
+  flex: none;
+  flex-direction: column;
+  justify-content: center;
+  gap: 0.25em;
+  width: var(--ppk-cell-w, 7em);
+  height: var(--ppk-cell-h, 7em);
+  padding: 0.45em 0.35em;
+  text-align: center;
+  border-radius: var(--r-l);
+}
+
+.ppk-choice[data-layout='grid'] .ppk-choice__label {
+  flex: none;
+  max-width: 100%;
+}
+
+.ppk-choice[data-layout='grid'] .ppk-choice__opt[data-kind='text'] .ppk-choice__label {
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+}
+
+/* A text cell's words can run its full width: the tick sits on its corner, clear of them. */
+.ppk-choice[data-layout='grid'] .ppk-choice__opt[data-kind='text'] > .ppk-choice__mark {
+  position: absolute;
+  z-index: 1;
+  top: -0.45em;
+  left: -0.45em;
+  border: calc(var(--ow) * 0.8) solid var(--player);
+}
+
+/* ---- Confirm: the form's footer button, inside the part ---- */
+
+/* Sent: it rests, flat and neutral, until the selection changes. */
+.ppk-choice__submit.is-done,
+.ppk-choice__submit.is-done:disabled {
+  --_fill: var(--soft-fill);
+  --_edge: var(--soft-edge);
+  --_ink: var(--soft-ink);
+  opacity: 1;
+  filter: none;
+  transform: translateY(var(--lp));
+  box-shadow: 0 0 0 var(--_edge);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ppk-choice__opt.is-pop,
+  .ppk-choice__opt.is-nope,
+  .ppk-choice__opt.is-chosen .ppk-choice__mark {
+    animation: none;
+  }
+}

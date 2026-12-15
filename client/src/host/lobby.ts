@@ -1,10 +1,14 @@
-// The lobby (PLAN 5.2): the join card with its QR code, the players, and the
-// library. It only draws what a room snapshot says and reports what the host
-// clicks; the shell in index.ts owns the connection.
+// The lobby (PLAN 5.2, 5.4): the join card with its QR code beside one of two
+// views. The floor, where everyone's avatar wanders on their phone's lobby
+// stick (floor.ts), shows while people gather; Games swaps it for the players
+// and the library, and stops the floor at once. It only draws what a room
+// snapshot says and reports what the host clicks; the shell in index.ts owns
+// the connection and decides when the lobby is on screen.
 
 import qrcode from 'qrcode-generator';
 import type { PlayerId, PlayerPublic, RoomCode, RoomSnapshot } from '../../../shared/protocol.ts';
 import { MAX_PLAYERS } from '../../../shared/limits.ts';
+import type { SfxName, SfxOptions } from '../audio/index.ts';
 import { icon, setPlayerColor } from '../design/index.ts';
 import { avatarSvg } from '../avatar/index.ts';
 import { button, h, modal, playerChip } from '../ui/index.ts';
@@ -12,6 +16,8 @@ import type { PlayerChipHandle } from '../ui/index.ts';
 import { libraryCard } from './library.ts';
 import type { GameManifest } from '../sdk/types.ts';
 import type { LibraryCard } from './library.ts';
+import { createFloor } from './floor.ts';
+import type { Floor, FrameClock } from './floor.ts';
 
 // ---------------------------------------------------------------------------
 // Join link and QR code
@@ -89,7 +95,14 @@ export interface LobbyOptions {
   onRefuse?(entry: GameManifest): void;
   onSettings(): void;
   onFullscreen(): void;
+  /** Plays a sound from the shared palette: the floor's bumps and kicks. */
+  sfx?(name: SfxName, options?: SfxOptions): void;
+  /** For tests: the floor's animation frames. */
+  clock?: FrameClock;
 }
+
+/** floor: the playground, while people gather · library: the players and the games. */
+export type LobbyView = 'floor' | 'library';
 
 export interface Lobby {
   el: HTMLElement;
@@ -99,6 +112,16 @@ export interface Lobby {
   setOrigin(origin: string): void;
   /** Number of players that can play right now. */
   readonly ready: number;
+  readonly view: LobbyView;
+  /** Shows the floor or the library. The floor only runs while it shows. */
+  setView(view: LobbyView): void;
+  /** The lobby is on screen (true), or a game has the screen (false). */
+  setActive(active: boolean): void;
+  /** A player's lobby stick, each axis -1 to 1. */
+  input(playerId: PlayerId, x: number, y: number): void;
+  /** Every stick back to the middle. */
+  clearInput(): void;
+  readonly floor: Floor;
   dispose(): void;
 }
 
@@ -118,8 +141,15 @@ export function createLobby(options: LobbyOptions): Lobby {
   let ready = 0;
   const seats = new Map<PlayerId, Seat>();
   let kickModal: { close(): void; playerId: PlayerId } | null = null;
+  let view: LobbyView = 'floor';
+  let active = false;
+  let lastRoom: RoomSnapshot | null = null;
 
   // --- Top bar ---
+  const games = button({ label: 'Games', variant: 'primary', size: 's', onPress: () => setView('library') });
+  games.classList.add('host-games');
+  const back = button({ label: 'Back', icon: 'arrow-left', variant: 'soft', size: 's', onPress: () => setView('floor') });
+  back.classList.add('host-back');
   const top = h(
     'header',
     { class: 'host-top' },
@@ -127,6 +157,8 @@ export function createLobby(options: LobbyOptions): Lobby {
     h(
       'div',
       { class: 'host-top__actions' },
+      back,
+      games,
       button({ label: 'Full screen', variant: 'soft', size: 's', onPress: options.onFullscreen }),
       button({ label: 'Settings', variant: 'soft', size: 's', onPress: options.onSettings }),
     ),
@@ -155,14 +187,14 @@ export function createLobby(options: LobbyOptions): Lobby {
   const grid = h('div', { class: 'host-players__grid' });
   const players = h('section', { class: 'host-players', 'aria-label': 'Players' }, grid);
 
-  const openKick = (seat: Seat): void => {
+  const openKick = (player: PlayerPublic): void => {
     kickModal?.close();
-    const big = avatarSvg(seat.player.avatar, { size: 220, expression: seat.player.connected ? 'idle' : 'asleep' });
+    const big = avatarSvg(player.avatar, { size: 220, expression: player.connected ? 'idle' : 'asleep' });
     const body = h('div', { class: 'host-kick' }, big);
-    setPlayerColor(body, seat.player.avatar.color);
-    const playerId = seat.player.id;
+    setPlayerColor(body, player.avatar.color);
+    const playerId = player.id;
     const handle = modal({
-      title: seat.player.name,
+      title: player.name,
       body: [body],
       parent: options.overlayParent,
       actions: [
@@ -197,7 +229,7 @@ export function createLobby(options: LobbyOptions): Lobby {
         const chip = playerChip({ name: player.name, avatar: player.avatar, state, score, layout: 'stack', size });
         const el = h('button', { type: 'button', class: 'host-seat is-new', 'data-player': player.id }, chip.el);
         const made: Seat = { el, chip, player };
-        el.addEventListener('click', () => openKick(made));
+        el.addEventListener('click', () => openKick(made.player));
         seats.set(player.id, made);
         seat = made;
       } else {
@@ -239,20 +271,60 @@ export function createLobby(options: LobbyOptions): Lobby {
   });
   library.hidden = cards.length === 0;
 
-  const el = h('div', { class: 'host-lobby host-safe' }, top, join, players, library);
+  // --- Floor ---
+  const floor = createFloor({
+    ...(options.sfx ? { sfx: options.sfx } : {}),
+    ...(options.clock ? { clock: options.clock } : {}),
+    onPick: (playerId) => {
+      const player = lastRoom?.players.find((p) => p.id === playerId);
+      if (player) openKick(player);
+    },
+  });
+
+  const el = h('div', { class: 'host-lobby host-safe' }, top, join, players, library, floor.el);
   el.dataset.library = cards.length ? 'yes' : 'no';
+  el.dataset.view = view;
   drawJoin();
+
+  /** The floor runs only while the lobby is on screen and showing it. */
+  const runFloor = (): void => {
+    if (active && view === 'floor') floor.start();
+    else floor.stop();
+  };
+
+  function setView(next: LobbyView): void {
+    // With no games there is nothing to open: the floor stays.
+    const wanted = cards.length === 0 ? 'floor' : next;
+    if (wanted === view) return;
+    view = wanted;
+    el.dataset.view = view;
+    runFloor();
+  }
+
+  // Escape closes the library, unless a dialog has the keyboard.
+  const onKey = (event: KeyboardEvent): void => {
+    if (event.key !== 'Escape' || !active || view !== 'library') return;
+    if (options.overlayParent.querySelector(':scope > .pp-scrim')) return;
+    setView('floor');
+  };
+  if (typeof window !== 'undefined') window.addEventListener('keydown', onKey);
 
   return {
     el,
     get ready() {
       return ready;
     },
+    get view() {
+      return view;
+    },
+    floor,
     render(room) {
+      lastRoom = room;
       code = room.code;
       drawJoin();
       join.dataset.locked = String(room.locked);
       drawPlayers(room);
+      floor.sync(room);
       ready = room.players.filter((p) => p.connected).length;
       el.dataset.rows = room.players.length > SEATS_SHOWN ? '2' : '1';
       for (const card of cards) card.setPlayers(ready);
@@ -261,8 +333,17 @@ export function createLobby(options: LobbyOptions): Lobby {
       origin = next;
       drawJoin();
     },
+    setView,
+    setActive(next) {
+      active = next;
+      runFloor();
+    },
+    input: (playerId, x, y) => floor.input(playerId, x, y),
+    clearInput: () => floor.clearInput(),
     dispose() {
+      if (typeof window !== 'undefined') window.removeEventListener('keydown', onKey);
       kickModal?.close();
+      floor.dispose();
       el.remove();
     },
   };
