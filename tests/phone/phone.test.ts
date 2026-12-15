@@ -610,6 +610,39 @@ describe('room screens', () => {
     expect($(rig, '.ph-stage')?.classList.contains('has-controller')).toBe(true);
   });
 
+  it('keeps a late joiner out of the countdown: no digits, no beats, no buzz', async () => {
+    const game = { id: 'g', name: 'Flutter Rush' };
+    const rig = await inRoom(room({ phase: 'playing', game, players: [player('p0', 'Sam', 'cherry', { spectating: true })] }));
+    rig.client.room.set(room({ phase: 'countdown', game, goAt: rig.client.clock + 3300, players: [player('p0', 'Sam', 'cherry', { spectating: true })] }));
+    for (let i = 0; i < 9; i++) {
+      rig.client.clock += 500;
+      await vi.advanceTimersByTimeAsync(500);
+      expect($(rig, '.ph-count')?.hidden).toBe(true);
+    }
+    const beats = rig.audio.sfx.mock.calls.map((call) => (call as unknown[])[0]).filter((name) => String(name).startsWith('countdown'));
+    expect(beats).toEqual([]);
+    expect(rig.device.vibrate).not.toHaveBeenCalled();
+    expect($(rig, '.ph-room--next .ph-room__title')?.textContent).toBe('Next game');
+  });
+
+  it('counts down in silence under a quiet screen (a resume during Mafia\'s night)', async () => {
+    const game = { id: 'g', name: 'Mafia' };
+    const rig = await inRoom(room({ phase: 'playing', game }));
+    rig.screen.set({ template: 'message', status: { type: 'status', id: 'wait', icon: 'tv' }, quiet: true });
+    rig.client.room.set(room({ phase: 'countdown', game, goAt: rig.client.clock + 3300 }));
+    const shown: string[] = [];
+    for (let i = 0; i < 9; i++) {
+      rig.client.clock += 500;
+      await vi.advanceTimersByTimeAsync(500);
+      const text = $(rig, '.ph-count')?.hidden ? null : ($(rig, '.ph-count__num')?.textContent ?? null);
+      if (text && shown.at(-1) !== text) shown.push(text);
+    }
+    expect(shown).toEqual(['3', '2', '1', 'GO']);
+    const beats = rig.audio.sfx.mock.calls.map((call) => (call as unknown[])[0]).filter((name) => String(name).startsWith('countdown'));
+    expect(beats).toEqual([]);
+    expect(rig.device.vibrate).not.toHaveBeenCalled();
+  });
+
   it('shows Paused over a live controller', async () => {
     const rig = await inRoom(room({ phase: 'playing', game: { id: 'g', name: 'Flutter Rush' } }));
     rig.screen.set({ template: 'tap', zone: { type: 'tap', id: 'flap' } });

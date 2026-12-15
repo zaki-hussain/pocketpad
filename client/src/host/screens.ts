@@ -362,10 +362,38 @@ export interface ResultsOptions {
 
 /** When each podium place hops on, in ms after the screen appears: third first, the winner last. */
 export const PODIUM_HOP_AT: Readonly<Record<number, number>> = { 3: 500, 2: 1300, 1: 2200 };
-/** The most players on one podium step that still get a name plate each. */
-export const PODIUM_NAMES_MAX = 4;
+/**
+ * The most players on one podium step that still get a name plate each. Past
+ * this a tie shows faces only, so a step keeps to one row of names and three
+ * tied steps still fit side by side. The leaderboard that follows has the names.
+ */
+export const PODIUM_NAMES_MAX = 3;
 /** When the rest of the field and the Next button appear. */
 export const PODIUM_DONE_AT = 3000;
+/** The most award pills on the results. Awards sharing a title and a value share a pill. */
+export const AWARDS_MAX = 3;
+/** Faces on one shared award pill; the rest are counted. */
+export const AWARD_FACES_MAX = 4;
+/** Places 4 and down are laid out this many to a row, so twelve players still fit. */
+const FIELD_COLUMNS = 3;
+
+type ShownAward = Award & { player: ScreenPlayer };
+
+/**
+ * The awards as pills: the same title and value earned by several players is
+ * one pill with all their faces (a shared "Most hits 4"), in the order the game
+ * gave them, and at most `AWARDS_MAX` pills, so awards never push the podium off.
+ */
+export function awardPills(awards: readonly ShownAward[]): { title: string; value: string | undefined; players: ScreenPlayer[] }[] {
+  const pills: { title: string; value: string | undefined; players: ScreenPlayer[] }[] = [];
+  for (const award of awards) {
+    const same = pills.find((p) => p.title === award.title && p.value === award.value);
+    if (same) {
+      if (!same.players.some((p) => p.id === award.player.id)) same.players.push(award.player);
+    } else pills.push({ title: award.title, value: award.value, players: [award.player] });
+  }
+  return pills.slice(0, AWARDS_MAX);
+}
 
 export function resultsScreen(options: ResultsOptions): Screen {
   const timers: ReturnType<typeof setTimeout>[] = [];
@@ -380,14 +408,15 @@ export function resultsScreen(options: ResultsOptions): Screen {
     const group = podiumGroups.find((g) => g.place === place);
     if (!group) continue;
     const crowd = h('div', { class: 'run-podium__crowd' });
-    crowd.dataset.count = String(Math.min(group.players.length, 6));
+    crowd.dataset.count = String(group.players.length);
     const small = group.players.length > 2;
-    // A big tie would tower over the screen: past four, faces only. The leaderboard that follows has the names.
+    // A big tie would tower over the screen: past three, faces only, smaller again for a crowd.
     const faces = group.players.length > PODIUM_NAMES_MAX;
     if (faces) crowd.classList.add('is-faces');
+    if (group.players.length > 8) crowd.classList.add('is-crowd');
     for (const player of group.players) {
       if (faces) {
-        const face = h('span', { class: 'run-podium__face', 'data-player': player.id, 'aria-label': player.name }, avatarSvg(player.avatar, { size: 84, expression: place === 1 ? 'happy' : 'idle' }));
+        const face = h('span', { class: 'run-podium__face', 'data-player': player.id, 'aria-label': player.name, role: 'img' }, avatarSvg(player.avatar, { size: 84, expression: place === 1 ? 'happy' : 'idle' }));
         setPlayerColor(face, player.avatar.color);
         crowd.append(face);
         continue;
@@ -415,33 +444,46 @@ export function resultsScreen(options: ResultsOptions): Screen {
   }
 
   const field = h('div', { class: 'run-field' });
+  let fieldCount = 0;
   for (const group of rest) {
     for (const player of group.players) {
+      fieldCount += 1;
       const chip = playerChip({ name: player.name, avatar: player.avatar, layout: 'row', size: 's' });
       field.append(h('div', { class: 'run-field__entry', 'data-player': player.id }, h('span', { class: 'run-field__place pp-number' }, String(group.place)), chip.el, h('span', { class: 'run-field__points pp-number' }, `+${group.points}`)));
     }
   }
+  field.style.setProperty('--cols', String(Math.max(1, Math.min(FIELD_COLUMNS, fieldCount))));
   field.hidden = rest.length === 0;
 
   const prizes = h('div', { class: 'run-awards' });
-  for (const award of options.awards ?? []) {
+  for (const pill of awardPills(options.awards ?? [])) {
+    const faces = h('span', { class: 'run-award__faces' });
+    const shown = pill.players.length > AWARD_FACES_MAX ? pill.players.slice(0, AWARD_FACES_MAX - 1) : pill.players;
+    for (const player of shown) {
+      const face = h('span', { class: 'run-award__face', 'data-player': player.id }, avatarSvg(player.avatar, { size: 72, expression: 'happy' }));
+      setPlayerColor(face, player.avatar.color);
+      faces.append(face);
+    }
+    if (shown.length < pill.players.length) faces.append(h('span', { class: 'run-award__more pp-number' }, `+${pill.players.length - shown.length}`));
     const el = h(
       'div',
-      { class: 'run-award', 'data-player': award.playerId },
-      h('span', { class: 'run-award__face' }, avatarSvg(award.player.avatar, { size: 72, expression: 'happy' })),
-      h('span', { class: 'run-award__title' }, award.title),
-      award.value ? h('span', { class: 'run-award__value pp-number' }, award.value) : null,
+      { class: 'run-award', 'data-player': pill.players[0]!.id, 'aria-label': `${pill.title}: ${pill.players.map((p) => p.name).join(', ')}` },
+      faces,
+      h('span', { class: 'run-award__title' }, pill.title),
+      pill.value ? h('span', { class: 'run-award__value pp-number' }, pill.value) : null,
     );
-    setPlayerColor(el, award.player.avatar.color);
+    if (pill.players.length > 1) el.dataset.shared = String(pill.players.length);
+    setPlayerColor(el, pill.players[0]!.avatar.color);
     prizes.append(el);
   }
   prizes.hidden = prizes.childElementCount === 0;
 
   const next = button({ label: 'Next', size: 'l', iconEnd: 'arrow-right', onPress: options.onNext });
   const actions = h('div', { class: 'run-actions run-results__actions' }, next);
-  const extras = h('div', { class: 'run-results__extras' }, prizes, field);
 
-  const el = h('div', { class: 'run-results' }, h('div', { class: 'run-results__body host-safe' }, h('h1', { class: 'run-title' }, options.title), podium, extras, actions));
+  // A grid, so the title, the podium, the awards and the field each keep their own band
+  // whatever the count, the ties or the awards: nothing is pushed over anything else.
+  const el = h('div', { class: 'run-results' }, h('div', { class: 'run-results__body host-safe' }, h('h1', { class: 'run-title' }, options.title), podium, prizes, field, actions));
   timers.push(setTimeout(() => el.classList.add('is-done'), podiumGroups.length ? PODIUM_DONE_AT : 0));
 
   return {

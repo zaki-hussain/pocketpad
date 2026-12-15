@@ -611,8 +611,10 @@ export class PhoneApp {
     if (room?.phase === 'countdown' && room.goAt !== null) this.lastGoAt = room.goAt;
     else if (room?.phase !== 'playing') this.lastGoAt = null;
     const goAt = this.lastGoAt;
-    const sideways = isSideways(this.runtime?.screen.get()?.template);
-    if (this.stage !== 'room' || goAt === null) {
+    const screen = this.runtime?.screen.get() ?? null;
+    const sideways = isSideways(screen?.template);
+    // Someone who joined mid-game waits for the next one: this countdown is not theirs.
+    if (this.stage !== 'room' || goAt === null || this.client.me()?.spectating === true) {
       this.lastCount = null;
       count.show(null, sideways);
       return;
@@ -635,7 +637,8 @@ export class PhoneApp {
       late = -left;
     } else this.lastGoAt = null;
 
-    if (text !== null && text !== this.lastCount) {
+    // A quiet screen (Mafia's night, also through a resume's countdown) keeps the beats silent.
+    if (text !== null && text !== this.lastCount && screen?.quiet !== true) {
       this.device.vibrate(text === 'GO' ? 40 : 15);
       if (late < BEAT_LATE_MS) this.audio.sfx(BEAT_SFX[text]);
     }

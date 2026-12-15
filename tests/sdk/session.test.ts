@@ -778,6 +778,71 @@ describe('checkpoints', () => {
     ]);
   });
 
+  it('clears the screens of the page before for anyone the resumed game gives nothing until GO', () => {
+    const first = setup();
+    first.go();
+    first.probe.ctx.checkpoint({ round: 2 });
+    const saved = first.checkpoints.load(CODE)!;
+    // This game sends its screens at GO, and gives p1 one already in create.
+    const late = probeGame<Save>();
+    const second = setup(
+      {
+        probe: late.probe,
+        game: {
+          manifest: late.game.manifest,
+          create(ctx, resume) {
+            late.probe.ctx = ctx;
+            late.probe.resume = resume;
+            ctx.controller.set('p1', GAMEPAD);
+            return { start: () => ctx.controller.set('all', GAMEPAD), destroy() {} };
+          },
+        },
+      },
+      { resume: saved },
+    );
+    expect(second.link.screensTo('p1').map((x) => x.screen)).toEqual([GAMEPAD]);
+    // No stale score or answer until the game sends something: the phone shows its own screen.
+    expect(second.link.screensTo('p2').map((x) => x.screen)).toEqual([null]);
+    expect(second.link.screensTo('p3').map((x) => x.screen)).toEqual([null]);
+    second.go();
+    expect(second.link.screensTo('p2').at(-1)?.screen).toEqual(GAMEPAD);
+  });
+
+  it('remembers that the phones were quiet, and keeps them quiet through a resume', () => {
+    const night: ControllerScreen = { template: 'message', status: { type: 'status', id: 'night', icon: 'moon' }, quiet: true };
+    const first = setup();
+    first.go();
+    first.probe.ctx.checkpoint({ round: 2 });
+    expect(first.checkpoints.load(CODE)?.quiet).toBeUndefined();
+    // Night falls after the checkpoint: the record learns it without a new checkpoint.
+    first.probe.ctx.controller.set('all', night);
+    expect(first.checkpoints.load(CODE)).toMatchObject({ state: { round: 2 }, quiet: true });
+    const saved = first.checkpoints.load(CODE)!;
+
+    // A game that sends nothing until GO: its phones get a blank quiet screen through the countdown.
+    const late = probeGame<Save>();
+    const second = setup(
+      {
+        probe: late.probe,
+        game: {
+          manifest: late.game.manifest,
+          create(ctx, resume) {
+            late.probe.ctx = ctx;
+            late.probe.resume = resume;
+            return { destroy() {} };
+          },
+        },
+      },
+      { resume: saved },
+    );
+    for (const id of ['p1', 'p2', 'p3']) expect(second.link.screensTo(id).at(-1)?.screen?.quiet).toBe(true);
+    expect(second.checkpoints.load(CODE)?.quiet).toBe(true);
+
+    // Day breaks: loud screens, and the record says so.
+    first.probe.ctx.controller.set('p1', GAMEPAD);
+    expect(first.checkpoints.load(CODE)?.quiet).toBeUndefined();
+  });
+
   it('starts the game afresh when it was refreshed before its first checkpoint', () => {
     const first = setup();
     const second = setup(undefined, { resume: first.checkpoints.load(CODE) });

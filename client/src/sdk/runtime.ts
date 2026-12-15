@@ -408,6 +408,17 @@ export class ControllerDeck {
     return this.entries.get(playerId)?.rev;
   }
 
+  /** True when there are screens up and every one of them is `quiet`: the phones make no sound. */
+  quiet(): boolean {
+    let any = false;
+    for (const entry of this.entries.values()) {
+      if (!entry.screen) continue;
+      if (entry.screen.quiet !== true) return false;
+      any = true;
+    }
+    return any;
+  }
+
   /** Whether an event stamped `rev` came from the screen this player has now. */
   accepts(playerId: PlayerId, rev: unknown): boolean {
     const entry = this.entries.get(playerId);

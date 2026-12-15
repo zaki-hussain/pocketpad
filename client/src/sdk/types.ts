@@ -429,6 +429,17 @@ export interface SavedCheckpoint {
   /** The game's own data; null until its first `checkpoint` call. */
   state: unknown;
   savedAt: number;
+  /**
+   * Set by the runner once the game has finished and its results are up: what
+   * the podium shows, so a refresh during the results comes back to them. The
+   * deltas are already in the room's scores by then.
+   */
+  results?: { result: GameResult; deltas: ScoreDelta[] };
+  /**
+   * Every phone in the game was on a `quiet` screen when this was saved (Mafia's
+   * night). A resume then keeps the phones silent through its countdown.
+   */
+  quiet?: boolean;
 }
 
 // ---------------------------------------------------------------------------
