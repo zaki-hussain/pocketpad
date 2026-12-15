@@ -618,8 +618,26 @@ export default defineGame<Saved>({
         const expression = !seat.player.connected ? 'asleep' : team.escapedAt !== null ? 'cheer' : seat.safe || w.riding >= 0 ? 'happy' : 'idle';
         ctx.drawAvatar(g, seat.player, px(f, w.x), py(f, w.y) - size * 0.1, size, { expression, rotation, flip: w.faceX < 0, shadow: t['world-shadow'] });
       }
+      // Tags under the feet; one that would cover a tag already placed goes over the head instead (a crowd in the gate).
       const tag = clamp(f.tile / 84, TAG_MIN, TAG_MAX);
-      for (const seat of list) ctx.hud.nameTag(g, seat.player, px(f, seat.walker!.x), py(f, seat.walker!.y) + size * 0.5, { scale: tag });
+      const font = 28 * tag;
+      g.save();
+      g.font = `${t['weight-display']} ${font}px ${t['font-display']}`;
+      const placed: Rect[] = [];
+      const free = (r: Rect): boolean => placed.every((o) => r.x >= o.x + o.w - 4 || r.x + r.w <= o.x + 4 || r.y >= o.y + o.h - 4 || r.y + r.h <= o.y + 4);
+      const tags = list.map((seat) => {
+        const x = px(f, seat.walker!.x);
+        const w = g.measureText(seat.player.name).width + font * 1.1;
+        const h = font * 1.5;
+        const below = py(f, seat.walker!.y) + size * 0.5;
+        const above = py(f, seat.walker!.y) - size * 0.6 - h * 0.35;
+        const at = (y: number): Rect => ({ x: x - w / 2, y: y - h / 2, w, h });
+        const y = free(at(below)) || !free(at(above)) ? below : above;
+        placed.push(at(y));
+        return { seat, x, y };
+      });
+      g.restore();
+      for (const { seat, x, y } of tags) ctx.hud.nameTag(g, seat.player, x, y, { scale: tag });
 
       // In a race, a row over the maze's top edge: who is on it at the left, votes to start over at the right.
       const pad = framePad(f.tile);
