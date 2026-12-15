@@ -10,7 +10,8 @@
 // draws it: split screen for two to four karts, one whole-track view otherwise.
 // A checkpoint is saved at GO, at every lap anyone finishes and every few
 // seconds, with how far each kart had got, so a host refresh puts everyone
-// back near where they were.
+// back near where they were; and with the result the moment the race is over,
+// so a refresh then goes straight to the results.
 
 import { colorIndex } from '../../../../shared/palette.ts';
 import type { GamepadScreen, MessageScreen, StatusPanelPart } from '../../../../shared/controller.ts';
