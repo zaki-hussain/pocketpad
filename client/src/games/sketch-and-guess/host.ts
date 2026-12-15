@@ -116,12 +116,6 @@ export default defineGame<Saved>({
     // With the game clock the board keeps its picture through the pad's resend
     // (after a drop, or at GO after a host refresh) instead of blinking blank.
     const live = new LiveDrawings({ aspect: BOARD_ASPECT, bg: DRAW_PAD_PAPER, time: ctx.time });
-    /**
-     * The board shows the checkpoint's picture, not strokes from the pad, until
-     * the artist's pad sends something after a host refresh. Never sent back to
-     * the pad: it may end in a half-drawn line the pad would take for a new picture.
-     */
-    let standIn = false;
     /** The guessers' "who got it" row for this turn. */
     let panel: DonePanel | null = null;
     /** The phase's timer bar on the phones. */
@@ -233,7 +227,6 @@ export default defineGame<Saved>({
       switch (phase) {
         case 'pick':
           live.reset();
-          standIn = false;
           leftArtist = '';
           artistDone = false;
           resumedDone = false;
@@ -362,10 +355,6 @@ export default defineGame<Saved>({
     ctx.input.on(PAD_ID, 'stroke-end', (player) => {
       if (player.id === match.artist && match.phase === 'draw' && !artistDone) save();
     });
-    // Anything but the resend's opening `clear` means the board is the pad's own picture again.
-    ctx.input.on(PAD_ID, (player, event) => {
-      if (player.id === match.artist && event.n !== 'clear') standIn = false;
-    });
 
     ctx.on('playerLeft', (player) => {
       panel?.remove(player.id);
@@ -386,9 +375,10 @@ export default defineGame<Saved>({
       match.setConnected(player.id, true, ctx.time.now());
       // The platform has already put their last screen back, patches (the
       // latest hint) included. A pad that kept its picture sends it all again;
-      // a phone that reloaded gets the picture so far as the pad's value, the
-      // board's own copy (whole, so the pad knows its strokes in it).
-      if (match.phase !== 'draw' || player.id !== match.artist || artistDone || standIn) return;
+      // a phone that reloaded gets the picture so far as the pad's value. It
+      // is the board's copy, never thinned: the pad knows its own strokes in
+      // it (a line cut short included), so it is never taken for a new picture.
+      if (match.phase !== 'draw' || player.id !== match.artist || artistDone) return;
       const picture = live.drawing(player.id);
       const screen = ctx.controller.get(player);
       if (isBlankDrawing(picture) || screen?.template !== 'form' || screen.content.type !== 'draw') return;
@@ -399,10 +389,7 @@ export default defineGame<Saved>({
     if (resume?.drawing) {
       // On the TV until the artist's pad sends its own picture again at GO.
       const artist = resume.order[resume.turn];
-      if (artist) {
-        live.set(artist, resume.drawing);
-        standIn = true;
-      }
+      if (artist) live.set(artist, resume.drawing);
     }
 
     // Before GO: a pad to try out (nothing is sent), or a pause screen when

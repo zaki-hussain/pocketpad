@@ -592,7 +592,7 @@ describe('Sketch & Guess: checkpoints', () => {
     expect(form(back, next).content.type).toBe('draw');
   });
 
-  it('holds the picture on the TV through the pad\'s resend after a host refresh, and gives a phone back only the pad\'s own picture', () => {
+  it('holds the picture on the TV through the pad\'s resend after a host refresh, and gives a phone back the whole picture', () => {
     const t = start(3, { options: { seconds: 60 } });
     const { artist } = pick(t, ids(3));
     const lines = [
@@ -606,13 +606,17 @@ describe('Sketch & Guess: checkpoints', () => {
     const back = start(3, { resume: JSON.parse(JSON.stringify(t.saved())) as Saved, seed: 9, options: { seconds: 60 } });
     back.run(100);
     expect(lastSheet()?.strokes).toHaveLength(2);
-    const padPatches = (): number => back.link.patchesTo(artist).filter((x) => x.partId === PAD_ID).length;
-    // Back before the pad has sent anything: the saved copy is not sent to it.
+    const padValues = (): (Drawing | undefined)[] =>
+      back.link
+        .patchesTo(artist)
+        .filter((x) => x.partId === PAD_ID)
+        .map((x) => (x.patch as { value?: Drawing }).value);
+    // A phone that reloads before its pad has sent anything gets the saved copy, whole.
     back.link.disconnect(artist);
     back.run(50);
     back.link.reconnect(artist);
     back.run(50);
-    expect(padPatches()).toBe(0);
+    expect(padValues().map((v) => v?.strokes.map((x) => x.p))).toEqual([lines]);
     // The pad's resend at GO: clear, then every stroke again, a few ms apart.
     // The board keeps its whole picture while they come in.
     back.link.event(artist, PAD_ID, { n: 'clear' });
@@ -626,14 +630,13 @@ describe('Sketch & Guess: checkpoints', () => {
     stroke(back, artist, lines[1]!);
     back.run(50);
     expect(lastSheet()?.strokes.map((x) => x.p)).toEqual(lines);
-    // Now the board has the pad's own strokes: a phone that comes back gets them, patched onto its pad.
+    // After the resend, the same: the pad's own strokes, patched onto its pad.
     back.link.disconnect(artist);
     back.run(50);
     back.link.reconnect(artist);
     back.run(50);
-    expect(padPatches()).toBe(1);
-    const patch = back.link.patchesTo(artist).at(-1)!.patch as { value?: Drawing };
-    expect(patch.value?.strokes.map((x) => x.p)).toEqual(lines);
+    expect(padValues()).toHaveLength(2);
+    expect(padValues()[1]?.strokes.map((x) => x.p)).toEqual(lines);
   });
 
   it('comes back to the reveal after a host refresh between turns, without playing the turn again or losing its points', () => {
