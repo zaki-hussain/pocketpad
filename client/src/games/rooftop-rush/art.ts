@@ -357,33 +357,28 @@ export function drawSpeedLines(g: CanvasRenderingContext2D, t: ThemeTokens, view
 // ---------------------------------------------------------------------------
 
 const CARD_ROWS = [
-  '..................',
-  '..................',
-  '..................',
-  '.............ss...',
-  '..................',
-  '..................',
-  '..................',
-  '....c.......RRRRRR',
-  'RRRRRRR.....WWWWWW',
-  'WWWWWWW.....WWWWWW',
-  'WWWWWWW_____WWWWWW',
-  'WWWWWWW_____WWWWWW',
+  '..............................',
+  '..............................',
+  '.................tt...........',
+  '......c..........tt...........',
+  'RRRRRRRRR....RRRRRRRR.........',
+  'WWWWWWWWW....WWWWWWWW.........',
+  'WWWWWWWWW____WWWWWWWW___RRRRRR',
 ];
 
-/** The library card: one runner leaps a gap, one runs on, one floats back down. */
+/** The library card (776 x 184, shown cropped to fill): one runner runs on, one leaps a gap, one floats down onto a lower roof. */
 export function drawCard(g: CanvasRenderingContext2D, width: number, height: number, t: ThemeTokens): void {
   g.fillStyle = t['world-bg'];
   g.fillRect(0, 0, width, height);
   const tile = height / CARD_ROWS.length;
   const sky: SkyCells = { rows: CARD_ROWS, ...analyseRows(CARD_ROWS) };
-  // Far-off towers.
+  // Far-off towers across the whole card.
   g.fillStyle = t['world-ground-2'];
   g.globalAlpha = 0.18;
-  for (let i = 0; i < 9; i++) {
+  for (let i = 0; i < 14; i++) {
     const w = tile * (1.2 + hash(i, 1) * 1.4);
-    const h = tile * (3 + hash(i, 2) * 4);
-    g.fillRect(i * width * 0.12 - tile * 0.4, height * 0.75 - h, w, h);
+    const h = tile * (2 + hash(i, 2) * 3);
+    g.fillRect((i / 14) * width + hash(i, 3) * tile, height * 0.8 - h, w, h);
   }
   g.globalAlpha = 1;
   const cols = CARD_ROWS[0]!.length;
@@ -393,16 +388,16 @@ export function drawCard(g: CanvasRenderingContext2D, width: number, height: num
       drawRoofCell(g, t, sky, col, row, { x: shift + col * tile, y: row * tile, w: tile, h: tile });
     }
   }
-  const size = tile * 2.4;
-  const roofA = 8 * tile;
-  const roofB = 7 * tile;
+  const size = tile * 2.2;
+  const roof = 4 * tile;
   const runner = { color: 'lime', body: 'bean', face: 'cheeky', extra: 'cap' } as const;
   const leaper = { color: 'tangerine', body: 'round', face: 'beam', extra: 'none' } as const;
   const floater = { color: 'sky', body: 'drop', face: 'wide', extra: 'none' } as const;
-  drawAvatar(g, runner, shift + tile * 2.4, roofA - size * 0.45, size, { expression: 'happy' });
-  drawAvatar(g, leaper, shift + tile * 9.4, roofB - tile * 2.2, size, { expression: 'happy', rotation: -0.2, scaleX: 0.9, scaleY: 1.12 });
-  const fx = shift + tile * 15.4;
-  const fy = tile * 3.6;
+  drawAvatar(g, runner, shift + tile * 3.5, roof - size * 0.45, size, { expression: 'happy' });
+  drawAvatar(g, leaper, shift + tile * 11, roof - tile * 2, size, { expression: 'happy', rotation: -0.2, scaleX: 0.9, scaleY: 1.12 });
+  // The umbrella's top just inside the card.
+  const fx = shift + tile * 26.5;
+  const fy = 4 + size * 1.9;
   drawUmbrella(g, t, playerColor(floater.color), fx, fy - size * 0.3, size * 1.25, 0.08);
   drawAvatar(g, floater, fx, fy, size, { expression: 'idle' });
 }

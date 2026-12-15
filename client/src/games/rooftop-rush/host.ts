@@ -100,8 +100,14 @@ export const AVATAR_SCALE = 1.45;
  * smaller, and far to the right of the pack.
  */
 export const TOP_CLEAR = 236;
-/** Where a disconnected runner floats, asleep, above the back of the pack: its umbrella stays under TOP_CLEAR. */
-export const AWAY_Y = 400;
+/** From a floater's centre to the top of its umbrella. */
+export const UMBRELLA_REACH = BODY_H * AVATAR_SCALE * 1.9;
+/** Where a disconnected runner floats, asleep, above the back of the pack, bobbing 10 px: its umbrella stays under TOP_CLEAR. */
+export const AWAY_Y = Math.ceil(TOP_CLEAR + UMBRELLA_REACH + 10);
+/** A runner coming back appears here, its umbrella just under TOP_CLEAR, and drifts down to the roof. */
+export const DROP_FROM_Y = Math.ceil(TOP_CLEAR + UMBRELLA_REACH);
+/** ...fading in over this much of the drop. */
+const DROP_FADE = 0.35;
 
 type Stage = 'ready' | 'running' | 'break' | 'over';
 type State = 'run' | 'fall' | 'drop' | 'away';
@@ -329,10 +335,13 @@ export default defineGame<Saved>({
       showScores();
     };
 
-    /** Where a runner who is off the roofs is drawn: falling out of sight, dropping in, or asleep. */
+    /** A runner dropping back in fades in at the start of the drop. */
+    const dropFade = (r: Runner, now: number): number => (r.state === 'drop' ? clamp((now - r.stateAt) / (DROP_MS * DROP_FADE), 0, 1) : 1);
+
+    /** Where a runner who is off the roofs is drawn: dropping in, or asleep. */
     const floatPos = (r: Runner, now: number): { x: number; y: number } => {
       const x = left() + r.slotX;
-      if (r.state === 'drop') return { x, y: lerp(-120, r.dropY, ease.outQuad(clamp((now - r.stateAt) / DROP_MS, 0, 1))) };
+      if (r.state === 'drop') return { x, y: lerp(Math.min(DROP_FROM_Y, r.dropY), r.dropY, ease.outQuad(clamp((now - r.stateAt) / DROP_MS, 0, 1))) };
       const back = slotX(Math.max(0, order.length - 1), order.length) - 60;
       return { x: left() + back, y: AWAY_Y + Math.sin(now / 500 + r.player.index) * 10 };
     };
@@ -507,8 +516,12 @@ export default defineGame<Saved>({
             const p = floatPos(r, now);
             const size = BODY_H * AVATAR_SCALE;
             const sway = Math.sin(now / 260 + r.player.index) * 0.12;
+            const fade = dropFade(r, now);
+            g2.save();
+            g2.globalAlpha = fade;
             drawUmbrella(g2, theme, r.player.color, p.x, p.y - size * 0.28, size * 1.25, sway);
-            ctx.drawAvatar(g2, r.player, p.x, p.y, size, { expression: r.player.connected ? 'idle' : 'asleep', rotation: sway * 0.5 });
+            g2.restore();
+            ctx.drawAvatar(g2, r.player, p.x, p.y, size, { expression: r.player.connected ? 'idle' : 'asleep', rotation: sway * 0.5, alpha: fade });
           }
         },
         tags: false,
@@ -542,7 +555,7 @@ export default defineGame<Saved>({
         }
         placed.push(rect);
         const y = rect.y + 3 + tagH / 2;
-        ctx.hud.nameTag(g, r.player, at.x, y, { scale });
+        ctx.hud.nameTag(g, r.player, at.x, y, { scale, alpha: dropFade(r, now) });
         if (label) drawBadge(g, theme, label, at.x + half + 26, y, 0.8, clamp(1 - (now - r.streakAt) / 400, 0, 1));
       }
       g.restore();
