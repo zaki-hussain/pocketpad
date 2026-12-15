@@ -726,7 +726,8 @@ export function drawCountdown(g: G, t: ThemeTokens, view: View, n: number, k: nu
   const x = view.x + view.w / 2;
   const y = view.y + view.h / 2;
   g.save();
-  g.globalAlpha = 0.72 - 0.3 * k;
+  // Near solid while it is read, then see-through for the rest of its second, so play shows under it.
+  g.globalAlpha = k < 0.5 ? 0.92 : 0.92 - (k - 0.5) * 0.9;
   g.font = `${t['weight-display']} ${Math.round(size)}px ${t['font-display']}`;
   g.textAlign = 'center';
   g.textBaseline = 'middle';
