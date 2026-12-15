@@ -52,8 +52,9 @@ export const BREAK_MS = 2600;
 export const TENSE_MS = 10_000;
 /** The zone's part id on every phone. */
 export const SWIM = 'swim';
-/** Name tags: this far above a diver's centre (world units, so it scales with the cave), at this scale or smaller, never below the kit's floor. */
+/** Name tags sit this far above a diver's centre (world units, so it scales with the cave). */
 export const TAG_LIFT = DIVER_DRAWN * 0.68;
+/** Name tags' scale at 1:1; smaller with the cave, but never under the kit's 20 px floor. */
 export const TAG_SCALE = 0.8;
 
 /** The tag scale for a cave drawn at `zoom`: as the kit draws tags, never under its 20 px floor. */
