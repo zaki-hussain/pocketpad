@@ -51,7 +51,7 @@ Category `battle`. Card: "Keep the crown the longest". How to play: "Hold the cr
 | Leader | at least 3 s ahead: 80% speed, half grace; in the final stretch, 70% and a quarter |
 | Rounds / final stretch | 3 × 60 s / the last 20 s of round 3 |
 | Final stretch, trailing holder | grace up to x2.5, at 5 s behind the top score or more |
-| Crown | 54 px wide (up to x1.6 as it grows heavy); solid circle of 30 px, 42 px above the holder's centre |
+| Crown | 54 px wide (up to x1.6 as it grows heavy), its base 31 px above the holder's centre; solid circle of 30 px radius, 50 px above the holder's centre |
 | Start circle / crown dropped by a sleeper | 300 px radius / 70 px away |
 
 **Joining:**
@@ -59,6 +59,6 @@ Category `battle`. Card: "Keep the crown the longest". How to play: "Hold the cr
 - Late joiners wait as spectators (the platform's waiting screen) and join from the next game.
 - A disconnected player idles, drawn asleep, and can still be pushed around. If they hold the crown, it drops loose 70 px away, so a sleeper never scores. They come back with the same points and their controller.
 - A kicked player leaves the courtyard and the strip at once. A crown they held drops loose where they stood.
-- A host refresh replays the current round from its start, with points, steals and longest reign as they were when the round began. There is a checkpoint at every round start: `{ round, points, steals, longest }`.
+- A host refresh replays the current round from its start, with points, steals and longest reign as they were when the round began. There is a checkpoint at every round start: `{ round, points, steals, longest }`, and one at every round end for the next round, so a refresh in the break goes on to the next round (after round 3, to the results).
 
 **Secrets:** none. Everything happens on the TV.
