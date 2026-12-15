@@ -67,7 +67,7 @@ const GAP = 28;
 const TAG_MIN = 0.72;
 const TAG_MAX = 1;
 /** The votes to start over on the TV: their size beside one maze, and in a race's row over a maze. */
-const VOTE_SIZE = 72;
+const VOTE_SIZE = 84;
 const VOTE_SIZE_RACE = 48;
 /** The round clock in the top-right corner, with a margin: no copy reaches under it. */
 export const CLOCK_BOX: Rect = { x: 1668, y: 0, w: 252, h: 202 };
