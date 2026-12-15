@@ -39,6 +39,7 @@ import type {
 import { confetti, h } from '../ui/index.ts';
 import { createHud } from './hud.ts';
 import type { HostShell } from './index.ts';
+import type { LobbyView } from './lobby.ts';
 import { countdownScreen, introScreen, leaderboardScreen, loadingScreen, pauseScreen, resultsScreen } from './screens.ts';
 import type { CountdownScreen, IntroScreen, LeaderRow, PauseScreen, ResultGroup, Screen, ScreenPlayer } from './screens.ts';
 
@@ -196,7 +197,7 @@ export class Runner {
       if (run !== this.run) return;
       console.warn(`Could not load "${manifest.id}"`, error);
       this.shell.toast('Coming soon', { icon: 'clock' });
-      this.exit();
+      this.exit('library');
       return;
     }
     if (run !== this.run) return;
@@ -278,7 +279,7 @@ export class Runner {
     } catch (error) {
       console.error(`Game "${game.manifest.id}" could not start`, error);
       this.shell.toast('Game stopped', { tone: 'bad' });
-      this.exit();
+      this.exit('library');
       return false;
     }
   }
@@ -298,7 +299,7 @@ export class Runner {
       playerCount: session.players.length,
       onOption: (id, value) => this.setOption(id, value),
       onStart: () => this.countdown(),
-      onBack: () => this.exit(),
+      onBack: () => this.exit('library'),
     });
     this.intro = intro;
     this.show(intro);
@@ -407,7 +408,7 @@ export class Runner {
     const view = pauseScreen({
       overlayParent: this.shell.stage.el,
       onResume: () => this.resume(),
-      onQuit: () => this.exit(),
+      onQuit: () => this.exit('library'),
       onKick: (playerId) => this.shell.client.kick(playerId),
     });
     this.pauseView = view;
@@ -532,7 +533,7 @@ export class Runner {
         rows: this.leaderRows,
         onShuffle: () => this.shell.audio.sfx('whoosh'),
         onAgain: () => this.playAgain(),
-        onLibrary: () => this.exit(),
+        onLibrary: () => this.exit('library'),
       }),
     );
   }
@@ -559,7 +560,7 @@ export class Runner {
         const fit = availability(manifest, room ? room.players.filter((p) => p.connected).length : 0);
         if (!fit.ok) {
           this.shell.toast(fit.reason === 'too-few' ? 'Not enough players' : 'Too many players', { tone: 'warn' });
-          this.exit();
+          this.exit('library');
           return;
         }
         void this.begin(manifest, { chosen });
@@ -580,6 +581,8 @@ export class Runner {
   /** Stops whatever is running and clears the runner's part of the screen. */
   teardown(): void {
     this.run += 1;
+    // A narrator cut off mid-line must not go on talking over the lobby.
+    this.shell.audio.stopSpeech();
     this.clearTimers();
     this.dropSession();
     this.game = null;
@@ -595,10 +598,14 @@ export class Runner {
     this.state = 'idle';
   }
 
-  /** Back to the library. */
-  exit(): void {
+  /**
+   * Back to the lobby. The host's own way out (Library on the leaderboard,
+   * Back on how to play, Quit on pause) and a pick that came to nothing land
+   * on the library; a game that ended or stopped by itself lands on the floor.
+   */
+  exit(view: LobbyView = 'floor'): void {
     this.teardown();
-    this.shell.backToLobby();
+    this.shell.backToLobby(view);
   }
 
   /** The room is gone: drop everything without talking to it. The shell says what happened. */
@@ -648,7 +655,7 @@ export class Runner {
         }
         break;
       case 'intro':
-        if (esc) this.exit();
+        if (esc) this.exit('library');
         break;
       case 'results':
         if (enter || space) {

@@ -117,6 +117,15 @@ export function decodeAxis(wire: number): number {
 export type PhoneToHost = ['a', PartId, number, number] | ['e', PartId, PartEvent, number];
 
 /**
+ * The part id of the small joystick on the phone's lobby screen (PLAN 5.4). It
+ * travels as ordinary continuous input, ['a', LOBBY_STICK_ID, x, y], and the
+ * host's lobby playground reads it. Added after the freeze, and optional: a
+ * page that does not know it never sends it, and a host that does not know it
+ * ignores it, so that player's avatar simply stands still.
+ */
+export const LOBBY_STICK_ID: PartId = 'lobby';
+
+/**
  * Host -> phone.
  *
  *   ['s', screen, rev]          show this controller screen (null: no controller,
