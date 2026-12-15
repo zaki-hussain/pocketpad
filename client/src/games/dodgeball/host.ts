@@ -62,6 +62,18 @@ const AVATAR_SIZE = 72;
 const BENCH_SIZE = 58;
 /** How long the tumble from the court to the bench takes. */
 const TUMBLE_MS = 650;
+/** The last player out on a side sees "Out" this long before "Round lost". */
+const OUT_HOLD_MS = 1200;
+/** Name tags, on court and on the bench: about 20 px high. */
+const TAG_SCALE = 0.72;
+/**
+ * From this many players the score strip can wrap to a second row (two-digit
+ * scores), down to about y 210 at the left. The scene then shrinks a little
+ * toward the bottom of the stage, so the court stays clear of it. Fixed for the game.
+ */
+const CROWD = 11;
+const CROWD_SCALE = 0.96;
+const CROWD_PIVOT = { x: 960, y: 1010 } as const;
 
 export const SIDE_NAMES = ['Left', 'Right'] as const;
 
@@ -75,6 +87,8 @@ interface Seat {
   chargeFrom: number | null;
   /** When the phone went, while it is gone. */
   asleepSince: number | null;
+  /** When their phone was told they were out, this round. */
+  outShownAt: number;
 }
 
 type Stage = 'ready' | 'playing' | 'break' | 'over';
@@ -94,10 +108,12 @@ export default defineGame<Saved>({
         dodger: null,
         chargeFrom: null,
         asleepSince: null,
+        outShownAt: -Infinity,
       });
     });
     let world: World | null = null;
     let stage: Stage = 'ready';
+    const crowded = ctx.players.length >= CROWD;
     let roundStart = 0;
     let lastTick = -1;
     let dead = false;
@@ -166,6 +182,7 @@ export default defineGame<Saved>({
         }
         seat.chargeFrom = null;
         ctx.controller.set(seat.player, outScreen(seat, thrower, how));
+        seat.outShownAt = ctx.time.now();
         ctx.controller.buzz(seat.player, 'lose');
         ctx.audio.sfx('eliminated', note(seat));
         showScores();
@@ -225,6 +242,7 @@ export default defineGame<Saved>({
           seat.dodger = world!.addDodger(seat.player.id, team, spot.x, spot.y);
           seat.chargeFrom = null;
           seat.asleepSince = null;
+          seat.outShownAt = -Infinity;
         });
       }
       const n0 = members(0).length;
@@ -276,10 +294,21 @@ export default defineGame<Saved>({
       }
       // A refresh in the break goes on to the next round, or to the results.
       ctx.checkpoint(save(round + 1));
+      const now = ctx.time.now();
+      const ended = round;
       for (const seat of seats.values()) {
         seat.chargeFrom = null;
-        ctx.controller.set(seat.player, endScreen(seat, winner));
-        if (winner !== null) ctx.controller.buzz(seat.player, seat.team === winner ? 'win' : 'lose');
+        const tell = (): void => {
+          ctx.controller.set(seat.player, endScreen(seat, winner));
+          if (winner !== null) ctx.controller.buzz(seat.player, seat.team === winner ? 'win' : 'lose');
+        };
+        // Just knocked out (the last of their side): "Out, by Sam" first.
+        const shown = now - seat.outShownAt;
+        if (shown >= OUT_HOLD_MS) tell();
+        else
+          ctx.time.after(OUT_HOLD_MS - shown, () => {
+            if (!dead && stage === 'break' && round === ended && seats.has(seat.player.id)) tell();
+          });
       }
       ctx.audio.sfx('round-end');
       showScores();
@@ -411,6 +440,13 @@ export default defineGame<Saved>({
         g.fillStyle = t['world-bg'];
         g.fillRect(0, 0, ctx.stage.width, ctx.stage.height);
         if (!world) return;
+        g.save();
+        if (crowded) {
+          g.translate(CROWD_PIVOT.x, CROWD_PIVOT.y);
+          g.scale(CROWD_SCALE, CROWD_SCALE);
+          g.translate(-CROWD_PIVOT.x, -CROWD_PIVOT.y);
+        }
+        const tag = TAG_SCALE / (crowded ? CROWD_SCALE : 1);
         drawCourt(g, t, world.closed, world.warning, now);
         drawWins(g, t, 0, wins[0], WIN_ROUNDS);
         drawWins(g, t, 1, wins[1], WIN_ROUNDS);
@@ -489,13 +525,14 @@ export default defineGame<Saved>({
 
         for (const b of world.bursts) drawBurst(g, t, b, now);
 
-        for (const s of onCourt) ctx.hud.nameTag(g, s.player, s.dodger!.x, s.dodger!.y + PLAYER_RADIUS + 22, { scale: 0.7 });
+        for (const s of onCourt) ctx.hud.nameTag(g, s.player, s.dodger!.x, s.dodger!.y + PLAYER_RADIUS + 22, { scale: tag });
         for (const s of benched) {
           const d = s.dodger!;
           if (now - d.outAt < TUMBLE_MS) continue;
           const seat = benchSpot(d);
-          ctx.hud.nameTag(g, s.player, seat.x, seat.y + BENCH_SIZE / 2 + 10, { scale: 0.55 });
+          ctx.hud.nameTag(g, s.player, seat.x, seat.y + BENCH_SIZE / 2 + 10, { scale: tag });
         }
+        g.restore();
       },
 
       destroy() {

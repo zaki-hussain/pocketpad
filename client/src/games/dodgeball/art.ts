@@ -147,11 +147,22 @@ export function drawWins(g: G, t: ThemeTokens, team: Team, wins: number, total: 
     const x = cx - width / 2 + i * gap;
     g.beginPath();
     g.arc(x, y, r, 0, TAU);
-    g.fillStyle = i < wins ? teamColor(t, team) : t['world-ground'];
-    g.fill();
-    g.lineWidth = t['outline-width'];
-    g.strokeStyle = t.outline;
-    g.stroke();
+    if (i < wins) {
+      g.fillStyle = teamColor(t, team);
+      g.fill();
+      g.lineWidth = t['outline-width'];
+      g.strokeStyle = t.outline;
+      g.stroke();
+    } else {
+      // Still to win: a hollow ring in the backdrop's soft ink, which reads on any backdrop.
+      g.fillStyle = t['on-bg-soft'];
+      g.globalAlpha = 0.25;
+      g.fill();
+      g.globalAlpha = 1;
+      g.lineWidth = Math.max(4, t['outline-width']);
+      g.strokeStyle = t['on-bg-soft'];
+      g.stroke();
+    }
   }
 }
 

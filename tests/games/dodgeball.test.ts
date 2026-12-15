@@ -138,6 +138,9 @@ describe('Dodgeball', () => {
     expect(t.hud.banners).not.toContain('Left wins');
     await playUntil(t, ['p1', 'p3'], () => t.hud.banners.includes('Left wins'), 60_000);
     expect(status(t, 'p1')).toMatchObject({ title: 'Round win', icon: 'crown', tone: 'good', pips: { filled: 1, total: WIN_ROUNDS } });
+    // The last one out sees who got them first.
+    expect(status(t, 'p2')).toMatchObject({ title: 'Out', tone: 'bad' });
+    t.run(1300);
     expect(status(t, 'p2')).toMatchObject({ title: 'Round lost', tone: 'bad' });
     const strip = t.hud.scores.at(-1)!;
     expect(Number(strip.find((s) => s.playerId === 'p1')!.value) + Number(strip.find((s) => s.playerId === 'p3')!.value)).toBe(2);
@@ -157,6 +160,29 @@ describe('Dodgeball', () => {
     expect(t.hud.scores.at(-1)!.find((s) => s.playerId === 'p2')!.value).toBe(1);
     expect(t.screen('p2')!.template).toBe('gamepad');
     expect(hasBall(t, 'p2')).toBe(true);
+  });
+
+  it('shows the last player out on a side who got them, then Round lost', async () => {
+    // Hit.
+    const t = start({ players: 2 });
+    await playUntil(t, ['p1'], () => t.hud.banners.includes('Left wins'), 30_000);
+    expect(status(t, 'p2')).toMatchObject({ title: 'Out', text: 'by P1', tone: 'bad' });
+    t.run(1000);
+    expect(status(t, 'p2').title).toBe('Out');
+    t.run(300);
+    expect(status(t, 'p2')).toMatchObject({ title: 'Round lost', tone: 'bad' });
+    expect(status(t, 'p1')).toMatchObject({ title: 'Round win' });
+
+    // Caught: the thrower was the last of their side.
+    const c = start({ players: 2 });
+    await playUntil(c, ['p1'], () => c.avatarOf('p2')?.options.expression === 'hit', 30_000);
+    c.run(100);
+    c.link.event('p2', 'catch', { n: 'down' });
+    c.run(50);
+    expect(c.hud.banners).toContain('Right wins');
+    expect(status(c, 'p1')).toMatchObject({ title: 'Caught', text: 'by P2', tone: 'bad' });
+    c.run(1300);
+    expect(status(c, 'p1')).toMatchObject({ title: 'Round lost', tone: 'bad' });
   });
 
   it('calls a press that comes too late a hit', async () => {
