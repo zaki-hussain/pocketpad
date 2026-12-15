@@ -8,7 +8,9 @@
 //   plates  pressed by their owner standing on them (by anyone once the owner
 //           is gone or long asleep: the slot is then "neutral")
 //   lifts   movers tagged with a slot: up while its plate is pressed, back down
-//           when let go
+//           when let go; once the crew is missing someone (a colour gone
+//           neutral), any lift also rises while a member rides it, so whoever
+//           is left can always get back up
 //   exit    cleared when every member who counts stands in it for EXIT_HOLD_MS
 //   reset   a vote: more than half the awake crew within VOTE_MS
 
@@ -129,7 +131,12 @@ export interface Copy {
   /** Gate cells of each slot, as world rectangles. */
   gates: Rect[][];
   plates: Thing[];
+  /** Where feet press each plate (plateRect), in the order of `plates`. */
+  plateRects: Rect[];
   exit: Thing | null;
+  exitRect: Rect | null;
+  /** Game time a member last rode each lift (by lift id), for lifts that rise under a rider. */
+  riddenAt: Map<string, number>;
   home: Set<PlayerId>;
   homeMs: number;
   cleared: boolean;
@@ -139,8 +146,10 @@ export interface Copy {
   votes: Map<PlayerId, number>;
   /** Help already counted on this level: `${helper}|${helped}|${what}`. */
   helped: Set<string>;
-  /** For each body, the slots whose gates it was in last step. */
-  inGates: Map<PlayerId, Set<number>>;
+  /** For each body, the slots whose gates it was in last step, as bits (1 << slot). */
+  inGates: Map<PlayerId, number>;
+  /** Lifts by slot, for the platform list they were found in. */
+  liftCache: { from: Platform[]; bySlot: Platform[][] } | null;
 }
 
 export type CopyEvent =
@@ -198,7 +207,9 @@ export function createCopy(crew: readonly PlayerId[], levelIndex: number, size: 
     firstHome: null,
     votes: new Map<PlayerId, number>(),
     helped: new Set<string>(),
-    inGates: new Map<PlayerId, Set<number>>(),
+    inGates: new Map<PlayerId, number>(),
+    riddenAt: new Map<string, number>(),
+    liftCache: null,
   } as unknown as Copy;
   loadLevel(copy, levelIndex);
   return copy;
@@ -233,7 +244,10 @@ export function startOver(copy: Copy): void {
     }
   }
   copy.plates = thingsOf(level, 'plate');
+  copy.plateRects = copy.plates.map(plateRect);
   copy.exit = thingsOf(level, 'exit')[0] ?? null;
+  copy.exitRect = copy.exit ? thingRect(copy.exit) : null;
+  copy.liftCache = null;
   const spawns = thingsOf(level, 'spawn');
   for (const m of copy.members) {
     if (m.gone) continue;
@@ -250,6 +264,7 @@ export function startOver(copy: Copy): void {
   copy.firstHome = null;
   copy.votes = new Map();
   copy.inGates = new Map();
+  copy.riddenAt = new Map();
   // Slots already neutral stay open from the first step.
   for (const slot of SLOTS) {
     copy.open[slot] = copy.neutral[slot]!;
@@ -259,7 +274,21 @@ export function startOver(copy: Copy): void {
 
 /** Lifts of a slot. */
 export function liftsOf(copy: Copy, slot: number): Platform[] {
-  return copy.world.state.platforms.filter((p) => p.tag === String(slot));
+  const platforms = copy.world.state.platforms;
+  if (copy.liftCache?.from !== platforms) {
+    copy.liftCache = { from: platforms, bySlot: perSlot<Platform[]>([]).map((_, s) => platforms.filter((p) => p.tag === String(s))) };
+  }
+  return copy.liftCache.bySlot[slot] ?? [];
+}
+
+/** A member who counts (not gone, not long asleep) stands on the lift. */
+function ridden(copy: Copy, lift: Platform, now: number): boolean {
+  for (const b of copy.world.state.bodies) {
+    if (!b.active || b.support !== 'platform' || b.supportId !== lift.id) continue;
+    const m = memberOf(copy, b.id);
+    if (m && !isNeutralMember(m, now)) return true;
+  }
+  return false;
 }
 
 function bodyOf(copy: Copy, m: Member): Body | undefined {
@@ -274,8 +303,8 @@ export function plateRect(plate: Thing): Rect {
 
 /** The body's centre is inside the exit. */
 export function isHome(copy: Copy, body: Body): boolean {
-  if (!copy.exit) return false;
-  const r = thingRect(copy.exit);
+  const r = copy.exitRect;
+  if (!r) return false;
   return body.x > r.x && body.x < r.x + r.w && body.y > r.y && body.y < r.y + r.h;
 }
 
@@ -296,12 +325,12 @@ export function stepCopy(copy: Copy, dtMs: number, now: number): CopyEvent[] {
 
   // Plates, from where everyone stood after the last step.
   const bodies = copy.world.state.bodies;
-  for (const plate of copy.plates) {
+  copy.plates.forEach((plate, i) => {
     const slot = Number(plate.props['slot']);
-    const rect = plateRect(plate);
+    const rect = copy.plateRects[i]!;
     const pressed = bodies.some((b) => b.active && (b.tag === String(slot) || copy.neutral[slot]) && overlaps(b, rect));
     if (pressed) copy.pressedAt[slot] = now;
-  }
+  });
   for (const slot of SLOTS) {
     const held = now - copy.pressedAt[slot]! <= PLATE_GRACE_MS;
     if (held !== copy.held[slot]) {
@@ -320,18 +349,23 @@ export function stepCopy(copy: Copy, dtMs: number, now: number): CopyEvent[] {
     }
   }
 
-  // Lifts follow their slot's plates.
+  // Lifts follow their slot's plates. Once the crew is missing someone, a
+  // lift also rises while a member rides it (and a moment after a hop).
+  const selfDriven = copy.members.some((m) => copy.neutral[m.slot]);
   for (const slot of SLOTS) {
-    const up = copy.held[slot]!;
     const lifts = liftsOf(copy, slot);
     if (lifts.length === 0) continue;
-    if (up !== copy.lifting[slot]) {
-      copy.lifting[slot] = up;
-      events.push({ type: 'lift', slot, up });
-    }
+    let rising = false;
     for (const lift of lifts) {
+      if (selfDriven && ridden(copy, lift, now)) copy.riddenAt.set(lift.id, now);
+      const up = copy.held[slot]! || (selfDriven && now - (copy.riddenAt.get(lift.id) ?? -Infinity) <= PLATE_GRACE_MS);
+      if (up) rising = true;
       lift.speed = up ? LIFT_UP : LIFT_DOWN;
       sendPlatform(lift, up ? 1 : 0);
+    }
+    if (rising !== copy.lifting[slot]) {
+      copy.lifting[slot] = rising;
+      events.push({ type: 'lift', slot, up: rising });
     }
   }
 
@@ -395,15 +429,16 @@ function someoneIn(copy: Copy, slot: number): boolean {
 function countHelp(copy: Copy, events: CopyEvent[]): void {
   for (const body of copy.world.state.bodies) {
     if (!body.active) continue;
-    const was = copy.inGates.get(body.id) ?? new Set<number>();
-    const now = new Set<number>();
+    const was = copy.inGates.get(body.id) ?? 0;
+    let now = 0;
     for (const slot of SLOTS) {
       if (String(slot) === body.tag) continue;
-      if (!copy.gates[slot]!.some((r) => overlaps(body, r))) continue;
-      now.add(slot);
-      if (!was.has(slot) && copy.held[slot] && !copy.neutral[slot]) credit(copy, slot, body.id, `g${slot}`, events);
+      const rects = copy.gates[slot]!;
+      if (rects.length === 0 || !rects.some((r) => overlaps(body, r))) continue;
+      now |= 1 << slot;
+      if (!(was & (1 << slot)) && copy.held[slot] && !copy.neutral[slot]) credit(copy, slot, body.id, `g${slot}`, events);
     }
-    copy.inGates.set(body.id, now);
+    if (now !== was) copy.inGates.set(body.id, now);
     if (body.support === 'platform' && body.supportId) {
       const lift = copy.world.state.platforms.find((p) => p.id === body.supportId);
       if (lift && lift.tag && lift.tag !== body.tag && lift.vy < 0) {
@@ -475,5 +510,5 @@ export function setAsleep(copy: Copy, id: PlayerId, asleep: boolean, now: number
 
 /** Bodies standing in the exit, for drawing. */
 export function homeBodies(copy: Copy): Body[] {
-  return copy.exit ? bodiesIn(copy.world, thingRect(copy.exit)) : [];
+  return copy.exitRect ? bodiesIn(copy.world, copy.exitRect) : [];
 }

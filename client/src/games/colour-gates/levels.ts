@@ -195,6 +195,9 @@ const liftLevel: LevelSet = {
 // ---------------------------------------------------------------------------
 // 3. Trapdoors: floors made of gates. Each owner drops through their own floor
 // into the hall below while the others cross on top; a lift brings them back.
+// Every stretch is too wide to jump (7 tiles), or 3 wide under a roof one
+// tile up (2 could be crossed on a hop that bumps the roof), so its owner
+// cannot help dropping.
 // ---------------------------------------------------------------------------
 
 const trapdoors: LevelSet = {
@@ -224,9 +227,9 @@ const trapdoors: LevelSet = {
       3,
       [
         WALL,
-        '#...............3......#',
-        '#...............3......#',
-        '#...............3EE....#',
+        '#....HHHHHHHH...3......#',
+        '#....HHHHHHHH...3......#',
+        '#....HHHHHHHH...3EE....#',
         '#.ABC........a..3EEc...#',
         '######222333#########..#',
         '######.........2.......#',
@@ -243,15 +246,15 @@ const trapdoors: LevelSet = {
       4,
       [
         WALL,
-        '#.............3..4.....#',
-        '#.............3..4.....#',
-        '#.............3EE4.....#',
-        '#ABCD.......a.3EE4cd...#',
-        '#####223344##########..#',
-        '#####........2.........#',
-        '#####........2.........#',
-        '#####........2.........#',
-        '#####......b.2.......LL#',
+        '#....HHHHHHHHHH3..4....#',
+        '#....HHHHHHHHHH3..4....#',
+        '#....HHHHHHHHHH3EE4....#',
+        '#ABCD.........a3EE4cd..#',
+        '#####222333444#######..#',
+        '#####..........2.......#',
+        '#####..........2.......#',
+        '#####..........2.......#',
+        '#####........b.2.....LL#',
         WALL,
         WALL,
       ],
