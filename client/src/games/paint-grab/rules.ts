@@ -58,7 +58,8 @@ export const ROUND_POINTS: readonly number[] = [3, 2, 1];
 /**
  * The floor grows with the player count: columns and rows by players, from about
  * 1100 cells for two to 2900 for twelve. Each is about as wide as the space
- * under the HUD (2.1 to 1), and picked so the start spots divide it evenly.
+ * under the HUD (2.1 to 1; from eleven, 2.35 to 1, as the score strip takes two
+ * rows there), and picked so the start spots divide it evenly.
  */
 export const ARENAS: Readonly<Record<number, readonly [number, number]>> = {
   2: [48, 23],
@@ -70,7 +71,7 @@ export const ARENAS: Readonly<Record<number, readonly [number, number]>> = {
   8: [68, 32],
   9: [72, 33],
   10: [75, 36],
-  11: [76, 37],
+  11: [80, 34],
   12: [80, 36],
 };
 
@@ -98,7 +99,7 @@ export function splatRadius(cols: number, rows: number, players: number): number
 const SPAWN_ROWS: Readonly<Record<number, { weight: readonly number[]; spread: readonly number[] }>> = {
   5: { weight: [1, 0.96], spread: [0.87, 1.02] },
   7: { weight: [1, 0.86], spread: [0.99, 1.04] },
-  11: { weight: [1, 1.21, 1], spread: [1.06, 0.88, 1.06] },
+  11: { weight: [1, 1.39, 1], spread: [1.07, 0.86, 1.07] },
 };
 
 /**

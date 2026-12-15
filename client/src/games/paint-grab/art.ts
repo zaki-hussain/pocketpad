@@ -8,7 +8,7 @@ import type { ThemeTokens } from '../../../../shared/theme.ts';
 import { drawAvatar } from '../../avatar/index.ts';
 import { TAU, clamp, ease } from '../../sdk/helpers.ts';
 import type { Rect } from '../../sdk/helpers.ts';
-import { CHUNK } from './rules.ts';
+import { BODY, CHUNK } from './rules.ts';
 import type { Floor } from './rules.ts';
 
 type G = CanvasRenderingContext2D;
@@ -18,15 +18,40 @@ type G = CanvasRenderingContext2D;
 // ---------------------------------------------------------------------------
 
 /**
- * The share bar sits under the score strip, as wide as the strip (the HUD keeps
- * the strip 96 px from the left and 290 px from the right, clear of the clock),
- * so the two read as one block. The floor takes the rest of the TV-safe area.
+ * The HUD's score strip, as the platform draws it (host/runner.css): from y 54,
+ * between x 96 and 290 px from the right. Its pills are 80 px tall, 68 px from
+ * nine players, 12 px apart, with a lip under them. It wraps to a second row
+ * when the pills don't fit: measured on the wall, twelve one-digit pills only
+ * just fit (Arcade's wider digits wrap), so from eleven players, or with
+ * two-digit scores, the layout keeps room for two rows.
  */
-export const BAR: Rect = { x: 96, y: 150, w: 1920 - 96 - 290, h: 40 };
-/** The box the floor is fitted into, inside the TV-safe area (54 px top and bottom, 96 px each side). */
-export const AREA: Rect = { x: 112, y: 212, w: 1696, h: 802 };
+export const STRIP = { x: 96, y: 54, w: 1920 - 96 - 290, gap: 12, lip: 6 } as const;
+/** The HUD's clock, top right: measured, its edge and lip reach y 192. */
+export const CLOCK_BOTTOM = 192;
 /** The wall round the floor. */
 export const FRAME = 12;
+/** The TV-safe area's floor, left and right edges, less the wall. */
+const SAFE = { x: 96 + FRAME + 4, right: 1920 - 96 - FRAME - 4, bottom: 1080 - 54 - FRAME };
+/** A painter is drawn this many cells across: the avatar art has room round the body. */
+export const DRAWN = BODY * 2.7;
+/** A name tag sits this many drawn sizes above its painter's middle. */
+export const TAG_LIFT = 0.62;
+/** A name tag's height at scale 1 (the HUD's tags are 28 px text in a pill 1.5 times that). */
+export const NAME_TAG_HEIGHT = 42;
+
+/** The name tags' scale for a floor drawn at this zoom: never below 0.74, so they stay readable at twelve. */
+export function tagScale(zoom: number): number {
+  return clamp(0.3 + zoom * 0.02, 0.74, 0.9);
+}
+
+/** How many rows the score strip takes, for this many players with scores of this many digits. */
+export function stripRows(players: number, digits: number): 1 | 2 {
+  if (players >= 11) return 2;
+  const small = players > 8;
+  // A pill's width as measured, the widest theme's, and room to spare.
+  const pill = (small ? 118 : 143) + (digits - 1) * (small ? 22 : 27);
+  return players * (pill + STRIP.gap) - STRIP.gap > STRIP.w - 40 ? 2 : 1;
+}
 
 /** Where the floor is drawn: its top-left on the stage and the size of a cell, in stage pixels. */
 export interface View {
@@ -37,11 +62,36 @@ export interface View {
   h: number;
 }
 
-export function viewFor(cols: number, rows: number): View {
-  const zoom = Math.min(AREA.w / cols, AREA.h / rows);
+/** Everything placed on the stage for one game: worked out once, so nothing moves mid-game. */
+export interface Layout {
+  /** The share bar, under the strip and as wide as it, so the two read as one block. */
+  bar: Rect;
+  /** The lowest the strip, the share bar and the clock reach: floor, wall and name tags stay under it. */
+  top: number;
+  view: View;
+}
+
+/**
+ * The layout for a floor of `cols` by `rows` with this many players whose
+ * scores reach `digits` digits. The share bar goes under the strip, the floor
+ * under the bar and the clock, with room above it for the name tags of
+ * painters at the top wall, and the floor takes the rest of the TV-safe area.
+ */
+export function layoutFor(cols: number, rows: number, players: number, digits: number): Layout {
+  const lines = stripRows(players, digits);
+  const pill = players > 8 ? 68 : 80;
+  const stripBottom = STRIP.y + lines * pill + (lines - 1) * STRIP.gap + STRIP.lip;
+  const bar: Rect = { x: STRIP.x, y: Math.max(150, stripBottom + 10), w: STRIP.w, h: 40 };
+  const top = Math.max(bar.y + bar.h, CLOCK_BOTTOM) + 4;
+  // Room over the floor for a name tag above a painter at the top wall. The zoom
+  // sets that room and the room sets the zoom, so settle it in a few passes.
+  const room = (zoom: number): number => Math.max(FRAME, (DRAWN * TAG_LIFT - BODY) * zoom + (NAME_TAG_HEIGHT * tagScale(zoom)) / 2 + 4);
+  let zoom = Math.min((SAFE.right - SAFE.x) / cols, (SAFE.bottom - top) / rows);
+  for (let i = 0; i < 4; i++) zoom = Math.min((SAFE.right - SAFE.x) / cols, (SAFE.bottom - top - room(zoom)) / rows);
   const w = cols * zoom;
   const h = rows * zoom;
-  return { x: AREA.x + (AREA.w - w) / 2, y: AREA.y + (AREA.h - h) / 2, zoom, w, h };
+  const above = top + room(zoom);
+  return { bar, top, view: { x: (SAFE.x + SAFE.right - w) / 2, y: above + (SAFE.bottom - above - h) / 2, zoom, w, h } };
 }
 
 /** Theme numbers can be missing in odd themes: fall back to something sane. */
@@ -305,8 +355,8 @@ export interface BarEntry {
 /** The share bar's numbers: the smallest text the TV shows. */
 const BAR_TEXT = 28;
 
-export function drawShareBar(g: G, t: ThemeTokens, entries: readonly BarEntry[], hidden: boolean, now: number): void {
-  const { x, y, w, h } = BAR;
+export function drawShareBar(g: G, t: ThemeTokens, bar: Rect, entries: readonly BarEntry[], hidden: boolean, now: number): void {
+  const { x, y, w, h } = bar;
   const line = num(t['outline-width'], 3);
   // The bar's lip, like the strip's pills above it.
   roundRect(g, x, y + line * 1.5, w, h, h / 2);

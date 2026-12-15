@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { AREA, BAR, FRAME, viewFor } from '../../client/src/games/paint-grab/art.ts';
+import { CLOCK_BOTTOM, DRAWN, FRAME, NAME_TAG_HEIGHT, STRIP, TAG_LIFT, layoutFor, stripRows, tagScale } from '../../client/src/games/paint-grab/art.ts';
 import game, { FINAL_MS, ROUNDS, ROUND_MS } from '../../client/src/games/paint-grab/host.ts';
 import type { Saved } from '../../client/src/games/paint-grab/host.ts';
 import {
@@ -49,29 +49,52 @@ describe('Paint Grab floor', () => {
       expect(cols * rows).toBeGreaterThan(last);
       last = cols * rows;
       expect(cols / rows).toBeGreaterThanOrEqual(2);
-      expect(cols / rows).toBeLessThanOrEqual(2.25);
-      const view = viewFor(cols, rows);
-      expect(view.x).toBeGreaterThanOrEqual(AREA.x - 0.01);
-      expect(view.y).toBeGreaterThanOrEqual(AREA.y - 0.01);
-      expect(view.x + view.w).toBeLessThanOrEqual(AREA.x + AREA.w + 0.01);
-      expect(view.y + view.h).toBeLessThanOrEqual(AREA.y + AREA.h + 0.01);
-      // Big enough to see a player from across the room: even with twelve, a cell is over 20 px.
-      expect(view.zoom).toBeGreaterThan(20);
+      expect(cols / rows).toBeLessThanOrEqual(2.4);
+      const { view } = layoutFor(cols, rows, n, 1);
+      // Inside the TV-safe area (5% each side), wall and all.
+      expect(view.x - FRAME).toBeGreaterThanOrEqual(1920 * 0.05);
+      expect(view.x + view.w + FRAME).toBeLessThanOrEqual(1920 * 0.95);
+      expect(view.y + view.h + FRAME).toBeLessThanOrEqual(1080 * 0.95 + 0.01);
+      // Big enough to see a player from across the room: even with twelve, a cell is nearly 20 px.
+      expect(view.zoom, `${n}`).toBeGreaterThan(19.5);
     }
     expect(arenaSize(1)).toEqual(arenaSize(2));
     expect(arenaSize(20)).toEqual(arenaSize(12));
     expect(Object.keys(ARENAS)).toHaveLength(11);
   });
 
-  it('keeps the floor clear of the score strip, the share bar and the TV edges', () => {
-    // The HUD's strip ends by y 134; the bar sits under it, and the floor's wall under that.
-    expect(BAR.y).toBeGreaterThanOrEqual(140);
-    expect(AREA.y - FRAME).toBeGreaterThan(BAR.y + BAR.h + 6);
-    expect(AREA.y + AREA.h + FRAME).toBeLessThanOrEqual(1080 * 0.95);
-    expect(AREA.x - FRAME).toBeGreaterThanOrEqual(1920 * 0.05);
-    expect(AREA.x + AREA.w + FRAME).toBeLessThanOrEqual(1920 * 0.95);
-    // Ends before the clock, which sits 96 px in from the right.
-    expect(BAR.x + BAR.w).toBeLessThan(1920 - 96 - 140);
+  it('keeps the score strip on one row up to ten players, and leaves room for two from eleven or with two-digit scores', () => {
+    for (let n = 2; n <= 10; n++) expect(stripRows(n, 1), `${n}`).toBe(1);
+    expect(stripRows(11, 1)).toBe(2);
+    expect(stripRows(12, 1)).toBe(2);
+    expect(stripRows(10, 2)).toBe(2);
+    expect(stripRows(2, 2)).toBe(1);
+  });
+
+  it('keeps the floor, its wall and the name tags clear of the score strip, the share bar and the clock', () => {
+    for (let n = 2; n <= MAX_SEATS; n++) {
+      for (const digits of [1, 2]) {
+        const { cols, rows } = arenaSize(n);
+        const { bar, top, view } = layoutFor(cols, rows, n, digits);
+        // The strip as the HUD draws it, measured on the wall: pills 80 px tall, 68 from nine players.
+        const lines = stripRows(n, digits);
+        const pill = n > 8 ? 68 : 80;
+        const stripBottom = STRIP.y + lines * pill + (lines - 1) * STRIP.gap + STRIP.lip;
+        expect(bar.y, `${n}`).toBeGreaterThanOrEqual(stripBottom + 6);
+        // The bar is as wide as the strip, so it ends before the clock.
+        expect(bar.x).toBe(STRIP.x);
+        expect(bar.x + bar.w).toBeLessThanOrEqual(1920 - 290);
+        expect(top).toBeGreaterThanOrEqual(bar.y + bar.h);
+        expect(top).toBeGreaterThanOrEqual(CLOCK_BOTTOM);
+        expect(view.y - FRAME).toBeGreaterThanOrEqual(top);
+        // A painter against the top wall: their name tag stays under the bar and the clock.
+        const z = view.zoom;
+        const tag = tagScale(z);
+        expect(tag).toBeGreaterThanOrEqual(0.72);
+        const tagTop = view.y + BODY * z - DRAWN * TAG_LIFT * z - (NAME_TAG_HEIGHT * tag) / 2;
+        expect(tagTop, `${n}`).toBeGreaterThanOrEqual(top);
+      }
+    }
   });
 
   it('starts everyone with the same floor nearest to them, for every player count', () => {
@@ -706,7 +729,20 @@ describe('Paint Grab', () => {
     }
   });
 
-  it('keeps Dash locked after a pause until the host would take it, as the phone\'s ring ran on', () => {
+  it('tells the phone when Dash is really ready, on the server clock, a little after the host would take it', () => {
+    const t = start({ players: 2 });
+    const button = (id: string) => (t.screen(id) as GamepadScreen).right[0]!;
+    t.run(50);
+    const pressed = t.link.now;
+    dash(t, 'p1');
+    t.run(20);
+    // Within a step of the press: the ring's end, as the phone's own ring has it.
+    expect(Math.abs(button('p1').cooldownUntil! - (pressed + DASH_COOLDOWN_MS))).toBeLessThanOrEqual(40);
+    expect(button('p1').disabled).toBeUndefined();
+    expect(button('p2').cooldownUntil).toBeUndefined();
+  });
+
+  it('keeps Dash in step after a pause: never locked, the cooldown moved on by the pause, and a press when it ends works', () => {
     const t = start({ players: 2 });
     const button = (id: string) => (t.screen(id) as GamepadScreen).right[0]!;
     t.run(50);
@@ -716,18 +752,18 @@ describe('Paint Grab', () => {
     t.run(5000);
     t.session.setPaused(false);
     t.run(20);
-    expect(button('p1').disabled).toBe(true);
-    expect(button('p2').disabled).toBeUndefined();
-    t.run(DASH_COOLDOWN_MS - DASH_GRACE_MS - 500 - 100);
-    expect(button('p1').disabled).toBe(true);
-    t.run(200);
     expect(button('p1').disabled).toBeUndefined();
+    // The server clock ran on through the pause; the cooldown moved with it.
+    const left = button('p1').cooldownUntil! - t.link.now;
+    expect(left).toBeGreaterThan(DASH_COOLDOWN_MS - 500 - 100);
+    expect(left).toBeLessThanOrEqual(DASH_COOLDOWN_MS - 500 + 20);
+    t.run(left);
     dash(t, 'p1');
     t.run(50);
     expect(t.sfx.filter((s) => s === 'boost')).toHaveLength(2);
   });
 
-  it('keeps Dash locked for a phone that comes back while it is cooling', () => {
+  it('gives a phone that comes back its Dash cooldown with its screen', () => {
     const t = start({ players: 2 });
     const button = () => (t.screen('p1') as GamepadScreen).right[0]!;
     t.run(50);
@@ -737,9 +773,29 @@ describe('Paint Grab', () => {
     t.run(300);
     t.link.reconnect('p1');
     t.run(20);
-    expect(button().disabled).toBe(true);
-    t.run(DASH_COOLDOWN_MS);
+    const left = button().cooldownUntil! - t.link.now;
+    expect(left).toBeGreaterThan(DASH_COOLDOWN_MS - 700);
+    expect(left).toBeLessThanOrEqual(DASH_COOLDOWN_MS - 600 + 20);
     expect(button().disabled).toBeUndefined();
+    // The host takes a press by then, with time to spare for lag.
+    t.run(left - DASH_GRACE_MS + 20);
+    dash(t, 'p1');
+    t.run(50);
+    expect(t.sfx.filter((s) => s === 'boost')).toHaveLength(2);
+  });
+
+  it('keeps the floor where it is when players leave mid-game', () => {
+    const t = start({ players: 12 });
+    t.run(100);
+    const before = t.avatarOf('p1')!;
+    t.link.remove('p12');
+    t.link.remove('p11');
+    t.link.remove('p10');
+    t.run(100);
+    const after = t.avatarOf('p1')!;
+    expect(after.x).toBeCloseTo(before.x, 5);
+    expect(after.y).toBeCloseTo(before.y, 5);
+    expect(after.size).toBeCloseTo(before.size, 5);
   });
 
   it('saves each round, and a refresh replays it with the points kept', async () => {
@@ -762,6 +818,45 @@ describe('Paint Grab', () => {
     expect(back.hud.scores.at(-1)![0]).toEqual({ playerId: 'p2', value: 3 });
     await back.runUntil(() => back.session.state === 'ended', 2 * (ROUND_MS + 10_000));
     expect(back.hud.interstitials).toEqual(['Round 3']);
+  });
+
+  it('goes on after a refresh in any break: the next round with the points kept, or the results after the last', async () => {
+    const t = start({ players: 3 });
+    let frame = 0;
+    const play = (until: () => boolean) =>
+      t.runUntil(() => {
+        frame += 1;
+        wander(t, 'p3', frame);
+        if (frame % 5 === 0) wander(t, 'p1', frame, 2);
+        return until();
+      }, 2 * (ROUND_MS + 15_000));
+    // On the "Round 3" card: the checkpoint is round 3's, with two rounds' points.
+    await play(() => t.hud.interstitials.includes('Round 3'));
+    const onCard = t.saved()!;
+    expect(onCard.round).toBe(3);
+    const twoRounds = Object.values(onCard.points).reduce((a, b) => a + b, 0);
+    expect(twoRounds).toBeGreaterThanOrEqual(2 * 3);
+    const back = start({ players: 3, resume: onCard });
+    expect(back.hud.scores.at(-1)!.map((s) => s.value)).toEqual(Object.values(onCard.points).sort((a, b) => b - a));
+    for (const id of ['p1', 'p2', 'p3']) expect(status(back, id).score).toBe(onCard.points[id]);
+    expect(back.hud.timers.at(-1)).toEqual({ endsAt: ROUND_MS, totalMs: ROUND_MS });
+
+    // Just after the last whistle: the refresh goes straight to the results, with every round counted.
+    await play(() => t.saved()?.round === ROUNDS + 1);
+    const last = t.saved()!;
+    const final = start({ players: 3, resume: last });
+    await settle();
+    const outcome = final.ended[0]!;
+    if (outcome.type !== 'finished') throw new Error('not finished');
+    const expected = rankGame(['p1', 'p2', 'p3'].map((id) => ({ id, points: last.points[id]!, floor: last.floor[id]! })));
+    expect(outcome.result.placements).toEqual(expected);
+    // And the same as the game would have ended without the refresh.
+    await t.runUntil(() => t.session.state === 'ended', 15_000);
+    await settle();
+    const straight = t.ended[0]!;
+    if (straight.type !== 'finished') throw new Error('not finished');
+    expect(outcome.result.placements).toEqual(straight.result.placements);
+    expect(outcome.result.awards).toEqual(straight.result.awards);
   });
 
   it('keeps the floor it was sized for after a refresh, even if someone has left', () => {

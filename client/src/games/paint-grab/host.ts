@@ -19,12 +19,11 @@ import type { PlayerColor } from '../../../../shared/palette.ts';
 import type { ControllerScreen, MessageScreen } from '../../../../shared/controller.ts';
 import type { PlayerId } from '../../../../shared/protocol.ts';
 import { defineGame } from '../../sdk/game.ts';
-import { clamp } from '../../sdk/helpers.ts';
 import type { Player } from '../../sdk/types.ts';
-import { BAR, PaintLayer, drawCountdown, drawDizzy, drawFrame, drawPickup, drawReveal, drawShareBar, drawSplatBurst, viewFor } from './art.ts';
-import type { BarEntry, Podium, View } from './art.ts';
+import { DRAWN, NAME_TAG_HEIGHT, PaintLayer, TAG_LIFT, drawCountdown, drawDizzy, drawFrame, drawPickup, drawReveal, drawShareBar, drawSplatBurst, layoutFor, tagScale } from './art.ts';
+import type { BarEntry, Podium } from './art.ts';
 import { manifest } from './manifest.ts';
-import { BODY, DASH_COOLDOWN_MS, PICKUP_LIFE_MS, World, arenaSize, rankGame, rankRound, spawnSpots } from './rules.ts';
+import { DASH_COOLDOWN_MS, DASH_GRACE_MS, PICKUP_LIFE_MS, ROUND_POINTS, World, arenaSize, rankGame, rankRound, spawnSpots } from './rules.ts';
 import type { Painter, RoundResult, RuleEvents } from './rules.ts';
 
 export interface Saved {
@@ -57,10 +56,8 @@ const SWEEP_MS = 1500;
 const PODIUM_MS = 700;
 /** From the whistle to the next round's card (or the results). */
 const BREAK_MS = 6200;
-/** A painter is drawn this many cells across: the avatar art has room round the body. */
-const DRAWN = BODY * 2.7;
-/** A name tag's height at scale 1 (the HUD's tags are 28 px text in a pill 1.5 times that). */
-const NAME_TAG_HEIGHT = 42;
+/** The most points anyone can have: how wide the score strip's numbers get. */
+const MOST_POINTS = ROUNDS * Math.max(...ROUND_POINTS);
 
 interface Seat {
   player: Player;
@@ -75,9 +72,7 @@ interface Seat {
   result: RoundResult | null;
   /** The share the bar shows, easing towards the real one. */
   barShare: number;
-  /** Dash stays locked on the phone until this game time: after a pause or a reconnect, until the host would take it. */
-  lockUntil: number;
-  /** Whether the phone's Dash is locked (disabled) now, as last sent. */
+  /** Whether the phone's Dash is locked (disabled, while stunned) now, as last sent. */
   locked: boolean;
 }
 
@@ -91,7 +86,9 @@ export default defineGame<Saved>({
   create(ctx, resume) {
     const size = resume?.size ?? ctx.players.length;
     const { cols, rows } = arenaSize(size);
-    const view: View = viewFor(cols, rows);
+    // Worked out once from the players the floor was sized for, so nothing moves mid-game.
+    const layout = layoutFor(cols, rows, size, String(MOST_POINTS).length);
+    const { view } = layout;
     let round = resume?.round ?? 1;
     const seats = new Map<PlayerId, Seat>();
     for (const player of ctx.players) {
@@ -105,7 +102,6 @@ export default defineGame<Saved>({
         splat: resume?.splat[player.id] ?? 0,
         result: null,
         barShare: 0,
-        lockUntil: 0,
         locked: false,
       });
     }
@@ -175,7 +171,9 @@ export default defineGame<Saved>({
     const events: RuleEvents = {
       dash(p) {
         const s = seatOf(p);
-        if (s) ctx.audio.sfx('boost', { ...note(s), gain: 0.55 });
+        if (!s) return;
+        ctx.audio.sfx('boost', { ...note(s), gain: 0.55 });
+        coolDash(s);
       },
       stun(victim, by) {
         const s = seatOf(victim);
@@ -210,26 +208,27 @@ export default defineGame<Saved>({
       },
     };
 
-    /**
-     * Dash is locked on the phone while its player is stunned, and after a pause
-     * or a reconnect until the host would take a press: the phone's own ring runs
-     * on its own clock and would show it ready too soon.
-     */
+    /** Dash is locked on the phone while its player is stunned. */
     function syncDash(s: Seat): void {
       if (stage !== 'playing' || !world || !s.painter) return;
-      const now = ctx.time.now();
-      const lock = world.stunned(s.painter, now) || now < s.lockUntil;
+      const lock = world.stunned(s.painter, ctx.time.now());
       if (lock === s.locked) return;
       s.locked = lock;
       ctx.controller.patch(s.player, 'dash', { disabled: lock ? true : null });
     }
 
-    /** Holds a seat's Dash until it is really ready again. */
-    const lockUntilReady = (s: Seat): void => {
-      if (!s.painter) return;
-      s.lockUntil = s.painter.readyAt;
-      syncDash(s);
-    };
+    /**
+     * Tells the phone when Dash is really ready, on the server clock, ending a
+     * little after the host would take a press. The phone draws its own ring the
+     * moment it is pressed; this one survives what that loses: a phone that comes
+     * back or reloads gets it with its screen, and phones hold it still through a
+     * pause, as the game clock stands still.
+     */
+    function coolDash(s: Seat): void {
+      if (stage !== 'playing' || !s.painter) return;
+      const left = s.painter.readyAt - ctx.time.now();
+      if (left > 0) ctx.controller.patch(s.player, 'dash', { cooldownUntil: Math.round(ctx.time.serverNow() + left + DASH_GRACE_MS) });
+    }
 
     // --- Rounds ---
 
@@ -256,7 +255,6 @@ export default defineGame<Saved>({
       ctx.checkpoint(saved());
       for (const s of seats.values()) {
         ctx.controller.set(s.player, playScreen(s));
-        s.lockUntil = 0;
         s.locked = false;
       }
       ctx.hud.timer({ endsAt: roundEnd, totalMs: ROUND_MS });
@@ -346,10 +344,10 @@ export default defineGame<Saved>({
       world.dash(p, ctx.time.now());
     });
 
-    // A phone that comes back has lost its Dash ring: keep the button locked until the host would take a press.
+    // A phone that comes back gets its screen again, and with it a fresh Dash cooldown.
     ctx.on('playerReconnected', (player) => {
       const s = seats.get(player.id);
-      if (s) lockUntilReady(s);
+      if (s) coolDash(s);
     });
 
     ctx.on('playerLeft', (player) => {
@@ -396,8 +394,8 @@ export default defineGame<Saved>({
       },
 
       paused(on) {
-        // The phones' Dash rings kept running through the pause; the game clock did not.
-        if (!on) for (const s of seats.values()) lockUntilReady(s);
+        // Phones held their Dash rings through the pause; a fresh one keeps the saved screens right too.
+        if (!on) for (const s of seats.values()) coolDash(s);
       },
 
       update(dt) {
@@ -491,17 +489,17 @@ export default defineGame<Saved>({
           if (stunned) drawDizzy(g, t, x, y - size * 0.55, size, now);
         }
         // Names last, so a crowd never hides whose avatar is whose. Each sits over its
-        // own avatar; at the top wall it slides down over the head, clear of the share bar.
-        const tag = clamp(0.3 + z * 0.02, 0.74, 0.9);
-        const highest = BAR.y + BAR.h + 6 + (NAME_TAG_HEIGHT * tag) / 2;
+        // own avatar: the layout leaves room for it at the top wall, clear of the share bar.
+        const tag = tagScale(z);
+        const highest = layout.top + (NAME_TAG_HEIGHT * tag) / 2;
         for (const s of order) {
           const p = s.painter!;
-          ctx.hud.nameTag(g, s.player, toX(p.x), Math.max(highest, toY(p.y) - size * 0.62), { scale: tag });
+          ctx.hud.nameTag(g, s.player, toX(p.x), Math.max(highest, toY(p.y) - size * TAG_LIFT), { scale: tag });
         }
 
         // The share bar: live, covered for the final seconds, and back once the reveal has filled.
         const hidden = (stage === 'playing' && roundEnd > 0 && roundEnd - now <= FINAL_MS) || (stage === 'reveal' && now < whistleAt + HUSH_MS + SWEEP_MS);
-        drawShareBar(g, t, barEntries(g), hidden, now);
+        drawShareBar(g, t, layout.bar, barEntries(g), hidden, now);
 
         if (stage === 'playing') {
           const left = roundEnd - now;
