@@ -11,14 +11,14 @@ Side view. Every player has gates in their own colour that only they can walk th
 ## Rules
 - **Gates**: blocks in a player's colour, with that player's mark on every tile. Solid for everyone except their owner, who walks (or drops) through. Doors, ledges and floors can all be gates.
 - **Plates**: floor buttons in a player's colour and mark. Only the owner presses one, by standing on it. While it is pressed, every gate of that colour stands open for everyone, and lifts tied to it rise.
-- **Lifts**: neutral moving platforms with a colour band and mark; they rise while that colour's plate is pressed and sink back when it is let go. Anyone rides them. Once the crew is missing someone (a colour gone neutral), every lift also rises while a member rides it, so whoever is left can always get back up.
+- **Lifts**: neutral moving platforms with a colour band and mark; they rise while that colour's plate is pressed and sink back when it is let go. Anyone rides them. A crew down to one member (the rest kicked or gone) also has every lift rise while they ride it, so they can always get back up.
 - **Exit**: an arch with one slot per crew member. A member stands in it to fill their slot; stepping out empties it. All slots full for 0.6 s clears the level.
 - Players pass through each other: no stacking, no shoving. There are no pits or hazards; nobody dies.
 - A gate never closes on someone standing in it; it waits until they are out.
 - **Reset**: any member holds Reset to vote. More than half of the awake crew (2 of 2, 2 of 3, 3 of 4) within 10 s puts the whole crew back at the level's start.
 - **A level**: the crew appears at its start spots, a 1.5 s "Level 2" card plays on its copy, then it plays until the exit clears. The first card of a game (or after a refresh) waits 0.9 s for the platform's GO to go.
 - **The game**: five levels in a fixed order. In a race, each crew moves on the moment it clears a level. When the first crew clears level 5, the rest get a 60 s last call. Hard cap 10 minutes, with the TV clock shown for the last 60 s.
-- **No one-player finishes**: the exit needs every member; only the owner passes a closed gate or presses a plate; every level is built so each member must hold the way open for someone else at least once.
+- **No one-player finishes**: the exit needs every member, asleep or not; only the owner passes a closed gate or presses a plate; every level is built so each member must hold the way open for someone else at least once. Putting phones down changes none of that: the crew waits for its sleepers.
 
 ## Phone
 - `gamepad`. Left: joystick, `horizontal`. Right: **Jump** (primary, `go` icon), **Reset** (secondary, `undo` icon, hold 0.8 s, pips show votes against votes needed).
@@ -51,12 +51,12 @@ Joystick, big button, status panel.
 - Bodies are the kit's 48 px square (0.75 tile), drawn 1.35x so the face reads; one-tile tunnels fit.
 - Lifts rest on the floor (nobody can be shut under one), 3 tiles/s up, 2 tiles/s down; a lift stops rather than crush. Gates open or close in 0.2 s. A plate lets go 0.1 s after the feet leave it.
 - Exit 0.6 s; level-cleared pause 2.5 s; reset vote hold 0.8 s, lasts 10 s.
-- Five levels, 10 min cap, 60 s last call, 15 s asleep before a colour goes neutral.
+- Five levels, 10 min cap, 60 s last call.
 
 ## Joining
 - Late joiners watch and play from the next game (platform).
-- Kicked: gone at once. Their colour goes neutral in their copy: gates stand open, their plates work for anyone, the exit stops waiting for them, and lifts rise under a rider. A crew of one plays on alone (every version can be finished alone that way).
-- Disconnected: asleep where they stand (a sleeper on a plate keeps it pressed). After 15 s their colour goes neutral as above; it returns when they reconnect. A player already disconnected when the host refreshes is asleep from the refresh.
+- Kicked: gone at once. Their colour goes neutral in their copy: gates stand open, their plates work for anyone, the exit stops waiting for them. A crew left with one member plays on alone, lifts rising under them as they ride (every version can be finished alone that way).
+- Disconnected: asleep where they stand, drawn asleep (a sleeper on a plate keeps it pressed). Their colour stays theirs however long they sleep: their gates stay shut, their plates stay theirs and the exit waits for them, so the crew waits (the host can kick a sleeper who never comes back). Reconnecting, they carry on where they stand. A player already disconnected when the host refreshes is asleep from the refresh.
 - Host refresh: each crew restarts its current level; crews, levels cleared, clear times, awards and time left are kept. Checkpoint whenever any crew starts or clears a level; in the pause after a clear the crew is saved on its next level, so a refresh never replays or skips one.
 
 ## Secrets
@@ -68,7 +68,7 @@ None. Everything is on the TV.
 - Adds in its own folder: gates, plates, lift links, the exit, crews and marks, the reset vote, the race and scoring, the mark art, and the levels as data (the kit's format plus a legend: gates and plates per crew slot, lifts tied to a slot, start spots, exit).
 
 ## Levels
-Each level is hand-built three times, for crews of 2, 3 and 4. Teams are the crews above; every crew plays the same version for its size. A scripted test solves every version. A search on the real rules and physics (`search.ts`, run by tests/games/colour-gates-need*.test.ts) shows, for every version and member, that some crew-mate cannot reach the exit unless that member holds a plate, and that a member left alone can still finish.
+Each level is hand-built three times, for crews of 2, 3 and 4. Teams are the crews above; every crew plays the same version for its size. A scripted test solves every version. A search on the real rules and physics (`search.ts`, run by tests/games/colour-gates-need*.test.ts) shows, for every version and member, that some crew-mate cannot reach the exit unless that member holds a plate (walks, jumps held or let go at once, walk-off jumps in coyote time), and that a member left alone can still finish. A sweep of real inputs over every roofed trapdoor keeps its owner at least 8 px short of the far side (16 px short as tuned).
 1. **Leapfrog**: a row of gates, one per member, each member's plate just past the next member's gate. Teaches gates and plates.
 2. **Lift**: the exit is on a high shelf; plates on the floor lift the others up, and a plate on the shelf brings the last one up.
 3. **Trapdoors**: floors made of gates; each owner drops through their own floor into the hall below while the others cross on top, and a lift brings them back. Each stretch is too wide to jump (7 tiles, for 2) or 3 tiles under a brick roof one tile up (for 3 and 4), so its owner cannot help dropping.

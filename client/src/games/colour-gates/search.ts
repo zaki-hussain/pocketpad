@@ -9,8 +9,9 @@
 //                             moments k stands still with every lift at rest
 //                             (riding one, k may jump or step off on the way);
 //                             edges are canned moves: walks, jumps with and
-//                             without a run-up and steering, and someone
-//                             pressing or letting go of a plate.
+//                             without a run-up and steering, held or let go
+//                             at once, jumps off an edge in coyote time, and
+//                             someone pressing or letting go of a plate.
 //   needs(m)                  without m, a slot can only be held if its owner
 //                             can reach one of its plates; repeated until
 //                             nothing changes. m is needed when some other
@@ -27,39 +28,48 @@
 // A level tool for the tests (tests/games/colour-gates-need*.test.ts), not
 // part of the game: nothing in the game imports it.
 
-import { getBody, overlaps, requestJump } from '../_platform-kit/index.ts';
+import { TILE, getBody, overlaps, requestJump } from '../_platform-kit/index.ts';
 import type { Body, Platform } from '../_platform-kit/index.ts';
 import type { Rect } from '../../sdk/helpers.ts';
 import { STEP_MS } from '../../sdk/helpers.ts';
+import { LEVELS } from './levels.ts';
 import type { CrewSize } from './levels.ts';
-import { createCopy, isHome, removeMember, stepCopy } from './rules.ts';
+import { TUNING, createCopy, isHome, removeMember, stepCopy } from './rules.ts';
 import type { Copy } from './rules.ts';
 
 export type Goal = { kind: 'exit' } | { kind: 'plate'; slot: number };
 
 interface Move {
-  kind: 'walk' | 'jump';
+  /** coyote: walk until the feet leave the ground, then jump `ticks` later. */
+  kind: 'walk' | 'jump' | 'coyote';
   dir: number;
   ticks: number;
   runup: number;
   air: number;
+  /** Ticks Jump stays held after the first; -1 lets go at once (the lowest hop). */
   hold: number;
 }
 
 const walk = (dir: number, ticks: number): Move => ({ kind: 'walk', dir, ticks, runup: 0, air: 0, hold: 0 });
 const jump = (dir: number, runup: number, air: number, hold = 60): Move => ({ kind: 'jump', dir, ticks: 0, runup, air, hold });
+const coyote = (dir: number, late: number, hold: number): Move => ({ kind: 'coyote', dir, ticks: late, runup: 0, air: dir, hold });
+/** The last tick a walk-off jump still counts (the game's coyote time). */
+const COYOTE_TICKS = Math.floor(TUNING.coyoteMs! / STEP_MS);
 
 /** From standing still. */
 const MOVES: readonly Move[] = [
   ...[-1, 1].flatMap((dir) => [4, 10, 24, 60].map((ticks) => walk(dir, ticks))),
-  ...[-1, 1].flatMap((dir) => [jump(dir, 0, dir), jump(dir, 0, 0), jump(dir, 14, dir), jump(dir, 14, 0), jump(dir, 0, dir, 5), jump(dir, 0, -dir)]),
+  ...[-1, 1].flatMap((dir) => [jump(dir, 0, dir), jump(dir, 0, 0), jump(dir, 14, dir), jump(dir, 14, 0), jump(dir, 0, dir, 5), jump(dir, 0, dir, -1), jump(dir, 0, -dir)]),
+  ...[-1, 1].flatMap((dir) => [coyote(dir, 0, 60), coyote(dir, 0, -1), coyote(dir, COYOTE_TICKS, 60), coyote(dir, COYOTE_TICKS, -1)]),
   jump(0, 0, 0),
 ];
 /** Off a lift on its way. */
 const OFF: readonly Move[] = [walk(-1, 10), walk(1, 10), jump(-1, 0, -1), jump(1, 0, 1), jump(0, 0, 0)];
 
 const label = (m: Move): string =>
-  m.kind === 'walk' ? `walk${m.dir > 0 ? 'R' : 'L'}${m.ticks}` : `jump${'L0R'[m.dir + 1]}${m.runup}a${'L0R'[m.air + 1]}${m.hold < 60 ? 's' : ''}`;
+  m.kind === 'walk'
+    ? `walk${m.dir > 0 ? 'R' : 'L'}${m.ticks}`
+    : `${m.kind === 'coyote' ? `off${m.ticks}` : 'jump'}${'L0R'[m.dir + 1]}${m.runup}a${'L0R'[m.air + 1]}${m.hold < 0 ? 'c' : m.hold < 60 ? 's' : ''}`;
 
 function shallow<T extends object>(o: T): T {
   const out = {} as Record<string, unknown>;
@@ -174,9 +184,18 @@ export function reach(levelIndex: number, size: CrewSize, k: number, holdable: r
       for (let i = 0; i < m.ticks; i += 1) tick();
       return settle();
     }
+    if (m.kind === 'coyote') {
+      let off = false;
+      for (let i = 0; i < 90 && !off; i += 1) {
+        tick();
+        off = !body.ground;
+      }
+      if (!off) return settle();
+      for (let i = 0; i < m.ticks; i += 1) tick();
+    }
     for (let i = 0; i < m.runup; i += 1) tick();
     requestJump(body);
-    body.jumpHeld = true;
+    body.jumpHeld = m.hold >= 0;
     for (let i = 0; i < 120; i += 1) {
       tick();
       if (i >= m.hold) body.jumpHeld = false;
@@ -334,3 +353,88 @@ export function alone(levelIndex: number, size: CrewSize, k: number): Reach {
   const gone = [1, 2, 3, 4].slice(0, size).filter((s) => s !== k);
   return reach(levelIndex, size, k, [], { kind: 'exit' }, gone);
 }
+
+/** A stretch of k's own gate tiles in a floor, with the floor's top. */
+export interface Stretch {
+  k: number;
+  from: number;
+  to: number;
+  /** World y of the floor's top. */
+  floor: number;
+}
+
+/** Every stretch of gate floor with a wall or roof just above its walkway (a one-tile corridor). */
+export function roofedStretches(levelIndex: number, size: CrewSize): Stretch[] {
+  const grid = LEVELS[levelIndex]!.sizes[size].grid;
+  const solid = (row: number, col: number): boolean => '#H1234'.includes(grid[row]?.[col] ?? '#');
+  const out: Stretch[] = [];
+  grid.forEach((line, row) => {
+    for (let col = 0; col < line.length; col += 1) {
+      const k = Number(line[col]);
+      if (!(k >= 1 && k <= size) || line[col - 1] === line[col] || row < 2) continue;
+      let to = col;
+      while (line[to + 1] === line[col]) to += 1;
+      // A floor (walkway clear above it) under a roof two rows up.
+      let roofed = true;
+      for (let c = col; c <= to; c += 1) if (solid(row - 1, c) || !solid(row - 2, c)) roofed = false;
+      if (roofed) out.push({ k, from: col, to, floor: row * TILE });
+    }
+  });
+  return out;
+}
+
+/**
+ * How far past the near edge k's leading side gets over their own stretch
+ * while still at floor height, at best, over a sweep of real inputs: start
+ * spot and speed, when Jump goes down and how long it is held, steering in
+ * the air, both ways. A crossing returns at least the stretch's width.
+ */
+export function furthestOver(levelIndex: number, size: CrewSize, st: Stretch): { px: number; how: string } {
+  const crew = ['p1', 'p2', 'p3', 'p4'].slice(0, size);
+  const copy: Copy = createCopy(crew, levelIndex, size);
+  let now = 0;
+  for (let i = 0; i < 30; i += 1) stepCopy(copy, STEP_MS, (now += STEP_MS));
+  for (const b of copy.world.state.bodies) if (b.id !== `p${st.k}`) b.active = false;
+  const body = getBody(copy.world, `p${st.k}`)!;
+  const base = { body: shallow(body), now, time: copy.world.state.time };
+  const width = (st.to - st.from + 1) * TILE;
+  let best = { px: -Infinity, how: '' };
+  for (const dir of [1, -1]) {
+    const edge = dir > 0 ? st.from * TILE : (st.to + 1) * TILE;
+    for (let off = 0; off <= 2.5 * TILE; off += 8) {
+      for (const run of [0, 1]) {
+        for (let at = -1; at <= 30; at += 1) {
+          for (const hold of [0, 1, 3, 60]) {
+            for (const air of [1, 0]) {
+              if (at < 0 && hold > 0) continue;
+              Object.assign(body, shallow(base.body));
+              now = base.now;
+              copy.world.state.time = base.time;
+              body.x = body.px = edge - dir * (off + body.w / 2 - 1);
+              body.y = body.py = st.floor - body.h / 2;
+              body.vx = run ? dir * TUNING.runSpeed! : 0;
+              body.vy = 0;
+              body.ground = true;
+              body.airMs = 0;
+              let far = -Infinity;
+              for (let t = 0; t < 70; t += 1) {
+                body.move = air === 0 && !body.ground ? 0 : dir;
+                if (t === at) requestJump(body);
+                body.jumpHeld = at >= 0 && t >= at && t < at + hold;
+                stepCopy(copy, STEP_MS, (now += STEP_MS));
+                const lead = dir > 0 ? body.x + body.w / 2 : body.x - body.w / 2;
+                const feet = body.y + body.h / 2;
+                if (feet > st.floor + TILE) break;
+                if (feet <= st.floor + 0.5) far = Math.max(far, dir * (lead - edge));
+                if (far >= width && body.ground) break;
+              }
+              if (far > best.px) best = { px: far, how: `dir ${dir}, ${off} px back, ${run ? 'running' : 'standing'}, jump at tick ${at} held ${hold}, steer ${air}` };
+            }
+          }
+        }
+      }
+    }
+  }
+  return best;
+}
+

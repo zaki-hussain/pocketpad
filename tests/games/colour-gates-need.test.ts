@@ -1,4 +1,4 @@
-// Needs-every-member search over every version of Leapfrog, Lift and Trapdoors,
+// Needs-every-member search over every version of Leapfrog, Lift and Swap,
 // and the left-alone search over every level.
 // The search itself is client/src/games/colour-gates/search.ts; the levels are
 // split over two files so two test workers share the load.
@@ -9,7 +9,7 @@ import { LEVELS } from '../../client/src/games/colour-gates/levels.ts';
 import { HINTS, alone, needs } from '../../client/src/games/colour-gates/search.ts';
 
 const SIZES = [2, 3, 4] as const;
-const NAMES = ['Leapfrog', 'Lift', 'Trapdoors'];
+const NAMES = ['Leapfrog', 'Lift', 'Swap'];
 
 describe('Colour Gates: every member must hold the way open for someone', () => {
   LEVELS.forEach((set, levelIndex) => {
