@@ -10,65 +10,336 @@
  * (tests/contracts.test.ts checks). Rules for shared classes that this theme
  * needs, such as a backdrop treatment or a glow, go here too, each scoped to
  * [data-theme='midnight'] and using tokens only. No art made for one game.
- *
- * Seeded with Cute's values; the fonts are installed and imported above.
  */
 
 [data-theme='midnight'] {
   /* Platform neutrals */
-  --bg: #2a1f4e;
-  --bg-2: #46327f;
-  --on-bg: #fff7e8;
-  --on-bg-soft: #b9b2d6;
-  --surface: #fff7e8;
-  --surface-2: #f3e7cf;
-  --surface-edge: #dccaa6;
-  --ink: #2b2140;
-  --ink-soft: #6f688c;
-  --outline: #2b2140;
-  --accent: #3b2f63;
-  --accent-edge: #1e1638;
-  --on-accent: #fff7e8;
-  --good: #4f9d78;
-  --bad: #b8566a;
-  --warn: #c99a3c;
-  --team-1: #d9785c;
-  --team-2: #4f86b5;
-  --overlay: rgba(24, 16, 48, 0.74);
+  --bg: #090b0f;
+  --bg-2: #161b26;
+  --on-bg: #e7eaf1;
+  --on-bg-soft: #8f97a9;
+  --surface: #10131a;
+  --surface-2: #181c25;
+  --surface-edge: #303849;
+  --ink: #e7eaf1;
+  --ink-soft: #929aab;
+  --outline: #05070a;
+  --accent: #dfe4ee;
+  --accent-edge: #9aa3b5;
+  --on-accent: #0e1117;
+  --good: #5fb08c;
+  --bad: #e07484;
+  --warn: #d8ad5a;
+  --team-1: #e59a72;
+  --team-2: #5c8cc4;
+  --overlay: rgba(5, 7, 10, 0.8);
 
-  /* Game worlds: a pale board on the dark backdrop, so outlined players pop */
-  --world-bg: #2a1f4e;
-  --world-ground: #f6ecd4;
-  --world-ground-2: #eadcbc;
-  --world-wall: #4c4468;
-  --world-wall-edge: #2b2140;
-  --world-void: #171031;
-  --world-line: #cfbf9a;
-  --world-item: #ffffff;
-  --world-shadow: rgba(43, 33, 64, 0.2);
+  /* Game worlds */
+  --world-bg: #08090d;
+  --world-ground: #2d3443;
+  --world-ground-2: #333b4b;
+  --world-wall: #8a93a6;
+  --world-wall-edge: #12151c;
+  --world-void: #020203;
+  --world-line: #59637a;
+  --world-item: #eef1f6;
+  --world-shadow: rgba(0, 0, 0, 0.42);
 
   /* Shape */
-  --radius-s: 10px;
-  --radius-m: 16px;
-  --radius-l: 24px;
+  --radius-s: 6px;
+  --radius-m: 10px;
+  --radius-l: 14px;
   --radius-pill: 999px;
-  --outline-width: 3px;
-  --lip: 6px;
+  --outline-width: 2px;
+  --lip: 2px;
   --wobble: 0;
   --glow: 0px;
-  --shadow-soft: 0 10px 28px rgba(16, 10, 36, 0.28);
+  --shadow-soft: 0 12px 32px rgba(0, 0, 0, 0.5);
 
   /* Type */
   --font-display: 'Outfit', system-ui, sans-serif;
   --font-body: 'Inter', system-ui, sans-serif;
   --weight-display: 600;
-  --weight-body: 600;
-  --weight-bold: 800;
+  --weight-body: 500;
+  --weight-bold: 700;
 
   /* Motion */
-  --dur-fast: 150ms;
-  --dur: 250ms;
-  --dur-slow: 450ms;
-  --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --dur-fast: 140ms;
+  --dur: 240ms;
+  --dur-slow: 420ms;
+  --ease-spring: cubic-bezier(0.25, 0.8, 0.3, 1);
   --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+
+  /*
+   * Avatars (avatar/canvas.ts, svg.ts): eye whites and trims stay pale on a
+   * dark page, and in a game a thin pale ring keeps every colour, Cocoa and
+   * Cobalt too, clear of the dark floor.
+   */
+  --avatar-paper: #eef1f6;
+  --avatar-ring: #d9dee8;
+}
+
+/*
+ * The neutral stand-in colour for things that belong to no player yet (the
+ * name field's focus ring before a colour is picked). tokens.css sets Cute's.
+ */
+[data-theme='midnight'] {
+  --player: #9aa3b5;
+  --player-dark: #5d6578;
+  --player-light: #d5d9e2;
+  --on-player: #0b0d12;
+}
+
+/* ---- Backdrop: a still night. Faint soft glows that barely move. ---- */
+
+[data-theme='midnight'] .pp-drift > i,
+[data-theme='midnight'] .pp-drift > i:nth-child(3n) {
+  border-radius: 50%;
+  background: radial-gradient(closest-side, var(--bg-2), transparent);
+  opacity: 0.7;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  [data-theme='midnight'] .pp-drift > i {
+    animation-name: mn-drift;
+    animation-timing-function: ease-in-out;
+  }
+}
+
+@keyframes mn-drift {
+  from {
+    transform: translate3d(0, 0, 0);
+  }
+  to {
+    transform: translate3d(2%, -4%, 0);
+  }
+}
+
+/*
+ * ---- Buttons: the main action is the pale accent on every background. ----
+ * Cute puts the cream surface on the dark backdrop; here the surface is dark,
+ * so the backdrop takes the accent like a card does.
+ */
+:root[data-theme='midnight'],
+[data-theme='midnight'] .pp-backdrop {
+  --cta-fill: var(--accent);
+  --cta-edge: var(--accent-edge);
+  --cta-ink: var(--on-accent);
+  --soft-fill: color-mix(in srgb, var(--on-bg) 9%, transparent);
+  --soft-edge: color-mix(in srgb, var(--on-bg) 20%, transparent);
+  --well: color-mix(in srgb, var(--on-bg) 7%, transparent);
+}
+
+/* Flat fills: no top shine (it is mixed from the surface, which is dark here). */
+[data-theme='midnight'] .pp-btn {
+  box-shadow: 0 var(--lp) 0 var(--_edge);
+}
+
+[data-theme='midnight'] .pp-btn:active,
+[data-theme='midnight'] .pp-btn.is-pressed {
+  box-shadow: 0 0 0 var(--_edge);
+}
+
+[data-theme='midnight'] .pp-btn--ghost,
+[data-theme='midnight'] .pp-btn--ghost:active,
+[data-theme='midnight'] .pp-btn--ghost.is-pressed {
+  box-shadow: none;
+}
+
+[data-theme='midnight'] .ph-bar.is-sideways .pp-btn {
+  box-shadow: calc(var(--lp) * -1) 0 0 var(--_edge);
+}
+
+[data-theme='midnight'] .ph-bar.is-sideways .pp-btn:active,
+[data-theme='midnight'] .ph-bar.is-sideways .ph-ready.is-on {
+  box-shadow: 0 0 0 var(--_edge);
+}
+
+[data-theme='midnight'] .ppk-btn {
+  box-shadow: 0 var(--lp) 0 var(--_edge);
+}
+
+[data-theme='midnight'] .ppk-btn.is-pressed,
+[data-theme='midnight'] .ppk-btn.is-cooling {
+  box-shadow: 0 0 0 var(--_edge);
+}
+
+[data-theme='midnight'] .ppk-stick__knob {
+  box-shadow: 0 calc(var(--lp) * 0.7) 0 var(--player-dark);
+}
+
+[data-theme='midnight'] .pp-timerbar__fill {
+  box-shadow: none;
+}
+
+/* ---- Thin lines where Cute draws a dark outline round a pale part ---- */
+
+[data-theme='midnight'] .pp-field,
+[data-theme='midnight'] .ph-code__box {
+  background: var(--surface-2);
+  border-color: color-mix(in srgb, var(--ink-soft) 70%, var(--surface));
+  box-shadow: none;
+}
+
+[data-theme='midnight'] .pp-field:focus {
+  border-color: var(--player);
+  box-shadow: 0 0 0 var(--ow) var(--player);
+}
+
+[data-theme='midnight'] .pp-toast,
+[data-theme='midnight'] .host-offline {
+  border-color: var(--surface-edge);
+}
+
+[data-theme='midnight'] .pp-toggle__knob {
+  background: var(--ink-soft);
+  border-color: transparent;
+}
+
+[data-theme='midnight'] .pp-toggle[aria-checked='true'] .pp-toggle__knob {
+  background: var(--ink);
+}
+
+[data-theme='midnight'] .ph-swatch.is-on {
+  box-shadow:
+    0 0 0 var(--ow) var(--surface),
+    0 0 0 calc(var(--ow) * 2.2) var(--ink);
+}
+
+[data-theme='midnight'] .run-pad,
+[data-theme='midnight'] .run-pad__part {
+  border-color: var(--soft-edge);
+}
+
+/* Lost hearts and spent pips on the phone stay visible as thin rings. */
+[data-theme='midnight'] .ppk-status .pp-meter .pp-icon.is-empty,
+[data-theme='midnight'] .pp-card .pp-meter .pp-icon.is-empty {
+  stroke: color-mix(in srgb, var(--ink-soft) 70%, transparent);
+}
+
+/* Settings sliders: a pale thumb, so it shows over the empty track on the dark panel. */
+[data-theme='midnight'] .host-range::-webkit-slider-thumb {
+  background: var(--accent);
+  border-color: var(--accent-edge);
+  box-shadow: 0 var(--lp) 0 var(--accent-edge);
+}
+
+[data-theme='midnight'] .host-range::-moz-range-thumb {
+  background: var(--accent);
+  border-color: var(--accent-edge);
+  box-shadow: 0 var(--lp) 0 var(--accent-edge);
+}
+
+/* The QR code stays dark on light, which every phone camera reads. */
+[data-theme='midnight'] .host-join__qr {
+  color: var(--surface);
+  background: var(--ink);
+}
+
+/* Team tap zones: a pale disc like a player's own, and a darker shade mixed towards the outline, not the (pale) ink. */
+[data-theme='midnight'] .ppk-tap[data-team='1'] {
+  --player-light: color-mix(in srgb, var(--team-1) 25%, var(--ink));
+  --player-dark: color-mix(in srgb, var(--team-1) 70%, var(--outline));
+}
+
+[data-theme='midnight'] .ppk-tap[data-team='2'] {
+  --player-light: color-mix(in srgb, var(--team-2) 25%, var(--ink));
+  --player-dark: color-mix(in srgb, var(--team-2) 70%, var(--outline));
+}
+
+/* ---- Countdown: plain pale numerals that fade in, no slam ---- */
+
+[data-theme='midnight'] .run-count__n {
+  color: var(--on-bg);
+  -webkit-text-stroke: 0;
+  text-shadow: 0 0.03em 0.12em var(--world-shadow);
+}
+
+[data-theme='midnight'] .run-count__ring {
+  border-width: calc(var(--ow) * 2);
+  border-color: var(--on-bg-soft);
+}
+
+[data-theme='midnight'] .ph-count__num {
+  color: var(--ink);
+  -webkit-text-stroke: 0;
+  text-shadow: none;
+}
+
+[data-theme='midnight'] .ph-count__num.is-go {
+  color: var(--player);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  [data-theme='midnight'] .run-count__n {
+    animation-name: mn-count;
+  }
+
+  [data-theme='midnight'] .run-count__n[data-beat='go'] {
+    animation-name: mn-count-go;
+  }
+
+  [data-theme='midnight'] .ph-count__num.is-popping {
+    animation-name: mn-pop;
+  }
+}
+
+@keyframes mn-count {
+  0% {
+    opacity: 0;
+    transform: scale(1.12);
+  }
+  30%,
+  80% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+}
+
+@keyframes mn-pop {
+  from {
+    opacity: 0;
+    transform: scale(1.12);
+  }
+}
+
+@keyframes mn-count-go {
+  0% {
+    opacity: 0;
+    transform: scale(0.9);
+  }
+  30%,
+  75% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.15);
+  }
+}
+
+/* ---- Less motion: avatars breathe instead of bouncing ---- */
+
+@media (prefers-reduced-motion: no-preference) {
+  [data-theme='midnight'] .pp-chip--stack .pp-chip__face .pp-avatar,
+  [data-theme='midnight'] .host-landing__crew .pp-avatar,
+  [data-theme='midnight'] .ph-room__face .pp-avatar {
+    animation-name: mn-float;
+    animation-duration: 4.2s;
+  }
+}
+
+@keyframes mn-float {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-2.5%);
+  }
 }
