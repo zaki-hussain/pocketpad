@@ -401,7 +401,8 @@ export class Runner {
       if (this.session !== session || this.state !== 'countdown' || session.outcome) return;
       count.beat('GO');
       audio.sfx('countdown-go');
-      confetti({ parent: this.shell.stage.el, count: 180, origin: { x: 0.5, y: 0.42 } });
+      // Confetti starts a game; a game carrying on after a refresh just goes, with nothing drifting over it.
+      if (!session.resumed) confetti({ parent: this.shell.stage.el, count: 180, origin: { x: 0.5, y: 0.42 } });
       client.setPhase('playing', this.ref);
       this.state = 'playing';
       if (!manifest.music) audio.music(DEFAULT_GAME_MUSIC);

@@ -641,7 +641,7 @@ describe('after a host refresh', () => {
   }
   const ref = { id: 'probe', name: 'Probe' };
 
-  it('rebuilds the game from its checkpoint and starts from a fresh countdown', async () => {
+  it('rebuilds the game from its checkpoint and starts from a fresh countdown, with no confetti at GO', async () => {
     const s = setup({ room: { phase: 'playing', game: ref } });
     saved(s);
     expect(resumeGame(ref, s.shell)).toBe(true);
@@ -651,9 +651,25 @@ describe('after a host refresh', () => {
     expect(s.probe.ctx.options).toEqual({ turbo: true, rounds: 4 });
     expect(s.host.phases.at(-1)?.phase).toBe('countdown');
     expect(s.host.screensTo('p1')).toHaveLength(1);
+    const confetti = vi.spyOn(HTMLCanvasElement.prototype, 'getContext');
     await vi.advanceTimersByTimeAsync(COUNTDOWN_MS);
     expect(s.probe.starts).toBe(1);
     expect(currentRunner()?.state).toBe('playing');
+    expect(s.log.sfx).toContain('countdown-go');
+    expect(confetti).not.toHaveBeenCalled();
+    confetti.mockRestore();
+  });
+
+  it('throws confetti at GO for a game starting fresh', async () => {
+    const s = setup();
+    startGame(s.manifest, s.shell);
+    await loaded();
+    buttonNamed(s.views(), 'Start').click();
+    const confetti = vi.spyOn(HTMLCanvasElement.prototype, 'getContext');
+    await vi.advanceTimersByTimeAsync(COUNTDOWN_MS);
+    expect(currentRunner()?.state).toBe('playing');
+    expect(confetti).toHaveBeenCalled();
+    confetti.mockRestore();
   });
 
   it('goes straight to the results, with no countdown, when the rebuilt game is already over', async () => {
