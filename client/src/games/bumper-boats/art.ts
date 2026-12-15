@@ -44,11 +44,13 @@ export function drawPool(g: G, t: ThemeTokens, pool: Pool, now: number, growing:
   }
   g.stroke();
 
-  // The water, darker towards the drain.
+  // The water, darker towards the drain; the darkening stays inside the water.
   g.beginPath();
   g.arc(cx, cy, R + 6, 0, TAU);
   g.fillStyle = t['world-ground'];
   g.fill();
+  g.save();
+  g.clip();
   g.fillStyle = t['world-void'];
   const deep = pool.strength;
   for (let k = 0; k < 8; k++) {
@@ -57,7 +59,7 @@ export function drawPool(g: G, t: ThemeTokens, pool: Pool, now: number, growing:
     g.globalAlpha = 0.06 * deep;
     g.fill();
   }
-  g.globalAlpha = 1;
+  g.restore();
 
   // The current: dashes on rings that turn faster towards the middle.
   g.lineCap = 'round';
@@ -288,30 +290,70 @@ export function drawWake(g: G, t: ThemeTokens, x: number, y: number, vx: number,
   g.restore();
 }
 
-/** A small anchor on a line beside a boat whose phone has gone. */
+/** An anchor on a line beside a boat whose phone has gone, haloed so it reads on any water. */
 export function drawAnchor(g: G, t: ThemeTokens, x: number, y: number): void {
-  const ax = x + BOAT_RADIUS + 18;
-  const ay = y + 18;
+  const ax = x + BOAT_RADIUS + 22;
+  const ay = y + 20;
   g.save();
-  g.strokeStyle = t['world-wall-edge'];
   g.lineCap = 'round';
+  g.lineJoin = 'round';
+  const anchor = (): void => {
+    g.beginPath();
+    g.arc(ax, ay - 19, 5, 0, TAU);
+    g.moveTo(ax, ay - 14);
+    g.lineTo(ax, ay + 13);
+    g.moveTo(ax - 9, ay - 5);
+    g.lineTo(ax + 9, ay - 5);
+    g.moveTo(ax - 14, ay + 3);
+    g.quadraticCurveTo(ax, ay + 23, ax + 14, ay + 3);
+    g.stroke();
+  };
+  const rope = (): void => {
+    g.beginPath();
+    g.moveTo(x + BOAT_RADIUS * 0.8, y + 6);
+    g.lineTo(ax, ay - 24);
+    g.stroke();
+  };
+  g.strokeStyle = t['world-item'];
+  g.lineWidth = 7;
+  rope();
+  g.lineWidth = 11;
+  anchor();
+  g.strokeStyle = t['world-wall-edge'];
   g.lineWidth = 3;
   g.setLineDash([5, 6]);
-  g.beginPath();
-  g.moveTo(x + BOAT_RADIUS * 0.8, y + 6);
-  g.lineTo(ax, ay - 12);
-  g.stroke();
+  rope();
   g.setLineDash([]);
-  g.lineWidth = 4;
-  g.beginPath();
-  g.arc(ax, ay - 15, 4, 0, TAU);
-  g.moveTo(ax, ay - 11);
-  g.lineTo(ax, ay + 10);
-  g.moveTo(ax - 7, ay - 4);
-  g.lineTo(ax + 7, ay - 4);
-  g.moveTo(ax - 11, ay + 2);
-  g.quadraticCurveTo(ax, ay + 18, ax + 11, ay + 2);
-  g.stroke();
+  g.lineWidth = 5;
+  anchor();
+  g.restore();
+}
+
+/** Stars circling over a knocked-out boat's rider. */
+export function drawDizzy(g: G, t: ThemeTokens, x: number, y: number, now: number, alpha: number): void {
+  if (alpha <= 0) return;
+  g.save();
+  g.globalAlpha = alpha;
+  g.lineJoin = 'round';
+  g.lineWidth = 2.5;
+  g.fillStyle = t['world-item'];
+  g.strokeStyle = t['world-wall-edge'];
+  for (let k = 0; k < 3; k++) {
+    const a = now / 160 + (k / 3) * TAU;
+    const sx = x + Math.cos(a) * 30;
+    const sy = y + Math.sin(a) * 9;
+    const r = 9 + 2 * Math.sin(a);
+    g.beginPath();
+    for (let p = 0; p < 10; p++) {
+      const pr = p % 2 === 0 ? r : r * 0.45;
+      const pa = -Math.PI / 2 + (p / 10) * TAU + a;
+      if (p === 0) g.moveTo(sx + Math.cos(pa) * pr, sy + Math.sin(pa) * pr);
+      else g.lineTo(sx + Math.cos(pa) * pr, sy + Math.sin(pa) * pr);
+    }
+    g.closePath();
+    g.fill();
+    g.stroke();
+  }
   g.restore();
 }
 
@@ -339,7 +381,7 @@ export function drawRipples(g: G, t: ThemeTokens, ripples: readonly Ripple[], no
 // The library card
 // ---------------------------------------------------------------------------
 
-const NO_EVENTS = { sunk() {}, bump() {}, tyre() {}, foam() {}, closeCall() {} };
+const NO_EVENTS = { sunk() {}, bump() {}, knock() {}, boost() {}, tyre() {}, foam() {}, closeCall() {} };
 
 /**
  * The library card: a wide, short strip, cropped at both ends on the card, so

@@ -1,9 +1,10 @@
 // Bumper Boats: round boats in a paddling pool with a drain whirlpool in the
 // middle. The stick steers, Boost rams. The water swirls and pulls everyone in;
 // a boat whose centre reaches the eye spins down the drain and is out for the
-// round. The rim is a ring of tyres that springs boats back in. From 40 s the
-// whirlpool grows. Each boat that goes in gives a point to every boat still
-// afloat, and one more to whoever rammed it in. Three rounds; most points wins.
+// round. A hard ram knocks a boat's motor out for a moment, and the tyres round
+// the rim throw a knocked boat back towards the middle. From 30 s the whirlpool
+// grows. Each boat that goes in gives a point to every boat still afloat, and
+// one more to whoever rammed it in. Three rounds; most points wins.
 //
 // The rules live in pool.ts; this file deals with the platform: phones, the
 // score strip, rounds, checkpoints and drawing. Each round starts with a
@@ -15,9 +16,9 @@ import type { PlayerId } from '../../../../shared/protocol.ts';
 import { defineGame } from '../../sdk/game.ts';
 import { clamp } from '../../sdk/helpers.ts';
 import type { Player } from '../../sdk/types.ts';
-import { drawAnchor, drawBoat, drawPool, drawRipples, drawWake } from './art.ts';
+import { drawAnchor, drawBoat, drawDizzy, drawPool, drawRipples, drawWake } from './art.ts';
 import { manifest } from './manifest.ts';
-import { BOAT_RADIUS, BOOST_COOLDOWN_MS, GROW_FROM_S, GROW_TO_S, HARD_HIT, Pool, SINK_MS, poolRadius, spawnSpots } from './pool.ts';
+import { BOAT_RADIUS, BOOST_COOLDOWN_MS, GROW_FROM_S, GROW_TO_S, HARD_HIT, KNOCK_MS, Pool, SINK_MS, poolRadius, spawnSpots } from './pool.ts';
 import type { Boat, PoolEvents, Sinking } from './pool.ts';
 
 export interface Saved {
@@ -40,6 +41,12 @@ const BREAK_MS = 2600;
 const RIDER_SIZE = 56;
 /** A boat's phone buzzes for a hard ram at most this often. */
 const BUZZ_GAP_MS = 400;
+/** A pile-up makes at most one bump sound this often, and one tyre sound. */
+const BUMP_SOUND_GAP_MS = 90;
+/** While a boat stays inside the foam ring its phone buzzes again this often. */
+const PULL_BUZZ_MS = 900;
+/** Name tags: bigger while there is room. */
+const tagScale = (players: number): number => (players <= 4 ? 0.95 : players <= 8 ? 0.82 : 0.72);
 /** The pool's middle: centred across, halfway down the room under the score strip. */
 export const POOL_X = 960;
 export const POOL_Y = 590;
@@ -53,6 +60,8 @@ interface Seat {
   place: number;
   boat: Boat | null;
   buzzAt: number;
+  /** When its phone last buzzed for the pull. */
+  pullAt: number;
 }
 
 type Stage = 'playing' | 'break' | 'over';
@@ -71,6 +80,7 @@ export default defineGame<Saved>({
         place: 0,
         boat: null,
         buzzAt: -1e9,
+        pullAt: -1e9,
       });
     }
     const radius = poolRadius(seats.size);
@@ -81,6 +91,10 @@ export default defineGame<Saved>({
     let roundSize = 0;
     let warned = false;
     let dead = false;
+    let bumpSoundAt = -1e9;
+    let tyreSoundAt = -1e9;
+    /** The boats that went in on the latest step: if they were the last, they share a drawn round. */
+    let lastSunk: Seat[] = [];
 
     const sorted = (): Seat[] => [...seats.values()].sort((a, b) => a.player.index - b.player.index);
     const afloat = (): Seat[] => sorted().filter((s) => s.boat && !s.boat.out);
@@ -105,6 +119,9 @@ export default defineGame<Saved>({
         : { type: 'status', id: 'state', title: 'Draw', place: 1, score: seat.points },
     });
     const showPoints = (seat: Seat): void => ctx.controller.patch(seat.player, 'state', { score: seat.points });
+    /** Inside the foam ring the status turns to a warning: Boost's icon, Pull. */
+    const showPull = (seat: Seat, inside: boolean): void =>
+      ctx.controller.patch(seat.player, 'state', inside ? { icon: 'boost', title: 'Pull', tone: 'warn' } : { icon: null, title: null, tone: null });
 
     const showScores = (): void => {
       ctx.hud.scores(sorted().map((s) => ({ playerId: s.player.id, value: s.points, out: stage === 'playing' && !!s.boat?.out })));
@@ -115,6 +132,7 @@ export default defineGame<Saved>({
     const onSunk = (list: readonly Sinking[]): void => {
       if (stage !== 'playing') return;
       const left = afloat();
+      lastSunk = [];
       // Everyone still afloat scores one for each boat gone in.
       for (const seat of left) {
         seat.points += list.length;
@@ -123,6 +141,7 @@ export default defineGame<Saved>({
       for (const { boat, by } of list) {
         const seat = seats.get(boat.id);
         if (!seat) continue;
+        lastSunk.push(seat);
         seat.place = left.length + 1;
         const rammer = by && by.id !== boat.id ? seats.get(by.id) : undefined;
         if (rammer) {
@@ -130,7 +149,8 @@ export default defineGame<Saved>({
           rammer.dunks += 1;
         }
         ctx.controller.set(seat.player, outScreen(seat, rammer ? `by ${rammer.player.name}` : 'Sucked in'));
-        ctx.controller.buzz(seat.player, 'lose');
+        // The last boats going in together draw the round: their phones say so when it ends.
+        if (left.length > 0) ctx.controller.buzz(seat.player, 'lose');
         ctx.audio.sfx('fall', note(seat));
         if (rammer) {
           showPoints(rammer);
@@ -157,18 +177,40 @@ export default defineGame<Saved>({
       bump(a, b, speed, rammer) {
         if (stage === 'over') return;
         const hard = speed >= HARD_HIT;
+        if (hard && stage === 'playing') for (const boat of [a, b]) if (boat !== rammer) buzzHit(boat);
+        // A pile-up shuffling makes one sound now and then, not one per contact.
+        const now = ctx.time.now();
+        if (now - bumpSoundAt < BUMP_SOUND_GAP_MS) return;
+        bumpSoundAt = now;
         const who = seats.get((rammer ?? a).id);
         ctx.audio.sfx(hard ? 'hit' : 'bounce', { ...note(who), gain: hard ? clamp(speed / 520, 0.6, 1) : 0.45 });
-        if (hard && stage === 'playing') for (const boat of [a, b]) if (boat !== rammer) buzzHit(boat);
+      },
+      knock(boat, by) {
+        if (stage === 'over') return;
+        ctx.audio.sfx('kick', { ...note(seats.get(by.id)), gain: 0.9 });
+        if (stage === 'playing') buzzHit(boat);
+      },
+      boost(boat) {
+        // A Boost pressed while knocked out fires late: the phone's cooldown ring starts again from now.
+        const seat = seats.get(boat.id);
+        if (!seat || stage !== 'playing') return;
+        ctx.audio.sfx('boost', note(seat));
+        ctx.controller.patch(seat.player, 'boost', { cooldownUntil: ctx.time.serverNow() + BOOST_COOLDOWN_MS });
       },
       tyre(_boat, speed) {
-        if (speed > 150) ctx.audio.sfx('bounce', { gain: 0.35 });
+        const now = ctx.time.now();
+        if (speed <= 150 || stage === 'over' || now - tyreSoundAt < BUMP_SOUND_GAP_MS) return;
+        tyreSoundAt = now;
+        ctx.audio.sfx('bounce', { gain: clamp(speed / 900, 0.35, 0.8) });
       },
       foam(boat, inside) {
         const seat = seats.get(boat.id);
         if (!seat || stage !== 'playing' || boat.out) return;
-        ctx.controller.patch(seat.player, 'state', inside ? { title: 'Pull', tone: 'warn' } : { title: null, tone: null });
-        if (inside) ctx.controller.buzz(seat.player, 'turn');
+        showPull(seat, inside);
+        if (inside) {
+          seat.pullAt = ctx.time.now();
+          ctx.controller.buzz(seat.player, 'turn');
+        }
       },
       closeCall(boat) {
         const seat = seats.get(boat.id);
@@ -193,6 +235,7 @@ export default defineGame<Saved>({
       pool = fresh;
       stage = 'playing';
       warned = false;
+      lastSunk = [];
       roundSize = seats.size;
       for (const seat of seats.values()) ctx.controller.set(seat.player, playScreen(seat));
     };
@@ -231,7 +274,9 @@ export default defineGame<Saved>({
         ctx.controller.buzz(only.player, 'win');
         ctx.hud.banner(`${only.player.name} wins`, { player: only.player, tone: 'good' });
       } else {
-        for (const seat of winners) {
+        // Several afloat at the time limit share the round; none afloat, the last ones in share it.
+        for (const seat of winners.length > 0 ? winners : lastSunk) {
+          if (!seats.has(seat.player.id)) continue;
           seat.place = 1;
           ctx.controller.set(seat.player, endScreen(seat, false));
         }
@@ -322,6 +367,12 @@ export default defineGame<Saved>({
         }
         pool.step(dt, now);
         if (stage !== 'playing') return;
+        for (const seat of seats.values()) {
+          const boat = seat.boat;
+          if (!boat || boat.out || boat.foamSince < 0 || now - seat.pullAt < PULL_BUZZ_MS) continue;
+          seat.pullAt = now;
+          ctx.controller.buzz(seat.player, 'turn');
+        }
         if (!warned && now - roundStart >= GROW_FROM_S * 1000) {
           warned = true;
           ctx.hud.banner('Whirlpool grows', { tone: 'warn' });
@@ -372,20 +423,23 @@ export default defineGame<Saved>({
           const since = (now - b.bumpAt) / 1000;
           drawBoat(g, t, b.x, b.y, b.heading, b.spin, s.player.color, { wobble: clamp(1 - since / 0.45, 0, 1), since });
           const winner = stage === 'break' && s.place === 1;
+          const knocked = now < b.knockedUntil || b.heldAt > -1e9;
           const expression = !s.player.connected
             ? 'asleep'
             : winner
               ? 'cheer'
-              : since < 0.35 || b.foamSince >= 0
+              : since < 0.35 || knocked || b.foamSince >= 0
                 ? 'hit'
                 : now - b.boostAt < 500
                   ? 'happy'
                   : 'idle';
           ctx.drawAvatar(g, s.player, b.x, b.y - 4, RIDER_SIZE, { expression });
           if (b.anchored) drawAnchor(g, t, b.x, b.y);
+          if (knocked) drawDizzy(g, t, b.x, b.y - RIDER_SIZE * 0.55, now, b.heldAt > -1e9 ? 1 : clamp((b.knockedUntil - now) / (KNOCK_MS * 0.3), 0, 1));
         }
         drawRipples(g, t, pool.ripples, now);
-        for (const s of alive) ctx.hud.nameTag(g, s.player, s.boat!.x, s.boat!.y + BOAT_RADIUS + 20, { scale: 0.72 });
+        const scale = tagScale(roundSize);
+        for (const s of alive) ctx.hud.nameTag(g, s.player, s.boat!.x, s.boat!.y + BOAT_RADIUS + 4 + 21 * scale, { scale });
       },
 
       destroy() {
