@@ -157,6 +157,34 @@ describe('platform kit cameras', () => {
     expect(ahead.x + ahead.w / 2).toBeLessThanOrEqual(b.x + b.w + 1e-6);
   });
 
+  it('keeps its own margin at each edge, or one for both', () => {
+    const world = worldOf(runner(200));
+    const cam = createCamera(world, { mode: 'scroll', axis: 'x', speed: 400 });
+    const b = cameraBounds(cam);
+    const place = (): Body[] => [addBody(world, { id: `back${world.state.bodies.length}`, x: b.x + 10, y: 7.5 * T }), addBody(world, { id: `front${world.state.bodies.length}`, x: b.x + b.w - 10, y: 7.5 * T })];
+    const [back1, front1] = place() as [Body, Body];
+    holdInView(cam, world, [back1, front1], { push: true, hold: true, margin: 100 });
+    expect(back1.x - back1.w / 2).toBeCloseTo(b.x + 100, 6);
+    expect(front1.x + front1.w / 2).toBeCloseTo(b.x + b.w - 100, 6);
+    const [back2, front2] = place() as [Body, Body];
+    holdInView(cam, world, [back2, front2], { push: true, hold: true, margin: { back: 60, front: 300 } });
+    expect(back2.x - back2.w / 2).toBeCloseTo(b.x + 60, 6);
+    expect(front2.x + front2.w / 2).toBeCloseTo(b.x + b.w - 300, 6);
+    const [back3, front3] = place() as [Body, Body];
+    holdInView(cam, world, [back3, front3], { push: true, hold: true, margin: { front: 200 } });
+    expect(back3.x - back3.w / 2).toBeCloseTo(b.x, 6);
+    expect(front3.x + front3.w / 2).toBeCloseTo(b.x + b.w - 200, 6);
+    // A climber scrolling up: back is the bottom edge, front the top.
+    const tower = worldOf(Array.from({ length: 60 }, (_, r) => (r === 59 ? '#'.repeat(30) : '.'.repeat(30))));
+    const up = createCamera(tower, { mode: 'scroll', axis: 'y', dir: -1, speed: 200 });
+    const ub = cameraBounds(up);
+    const low = addBody(tower, { id: 'low', x: 15 * T, y: ub.y + ub.h - 10, control: 'free', tune: { gravity: 0 } });
+    const high = addBody(tower, { id: 'high', x: 15 * T, y: ub.y + 10, control: 'free', tune: { gravity: 0 } });
+    holdInView(up, tower, [low, high], { push: true, hold: true, margin: { back: 50, front: 150 } });
+    expect(low.y + low.h / 2).toBeCloseTo(ub.y + ub.h - 50, 6);
+    expect(high.y - high.h / 2).toBeCloseTo(ub.y + 150, 6);
+  });
+
   it('interpolates between updates and shakes without moving the world', () => {
     const world = worldOf(runner(100));
     const cam = createCamera(world, { mode: 'scroll', axis: 'x', speed: 600 });

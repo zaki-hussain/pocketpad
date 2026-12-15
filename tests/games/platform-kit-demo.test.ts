@@ -11,8 +11,8 @@ import { playGame, settle } from './harness.ts';
 describe('platform kit demo', () => {
   it('has valid levels', () => {
     const tiles = makeTileset(DEMO_TILES);
-    expect(validateLevel(DEMO_LEVEL, { tiles, spawns: 4, require: ['exit', 'switch', 'gate', 'gem', 'anchor', 'platform', 'zone', 'box'] })).toEqual([]);
-    expect(validateLevel(RUN_LEVEL, { tiles, spawns: 4, require: ['exit'] })).toEqual([]);
+    expect(validateLevel(DEMO_LEVEL, { tiles, spawns: 4, require: ['exit', 'switch', 'gate', 'gem', 'anchor', 'platform', 'zone', 'box', 'lamp'] })).toEqual([]);
+    expect(validateLevel(RUN_LEVEL, { tiles, spawns: 4, require: ['exit', 'zone'] })).toEqual([]);
   });
 
   for (const players of [1, 6, 12]) {
