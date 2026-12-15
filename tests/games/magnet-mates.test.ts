@@ -9,7 +9,6 @@ import { parseLevel } from '../../client/src/games/_platform-kit/index.ts';
 import game from '../../client/src/games/magnet-mates/host.ts';
 import type { Saved } from '../../client/src/games/magnet-mates/host.ts';
 import { LEVELS, LEVEL_COUNT, TILES } from '../../client/src/games/magnet-mates/levels.ts';
-import { MINUS_SIGN } from '../../client/src/games/magnet-mates/phone.ts';
 import { CLEARED_MS, LAST_CALL_MS, LEVEL_CARD_MS, LEVEL_MS, RESET_HOLD_MS, SAVE_EVERY_MS } from '../../client/src/games/magnet-mates/tuning.ts';
 import type { ButtonPart, GamepadScreen, MessageScreen } from '../../shared/controller.ts';
 import { playGame, settle } from './harness.ts';
@@ -36,8 +35,8 @@ describe.skipIf(!kitReady)('Magnet Mates', () => {
       expect(s.right.map((b) => b.id)).toEqual(['pole', 'reset']);
       return s.right[0]!.label;
     });
-    expect(labels.filter((l) => l === '+')).toHaveLength(2);
-    expect(labels.filter((l) => l === MINUS_SIGN)).toHaveLength(2);
+    expect(labels.filter((l) => l === 'Plus')).toHaveLength(2);
+    expect(labels.filter((l) => l === 'Minus')).toHaveLength(2);
   });
 
   it('flips a pole from the phone once the level is under way', () => {
@@ -49,7 +48,7 @@ describe.skipIf(!kitReady)('Magnet Mates', () => {
     t.run(50);
     const after = button(t.screen('p1'), 'pole')!;
     expect(after.label).not.toBe(before);
-    expect(after.variant).toBe(after.label === '+' ? 'primary' : 'secondary');
+    expect(after.variant).toBe(after.label === 'Plus' ? 'primary' : 'secondary');
     expect(t.sfx).toContain('select');
   });
 
@@ -128,7 +127,11 @@ describe.skipIf(!kitReady)('Magnet Mates', () => {
 
     const resume: Saved = {
       teams: [{ members: ['p1', 'p2', 'p3'], level: 3, cleared: [true, true, false, false, false, false], lastClearAt: 50_000 }],
-      stats: { p1: { launches: 2, tows: 0, flips: 9 }, p2: { launches: 0, tows: 1, flips: 4 }, p3: { launches: 0, tows: 0, flips: 0 } },
+      stats: {
+        p1: { launches: 2, tows: 0, flips: 9, levels: 2, lastClearAt: 50_000 },
+        p2: { launches: 0, tows: 1, flips: 4, levels: 2, lastClearAt: 50_000 },
+        p3: { launches: 0, tows: 0, flips: 0, levels: 2, lastClearAt: 50_000 },
+      },
       elapsed: 200_000,
       lastCallEndsAt: null,
     };
@@ -210,6 +213,98 @@ describe.skipIf(!kitReady)('Magnet Mates', () => {
     expect(after[0]!.members).toContain(lone);
     expect(after[0]!.members).toHaveLength(4);
     expect((t.screen(lone) as GamepadScreen).template).toBe('gamepad');
+  });
+
+  it('never makes a team of five: a lone player waits, and two waiting make a team', () => {
+    const team = (members: string[]) => ({ members, level: 1, cleared: [true, false, false, false, false, false], lastClearAt: 30_000 });
+    const resume: Saved = {
+      teams: [team(['p1', 'p2', 'p3', 'p4']), team(['p5', 'p6', 'p7', 'p8']), team(['p9', 'p10', 'p11', 'p12'])],
+      stats: {},
+      elapsed: 50_000,
+      lastCallEndsAt: null,
+    };
+    const t = playGame(game, { players: 12, resume });
+    t.go();
+    t.run(LEVEL_CARD_MS + 200);
+    for (const id of ['p1', 'p2', 'p3']) t.link.remove(id);
+    t.run(50);
+    let saved = t.saved() as Saved;
+    expect(saved.teams.map((x) => x.members.length)).toEqual([4, 4]);
+    expect(saved.waiting).toEqual([{ id: 'p4', level: 1 }]);
+    expect((t.screen('p4') as MessageScreen).status).toMatchObject({ icon: 'zzz', title: 'Wait' });
+    // The teams play on, full: p4 still waits after their next level starts.
+    t.run(LEVEL_MS + CLEARED_MS + 200);
+    expect((t.saved() as Saved).waiting).toEqual([{ id: 'p4', level: 1 }]);
+    for (const id of ['p5', 'p6', 'p7']) t.link.remove(id);
+    t.run(50);
+    saved = t.saved() as Saved;
+    expect(saved.waiting).toEqual([]);
+    expect(saved.teams.map((x) => x.members.slice().sort())).toEqual([
+      ['p10', 'p11', 'p12', 'p9'],
+      ['p4', 'p8'],
+    ]);
+    expect((t.screen('p4') as GamepadScreen).template).toBe('gamepad');
+    // Each keeps their own record: one level each.
+    expect(t.hud.scores.at(-1)!.map((x) => x.value)).toEqual([1, 1, 1, 1, 1, 1]);
+  });
+
+  it('gives a lone player no share of the place of a team that is through', async () => {
+    const resume: Saved = {
+      teams: [
+        { members: ['p1', 'p2', 'p3'], level: LEVEL_COUNT, cleared: Array.from({ length: LEVEL_COUNT }, () => true), lastClearAt: 90_000 },
+        { members: ['p4', 'p5'], level: 2, cleared: [true, true, false, false, false, false], lastClearAt: 60_000 },
+      ],
+      stats: {},
+      elapsed: 100_000,
+      lastCallEndsAt: 150_000,
+    };
+    const t = playGame(game, { players: 5, resume });
+    t.go();
+    t.run(LEVEL_CARD_MS + 200);
+    t.link.remove('p5');
+    t.run(50);
+    expect((t.saved() as Saved).teams.map((x) => x.members)).toEqual([['p1', 'p2', 'p3']]);
+    expect((t.screen('p4') as MessageScreen).status).toMatchObject({ title: 'Wait' });
+    await t.runUntil(() => t.ended.length > 0, LAST_CALL_MS + 5000);
+    await settle();
+    const outcome = t.ended[0]!;
+    if (outcome.type !== 'finished') throw new Error('not finished');
+    expect(outcome.result.placements).toEqual([['p1', 'p2', 'p3'], ['p4']]);
+  });
+
+  it('still shows a team through before a refresh: its faces over its Done card', () => {
+    const resume: Saved = {
+      teams: [
+        { members: ['p1', 'p2', 'p3'], level: LEVEL_COUNT, cleared: Array.from({ length: LEVEL_COUNT }, () => true), lastClearAt: 90_000 },
+        { members: ['p4', 'p5'], level: 2, cleared: [true, true, false, false, false, false], lastClearAt: 60_000 },
+      ],
+      stats: {},
+      elapsed: 100_000,
+      lastCallEndsAt: 150_000,
+    };
+    const t = playGame(game, { players: 5, resume });
+    t.go();
+    t.run(LEVEL_CARD_MS + 200);
+    for (const id of ['p1', 'p2', 'p3', 'p4', 'p5']) expect(t.avatarOf(id), id).toBeDefined();
+    expect((t.screen('p1') as MessageScreen).status).toMatchObject({ icon: 'trophy', title: 'Done' });
+  });
+
+  it('puts the last call clock back no more than a second after a refresh', () => {
+    const resume: Saved = {
+      teams: [
+        { members: ['p1', 'p2', 'p3'], level: LEVEL_COUNT, cleared: Array.from({ length: LEVEL_COUNT }, () => true), lastClearAt: 90_000 },
+        { members: ['p4', 'p5'], level: 2, cleared: [true, true, false, false, false, false], lastClearAt: 60_000 },
+      ],
+      stats: {},
+      elapsed: 100_000,
+      lastCallEndsAt: 150_000,
+    };
+    const t = playGame(game, { players: 5, resume });
+    t.go();
+    t.run(7300);
+    const saved = t.saved() as Saved;
+    expect(saved.lastCallEndsAt).toBe(150_000);
+    expect(saved.elapsed).toBeGreaterThan(100_000 + 7300 - 1100);
   });
 
   it('draws a disconnected player asleep, and awake again on return', () => {

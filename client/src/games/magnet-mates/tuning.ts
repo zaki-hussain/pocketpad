@@ -87,6 +87,8 @@ export const FLIP_RING_MS = 600;
 export const PUFF_MS = 500;
 /** A level in play is checkpointed this often, besides at every level's start and end. */
 export const SAVE_EVERY_MS = 10_000;
+/** During the last call: a refresh takes back at most this much of its clock. */
+export const SAVE_LAST_CALL_MS = 1000;
 
 /** A mate carried this far by one push counts as a launch, by one pull as a tow (for the awards). */
 export const CREDIT_DISTANCE = 2 * TILE;

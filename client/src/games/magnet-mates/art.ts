@@ -160,14 +160,16 @@ export function drawFieldLine(g: CanvasRenderingContext2D, t: ThemeTokens, link:
   const ux = dx / d;
   const uy = dy / d;
   g.save();
+  // Light marks ringed in ink: they read on a dark level and on a cream or paper one alike.
   g.fillStyle = t['world-item'];
-  g.strokeStyle = t['world-item'];
+  g.strokeStyle = t.outline;
   g.lineCap = 'round';
   g.lineJoin = 'round';
   if (link.kind === 'pull') {
     // Dots ride from each end to the middle, over and over.
     const spacing = 22 * px;
-    const r = 4 * px;
+    const r = 4.5 * px;
+    g.lineWidth = 2 * px;
     const phase = ((timeMs / 1000) * 70 * px) % spacing;
     g.globalAlpha *= 0.85;
     for (let s = phase; s < d / 2; s += spacing) {
@@ -180,6 +182,7 @@ export function drawFieldLine(g: CanvasRenderingContext2D, t: ThemeTokens, link:
         g.beginPath();
         g.arc(ox + sx * s, oy + sy * s, r, 0, Math.PI * 2);
         g.fill();
+        g.stroke();
       }
     }
   } else {
@@ -203,6 +206,11 @@ export function drawFieldLine(g: CanvasRenderingContext2D, t: ThemeTokens, link:
         g.moveTo(cx - sx * size * 0.5 + nx * size, cy - sy * size * 0.5 + ny * size);
         g.lineTo(cx + sx * size * 0.5, cy + sy * size * 0.5);
         g.lineTo(cx - sx * size * 0.5 - nx * size, cy - sy * size * 0.5 - ny * size);
+        g.strokeStyle = t.outline;
+        g.lineWidth = 9 * px;
+        g.stroke();
+        g.strokeStyle = t['world-item'];
+        g.lineWidth = 5 * px;
         g.stroke();
       }
     }

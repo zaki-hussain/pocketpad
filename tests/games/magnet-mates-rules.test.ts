@@ -8,17 +8,22 @@ import { LEGEND, LEVELS, LEVEL_COUNT, THING_TYPES, TILES, poleOfTag } from '../.
 import { computeField, findStrips, flipped, nearestOnStrip, startPoles } from '../../client/src/games/magnet-mates/magnets.ts';
 import type { Magnet, Strip } from '../../client/src/games/magnet-mates/magnets.ts';
 import { manifest } from '../../client/src/games/magnet-mates/manifest.ts';
-import { MINUS_SIGN, clearedScreen, doneScreen, playScreen, poleButton, timeUpScreen, votePips } from '../../client/src/games/magnet-mates/phone.ts';
+import { clearedScreen, doneScreen, playScreen, poleButton, timeUpScreen, votePips, waitScreen } from '../../client/src/games/magnet-mates/phone.ts';
 import {
   awards,
   clearedCount,
+  creditClear,
+  dealInto,
   finishLevel,
   isThrough,
   leaveTeam,
   mergeLoners,
+  newStats,
   newTeam,
   placeOf,
   placements,
+  standings,
+  teamFromWaiting,
   votesNeeded,
 } from '../../client/src/games/magnet-mates/race.ts';
 import type { Stats, TeamProgress } from '../../client/src/games/magnet-mates/race.ts';
@@ -157,7 +162,7 @@ describe('Magnet Mates: teams and results', () => {
   });
 
   it('gives Launcher and Anchor only when earned, ties to the earlier seat', () => {
-    const s = (launches: number, tows: number): Stats => ({ launches, tows, flips: 9 });
+    const s = (launches: number, tows: number): Stats => ({ launches, tows, flips: 9, levels: 0, lastClearAt: -1 });
     expect(awards({ a: s(2, 0), b: s(2, 1), c: s(0, 0) }, ['a', 'b', 'c'])).toEqual([
       { playerId: 'a', title: 'Launcher', value: '2' },
       { playerId: 'b', title: 'Anchor', value: '1' },
@@ -172,24 +177,78 @@ describe('Magnet Mates: teams and results', () => {
   it('moves a lone player left by a kick to the smallest other team, and closes an empty one', () => {
     const teams = [newTeam(['a', 'b']), newTeam(['c', 'd', 'e']), newTeam(['f', 'g'])];
     const out = leaveTeam(teams, 'a');
-    expect(out).toEqual({ from: 0, moved: { id: 'b', to: 1 }, closed: 0 });
+    expect(out).toEqual({ from: 0, moved: { id: 'b', to: 1 }, waiting: null, closed: 0 });
     expect(teams.map((t) => t.members)).toEqual([
       ['c', 'd', 'e'],
       ['f', 'g', 'b'],
     ]);
     // One team of two loses one: the platform ends the game; the team just shrinks.
     const one = [newTeam(['a', 'b'])];
-    expect(leaveTeam(one, 'a')).toEqual({ from: 0, moved: null, closed: null });
+    expect(leaveTeam(one, 'a')).toEqual({ from: 0, moved: null, waiting: null, closed: null });
     expect(one[0]!.members).toEqual(['b']);
   });
 
-  it('merges teams left with one player after a refresh', () => {
+  it('never makes a team of five: a lone player with no team to join waits', () => {
+    const teams = [newTeam(['a', 'b']), newTeam(['c', 'd', 'e', 'f']), newTeam(['g', 'h', 'i', 'j'])];
+    teams[0]!.level = 2;
+    const out = leaveTeam(teams, 'a');
+    expect(out).toEqual({ from: 0, moved: null, waiting: { id: 'b', level: 2 }, closed: 0 });
+    expect(teams.map((t) => t.members.length)).toEqual([4, 4]);
+  });
+
+  it('never moves a lone player into a team that is through, and leaves a finished team as it is', () => {
+    const done = newTeam(['c', 'd']);
+    done.level = LEVEL_COUNT;
+    const teams = [newTeam(['a', 'b']), done];
+    expect(leaveTeam(teams, 'a').waiting).toEqual({ id: 'b', level: 0 });
+    expect(teams).toEqual([done]);
+    // A finished team that loses one: its last player stays, done.
+    const again = [done, newTeam(['e', 'f'])];
+    expect(leaveTeam(again, 'c')).toEqual({ from: 0, moved: null, waiting: null, closed: null });
+    expect(again[0]!.members).toEqual(['d']);
+  });
+
+  it('deals waiting players into a team with room, and makes a team of two or more waiting', () => {
+    const waiting = [
+      { id: 'w1', level: 1 },
+      { id: 'w2', level: 3 },
+    ];
+    const team = newTeam(['a', 'b', 'c']);
+    expect(dealInto(team, waiting)).toEqual(['w1']);
+    expect(team.members).toEqual(['a', 'b', 'c', 'w1']);
+    expect(dealInto(team, waiting)).toEqual([]);
+    waiting.push({ id: 'w3', level: 2 });
+    const fresh = teamFromWaiting(waiting)!;
+    expect(fresh.members).toEqual(['w2', 'w3']);
+    // At the furthest level either had reached: nobody plays a level twice.
+    expect(fresh.level).toBe(3);
+    expect(waiting).toEqual([]);
+    expect(teamFromWaiting([{ id: 'x', level: 0 }])).toBeNull();
+  });
+
+  it('ranks players by their own levels cleared: one who joins a finished team takes none of its place', () => {
+    const stats: Record<string, Stats> = { s1: newStats(), s2: newStats(), s3: newStats(), bot: newStats() };
+    const sam = newTeam(['s1', 's2', 's3']);
+    const bots = newTeam(['bot']);
+    creditClear(stats, bots, 20_000);
+    creditClear(stats, bots, 40_000);
+    for (let i = 0; i < LEVEL_COUNT; i++) creditClear(stats, sam, 10_000 * (i + 1));
+    sam.members.push('bot');
+    expect(standings(['s1', 's2', 's3', 'bot'], stats)).toEqual([['s1', 's2', 's3'], ['bot']]);
+    // Team-mates all game long share a place; nobody cleared anything: one shared place.
+    expect(standings(['x', 'y'], { x: newStats(), y: newStats() })).toEqual([['x', 'y']]);
+  });
+
+  it('merges teams left with one player after a refresh, never past four', () => {
     const teams = [newTeam(['a']), newTeam(['c', 'd', 'e']), newTeam(['f', 'g'])];
-    mergeLoners(teams);
+    expect(mergeLoners(teams)).toEqual([]);
     expect(teams.map((t) => t.members)).toEqual([
       ['c', 'd', 'e'],
       ['f', 'g', 'a'],
     ]);
+    const full = [newTeam(['a']), newTeam(['c', 'd', 'e', 'f'])];
+    expect(mergeLoners(full)).toEqual([{ id: 'a', level: 0 }]);
+    expect(full.map((t) => t.members.length)).toEqual([4]);
   });
 });
 
@@ -198,9 +257,10 @@ describe('Magnet Mates: teams and results', () => {
 // ---------------------------------------------------------------------------
 
 describe('Magnet Mates: phones', () => {
-  it('labels the flip button with the pole: + filled, minus plain', () => {
-    expect(poleButton(1)).toEqual({ label: '+', variant: 'primary' });
-    expect(poleButton(-1)).toEqual({ label: MINUS_SIGN, variant: 'secondary' });
+  it('labels the flip button with the pole in a word, Plus filled and Minus plain, with no cooldown ring', () => {
+    expect(poleButton(1)).toEqual({ label: 'Plus', variant: 'primary' });
+    expect(poleButton(-1)).toEqual({ label: 'Minus', variant: 'secondary' });
+    expect(playScreen({ pole: 1, cleared: 0, votes: 0, needed: 2, home: false }).right[0]!.cooldownMs).toBeUndefined();
   });
 
   it('gives a gamepad with the stick, the flip button and a held Reset', () => {
@@ -208,7 +268,7 @@ describe('Magnet Mates: phones', () => {
     expect(s.template).toBe('gamepad');
     expect(s.left).toEqual({ type: 'joystick', id: 'move', mode: 'analog' });
     expect(s.right.map((b) => b.id)).toEqual(['pole', 'reset']);
-    expect(s.right[0]!.label).toBe(MINUS_SIGN);
+    expect(s.right[0]!.label).toBe('Minus');
     expect(s.right[1]).toMatchObject({ label: 'Reset', icon: 'undo', variant: 'secondary', pips: { filled: 1, total: 2 } });
     expect(s.right[1]!.chargeMs).toBeGreaterThan(0);
     expect(s.status).toMatchObject({ pips: { filled: 2, total: LEVEL_COUNT }, title: 'Home', tone: 'good' });
@@ -224,6 +284,7 @@ describe('Magnet Mates: phones', () => {
       clearedScreen(1).status.title,
       timeUpScreen(1).status.title,
       doneScreen(6, null).status.title,
+      waitScreen(1).status.title,
       ...manifest.howTo,
     ];
     for (const w of words) expect(String(w).split(' ').length).toBeLessThanOrEqual(4);
@@ -312,6 +373,15 @@ describe('Magnet Mates: sizes on the TV', () => {
     ] as const) {
       const layout = copyLayout(players, copies);
       expect(layout.views).toHaveLength(copies);
+      // Each header band sits above its level, inside the play area, off every level.
+      layout.headers.forEach((hd, i) => {
+        const v = layout.views[i]!;
+        expect(hd).not.toBeNull();
+        expect(hd!.h).toBeGreaterThanOrEqual(40);
+        expect(hd!.y + hd!.h).toBeLessThanOrEqual(v.y);
+        expect(hd!.y).toBeGreaterThanOrEqual(layout.area.y);
+        for (const other of layout.views) expect(hd!.y + hd!.h <= other.y || hd!.y >= other.y + other.h || hd!.x >= other.x + other.w || hd!.x + hd!.w <= other.x).toBe(true);
+      });
       expect(layout.spare !== null).toBe(copies === 3);
       for (const v of [...layout.views, ...(layout.spare ? [layout.spare] : [])]) {
         expect(v.y, `${players}`).toBeGreaterThan(players > 8 ? 202 : 198);

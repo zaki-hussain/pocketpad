@@ -33,9 +33,25 @@ import {
 } from './art.ts';
 import { LEVELS, LEVEL_COUNT, poleOfTag } from './levels.ts';
 import { manifest } from './manifest.ts';
-import { clearedScreen, doneScreen, playScreen, poleButton, timeUpScreen, votePips } from './phone.ts';
-import { awards, clearedCount, finishLevel, isThrough, leaveTeam, mergeLoners, newTeam, placements, votesNeeded } from './race.ts';
-import type { Saved, Stats, TeamProgress } from './race.ts';
+import { clearedScreen, doneScreen, playScreen, poleButton, timeUpScreen, votePips, waitScreen } from './phone.ts';
+import {
+  awards,
+  clearedCount,
+  creditClear,
+  dealInto,
+  finishLevel,
+  isThrough,
+  leaveTeam,
+  mergeLoners,
+  newStats,
+  newTeam,
+  placements,
+  standings,
+  teamFromWaiting,
+  teamWithRoom,
+  votesNeeded,
+} from './race.ts';
+import type { Saved, Stats, TeamProgress, Waiting } from './race.ts';
 import { Room } from './room.ts';
 import type { RoomEvent, StickReader } from './room.ts';
 import {
@@ -52,6 +68,7 @@ import {
   PUFF_MS,
   RESET_HOLD_MS,
   SAVE_EVERY_MS,
+  SAVE_LAST_CALL_MS,
 } from './tuning.ts';
 
 export type { Saved } from './race.ts';
@@ -85,28 +102,47 @@ export interface CopyLayout {
   /** Where the copies fit: clear of the score strip, however many rows it wraps to, and of the round clock. */
   area: Rect;
   views: Rect[];
+  /** In a race, each copy's header band just above its level (faces, level pips, clock bar); null for one team. */
+  headers: (Rect | null)[];
   /** The race board's cell, beside the third copy. */
   spare: Rect | null;
 }
 
+/** A race copy's header band above its level, and the gap under it. */
+const HEADER_H = 48;
+const HEADER_GAP = 4;
+
 /**
  * The copies on the TV for this many players (the score strip's cells): one
  * copy beside or under the round clock, which shows its level clock; two side
- * by side; three in a 2 x 2 grid with the race board in the fourth cell.
+ * by side; three in a 2 x 2 grid with the race board in the fourth cell. In a
+ * race each cell is a header band over its level, never on the level's
+ * ceiling, where a mate up top would run into it.
  */
 export function copyLayout(players: number, copies: number): CopyLayout {
   const aspect = LEVEL_COLS / LEVEL_ROWS;
   if (copies <= 1) {
     const area = playArea({ players, clock: true, aspect });
-    return { area, views: splitViews(1, aspect, area), spare: null };
+    return { area, views: splitViews(1, aspect, area), headers: [null], spare: null };
   }
   // A race shows the clock only for the last call; keep clear of it all the same.
   const area = playArea({ players, clock: true });
-  if (copies === 3) {
-    const grid = splitViews(4, aspect, area);
-    return { area, views: grid.slice(0, 3), spare: grid[3] ?? null };
+  const count = copies === 3 ? 4 : copies;
+  // A cell is a level and its band: its shape depends on the level's size, so settle it in a few passes.
+  let cells = splitViews(count, aspect, area);
+  for (let pass = 0; pass < 4; pass++) {
+    const w = cells[0]?.w ?? area.w;
+    cells = splitViews(count, w / (w / aspect + HEADER_H + HEADER_GAP), area);
   }
-  return { area, views: splitViews(copies, aspect, area), spare: null };
+  const views: Rect[] = [];
+  const headers: Rect[] = [];
+  for (const cell of cells.slice(0, copies)) {
+    const w = Math.min(cell.w, (cell.h - HEADER_H - HEADER_GAP) * aspect);
+    const x = cell.x + (cell.w - w) / 2;
+    headers.push({ x, y: cell.y, w, h: HEADER_H });
+    views.push({ x, y: cell.y + HEADER_H + HEADER_GAP, w, h: w / aspect });
+  }
+  return { area, views, headers, spare: copies === 3 ? (cells[3] ?? null) : null };
 }
 
 export default defineGame<Saved>({
@@ -119,21 +155,35 @@ export default defineGame<Saved>({
     // --- Teams ---
 
     let teams: TeamProgress[];
+    /** Players left alone in a race with no team to join (DESIGN.md "Joining"). */
+    let waiting: Waiting[] = [];
     if (resume) {
       teams = resume.teams.map((t) => ({ ...t, members: t.members.filter((id) => ctx.player(id)), cleared: [...t.cleared] }));
+      const placed = (id: PlayerId): boolean => teams.some((t) => t.members.includes(id));
+      waiting = (resume.waiting ?? []).filter((w) => ctx.player(w.id) && !placed(w.id)).map((w) => ({ ...w }));
       // Anyone who left while the host was away: their team may be down to one.
-      mergeLoners(teams);
+      waiting.push(...mergeLoners(teams));
+      // Every level starts again after a refresh: those waiting are dealt in now.
+      for (const team of teams) dealInto(team, waiting);
+      for (let team = teamFromWaiting(waiting); team; team = teamFromWaiting(waiting)) teams.push(team);
     } else {
       teams = formTeams(seatOrder(), { max: 4, random: ctx.random }).map((m) => newTeam(m));
     }
     const stats: Record<PlayerId, Stats> = {};
-    for (const p of ctx.players) stats[p.id] = { ...(resume?.stats[p.id] ?? { launches: 0, tows: 0, flips: 0 }) };
+    for (const p of ctx.players) {
+      // A save from before players kept their own record: their team's is theirs.
+      const team = resume?.teams.find((t) => t.members.includes(p.id));
+      const own = team ? { levels: clearedCount(team), lastClearAt: team.lastClearAt } : {};
+      stats[p.id] = { ...newStats(), ...own, ...(resume?.stats[p.id] ?? {}) };
+    }
+    const levelsOf = (id: PlayerId): number => stats[id]?.levels ?? 0;
     let lastCallEndsAt: number | null = resume?.lastCallEndsAt ?? null;
     let over = false;
     let lastDoneAt = -1;
     let savedAt = 0;
 
-    const copies: Copy[] = teams.map((team) => ({ team, room: null, stage: 'card', stageAt: 0, endsAt: 0, camera: null, viewport: null, puffs: [] }));
+    const copyFor = (team: TeamProgress): Copy => ({ team, room: null, stage: 'card', stageAt: 0, endsAt: 0, camera: null, viewport: null, puffs: [] });
+    const copies: Copy[] = teams.map(copyFor);
     const copyOf = (id: PlayerId): Copy | undefined => copies.find((c) => c.team.members.includes(id));
     const single = (): boolean => copies.length === 1;
 
@@ -153,7 +203,7 @@ export default defineGame<Saved>({
       const awake = copy.team.members.filter((m) => reader.awake(m)).length;
       return playScreen({
         pole: room?.poles[id] ?? 1,
-        cleared: clearedCount(copy.team),
+        cleared: levelsOf(id),
         votes: room ? copy.team.members.filter((m) => room.votes.has(m) && reader.awake(m)).length : 0,
         needed: votesNeeded(awake),
         home: room?.inside.has(id) ?? false,
@@ -162,19 +212,19 @@ export default defineGame<Saved>({
 
     const phonesFor = (copy: Copy): void => {
       for (const id of copy.team.members) {
-        if (copy.stage === 'done') ctx.controller.set(id, doneScreen(clearedCount(copy.team), null));
-        else if (copy.stage === 'cleared') ctx.controller.set(id, clearedScreen(clearedCount(copy.team)));
-        else if (copy.stage === 'time') ctx.controller.set(id, timeUpScreen(clearedCount(copy.team)));
+        if (copy.stage === 'done') ctx.controller.set(id, doneScreen(levelsOf(id), null));
+        else if (copy.stage === 'cleared') ctx.controller.set(id, clearedScreen(levelsOf(id)));
+        else if (copy.stage === 'time') ctx.controller.set(id, timeUpScreen(levelsOf(id)));
         else ctx.controller.set(id, playView(copy, id));
       }
+    };
+    const waitPhones = (): void => {
+      for (const w of waiting) ctx.controller.set(w.id, waitScreen(levelsOf(w.id)));
     };
 
     const showScores = (): void => {
       ctx.hud.scores(
-        ctx.players.map((p) => {
-          const copy = copyOf(p.id);
-          return { playerId: p.id, value: copy ? clearedCount(copy.team) : 0, out: false };
-        }),
+        ctx.players.map((p) => ({ playerId: p.id, value: levelsOf(p.id), out: false })),
       );
     };
 
@@ -185,6 +235,7 @@ export default defineGame<Saved>({
         stats: Object.fromEntries(Object.entries(stats).map(([id, s]) => [id, { ...s }])),
         elapsed: elapsed(),
         lastCallEndsAt,
+        waiting: waiting.map((w) => ({ ...w })),
       });
     };
 
@@ -199,6 +250,8 @@ export default defineGame<Saved>({
         phonesFor(copy);
         return;
       }
+      // Anyone waiting for a team joins one with room as it starts a level.
+      dealInto(copy.team, waiting);
       copy.room = new Room(copy.team.level, copy.team.members, ctx.random.int(1, 2 ** 31 - 1));
       copy.camera = null;
       copy.puffs = [];
@@ -218,6 +271,7 @@ export default defineGame<Saved>({
 
     const leaveLevel = (copy: Copy, cleared: boolean): void => {
       const now = elapsed();
+      if (cleared && !isThrough(copy.team)) creditClear(stats, copy.team, now);
       finishLevel(copy.team, cleared, now);
       copy.stage = cleared ? 'cleared' : 'time';
       copy.stageAt = now;
@@ -246,7 +300,8 @@ export default defineGame<Saved>({
       if (over) return;
       over = true;
       ctx.hud.timer(null);
-      ctx.end({ placements: placements(teams), awards: awards(stats, seatOrder()) });
+      const everyone = [...teams.flatMap((t) => t.members), ...waiting.map((w) => w.id)];
+      ctx.end({ placements: standings(everyone, stats), awards: awards(stats, seatOrder()) });
     };
 
     const handle = (copy: Copy, events: readonly RoomEvent[]): void => {
@@ -271,6 +326,8 @@ export default defineGame<Saved>({
             for (const id of copy.team.members) ctx.controller.patch(id, 'reset', { pips: votePips(e.votes, e.needed) ?? null });
             break;
           case 'reset':
+            // The room's clock starts again from 0: old puffs would play again.
+            copy.puffs = [];
             ctx.audio.sfx('whoosh');
             for (const id of copy.team.members) {
               ctx.controller.patch(id, 'pole', poleButton(copy.room?.poles[id] ?? 1));
@@ -304,15 +361,20 @@ export default defineGame<Saved>({
     // --- Players coming and going ---
 
     ctx.on('playerLeft', (player) => {
+      const wasWaiting = waiting.findIndex((w) => w.id === player.id);
+      if (wasWaiting >= 0) {
+        waiting.splice(wasWaiting, 1);
+        showScores();
+        if (!over) save();
+        return;
+      }
       const before = copyOf(player.id);
       const body = before?.room?.body(player.id);
       if (before?.room && body) before.puffs.push({ x: body.x, y: body.y, at: before.room.now });
       before?.room?.remove(player.id);
       const out = leaveTeam(teams, player.id);
-      if (out.moved) {
-        const lone = out.moved.id;
-        before?.room?.remove(lone);
-      }
+      const lone = out.moved?.id ?? out.waiting?.id;
+      if (lone !== undefined) before?.room?.remove(lone);
       if (out.closed !== null) copies.splice(out.closed, 1);
       if (out.moved) {
         const target = copies[out.moved.to];
@@ -320,6 +382,20 @@ export default defineGame<Saved>({
           if (target.room && target.stage !== 'done') target.room.join(out.moved.id);
           phonesFor(target);
         }
+      }
+      if (out.waiting) {
+        waiting.push(out.waiting);
+        // Two waiting and no team with room: they make a team of their own.
+        if (teamWithRoom(teams) < 0) {
+          for (let team = teamFromWaiting(waiting); team; team = teamFromWaiting(waiting)) {
+            teams.push(team);
+            const copy = copyFor(team);
+            copies.push(copy);
+            beginLevel(copy);
+          }
+          if (copies.length > 1 && lastCallEndsAt === null) ctx.hud.timer(null);
+        }
+        waitPhones();
       }
       if (before && before.room && before.team.members.length > 0) {
         const awake = before.team.members.filter((m) => reader.awake(m));
@@ -353,6 +429,7 @@ export default defineGame<Saved>({
       copy.room = new Room(copy.team.level, copy.team.members, ctx.random.int(1, 2 ** 31 - 1));
     }
     for (const copy of copies) phonesFor(copy);
+    waitPhones();
 
     // --- Drawing ---
 
@@ -449,15 +526,16 @@ export default defineGame<Saved>({
       const now = elapsed();
       const h = Math.min(56, area.h);
       const y = area.y + h / 2;
-      let x = area.x + 16;
+      const face = Math.round(h * 0.8);
+      let x = area.x + 8;
       for (const id of copy.team.members) {
         const p = ctx.player(id);
         if (!p) continue;
-        ctx.drawAvatar(g, p, x + 22, y, 44, { expression: p.connected ? 'idle' : 'asleep' });
-        x += 50;
+        ctx.drawAvatar(g, p, x + face / 2, y, face, { expression: p.connected ? 'idle' : 'asleep' });
+        x += face + 6;
       }
       x += 12;
-      x += drawLevelPips(g, t, x, y, 10, copy.team.cleared, copy.team.level) + 20;
+      x += drawLevelPips(g, t, x, y, Math.max(8, h * 0.18), copy.team.cleared, copy.team.level) + 20;
       if (copy.stage === 'play' || copy.stage === 'card') {
         const left = (copy.endsAt - now) / LEVEL_MS;
         drawClockBar(g, t, { x, y: y - 8, w: Math.min(220, area.x + area.w - x - 16), h: 16 }, Math.min(1, left));
@@ -535,8 +613,9 @@ export default defineGame<Saved>({
         }
         if (copies.length === 0) return;
         lastCall();
-        // A long level is saved now and then too, so a refresh keeps the awards earned in it.
-        if (now - savedAt >= SAVE_EVERY_MS) save();
+        // A long level is saved now and then too, so a refresh keeps the awards earned in it;
+        // the last call often, so a refresh doesn't give its clock back the time since.
+        if (now - savedAt >= (lastCallEndsAt !== null ? SAVE_LAST_CALL_MS : SAVE_EVERY_MS)) save();
         if (copies.every((c) => c.stage === 'done')) {
           if (now - lastDoneAt >= CLEARED_MS) finishGame();
         } else if (lastCallEndsAt !== null && now >= lastCallEndsAt) {
@@ -549,22 +628,25 @@ export default defineGame<Saved>({
         g.fillStyle = t['world-bg'];
         g.fillRect(0, 0, STAGE_WIDTH, STAGE_HEIGHT);
         if (copies.length === 0) return;
-        const { area, views, spare } = copyLayout(ctx.players.length, copies.length);
+        const { area, views, headers, spare } = copyLayout(ctx.players.length, copies.length);
         copies.forEach((copy, i) => {
           const viewport = views[i] ?? area;
           const camera = cameraFor(copy, viewport);
-          if (!camera || !copy.room) return;
-          const view = viewOf(camera, alpha);
-          drawRoom(g, copy, view, alpha);
-          const lr = levelRect(view, copy.room);
-          if (single()) {
-            drawLevelPips(g, t, lr.x + 16, lr.y + Math.min(36, lr.h * 0.05), 10, copy.team.cleared, copy.team.level);
+          let lr: Rect;
+          if (camera && copy.room) {
+            const view = viewOf(camera, alpha);
+            drawRoom(g, copy, view, alpha);
+            lr = levelRect(view, copy.room);
           } else {
-            // Two copies have room above their levels; three draw it on their ceilings.
-            const above = copies.length === 2 ? lr.y - area.y : 0;
-            const header = above >= 56 ? { x: lr.x, y: lr.y - 60, w: lr.w, h: 56 } : { x: lr.x, y: lr.y, w: lr.w, h: Math.min(56, lr.h * 0.12) };
-            drawHeader(g, copy, header);
+            // A team through before a refresh has no room left to show: its card stands on a
+            // plain panel the size of a level, so the copy still says Done.
+            lr = splitViews(1, LEVEL_COLS / LEVEL_ROWS, viewport)[0] ?? viewport;
+            g.fillStyle = t['world-void'];
+            g.fillRect(lr.x, lr.y, lr.w, lr.h);
           }
+          const header = headers[i] ?? null;
+          if (header) drawHeader(g, copy, header);
+          else drawLevelPips(g, t, lr.x + 16, lr.y + Math.min(36, lr.h * 0.05), 10, copy.team.cleared, copy.team.level);
           drawCards(g, copy, lr);
         });
         if (spare) drawRaceBoard(g, spare);

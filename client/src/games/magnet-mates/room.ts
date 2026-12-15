@@ -71,8 +71,11 @@ export interface StickReader {
 interface Flight {
   x0: number;
   y0: number;
-  push: Map<string, number>;
-  pull: Map<string, number>;
+  /** They took off on their own stick (a hop or a step off): not shoved off while standing idle. */
+  own: boolean;
+  /** Every source by id, mates and plates alike, as summed pushes and pulls, so a mate is credited only for doing most of it. */
+  push: Map<string, { x: number; y: number }>;
+  pull: Map<string, { x: number; y: number }>;
 }
 
 const parsed = new Map<number, Level>();
@@ -249,7 +252,8 @@ export class Room {
     copy.hopHeld = new Map(this.hopHeld);
     copy.respawnAt = new Map(this.respawnAt);
     copy.crateStart = new Map(this.crateStart);
-    copy.flights = new Map([...this.flights].map(([id, f]) => [id, { ...f, push: new Map(f.push), pull: new Map(f.pull) }]));
+    const sums = (m: Map<string, { x: number; y: number }>) => new Map([...m].map(([k, v]) => [k, { ...v }]));
+    copy.flights = new Map([...this.flights].map(([id, f]) => [id, { ...f, push: sums(f.push), pull: sums(f.pull) }]));
     return copy;
   }
 
@@ -368,9 +372,9 @@ export class Room {
       const flight = this.flights.get(id);
       if (!flight) continue;
       for (const c of list) {
-        if (!(c.from in this.poles)) continue;
         const map = c.kind === 'push' ? flight.push : flight.pull;
-        map.set(c.from, (map.get(c.from) ?? 0) + Math.hypot(c.ax, c.ay));
+        const v = map.get(c.from) ?? { x: 0, y: 0 };
+        map.set(c.from, { x: v.x + c.ax, y: v.y + c.ay });
       }
     }
   }
@@ -417,16 +421,28 @@ export class Room {
       if (!body || !body.active) continue;
       const flight = this.flights.get(id);
       if (!body.ground) {
-        if (!flight) this.flights.set(id, { x0: body.x, y0: body.y, push: new Map(), pull: new Map() });
+        if (!flight) this.flights.set(id, { x0: body.x, y0: body.y, own: body.move !== 0 || this.hopHeld.get(id) === true, push: new Map(), pull: new Map() });
         continue;
       }
       if (!flight) continue;
       this.flights.delete(id);
-      if (Math.hypot(body.x - flight.x0, body.y - flight.y0) < CREDIT_DISTANCE) continue;
+      if (!flight.own || Math.hypot(body.x - flight.x0, body.y - flight.y0) < CREDIT_DISTANCE) continue;
+      // Whatever carried them furthest the way they went: a mate's push is a launch, a mate's pull a
+      // tow; plates earn nobody anything.
+      const d = Math.hypot(body.x - flight.x0, body.y - flight.y0);
+      const ux = (body.x - flight.x0) / d;
+      const uy = (body.y - flight.y0) / d;
       let best: { by: string; kind: 'launch' | 'tow'; amount: number } | null = null;
-      for (const [by, amount] of flight.push) if (!best || amount > best.amount) best = { by, kind: 'launch', amount };
-      for (const [by, amount] of flight.pull) if (!best || amount > best.amount) best = { by, kind: 'tow', amount };
-      if (best && best.by !== id) out.push({ type: best.kind, by: best.by, who: id });
+      for (const [kind, map] of [
+        ['launch', flight.push],
+        ['tow', flight.pull],
+      ] as const) {
+        for (const [by, v] of map) {
+          const amount = v.x * ux + v.y * uy;
+          if (amount > 0 && (!best || amount > best.amount)) best = { by, kind, amount };
+        }
+      }
+      if (best && best.by !== id && best.by in this.poles) out.push({ type: best.kind, by: best.by, who: id });
     }
   }
 

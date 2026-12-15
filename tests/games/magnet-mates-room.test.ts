@@ -14,6 +14,7 @@ import { CRATE_RESPAWN_MS, EXIT_HOLD_MS, HOP_HEIGHT, RESPAWN_MS, VOTE_MS } from 
 const STEP_UP = 0;
 const MONKEY_BARS = 2;
 const CRATE_LIFT = 3;
+const HEAVY_LIFT = 4;
 
 /** Sticks and who is awake, set by the test; everyone awake and at rest to begin with. */
 function driver(room: Room) {
@@ -218,5 +219,92 @@ describe('Magnet Mates: a room', () => {
     // With p3 asleep, two awake need both.
     d.asleep.add('p3');
     expect(room.vote('p1', d.reader)).toEqual([{ type: 'votes', votes: 1, needed: 2 }]);
+  });
+
+  it('credits a boost to the mate who pushed, and a tow to the mate who pulled', () => {
+    const room = new Room(STEP_UP, ['a', 'b'], 1);
+    room.poles = { a: 1, b: 1 };
+    const d = driver(room);
+    // a against the 4-high wall, b just behind: a hops and rides the push up.
+    standAt(room, 'a', 12, 10);
+    standAt(room, 'b', 11, 10);
+    d.run(300);
+    d.sticks.set('a', { x: 1, y: -1 });
+    d.run(50);
+    d.sticks.set('a', { x: 1, y: 0 });
+    d.run(2500, () => at(room, 'a').ground && at(room, 'a').y < 7);
+    expect(at(room, 'a').y).toBeLessThan(7);
+    expect(d.events).toContainEqual({ type: 'launch', by: 'b', who: 'a' });
+    // Now a, up top, pulls b up: opposite poles, b hops toward the wall.
+    standAt(room, 'a', 13, 6);
+    room.poles = { a: -1, b: 1 };
+    d.sticks.set('a', { x: 0, y: 0 });
+    d.run(300);
+    d.sticks.set('b', { x: 1, y: -1 });
+    d.run(50);
+    d.sticks.set('b', { x: 0.3, y: 0 });
+    d.run(2500, () => at(room, 'b').ground && at(room, 'b').y < 7);
+    expect(d.events).toContainEqual({ type: 'tow', by: 'a', who: 'b' });
+  });
+
+  it('credits nobody for a ride the plates gave', () => {
+    // A hang across Monkey Bars, an opposite mate standing back at the start: the plates carried them.
+    const room = new Room(MONKEY_BARS, ['p1', 'p2'], 1);
+    room.poles = { p1: -1, p2: 1 };
+    const d = driver(room);
+    d.run(100);
+    d.sticks.set('p2', { x: 0.6, y: 0 });
+    d.run(3000, () => !at(room, 'p2').ground);
+    d.sticks.set('p2', { x: 1, y: 0 });
+    d.run(4000, () => at(room, 'p2').x > 13.5);
+    room.flip('p2');
+    d.run(2000, () => at(room, 'p2').ground);
+    expect(at(room, 'p2').x).toBeGreaterThan(12);
+    expect(d.events.filter((e) => e.type === 'launch' || e.type === 'tow')).toEqual([]);
+  });
+
+  it('lets a crate move no player, and nobody lift the crate under their own feet', () => {
+    // Heavy Lift: a - mate hops beside the - crate at the plated face; the crate pushes nobody up.
+    const room = new Room(HEAVY_LIFT, ['p1'], 1);
+    room.poles = { p1: -1 };
+    const d = driver(room);
+    d.run(800);
+    const crate = room.crates()[0]!.body;
+    expect(crate.x / TILE).toBeCloseTo(10.5, 1);
+    standAt(room, 'p1', 9, 10);
+    d.run(200);
+    d.sticks.set('p1', { x: 0.5, y: -1 });
+    d.run(50);
+    d.sticks.set('p1', { x: 0, y: 0 });
+    let top = Infinity;
+    d.run(1500, () => {
+      top = Math.min(top, at(room, 'p1').y);
+      return false;
+    });
+    // A hop off the floor: about 1.2 tiles, no more.
+    expect(top).toBeGreaterThan(10.625 - HOP_HEIGHT / TILE - 0.3);
+    // Standing on the crate as +, the face and their own pull would float it: they don't act on it.
+    room.poles = { p1: 1 };
+    teleport(getBody(room.world, 'p1')!, crate.x, crate.y - TILE / 2 - BODY_SIZE / 2);
+    d.run(1500);
+    expect(room.crates()[0]!.body.y / TILE).toBeCloseTo(10.5, 1);
+    expect(room.held.has(crate.id)).toBe(false);
+  });
+
+  it('holds a mate only in front of a plated face: past the end of a run, they drop', () => {
+    const room = new Room(MONKEY_BARS, ['p1', 'p2'], 1);
+    room.poles = { p1: 1, p2: -1 };
+    const d = driver(room);
+    d.run(100);
+    // Just past the end of the bars (columns 4 to 13), in the air under where they would be.
+    teleport(getBody(room.world, 'p1')!, 14.6 * TILE, 7.6 * TILE);
+    d.run(50);
+    expect(room.held.has('p1')).toBe(false);
+    d.run(1500, () => at(room, 'p1').ground);
+    expect(at(room, 'p1').ground).toBe(true);
+    // Under them: held.
+    teleport(getBody(room.world, 'p1')!, 12 * TILE, 7.6 * TILE);
+    d.run(50);
+    expect(room.held.has('p1')).toBe(true);
   });
 });
