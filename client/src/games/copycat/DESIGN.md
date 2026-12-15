@@ -29,8 +29,8 @@ choice list, status panel, timer bar.
    card, then its first drawing and its last with an arrow between. Below it is
    the row of voters. Each phone lists the chains by prompt, without the
    player's own chain. One tap votes. 20 s, or less if everyone votes sooner.
-7. **Results.** The board again, with a star and the number of votes on each
-   chain. Points go on the score strip, and a banner names the winner ("Ana
+7. **Results.** The board again, with a star and the number of votes beside
+   each chain's prompt. Points go on the score strip, and a banner names the winner ("Ana
    wins") or says "Shared win". Each phone shows its votes, with a crown for a
    top chain. Then, after 6 s, the platform's results.
 
@@ -111,8 +111,10 @@ progress stays on the phone.
   - From every column count, and two cell shapes (card over the drawings, or
     beside them at one of four widths), the board takes the one with the
     biggest drawings.
+  - On the results board each card keeps room on its right for the votes
+    badge (118 px), so the badge never covers the prompt.
   - With 12 chains of the longest prompts, the drawings are about 100 px tall
-    on the vote board and 117 px on the results board.
+    on the vote board and 125 px on the results board.
 - **Voters row:** under the vote board, a ticked happy face for each player who
   has voted.
   - Name tags are shown only if every tag fits side by side at scale 0.72 or
@@ -171,6 +173,7 @@ What a host refresh does in each stage:
 | Results | 6 s | `RESULTS_MS` |
 | Saves while a clock runs | every 5 s | `SAVE_EVERY_MS` |
 | Boards' top (below the banners) | y 312 | `BELOW_BANNER` |
+| Room for the votes badge | 118 px | `BADGE_W` |
 | Smallest TV text | 28 px | `MIN_TEXT` |
 | Smallest name tag | 0.72 | `MIN_TAG_SCALE` |
 | Voters row (tags / faces) | 150 / 120 px | `VOTERS_H`, `FACES_H` |
