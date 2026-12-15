@@ -20,7 +20,7 @@ import { STAGE_HEIGHT, STAGE_WIDTH, STEP_MS, clamp, lerp, worldToStage } from '.
 import type { Player } from '../../sdk/types.ts';
 import { drawScene, thingRect, viewOf } from '../_platform-kit/index.ts';
 import { drawBalloon, drawBird, drawFalling, drawFinish, drawRail, drawScrap, drawSectionLine, drawSpikeBall, drawStar, drawThorns } from './art.ts';
-import { animateDrift, balloonBody, createDrift, progressOf, puff, removeBalloon, sectionMarks, stepDrift, upIds } from './drift.ts';
+import { balloonBody, createDrift, idleDrift, progressOf, puff, removeBalloon, sectionMarks, stepDrift, upIds } from './drift.ts';
 import type { Balloon, Drift } from './drift.ts';
 import { COLS, WALL_COLS } from './levels.ts';
 import { manifest } from './manifest.ts';
@@ -237,9 +237,8 @@ export default defineGame<Saved>({
       update() {
         if (stage === 'over') return;
         if (stage !== 'playing') {
-          // Baskets keep tumbling and balloons keep rising away until the next round.
-          animateDrift(drift, STEP_MS);
-          drift.ms += STEP_MS;
+          // Baskets keep tumbling, balloons rising away and birds flying until the next round.
+          idleDrift(drift, STEP_MS);
           return;
         }
         const events = stepDrift(drift, (id) => ctx.input.axis(id, STEER).x, STEP_MS);

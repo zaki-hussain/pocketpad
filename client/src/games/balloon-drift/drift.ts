@@ -335,11 +335,11 @@ function bump(a: Body, b: Body, out: DriftEvent[]): void {
  */
 export function stepDrift(d: Drift, stick: (id: string) => number, dtMs: number): DriftEvent[] {
   const out: DriftEvent[] = [];
-  animateDrift(d, dtMs);
   if (d.sky) {
-    d.ms += dtMs;
+    idleDrift(d, dtMs);
     return out;
   }
+  animateDrift(d, dtMs);
   const dt = dtMs / 1000;
   d.cam.speed = paceOf(d);
   const view = cameraBounds(d.cam);
@@ -359,13 +359,7 @@ export function stepDrift(d: Drift, stick: (id: string) => number, dtMs: number)
     body.vy = v.vy;
   }
 
-  for (const bird of d.birds) {
-    const at = birdAt(bird, d.ms);
-    bird.facing = at.dir;
-    const platform = getPlatform(d.world, bird.id);
-    if (platform) aimPlatform(platform, at.x - BIRD_W / 2, at.y - BIRD_H / 2);
-  }
-
+  aimBirds(d);
   const events = stepWorld(d.world, dtMs);
   updateCamera(d.cam, d.world, [], dtMs);
   d.ms += dtMs;
@@ -442,7 +436,28 @@ export function starBox(star: Star): Rect {
   return { x: r.x + (r.w - STAR_BOX) / 2, y: r.y + (r.h - STAR_BOX) / 2, w: STAR_BOX, h: STAR_BOX };
 }
 
-/** Moves tumbling baskets, scraps and balloons rising away. Runs between rounds too. */
+function aimBirds(d: Drift): void {
+  for (const bird of d.birds) {
+    const at = birdAt(bird, d.ms);
+    bird.facing = at.dir;
+    const platform = getPlatform(d.world, bird.id);
+    if (platform) aimPlatform(platform, at.x - BIRD_W / 2, at.y - BIRD_H / 2);
+  }
+}
+
+/**
+ * A step once the round is over (every balloon popped, or the sky): the view
+ * stands still, but birds, spike balls and sliders keep going, and baskets
+ * keep tumbling, until the next round.
+ */
+export function idleDrift(d: Drift, dtMs: number): void {
+  animateDrift(d, dtMs);
+  aimBirds(d);
+  stepWorld(d.world, dtMs);
+  d.ms += dtMs;
+}
+
+/** Moves tumbling baskets, scraps and balloons rising away. */
 export function animateDrift(d: Drift, dtMs: number): void {
   const dt = dtMs / 1000;
   for (const b of d.balloons.values()) {

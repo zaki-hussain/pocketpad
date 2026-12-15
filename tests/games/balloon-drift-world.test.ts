@@ -9,6 +9,7 @@ import {
   balloonBody,
   ceilingFor,
   createDrift,
+  idleDrift,
   paceOf,
   puff,
   removeBalloon,
@@ -209,6 +210,17 @@ describe('balloon drift world', () => {
     expect(d.birds).toHaveLength(1);
     const events = run(d, 15_000, () => 0, (e) => pops(e).length > 0);
     expect(pops(events)[0]!.cause).toBe('bird');
+  });
+
+  it('keeps birds flying once the round is over, with the view standing still', () => {
+    const d = createDrift(1, 3, players(1), shaft(section('Birds', { 11: 'b' + EMPTY.slice(1) })));
+    const bird = (): number => d.world.state.platforms.find((p) => p.tag === 'bird')!.x;
+    const top = cameraBounds(d.cam).y;
+    const x0 = bird();
+    for (let t = 0; t < 1000; t += STEP_MS) idleDrift(d, STEP_MS);
+    expect(Math.abs(bird() - x0)).toBeGreaterThan(100);
+    expect(cameraBounds(d.cam).y).toBe(top);
+    expect(d.ms).toBeCloseTo(1000, -2);
   });
 
   it('gives a star to the first balloon to touch it, once', () => {
