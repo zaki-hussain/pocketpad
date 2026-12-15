@@ -547,6 +547,53 @@ describe('the end of a game', () => {
   });
 });
 
+describe('a TV tab in the background', () => {
+  function setHidden(hidden: boolean): void {
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => (hidden ? 'hidden' : 'visible') });
+    document.dispatchEvent(new Event('visibilitychange'));
+  }
+  afterEach(() => {
+    delete (document as unknown as { visibilityState?: string }).visibilityState;
+  });
+
+  it('pauses the game while hidden, so taps never pile up on a clock that stands still, and carries on when back', async () => {
+    const s = setup();
+    await toPlaying(s);
+    setHidden(true);
+    expect(currentRunner()?.state).toBe('paused');
+    expect(s.host.pauses).toEqual([true]);
+    expect(s.probe.pauses).toEqual([true]);
+    setHidden(false);
+    expect(currentRunner()?.state).toBe('playing');
+    expect(s.host.pauses).toEqual([true, false]);
+    expect(s.probe.pauses).toEqual([true, false]);
+  });
+
+  it('leaves a pause the host made alone', async () => {
+    const s = setup();
+    await toPlaying(s);
+    key('Escape');
+    expect(currentRunner()?.state).toBe('paused');
+    setHidden(true);
+    setHidden(false);
+    expect(currentRunner()?.state).toBe('paused');
+    expect(s.host.pauses).toEqual([true]);
+  });
+
+  it('pauses at GO if the tab went into the background during the countdown', async () => {
+    const s = setup();
+    startGame(s.manifest, s.shell);
+    await loaded();
+    buttonNamed(s.views(), 'Start').click();
+    setHidden(true);
+    await vi.advanceTimersByTimeAsync(COUNTDOWN_MS);
+    expect(s.probe.starts).toBe(1);
+    expect(currentRunner()?.state).toBe('paused');
+    setHidden(false);
+    expect(currentRunner()?.state).toBe('playing');
+  });
+});
+
 describe('a game that ends before GO', () => {
   it('never plays GO over its results', async () => {
     const s = setup();

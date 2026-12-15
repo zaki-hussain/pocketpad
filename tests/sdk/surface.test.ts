@@ -81,7 +81,8 @@ const surface = {
   // `beat` added after the freeze, for Tug of War; `serverNow` for cooldowns set on the server clock.
   time: { now: true, after: true, every: true, timerBar: true, beat: true, serverNow: true } satisfies Keys<GameTime>,
   audio: { sfx: true, music: true, say: true } satisfies Keys<GameAudio>,
-  hud: { scores: true, timer: true, banner: true, interstitial: true, nameTag: true, frame: true, destroy: true } satisfies Keys<HudKit>,
+  // `top` added after the freeze: where the strip and the clock end, so games stop guessing.
+  hud: { scores: true, timer: true, banner: true, interstitial: true, nameTag: true, top: true, frame: true, destroy: true } satisfies Keys<HudKit>,
   hudScore: { playerId: true, value: true, hearts: true, out: true } satisfies Keys<HudScore>,
   avatar: { expression: true, rotation: true, scaleX: true, scaleY: true, flip: true, alpha: true, ring: true, shadow: true } satisfies Keys<AvatarDrawOptions>,
   result: { placements: true, awards: true } satisfies Keys<GameResult>,

@@ -156,15 +156,21 @@ export class Runner {
   /** The phones' placings when the results came back after a refresh, with no session to send them. */
   private resultsDeck: ControllerDeck | null = null;
 
+  /** The pause came from the TV's tab going into the background: it lifts when the tab is back. */
+  private hiddenPause = false;
+
   private themeFor: string | null = null;
   private themeValue: ThemeTokens | null = null;
 
   constructor(shell: HostShell) {
     this.shell = shell;
     const onKey = (event: KeyboardEvent): void => this.onKey(event);
+    const onVisibility = (): void => this.pauseIfHidden();
     window.addEventListener('keydown', onKey);
+    document.addEventListener('visibilitychange', onVisibility);
     this.offs.push(
       () => window.removeEventListener('keydown', onKey),
+      () => document.removeEventListener('visibilitychange', onVisibility),
       shell.client.room.subscribe((room) => {
         if (room) this.onRoom(room);
       }),
@@ -219,6 +225,7 @@ export class Runner {
       this.shell.client.setPhase('playing', this.ref);
       this.state = 'playing';
       this.session!.start();
+      this.pauseIfHidden();
       return;
     }
     if (options.into === 'countdown') this.countdown();
@@ -401,12 +408,30 @@ export class Runner {
       this.after(GO_SHOW_MS, () => {
         if (this.overlay === count) this.setOverlay(null);
       });
+      this.pauseIfHidden();
     });
   }
 
   // -------------------------------------------------------------------------
   // Pause
   // -------------------------------------------------------------------------
+
+  /**
+   * A TV tab in the background gets no frames, so the game clock stands still
+   * while phones go on sending: every tap would land at one instant. The game
+   * pauses as the pause button does, and carries on when the tab is back (a
+   * pause the host made stays).
+   */
+  private pauseIfHidden(): void {
+    const hidden = typeof document !== 'undefined' && document.visibilityState === 'hidden';
+    if (hidden && this.state === 'playing') {
+      this.pause();
+      this.hiddenPause = this.state === 'paused';
+    } else if (!hidden && this.hiddenPause) {
+      this.hiddenPause = false;
+      this.resume();
+    }
+  }
 
   pause(): void {
     if (this.state !== 'playing' || !this.session) return;
@@ -427,6 +452,7 @@ export class Runner {
 
   resume(): void {
     if (this.state !== 'paused' || !this.session) return;
+    this.hiddenPause = false;
     this.state = 'playing';
     this.pauseView = null;
     this.setOverlay(null);
@@ -658,6 +684,7 @@ export class Runner {
   /** Stops whatever is running and clears the runner's part of the screen. */
   teardown(): void {
     this.run += 1;
+    this.hiddenPause = false;
     // A narrator cut off mid-line must not go on talking over the lobby.
     this.shell.audio.stopSpeech();
     this.clearTimers();

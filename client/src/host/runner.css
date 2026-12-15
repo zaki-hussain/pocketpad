@@ -886,6 +886,23 @@
   font-size: 36px;
 }
 
+/* Twelve players with hearts or wide numbers: smaller again, so the strip keeps to two rows. */
+.run-hud__scores[data-size='xs'] {
+  gap: 10px;
+}
+
+.run-hud__scores[data-size='xs'] .run-hud__cell {
+  min-width: 96px;
+  height: 58px;
+  padding-right: 14px;
+  gap: 6px;
+  font-size: 30px;
+}
+
+.run-hud__scores[data-size='xs'] .run-hud__cell .pp-meter {
+  font-size: 24px;
+}
+
 .run-hud__face {
   display: grid;
   place-items: center;
@@ -910,6 +927,17 @@
 .run-hud__scores[data-size='s'] .run-hud__face .pp-avatar {
   width: 48px;
   height: 48px;
+}
+
+.run-hud__scores[data-size='xs'] .run-hud__face {
+  width: 42px;
+  height: 42px;
+}
+
+.run-hud__scores[data-size='xs'] .run-hud__face .pp-avatar {
+  width: 40px;
+  height: 40px;
+  margin-top: -4px;
 }
 
 .run-hud__cell[data-state='asleep'] {
@@ -962,6 +990,7 @@
   display: grid;
 }
 
+/* `top` is set from the strip as it is laid out: always below its last row. */
 .run-hud__banners {
   position: absolute;
   left: 0;

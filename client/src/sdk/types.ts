@@ -235,6 +235,13 @@ export interface HudKit {
   interstitial(title: string, options?: { subtitle?: string; ms?: number }): Promise<void>;
   /** A player's name on the canvas, centred on (x, y). */
   nameTag(g: CanvasRenderingContext2D, player: Player, x: number, y: number, options?: { scale?: number; alpha?: number }): void;
+  /**
+   * The stage y just below the HUD along the top as it is now: the score strip
+   * however it wraps (it never takes more than two rows), and the clock (which
+   * only covers x 1674–1824). The safe top (54) when neither is up. Call it after
+   * showing the scores you will show. Added after the freeze.
+   */
+  top(): number;
   /** Called after the game's own drawing each frame, if present. */
   frame?(g: CanvasRenderingContext2D): void;
   destroy?(): void;
