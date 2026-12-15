@@ -304,7 +304,7 @@ export function drawCrewBadge(g: G, t: ThemeTokens, x: number, y: number, crew: 
       g.arc(pipsX + i * 30, y + size / 2, 11, 0, TAU);
       g.fillStyle = i < votes ? t.warn : t['surface-2'];
       g.fill();
-      g.lineWidth = 3;
+      g.lineWidth = t['outline-width'];
       g.strokeStyle = t.outline;
       g.stroke();
     }
@@ -350,7 +350,7 @@ export function drawRaceBar(g: G, t: ThemeTokens, area: Rect, lanes: readonly Ra
   g.closePath();
   g.fillStyle = t.good;
   g.fill();
-  g.lineWidth = 3;
+  g.lineWidth = t['outline-width'];
   g.strokeStyle = t.outline;
   g.stroke();
   lanes.forEach((lane, i) => {
@@ -362,10 +362,10 @@ export function drawRaceBar(g: G, t: ThemeTokens, area: Rect, lanes: readonly Ra
     g.fill();
     g.globalAlpha = 1;
     // Ink outside, the surface's edge inside: it reads on light and dark stages alike.
-    g.lineWidth = 5;
+    g.lineWidth = t['outline-width'] * 1.6;
     g.strokeStyle = t.outline;
     g.stroke();
-    g.lineWidth = 2;
+    g.lineWidth = t['outline-width'] * 0.7;
     g.strokeStyle = t['surface-edge'];
     g.stroke();
     for (const camp of lane.camps) {
@@ -382,7 +382,8 @@ export function drawRaceBar(g: G, t: ThemeTokens, area: Rect, lanes: readonly Ra
       g.font = `${t['weight-display']} 30px ${t['font-display']}`;
       g.textAlign = 'center';
       g.textBaseline = 'top';
-      g.fillText(String(lane.crew), x + laneW / 2, bottom + 12);
+      // Below the faces waiting at the start.
+      g.fillText(String(lane.crew), x + laneW / 2, bottom + 22);
     }
     const members = lane.members.slice().sort((p, q) => p.at - q.at);
     members.forEach((m, j) => {

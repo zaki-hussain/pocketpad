@@ -204,13 +204,18 @@ export function createClimb(level: Level, ids: readonly string[], options: Climb
   return climb;
 }
 
-/** Where bodies stand on the level's spawn things, one each, in reading order. */
+/**
+ * Where a crew starts: spread evenly along the floor under the level's spawn
+ * things, as at a camp, so nobody starts hidden behind a teammate.
+ */
 export function spawnSpots(level: Level, count: number): { x: number; y: number }[] {
   const spawns = thingsOf(level, 'spawn');
-  return Array.from({ length: count }, (_, i) => {
-    const s = spawns[i % Math.max(1, spawns.length)]!;
-    return { x: s.x, y: s.y + s.h / 2 - BODY_SIZE / 2 - 1 };
-  });
+  if (spawns.length === 0) return Array.from({ length: count }, () => ({ x: level.width / 2, y: level.height / 2 }));
+  const x0 = Math.min(...spawns.map((s) => s.x - s.w / 2));
+  const x1 = Math.max(...spawns.map((s) => s.x + s.w / 2));
+  const y0 = Math.min(...spawns.map((s) => s.y - s.h / 2));
+  const y1 = Math.max(...spawns.map((s) => s.y + s.h / 2));
+  return spotsIn({ x: x0, y: y0, w: x1 - x0, h: y1 - y0 }, count);
 }
 
 /** `count` standing spots spread along the floor of an area (a camp). */

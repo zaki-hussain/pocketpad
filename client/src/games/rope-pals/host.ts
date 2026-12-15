@@ -91,6 +91,8 @@ import {
   RESET_HOLD_MS,
   SAVE_EVERY_MS,
   SOLO_TILE_PX,
+  TAG_MIN_SCALE,
+  TAG_SCALE,
   TENSE_MS,
   VOTE_MS,
 } from './tuning.ts';
@@ -108,8 +110,10 @@ export interface Saved {
   camps: number[];
   /** Ms into the level each crew got up; null while climbing. */
   up: (number | null)[];
-  /** Ms left on the level clock. */
+  /** Ms left on the level clock (the short clock in a hurry). */
   leftMs: number;
+  /** Ms of the level gone: climb times count from the level's start, hurry or not. 0 at a level's start. */
+  elapsedMs?: number;
   /** A crew is up and the others are on the short clock. */
   hurry: boolean;
   tallies: Record<PlayerId, Stats>;
@@ -204,6 +208,10 @@ export default defineGame<Saved>({
       shownVotes: 0,
     });
 
+    // Saves from before elapsedMs: the level clock's own reckoning.
+    const resumedElapsed = resume ? (resume.elapsedMs ?? LEVEL_MS - resume.leftMs) : 0;
+    // Resumed mid-level, every crew keeps its copy and its number until the next level, even one a kick emptied.
+    let keepCrews = !!resume && resumedElapsed > 0;
     let crews: Crew[] = [];
     if (resume) {
       crews = resume.crews.map((ids, i) => {
@@ -213,12 +221,16 @@ export default defineGame<Saved>({
         );
         crew.camp = resume.camps[i] ?? -1;
         crew.upAt = resume.up[i] ?? null;
+        // One left on their own can't climb: they wait.
+        if (crew.ids.length < 2 && crew.upAt === null) crew.ids = [];
         return crew;
       });
-      crews = crews.filter((c) => c.ids.length >= 2 || c.upAt !== null);
-      crews.forEach((c, i) => (c.n = i + 1));
+      if (crews.every((c) => c.ids.length === 0)) crews = [];
     }
-    if (crews.length === 0) crews = formTeams(inSeatOrder().map((s) => s.player.id), { random: ctx.random }).map(makeCrew);
+    if (crews.length === 0) {
+      keepCrews = false;
+      crews = formTeams(inSeatOrder().map((s) => s.player.id), { random: ctx.random }).map(makeCrew);
+    }
     const solo = resume?.solo ?? crews.length === 1;
 
     let stage: Stage = 'ready';
@@ -276,6 +288,7 @@ export default defineGame<Saved>({
         camps: crews.map((c) => (next ? -1 : c.camp)),
         up: crews.map((c) => (next ? null : c.upAt)),
         leftMs: stage === 'climbing' && !next ? Math.max(0, endsAt - ctx.time.now()) : LEVEL_MS,
+        elapsedMs: stage === 'climbing' && !next ? ctx.time.now() - levelStart : 0,
         hurry: next ? false : hurry,
         tallies: Object.fromEntries(inSeatOrder().map((s) => [s.player.id, statsOf(s)])),
       });
@@ -300,8 +313,9 @@ export default defineGame<Saved>({
 
     /** Builds the level's copies and gives everyone their controller. The clock starts in goLevel. */
     const setupLevel = (): void => {
-      // A fresh level (nobody at a camp or up yet) deals new crews if a kick broke one, so nobody waits.
-      if (crews.every((c) => c.camp < 0 && c.upAt === null)) reform();
+      // A level from its start deals new crews if a kick broke one, so nobody waits.
+      if (!keepCrews) reform();
+      keepCrews = false;
       level = levelAt(levelIndex);
       const shape = layoutFor(crews.length, seats.size, level.width, level.tile);
       views = shape.views;
@@ -333,10 +347,10 @@ export default defineGame<Saved>({
       }
     };
 
-    /** GO: the level clock starts (or carries on after a refresh). */
-    const goLevel = (leftMs: number): void => {
+    /** GO: the level clock starts (or carries on after a refresh, `elapsedMs` into the level). */
+    const goLevel = (leftMs: number, elapsedMs: number): void => {
       const now = ctx.time.now();
-      levelStart = now - (LEVEL_MS - leftMs);
+      levelStart = now - elapsedMs;
       endsAt = now + leftMs;
       stage = 'climbing';
       tense = false;
@@ -422,7 +436,7 @@ export default defineGame<Saved>({
         void ctx.hud.interstitial(`Level ${levelIndex + 1}`, { subtitle: LEVELS[levelIndex]!.name }).then(() => {
           if (dead || stage !== 'break') return;
           setupLevel();
-          goLevel(LEVEL_MS);
+          goLevel(LEVEL_MS, 0);
         });
       });
     };
@@ -622,7 +636,8 @@ export default defineGame<Saved>({
         }
         drawZones(g, t, world, view, 'front');
       });
-      drawNameTags(g, ctx, world, view, alpha, { size: AVATAR_SIZE, minPx: MIN_AVATAR_PX, scale: crews.length >= 3 ? 0.7 : 0.8 });
+      // Up at the summit the crew stands in a huddle, cheering: no tags piled on top of each other.
+      if (!up) drawNameTags(g, ctx, world, view, alpha, { size: AVATAR_SIZE, minPx: MIN_AVATAR_PX, scale: TAG_SCALE, minScale: TAG_MIN_SCALE });
     };
 
     const raceLanes = (): RaceLane[] =>
@@ -651,15 +666,16 @@ export default defineGame<Saved>({
           finishGame();
           return;
         }
-        goLevel(resume?.leftMs ?? LEVEL_MS);
+        goLevel(resume?.leftMs ?? LEVEL_MS, resumedElapsed);
       },
 
       update() {
-        if (stage !== 'climbing' && stage !== 'break') return;
+        // Once a level ends its copies stand still: nobody drops off a hold while the phones say Time.
+        if (stage !== 'climbing') return;
         const now = ctx.time.now();
         for (const crew of crews) {
           if (!crew.climb || crew.ids.length === 0) continue;
-          const live = stage === 'climbing' && crew.upAt === null;
+          const live = crew.upAt === null;
           const pads = new Map<string, Pad>();
           if (live) for (const id of crew.ids) pads.set(id, padOf(id));
           onEvents(crew, stepClimb(crew.climb, pads, STEP_MS));
@@ -683,8 +699,10 @@ export default defineGame<Saved>({
         checkLevelEnd(now);
       },
 
-      render(g, alpha) {
+      render(g, stepAlpha) {
         const t = ctx.theme;
+        // Only a running level moves between steps; a still one is drawn where it stopped.
+        const alpha = stage === 'climbing' ? stepAlpha : 1;
         g.fillStyle = t['world-bg'];
         g.fillRect(0, 0, STAGE_WIDTH, STAGE_HEIGHT);
         const shown = crews.filter((c) => c.climb && c.cam);

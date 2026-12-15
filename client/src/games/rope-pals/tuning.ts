@@ -108,6 +108,12 @@ export const SOLO_TILE_PX = 72;
 /** Room on the right of the play area for the race bar, and the gap before it. */
 export const RACE_BAR_W = 76;
 export const RACE_BAR_GAP = 16;
+/**
+ * Name tags at this scale (the shared tag's text is 28 px at 1), shrinking with
+ * a zoomed-out camera to no less than the second: 21 px text with three crews.
+ */
+export const TAG_SCALE = 0.8;
+export const TAG_MIN_SCALE = 0.75;
 /** The race bar starts this far below the clock (or the strip, if lower). */
 export const RACE_BAR_DROP = 12;
 /** A hanger leans along their rope, up to this much (radians), easing this much of the way each step (against the kit easing it upright: about 80% of the rope's angle). */

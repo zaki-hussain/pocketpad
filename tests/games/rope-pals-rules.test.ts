@@ -164,6 +164,29 @@ describe('levels', () => {
     }
   });
 
+  it('has no rock to hold above the spikes: cliffs are slick, so nobody climbs one alone', () => {
+    for (const source of LEVELS) {
+      const level = parseLevel(source, tiles);
+      const spikesRow = Math.min(...level.cells.map((cell, i) => (level.tiles.types[cell]!.name === 'spikes' ? Math.floor(i / level.cols) : Infinity)));
+      level.cells.forEach((cell, i) => {
+        if (level.tiles.types[cell]!.tag !== 'rock') return;
+        expect(Math.floor(i / level.cols), `${source.name}: rock at ${i % level.cols}`).toBeGreaterThan(spikesRow);
+      });
+    }
+  });
+
+  it('starts every crew spread along its plank, nobody hidden behind a teammate', () => {
+    for (const source of LEVELS) {
+      for (const size of [2, 3, 4]) {
+        const climb = createClimb(parseLevel(source, tiles), Array.from({ length: size }, (_, i) => `p${i + 1}`));
+        steps(climb, 500);
+        const xs = climb.order.map((id) => getBody(climb.world, id)!.x).sort((a, b) => a - b);
+        for (let i = 1; i < xs.length; i++) expect(xs[i]! - xs[i - 1]!, `${source.name}, crew of ${size}`).toBeGreaterThanOrEqual(BODY_SIZE * 0.9);
+        for (const id of climb.order) expect(getBody(climb.world, id)!.ground, `${source.name} ${id}`).toBe(true);
+      }
+    }
+  });
+
   it('keeps spikes far below any hold, so a dangling crew of four is safe', () => {
     for (const source of LEVELS) {
       const level = parseLevel(source, tiles);

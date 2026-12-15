@@ -21,7 +21,7 @@ Tied together, climb together. Puzzle (working together), side view on `_platfor
 - **TV:**
   - One column per copy, showing the level's full width and scrolling up with its crew (the camera frames the crew's lowest and highest member). Every layout clears the score strip however many rows it wraps to (the kit's `playArea`). 1 copy: a 12-tile column at 72 px, centred (clear of the clock), scenery either side. 2 or 3 copies reach the right side, so they start under the clock (y 210; y 218 at 11 or 12 players, when the strip wraps to two rows), and stop short of the race bar: 2 are two columns at about 67 px a tile; 3 are three columns at 55 px a tile (about 9.5 tiles across, following the crew sideways too), so every avatar is drawn at least 56 px tall (the camera zooms in rather than shrinking players). Four copies never happen (12 players = 3 crews of 4); if they did, four columns.
   - Ropes sag when slack, thin out when stretched, and flash `warn` at the stop. A holding player shows a small fist on the hold; hangers lean along their rope; faces go `hit` in a fall, `cheer` at the top, `asleep` when away.
-  - At a glance: a race bar down the right edge, below the clock (a lane per copy with its members' faces climbing it, its number underneath, camps as ticks, green once up; the summit flag on top), the level timer, the score strip (players sitting a level out without a crew dimmed), a crew number over each column, reset votes as pips over the column, lit camp flags.
+  - At a glance: a race bar down the right edge, below the clock (a lane per copy with its members' faces climbing it, its number underneath, camps as ticks, green once up; the summit flag on top), the level timer, the score strip (players sitting a level out without a crew dimmed), a crew number over each column, reset votes as pips over the column, lit camp flags. Name tags over the avatars, their text at least 20 px; none over a crew that is up, which huddles at the summit. Once a level ends its copies stand still until the next.
   - Sound: `jump` hop, `tap` grab (own note), `bounce` at the stop, `hit` fall caught, `chime` camp, `goal` up, `crumble` brittle peg, `fall` pit, `whoosh` reset. Music `chill`, `tense` in the last 30 s.
 - **Results:** placed by points, then total time; a crew's members share its place. One crew: everyone shares first, and the score strip and the phones (Top, Time) show the crew's stars (3 at the level's par time, 2 within 1.5×, 1 up). Awards, only when earned: **Safe hands** (most falls caught), **Top anchor** (most seconds holding a hanging teammate), **Rope climber** (most rope climbed, in metres).
 - **Parts:** joystick, button (Grab, Reset), status. How-to: "Hold Grab to anchor", "Swing, climb the rope", "Everyone to the top".
@@ -37,7 +37,7 @@ Tied together, climb together. Puzzle (working together), side view on `_platfor
 - Late joiners wait for the next game.
 - Disconnected: asleep, lets go, hangs limp at half weight; not needed at the summit or in a vote. Back: carries on from wherever the body is.
 - Kicked: gone at once, and the chain closes the gap (A–B–C loses B: A–C tied). A player left alone waits; at the next level crews re-form from who is left. A crew with nobody awake runs out of time.
-- Host refresh: checkpoint at every level start, every lit camp, every crew up and every 10 s (level, points, times, award counts, crews, each crew's camp, the clock). The level resumes with each crew at its last camp and the clock about where it was. A level's end is saved as the start of the next, so a refresh in the break goes on to it (or to the results). A level that starts fresh deals anyone left waiting back into crews.
+- Host refresh: checkpoint at every level start, every lit camp, every crew up and every 10 s (level, points, times, award counts, crews, each crew's camp, the clock and the time into the level, so climb times stay right in the hurry). The level resumes with each crew at its last camp and the clock about where it was; every copy keeps its number and its place, even one a kick emptied, until the next level. A level's end is saved as the start of the next, so a refresh in the break goes on to it (or to the results). A level that starts fresh deals anyone left waiting back into crews.
 
 **Secrets:** none.
 
@@ -49,7 +49,7 @@ Tied together, climb together. Puzzle (working together), side view on `_platfor
 
 **Levels** (12 tiles wide, 20–28 tall; each solved in the tests by a scripted crew of 2 and of 4)
 - Every level is a stack of one swing stage, the only shape the swing physics proved reliable for (a floor or wall inside the swing cuts it short):
-  - The crew stands on a 3-wide one-way plank; a peg hangs 2.5 above its middle. One hops into it and holds.
+  - The crew stands on a 3-wide one-way plank, spread evenly along it (nobody starts behind a teammate); a peg hangs 2.5 above its middle. One hops into it and holds.
   - Another steps off and swings from them, pumping, up through the next plank (2 rows higher, its near end 2.5 across), lands and braces.
   - The holder lets go; everyone else climbs the rope and tops out beside the one above.
   - Planks alternate between columns 2–4 and 6–8. Nothing solid comes within 3.5 of a peg; spikes lie 13 rows below the first hold, out of reach of a crew of four dangling.
@@ -58,6 +58,7 @@ Tied together, climb together. Puzzle (working together), side view on `_platfor
 3. Peg Ladder: five swings, a camp after the second.
 4. Cable Car: ride a hook on a wire over to the first plank, crew dangling below, then three swings.
 5. High Wire: hook, swing, hook, swing. (Replaces Overhang: a roof's underside cuts every swing short.)
-6. Crumble Peak: five swings from brittle pegs; swap fast.
+6. Crumble Peak: five swings from brittle pegs beside a slick cliff; swap fast.
+- Every level is proven by scripted crews of 2, 3 and 4 in the tests. Any cliff a lone player could reach is slick.
 - Bigger groups: every crew climbs its own copy at once; the race bar shows who is ahead. No handicap for a smaller crew (a pair has less to haul, a four has more hands); tune after play.
 - No level can be done by one player: each has gaps where one must hold while another swings and grabs, and everyone must reach the summit.

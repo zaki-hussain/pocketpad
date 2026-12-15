@@ -1,4 +1,4 @@
-// Every Rope Pals level climbed by a scripted crew of 2 and of 4, using only
+// Every Rope Pals level climbed by a scripted crew of 2, of 3 and of 4, using only
 // what a phone sends (the stick and Grab): proof each level can be done, and a
 // check that the ropes stay steady the whole way (never past their hard stop,
 // no runaway speeds, nobody on the spikes).
@@ -229,7 +229,7 @@ function solve(levelIndex: number, size: number, limitMs = 150_000): Run {
 
 describe('every level can be climbed', () => {
   for (let i = 0; i < LEVELS.length; i++) {
-    for (const size of [2, 4]) {
+    for (const size of [2, 3, 4]) {
       it(`${LEVELS[i]!.name} by a crew of ${size}`, () => {
         const run = solve(i, size);
         if (process.env.ROPE_PALS_TIMES) console.log(`${LEVELS[i]!.name} x${size}: ${(run.ms / 1000).toFixed(1)} s, stretch ${(run.maxStretch / T).toFixed(2)}, speed ${(run.maxSpeed / T).toFixed(1)}`);

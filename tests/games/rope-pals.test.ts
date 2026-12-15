@@ -45,6 +45,36 @@ function saved(crews: string[][], more: Partial<Saved> = {}): Saved {
   };
 }
 
+/**
+ * Sizes on the TV as the game draws: each avatar's size times the canvas scale
+ * in force (the camera's zoom), biggest per player, and each name tag's text
+ * (the shared tag's text is 28 px at scale 1).
+ */
+function measure(t: Play): { avatars: Map<string, number>; tags: number[] } {
+  const g = t.stage.g as unknown as Record<string, unknown>;
+  let k = 1;
+  const stack: number[] = [];
+  g.save = () => void stack.push(k);
+  g.restore = () => void (k = stack.pop() ?? 1);
+  g.scale = (sx: number) => void (k *= sx);
+  g.setTransform = (a?: unknown) => void (k = typeof a === 'number' ? a : 1);
+  g.resetTransform = () => void (k = 1);
+  const avatars = new Map<string, number>();
+  const tags: number[] = [];
+  const ctx = t.ctx as { drawAvatar: Play['ctx']['drawAvatar']; hud: { nameTag: Play['ctx']['hud']['nameTag'] } };
+  const draw = ctx.drawAvatar;
+  ctx.drawAvatar = (g2, player, x, y, size, options) => {
+    avatars.set(player.id, Math.max(avatars.get(player.id) ?? 0, size * k));
+    draw(g2, player, x, y, size, options);
+  };
+  const tag = ctx.hud.nameTag;
+  ctx.hud.nameTag = (g2, player, x, y, options) => {
+    tags.push(28 * (options?.scale ?? 1) * k);
+    tag(g2, player, x, y, options);
+  };
+  return { avatars, tags };
+}
+
 describe('Rope Pals', () => {
   it('gives every phone a stick, Grab and Reset, and the level count', () => {
     const t = start({ players: 2 });
@@ -74,15 +104,19 @@ describe('Rope Pals', () => {
     expect(start({ players: 12 }).saved()!.crews.flat().sort()).toEqual(ids(12).sort());
   });
 
-  it('shows every avatar at least 56 px tall, even with three crews side by side', () => {
-    for (const n of [2, 4, 8, 12]) {
+  it('draws every avatar at least 56 px tall on the TV, and name tags with 20 px text, at every crew count', () => {
+    for (const n of [2, 4, 5, 8, 9, 12]) {
       const t = start({ players: n });
+      const seen = measure(t);
       t.run(100);
       for (const id of ids(n)) {
-        const at = t.avatarOf(id);
-        expect(at, `${n} players: ${id}`).toBeDefined();
-        expect(at!.size, `${n} players: ${id}`).toBeGreaterThanOrEqual(56);
+        // The biggest drawing of each player is in its column (the race bar's faces are small on purpose).
+        expect(seen.avatars.get(id), `${n} players: ${id}`).toBeGreaterThanOrEqual(56);
       }
+      // Three columns: the camera zooms in just enough (64.8 world units at 0.864), so this measures the zoom.
+      if (n >= 9) expect(Math.max(...seen.avatars.values())).toBeLessThan(57);
+      expect(seen.tags.length, `${n} players`).toBeGreaterThan(0);
+      expect(Math.min(...seen.tags), `${n} players`).toBeGreaterThanOrEqual(20);
     }
   });
 
@@ -169,6 +203,54 @@ describe('Rope Pals', () => {
     expect(t.ended[0]).toMatchObject({ type: 'finished', result: { placements: [['p1', 'p2']], awards: [{ playerId: 'p1', title: 'Safe hands' }] } });
   });
 
+  it('counts climb times from the level start after a refresh in the hurry', () => {
+    const crews = [
+      ['p1', 'p2'],
+      ['p3', 'p4'],
+    ];
+    // Crew 1 up 30 s in; crew 2 on the 30 s hurry clock with 20 s of it left: 40 s into the level.
+    const t = start({ players: 4, resume: saved(crews, { up: [30_000, null], hurry: true, leftMs: 20_000, elapsedMs: 40_000 }) });
+    expect(t.hud.timers.at(-1)).toMatchObject({ totalMs: 30_000 });
+    t.run(10_500);
+    // elapsedMs is the very reckoning a crew's climb time is taken from (now minus the level's start).
+    const s = t.saved()!;
+    expect(s.elapsedMs).toBeGreaterThanOrEqual(50_000);
+    expect(s.elapsedMs).toBeLessThan(51_000);
+    expect(s.leftMs).toBeGreaterThan(9_000);
+    expect(s.leftMs).toBeLessThanOrEqual(10_000);
+    // Out of time at 60 s: crew 1 keeps its 30 s, crew 2 counts the whole level.
+    t.run(10_000);
+    expect(t.sfx).toContain('round-end');
+    expect(t.saved()!.tallies.p1).toMatchObject({ timeMs: 30_000, points: 3 });
+    expect(t.saved()!.tallies.p3).toMatchObject({ timeMs: LEVEL_MS, points: 0 });
+  });
+
+  it('stands every copy still once a level ends: nobody drops while the phones say Time', () => {
+    const t = start({ players: 2, resume: saved([['p1', 'p2']], { leftMs: 1_000, elapsedMs: LEVEL_MS - 1_000 }) });
+    t.run(850);
+    // A hop just before the clock runs out: in the air when the level ends.
+    t.link.axis('p2', 'move', 0, -1);
+    t.run(200);
+    t.link.axis('p2', 'move', 0, 0);
+    expect(t.sfx).toContain('round-end');
+    const sounds = t.sfx.length;
+    const before = { ...t.avatarOf('p2')! };
+    t.run(1_500);
+    const after = t.avatarOf('p2')!;
+    expect(after.y).toBe(before.y);
+    expect(after.x).toBe(before.x);
+    expect(t.sfx.slice(sounds)).toEqual([]);
+  });
+
+  it('keeps every copy and its number after a refresh mid-level, even one a kick emptied', () => {
+    // Crew 2 lost one of its two to a kick before the refresh.
+    const crews = [['p1', 'p2'], ['p3'], ['p4', 'p5']];
+    const t = start({ players: 5, resume: saved(crews, { leftMs: 60_000, elapsedMs: 60_000 }) });
+    expect(t.saved()!.crews).toEqual([['p1', 'p2'], [], ['p4', 'p5']]);
+    expect(status(t, 'p3')).toMatchObject({ title: 'Wait' });
+    expect((t.screen('p4') as GamepadScreen).template).toBe('gamepad');
+  });
+
   it('checkpoints every 10 s mid-level, so a refresh keeps the clock about right', () => {
     const t = start({ players: 2 });
     t.run(2.5 * SAVE_EVERY_MS);
@@ -181,7 +263,7 @@ describe('Rope Pals', () => {
     const fresh = start({ players: 4, resume: saved([['p1', 'p2', 'p3']]) });
     expect(fresh.saved()!.crews.map((c) => c.length)).toEqual([4]);
     expect((fresh.screen('p4') as GamepadScreen).template).toBe('gamepad');
-    // At a camp already: p4 sits this level out, dimmed on the strip.
+    // 60 s in (an older save, without elapsedMs): p4 sits this level out, dimmed on the strip.
     const mid = start({ players: 4, resume: saved([['p1', 'p2', 'p3']], { camps: [0], leftMs: 60_000 }) });
     expect(mid.saved()!.crews).toEqual([['p1', 'p2', 'p3']]);
     expect(status(mid, 'p4')).toMatchObject({ title: 'Wait' });
