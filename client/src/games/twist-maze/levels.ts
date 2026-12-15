@@ -8,7 +8,8 @@
 // A plate is 3×3 with wall corners. `owner` is the seat (from 1) that can turn
 // it; `dir` is 1 for clockwise (the default) or -1 for anticlockwise.
 //
-// The tests solve every map: escapable, and never without every seat's turns.
+// The tests solve every map: escapable by the team, never by one player while
+// the rest watch, sleep or are gone (tests/games/twist-maze-levels.test.ts).
 
 export type TeamSize = 2 | 3 | 4;
 
@@ -177,49 +178,57 @@ export const LEVELS: readonly Level[] = [
   },
   {
     // A chain of bend plates with their switches on board: everyone climbs on,
-    // the owner turns it, and the next plate's owner takes over.
+    // the owner turns it, and the next plate's owner takes over. The last drop
+    // is a cup turned from the bank, so its owner sends the rest down and stays;
+    // a ferry turned from below fetches them.
     name: 'Relay',
     seconds: 90,
     sizes: {
       2: {
         map: [
-          '###########',
-          '#..#a##b###',
-          '#12.A#.B###',
-          '#..########',
-          '#######.###',
-          '###...#Cc##',
-          '###.#######',
-          '##...######',
-          '##EEE######',
+          '#############',
+          '#..#a##b#####',
+          '#12.A#.B#.###',
+          '#..######c###',
+          '#######.#.###',
+          '###...#C#.###',
+          '###...###.###',
+          '###..d###.###',
+          '###...#D..###',
+          '###...#######',
+          '###EEE#######',
         ],
-        plates: { A: { owner: 1 }, B: { owner: 2 }, C: { owner: 1, dir: -1 } },
+        plates: { A: { owner: 1 }, B: { owner: 2 }, C: { owner: 1, dir: -1 }, D: { owner: 2 } },
       },
       3: {
         map: [
-          '###########',
-          '#..#a##b###',
-          '#12.A#.B###',
-          '#3.########',
-          '#######.###',
-          '###...#Cc##',
-          '###.#######',
-          '##...######',
-          '##EEE######',
+          '#############',
+          '#..#a##b#####',
+          '#12.A#.B#.###',
+          '#3.######c###',
+          '#######.#.###',
+          '###...#C#.###',
+          '###...###.###',
+          '###..d###.###',
+          '###...#D..###',
+          '###...#######',
+          '###EEE#######',
         ],
-        plates: { A: { owner: 1 }, B: { owner: 2 }, C: { owner: 3, dir: -1 } },
+        plates: { A: { owner: 1 }, B: { owner: 2 }, C: { owner: 3, dir: -1 }, D: { owner: 1 } },
       },
       4: {
         map: [
-          '###########',
-          '#..#a##b###',
-          '#12.A#.B###',
-          '#34########',
-          '###d###.###',
-          '###D..#Cc##',
-          '###########',
-          '##...######',
-          '##EEE######',
+          '#############',
+          '#..#a##b#####',
+          '#12.A#.B#.###',
+          '#34######c###',
+          '#######.#.###',
+          '###...#C#.###',
+          '###...###.###',
+          '###..d###.###',
+          '###...#D..###',
+          '###...#######',
+          '###EEE#######',
         ],
         plates: { A: { owner: 1 }, B: { owner: 2 }, C: { owner: 3, dir: -1 }, D: { owner: 4 } },
       },

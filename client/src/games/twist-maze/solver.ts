@@ -1,14 +1,18 @@
 // A solver for Twist Maze levels, and a scripted player that plays a solution
 // through the real rules. Used by the tests (every level escapable for teams of
-// 2, 3 and 4, and never by one player's turns alone) and when designing levels.
-// The game itself never imports this file.
+// 2, 3 and 4, and never by one player while the rest watch) and when designing
+// levels. The game itself never imports this file.
 //
 // The solver thinks in rooms: with the plates where they are, every walker can
 // reach any tile of the room (connected floor) it is in, and walkers pass
 // through each other. A state is the plates' turns plus each walker's room. A
-// move is one owner, standing on one of their switches, turning that plate a
+// move is one walker, standing on a switch it may use, turning that plate a
 // quarter, while every other walker stands wherever it likes in its room: on
 // the plate (and rides) or off it.
+//
+// `search` with `full` set over-approximates what people can do (a presser who
+// rides their own plate may also walk about on it during the wind-up), so when
+// it finds no way out, there is none under the real rules either.
 
 import { GATE, Maze, WALL, plateTileSolid, turnOffset } from './maze.ts';
 import type { Layout, Walker } from './maze.ts';
@@ -18,7 +22,7 @@ export interface SolveStep {
   plate: number;
   /** The seat that presses. */
   by: number;
-  /** Each seat's room after the turn (the room's first tile, row by row). */
+  /** Each seat's room after the turn (the room's first tile, row by row); -1 for a seat not in the search. */
   after: number[];
 }
 
@@ -31,9 +35,29 @@ export interface Solution {
 export interface SolveOptions {
   /** A seat that never presses. */
   banned?: number;
+  /** Who may press a plate's switches. Default: its owner. */
+  may?: (plate: number, seat: number) => boolean;
+  /** The seats in the maze, walking and needed in the gate. Default: all. The rest are gone. */
+  seats?: readonly number[];
+  /** Also let a presser riding their own plate walk anywhere on it during the wind-up (see the top of the file). */
+  full?: boolean;
   /** Give up after this many states. Default 400 000. */
   maxStates?: number;
+  /** Keep every state reached, as `stateKey` gives it. */
+  keep?: boolean;
 }
+
+export interface SearchResult {
+  solution: Solution | null;
+  /** Every state was looked at: with no solution, there is none. False when it gave up. */
+  exhausted: boolean;
+  explored: number;
+  /** With `keep`: every state reached. */
+  states?: Set<string>;
+}
+
+/** A search state: the plates' turns, and each searched seat's room. */
+export const stateKey = (rots: readonly number[], at: readonly number[]): string => `${rots.join('')}|${at.join(',')}`;
 
 /** The tools the solver and the scripted player share for one layout. */
 export function mazeGraph(layout: Layout) {
@@ -86,6 +110,24 @@ export function mazeGraph(layout: Layout) {
     cache.set(key, label);
     return label;
   };
+  const tileCache = new Map<string, Map<number, number[]>>();
+  /** The tiles of a room. */
+  const tilesOf = (rots: readonly number[], room: number): number[] => {
+    const key = rots.join('');
+    let byRoom = tileCache.get(key);
+    if (!byRoom) {
+      byRoom = new Map();
+      tileCache.set(key, byRoom);
+    }
+    let list = byRoom.get(room);
+    if (!list) {
+      const label = rooms(rots);
+      list = [];
+      for (let i = 0; i < n; i++) if (label[i] === room) list.push(i);
+      byRoom.set(room, list);
+    }
+    return list;
+  };
   /** Where tile `i` of plate `p` goes when the plate turns `quarters`. Tiles off the plate stay. */
   const carry = (p: number, i: number, quarters: number): number => {
     if (plateOf[i] !== p) return i;
@@ -105,18 +147,24 @@ export function mazeGraph(layout: Layout) {
     for (let i = 0; i < n; i++) if (cells[i] === GATE && label[i]! >= 0) set.add(label[i]!);
     return set;
   };
-  return { n, cols, rows, plateOf, solid, rooms, carry, switchAt, gateRooms };
+  return { n, cols, rows, plateOf, solid, rooms, tilesOf, carry, switchAt, gateRooms };
 }
 
-/** The shortest list of turns that gets every seat into the gate, or null if there is none. */
-export function solve(layout: Layout, options: SolveOptions = {}): Solution | null {
+/**
+ * A breadth-first search over turns for the shortest way that gets every seat
+ * in `seats` into the gate, with the presses `may` allows. It says whether it
+ * looked at every state, so "no way out" can be trusted.
+ */
+export function search(layout: Layout, options: SolveOptions = {}): SearchResult {
   const graph = mazeGraph(layout);
-  const { n, cols, rooms, carry, switchAt, gateRooms } = graph;
-  const seats = layout.starts.length;
+  const { cols, rooms, tilesOf, carry, switchAt, gateRooms, plateOf } = graph;
+  const all = layout.starts.length;
+  const seats = options.seats ?? Array.from({ length: all }, (_, i) => i);
+  const may = options.may ?? ((p: number, seat: number) => layout.plates[p]!.owner === seat);
   const maxStates = options.maxStates ?? 400_000;
   const start = layout.plates.map(() => 0);
   const startRooms = rooms(start);
-  const startAt = layout.starts.map((s) => startRooms[s.r * cols + s.c]!);
+  const startAt = seats.map((s) => startRooms[layout.starts[s]!.r * cols + layout.starts[s]!.c]!);
 
   interface Node {
     rots: number[];
@@ -124,17 +172,16 @@ export function solve(layout: Layout, options: SolveOptions = {}): Solution | nu
     prev: Node | null;
     step: SolveStep | null;
   }
-  const keyOf = (rots: readonly number[], at: readonly number[]): string => `${rots.join('')}|${at.join(',')}`;
+  const keyOf = stateKey;
   const done = (node: Node): boolean => {
     const gates = gateRooms(rooms(node.rots));
     return node.at.every((room) => gates.has(room));
   };
-  const first: Node = { rots: start, at: startAt, prev: null, step: null };
   const seen = new Set<string>([keyOf(start, startAt)]);
-  const queue: Node[] = [first];
-  const tilesOf = (label: Int32Array, room: number): number[] => {
-    const list: number[] = [];
-    for (let i = 0; i < n; i++) if (label[i] === room) list.push(i);
+  const queue: Node[] = [{ rots: start, at: startAt, prev: null, step: null }];
+  const full = (at: number[]): number[] => {
+    const list = new Array<number>(all).fill(-1);
+    seats.forEach((s, k) => (list[s] = at[k]!));
     return list;
   };
 
@@ -143,44 +190,55 @@ export function solve(layout: Layout, options: SolveOptions = {}): Solution | nu
     if (done(node)) {
       const steps: SolveStep[] = [];
       for (let k: Node | null = node; k && k.step; k = k.prev) steps.unshift(k.step);
-      return { steps, explored: seen.size };
+      return { solution: { steps, explored: seen.size }, exhausted: false, explored: seen.size, ...(options.keep ? { states: seen } : {}) };
     }
-    if (seen.size > maxStates) return null;
+    if (seen.size > maxStates) return { solution: null, exhausted: false, explored: seen.size, ...(options.keep ? { states: seen } : {}) };
     const label = rooms(node.rots);
-    layout.switches.forEach((sw, s) => {
-      const p = sw.plate;
-      const by = layout.plates[p]!.owner;
-      if (by === options.banned || by >= seats) return;
+    layout.switches.forEach((_sw, s) => {
+      const p = _sw.plate;
       const pad = switchAt(s, node.rots);
-      if (label[pad] !== node.at[by]) return;
-      const dir = layout.plates[p]!.dir;
-      const rots = node.rots.slice();
-      rots[p] = (((rots[p]! + dir) % 4) + 4) % 4;
-      const next = rooms(rots);
-      // Every seat's choices: the rooms it can end up in.
-      const choices: number[][] = node.at.map((room, seat) => {
-        if (seat === by) return [next[carry(p, pad, dir)]!];
-        const set = new Set<number>();
-        for (const i of tilesOf(label, room)) set.add(next[carry(p, i, dir)]!);
-        return [...set];
+      seats.forEach((by, bk) => {
+        if (by === options.banned || !may(p, by)) return;
+        if (label[pad] !== node.at[bk]) return;
+        const dir = layout.plates[p]!.dir;
+        const rots = node.rots.slice();
+        rots[p] = (((rots[p]! + dir) % 4) + 4) % 4;
+        const next = rooms(rots);
+        // Every seat's choices: the rooms it can end up in.
+        const choices: number[][] = node.at.map((room, k) => {
+          const set = new Set<number>();
+          if (k === bk) {
+            // The presser stands on the switch; riding their own plate, they may walk about on it until it moves.
+            if (!options.full || plateOf[pad] !== p) return [next[carry(p, pad, dir)]!];
+            for (const i of tilesOf(node.rots, room)) if (plateOf[i] === p) set.add(next[carry(p, i, dir)]!);
+          } else {
+            for (const i of tilesOf(node.rots, room)) set.add(next[carry(p, i, dir)]!);
+          }
+          return [...set];
+        });
+        const pick = (k: number, at: number[]): void => {
+          if (k === seats.length) {
+            const key = keyOf(rots, at);
+            if (seen.has(key)) return;
+            seen.add(key);
+            queue.push({ rots, at: at.slice(), prev: node, step: { plate: p, by, after: full(at) } });
+            return;
+          }
+          for (const room of choices[k]!) {
+            at[k] = room;
+            pick(k + 1, at);
+          }
+        };
+        pick(0, new Array<number>(seats.length).fill(0));
       });
-      const pick = (seat: number, at: number[]): void => {
-        if (seat === seats) {
-          const key = keyOf(rots, at);
-          if (seen.has(key)) return;
-          seen.add(key);
-          queue.push({ rots, at: at.slice(), prev: node, step: { plate: p, by, after: at.slice() } });
-          return;
-        }
-        for (const room of choices[seat]!) {
-          at[seat] = room;
-          pick(seat + 1, at);
-        }
-      };
-      pick(0, new Array<number>(seats).fill(0));
     });
   }
-  return null;
+  return { solution: null, exhausted: true, explored: seen.size, ...(options.keep ? { states: seen } : {}) };
+}
+
+/** The shortest list of turns that gets every seat into the gate, or null if there is none. */
+export function solve(layout: Layout, options: SolveOptions = {}): Solution | null {
+  return search(layout, options).solution;
 }
 
 // ---------------------------------------------------------------------------
