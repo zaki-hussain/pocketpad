@@ -454,15 +454,17 @@ describe('controller runtime', () => {
 
   it('shows a neutral placeholder for a part nobody has built, and takes a late registration', () => {
     const h = start({ x: 0, y: 0, width: 390, height: 844 });
-    expect(isPartRegistered('draw')).toBe(false);
+    // A type no part file registers: by Phase 3 every real type has its part.
+    const unbuilt = 'unbuilt' as unknown as 'draw';
+    expect(isPartRegistered(unbuilt)).toBe(false);
     const screen: ControllerScreen = {
       template: 'form',
       prompt: { text: 'Draw', icon: 'pencil' },
-      content: { type: 'draw', id: 'pad' },
+      content: { type: unbuilt, id: 'pad' },
       action: { type: 'button', id: 'done', label: 'Done' },
     };
     h.host(['s', screen, 1]);
-    expect(q(h, '.ppk-missing').dataset.part).toBe('draw');
+    expect(q(h, '.ppk-missing').dataset.part).toBe('unbuilt');
     expect(q(h, '.ppk-prompt').textContent).toBe('Draw');
     // The rest of the screen still works.
     pointer(q(h, '.ppk-foot .ppk-btn'), 'pointerdown', 1);
