@@ -246,11 +246,14 @@ export function drawMarkerLine(g: CanvasRenderingContext2D, t: ThemeTokens, x: n
   g.restore();
 }
 
+/** The height of a marker's number pill. */
+export const MARKER_LABEL_H = 38;
+
 /** A marker's number in a small pill centred on (x, y). Stage coordinates. */
 export function drawMarkerLabel(g: CanvasRenderingContext2D, t: ThemeTokens, x: number, y: number, text: string): void {
   g.font = `${t['weight-display']} 28px ${t['font-display']}`;
   const w = Math.max(44, g.measureText(text).width + 18);
-  const h = 38;
+  const h = MARKER_LABEL_H;
   g.beginPath();
   g.roundRect(x - w / 2, y - h / 2, w, h, t['radius-pill']);
   g.fillStyle = t['world-wall-edge'];

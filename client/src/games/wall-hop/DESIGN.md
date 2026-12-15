@@ -16,7 +16,7 @@ Climb a shaft by hopping from wall to wall while lava rises below. One tap, one 
   - **Slick stone**: no grip; you slide fast until you hop off.
   - **Sliders**: spiked blocks moving up and down a stretch of wall.
 - Help: **ledges** (one-tile shelves to stand on and rest) and **gems** floating mid-shaft, taken by hopping through them.
-- The lava waits 2 s after GO, then rises, faster and faster. It is never more than four hops below the highest climber: race ahead and it surges up after you, onto everyone else.
+- The lava waits 2 s after GO (still, however far ahead anyone races), then rises, faster and faster. From then on it is never more than four hops below the highest climber for long: race ahead and it surges up after you, onto everyone else.
 - Touching the lava puts you out for the round. Last one climbing wins it; the last ones caught in the same step share it. At 100 s anyone still climbing shares it (the lava outruns any climber well before that).
 - Score: a point for each 10 m marker you reach, a point per gem, 3 for a round win. Three rounds; most points wins, equal points share a place.
 
@@ -36,10 +36,10 @@ The shaft is stacked each round from hand-built pieces 20 tiles tall (one marker
 
 ## TV
 
-- A rock cliff cut into 1–4 shaft copies across the safe area, each copy with its own climbers and name tags.
-- One lava pool spans the whole bottom of the screen and stays there: the world scrolls down past it as it rises, with a surge glow when it chases a leader.
-- Marker lines cross every copy every 10 m, numbered at the left. The score strip shows points; climbers who are out are dimmed.
-- Out: the avatar sinks with a splash, "Sam is out". Round end: "Sam wins", or "128 m" when solo.
+- A rock cliff cut into 1–4 shaft copies across the safe area, under the score strip (the kit's play area, lower when the strip wraps to two rows), each copy with its own climbers and name tags.
+- One lava pool spans the whole bottom of the screen and stays there: the world scrolls down past it as it rises, with a surge glow when it chases a leader. During the wait a leader racing ahead pulls the view up with them, so they stay in view; the lava then comes up from below.
+- Marker lines cross every copy every 10 m, numbered at the left (a number shows only whole, under the strip). The score strip shows points; climbers who are out are dimmed.
+- Out: the avatar sinks with a splash. Up to four players (a copy each) also "Sam is out", one banner at a time ("2 out" when they go in together), none when the fall ends the round; past four the strip and the splash say it, so the TV's top stays clear. Round end: "Sam wins", or "128 m" when solo.
 
 ## Results
 
@@ -53,18 +53,19 @@ The shaft is stacked each round from hand-built pieces 20 tiles tall (one marker
 ## Tuning
 
 - Tile 48 px (or the kit's size); 2 tiles = 1 m. Shaft 7 tiles across inside, walls 1 tile; a copy is 432 px, four fill the safe width. Zoom 1.
-- Climber drawn 72 px, body 44 × 56. Gravity 2600 px/s², fastest fall 1100.
+- Climber drawn 92 px (1.64 × the box's 56 px height, the kit's sizing; sinking into the lava too), body 44 × 56. Gravity 2600 px/s², fastest fall 1100.
 - Hop: 960 across, 900 up, so a crossing takes about 0.30 s and gains about 143 px (3 tiles). Next hop 0.10 s after landing; tap buffer 0.15 s (a tap up to 0.15 s before landing counts). Top climbing pace about 330 px/s.
 - Wall slide 70 px/s; slick 420 px/s. Spike knock: 700 back, 200 up, dazed 0.4 s, safe 1 s.
-- Lava: rises at min(380, 60 + 3.6 t) px/s from 2 s; never more than 520 px (four hops) below the highest climber, closing that gap at 3× per second. On screen its surface sits at y 990; the top 320 px above the leader are look-ahead.
+- Lava: still for 2 s, then rises at min(380, 60 + 3.6 t) px/s; past 520 px (four hops) below the highest climber it closes the extra gap at 3× per second. On screen its surface sits at y 990 and the copies start at the play area's top (150, or 218 with a two-row strip): about 320 px of look-ahead above the feet of a leader at the reach (250 with two rows). A leader's feet are never drawn above y 350 (only reached during the wait).
 - Rounds 3, round limit 100 s, break 2.6 s. Markers every 20 tiles; gem 1, round win 3.
 
 ## Joining
 
 - Late joiners wait for the next game (the platform's rule).
+- Kicked or left during how-to-play or the countdown: gone from the shaft, and the copies are dealt again at GO; no round end, banner or strip before GO.
 - Kicked: gone from the shaft at once, and the round end is checked. Their copy stays (empty) until the next round re-deals the copies.
 - Disconnected: drawn asleep, still clinging and sliding like anyone who stops tapping, so the lava usually takes them; their points stay, and they play again next round. Back in time, they carry on.
-- Host refresh: the round replays from its start (round, seed, points, gems, best height kept), after a fresh countdown.
+- Host refresh: mid-round, the round replays from its start (round, seed, points, gems, best height kept), after a fresh countdown. A round is also saved as it ends, win included, with the next round's number: a refresh in the break goes on to the next round, or after the last one to the results (the phones show their places until then).
 
 ## Secrets
 

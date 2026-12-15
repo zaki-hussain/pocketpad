@@ -4,6 +4,7 @@
 
 import { afterEach, describe, expect, it } from 'vitest';
 
+import { AVATAR_PX, LAVA_REACH, LAVA_WAIT_MS } from '../../client/src/games/wall-hop/climb.ts';
 import game from '../../client/src/games/wall-hop/host.ts';
 import type { Saved } from '../../client/src/games/wall-hop/host.ts';
 import { ROUNDS, WIN_BONUS } from '../../client/src/games/wall-hop/score.ts';
@@ -74,11 +75,47 @@ describe('Wall Hop', () => {
   });
 
   it('lets the lava take a climber who never taps, and says so on the phone', async () => {
-    const t = start({ players: 2 });
-    await tapping(t, { p1: 420 }, () => status(t, 'p2').title === 'Out', 60_000);
-    expect(status(t, 'p2')).toMatchObject({ title: 'Out', text: 'Lava', tone: 'bad', place: 2 });
+    const t = start({ players: 3 });
+    await tapping(t, { p1: 420, p2: 420 }, () => status(t, 'p3').title === 'Out', 60_000);
+    expect(status(t, 'p3')).toMatchObject({ title: 'Out', text: 'Lava', tone: 'bad', place: 3 });
     expect(t.sfx).toContain('eliminated');
-    expect(t.hud.banners.some((b) => b.endsWith('is out'))).toBe(true);
+    expect(t.hud.banners.filter((b) => b.endsWith(' out'))).toEqual([`${t.ctx.player('p3')!.name} is out`]);
+  });
+
+  it('shows one banner for climbers who go in together, and none for the one whose fall ends the round', async () => {
+    const t = start({ players: 4 });
+    // p3 and p4 stand on the floor side by side and go in on the same step; then p2 stops and goes in, leaving p1.
+    await tapping(t, { p1: 420, p2: 420 }, () => status(t, 'p4').title === 'Out', 60_000);
+    await tapping(t, { p1: 420 }, () => t.hud.banners.some((b) => b.endsWith('wins')), 60_000);
+    expect(t.hud.banners.filter((b) => b.endsWith(' out'))).toEqual(['2 out']);
+    expect(t.hud.banners.at(-1)).toBe(`${t.ctx.player('p1')!.name} wins`);
+  });
+
+  it('keeps the lava still for the wait after GO, however far ahead the leader races', async () => {
+    const t = start({ players: 2 });
+    // p1 hops as fast as the stick allows; p2 stands on the floor.
+    for (let ms = 0; ms < LAVA_WAIT_MS - 20; ms += 1000 / 60) {
+      hop(t, 'p1');
+      t.run(1000 / 60);
+    }
+    // Avatars are drawn in world units: p1 is well past the lava's reach above p2 (and the lava's start below p2).
+    expect(seen(t, 'p2')!.y - seen(t, 'p1')!.y).toBeGreaterThan(LAVA_REACH);
+    expect(t.screen('p2')!.template).toBe('tap');
+    expect(t.sfx).not.toContain('eliminated');
+    expect(t.sfx).not.toContain('whoosh');
+    // Then it comes, surging after the leader: the one on the floor goes soon after.
+    await t.runUntil(() => status(t, 'p2').title === 'Out', 3000);
+  });
+
+  it('sinks a climber into the lava at the size it climbed at', async () => {
+    const t = start({ players: 3 });
+    t.run(200);
+    expect(seen(t, 'p3')!.size).toBeCloseTo(AVATAR_PX, 1);
+    await tapping(t, { p1: 420, p2: 420 }, () => status(t, 'p3').title === 'Out', 60_000);
+    t.run(100);
+    const sinking = seen(t, 'p3')!;
+    expect(sinking.options.expression).toBe('hit');
+    expect(sinking.size).toBeCloseTo(AVATAR_PX, 1);
   });
 
   it('gives the round to the last one climbing, with a bonus', async () => {
@@ -115,20 +152,74 @@ describe('Wall Hop', () => {
     expect(outcome.result.awards?.map((a) => a.title)).toContain('Highest climb');
     const points = t.hud.scores.at(-1)!;
     expect(Math.max(...points.map((s) => Number(s.value ?? 0)))).toBeGreaterThan(0);
+    // Three to a copy: no "is out" banners over the climbing, the strip and the splash say it.
+    expect(t.hud.banners.filter((b) => b.endsWith(' out'))).toEqual([]);
   });
 
-  it('saves a checkpoint each round and resumes from it with the points kept', async () => {
+  it('saves each round as it ends, win included: a refresh in the break goes on to the next round', async () => {
     const t = start({ players: 2, seed: 11 });
     expect(t.saved()).toMatchObject({ round: 1, points: { p1: 0, p2: 0 } });
-    await tapping(t, { p1: 420 }, () => t.saved()?.round === 2, 120_000);
+    await tapping(t, { p1: 420 }, () => t.hud.banners.some((b) => b.endsWith('wins')), 120_000);
+    // In the break, before the next round's card.
+    expect(t.hud.interstitials).toEqual([]);
     const saved = t.saved()!;
-    expect(saved.points.p1).toBeGreaterThan(saved.points.p2);
+    expect(saved.round).toBe(2);
+    for (const s of t.hud.scores.at(-1)!) expect(saved.points[s.playerId]).toBe(s.value);
+    expect(saved.points.p1).toBeGreaterThanOrEqual(saved.points.p2 + WIN_BONUS);
 
     const again = start({ players: 2, resume: saved });
     expect(again.saved()).toMatchObject({ round: 2, seed: saved.seed, points: saved.points });
     expect(again.hud.scores.at(-1)!.find((s) => s.playerId === 'p1')!.value).toBe(saved.points.p1);
     await again.runUntil(() => again.ended.length > 0, 200_000);
     expect(again.hud.interstitials).toEqual(['Round 3']);
+  });
+
+  it('goes to the results after a refresh in the last break, the phones showing places until then', async () => {
+    const t = start({ players: 2, seed: 3 });
+    await tapping(t, { p1: 420 }, () => t.saved()?.round === ROUNDS + 1, 200_000);
+    expect(t.ended).toHaveLength(0);
+    const saved = t.saved()!;
+    for (const s of t.hud.scores.at(-1)!) expect(saved.points[s.playerId]).toBe(s.value);
+
+    const again = playGame(game, { players: 2, resume: saved });
+    active.push(again);
+    expect(status(again, 'p1')).toMatchObject({ place: 1, icon: 'crown', score: saved.points.p1 });
+    expect(status(again, 'p2')).toMatchObject({ place: 2, score: saved.points.p2 });
+    again.go();
+    await settle();
+    expect(again.ended[0]).toMatchObject({ type: 'finished', result: { placements: [['p1'], ['p2']] } });
+    expect(again.hud.interstitials).toEqual([]);
+  });
+
+  it('lets a player leave before GO without a round win, a banner or the strip', async () => {
+    const t = playGame(game, { players: 2 });
+    active.push(t);
+    t.link.remove('p2');
+    await settle();
+    expect(t.hud.banners).toEqual([]);
+    expect(t.hud.scores).toEqual([]);
+    expect(t.screen('p1')!.template).toBe('tap');
+    t.go();
+    expect(t.saved()).toMatchObject({ round: 1, points: { p1: 0 } });
+    expect(t.hud.scores.at(-1)!.map((s) => s.playerId)).toEqual(['p1']);
+    // Climbing alone: a solo game, each round ending on its height, the cards in step.
+    await t.runUntil(() => t.ended.length > 0, 200_000);
+    await settle();
+    expect(t.hud.banners.some((b) => b.endsWith('wins'))).toBe(false);
+    expect(t.hud.interstitials).toEqual(['Round 2', 'Round 3']);
+    expect(t.ended[0]).toMatchObject({ type: 'finished', result: { placements: [['p1']] } });
+  });
+
+  it('deals a leaver out at GO when others are left, with no free win', () => {
+    const t = playGame(game, { players: 3 });
+    active.push(t);
+    t.link.remove('p3');
+    t.go();
+    t.run(1000);
+    for (const id of ['p1', 'p2']) expect(t.screen(id)!.template).toBe('tap');
+    expect(t.hud.banners).toEqual([]);
+    expect(t.hud.scores.at(-1)!.map((s) => s.playerId)).toEqual(['p1', 'p2']);
+    expect(t.saved()).toMatchObject({ round: 1, points: { p1: 0, p2: 0 } });
   });
 
   it('takes a kicked climber out of the shaft and the score strip at once', () => {

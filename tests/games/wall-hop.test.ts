@@ -6,7 +6,8 @@
 import { describe, expect, it } from 'vitest';
 
 import { LAVA_BASE, LAVA_MAX, LAVA_REACH, LAVA_WAIT_MS, SURGE_RATE, lavaRise, lavaSpeed, metres } from '../../client/src/games/wall-hop/climb.ts';
-import { roundSeed } from '../../client/src/games/wall-hop/host.ts';
+import { LAVA_STAGE_Y, roundSeed } from '../../client/src/games/wall-hop/host.ts';
+import { playArea } from '../../client/src/games/_platform-kit/index.ts';
 import { manifest } from '../../client/src/games/wall-hop/manifest.ts';
 import { FLOOR, FLOOR_ROWS, LEGEND, PIECES, PIECE_ROWS, SHAFT_COLS, SLIDER_TILES, mirrorGrid, pieceSource } from '../../client/src/games/wall-hop/pieces.ts';
 import type { Piece } from '../../client/src/games/wall-hop/pieces.ts';
@@ -175,6 +176,19 @@ describe('Wall Hop copies on the TV', () => {
       expect(Math.abs(views[0]!.x + (views.at(-1)!.x + COPY_W) - 1920)).toBeLessThanOrEqual(1);
     }
   });
+
+  it('starts the copies under the score strip and runs them to the bottom, under the lava', () => {
+    for (const players of [1, 8, 12]) {
+      const top = playArea({ players }).y;
+      for (const view of copyViews(copyCount(players), top)) {
+        expect(view.y).toBe(top);
+        expect(view.y + view.h).toBe(1080);
+        expect(LAVA_STAGE_Y).toBeLessThan(view.y + view.h);
+      }
+    }
+    // Twelve players wrap the strip to two rows: the copies start lower.
+    expect(playArea({ players: 12 }).y).toBeGreaterThan(playArea({ players: 8 }).y);
+  });
 });
 
 describe('Wall Hop lava', () => {
@@ -195,7 +209,12 @@ describe('Wall Hop lava', () => {
   it('surges after a leader more than four hops ahead, in proportion to the gap', () => {
     expect(lavaRise(30_000, LAVA_REACH)).toBe(lavaSpeed(30_000));
     expect(lavaRise(30_000, LAVA_REACH + 100)).toBe(lavaSpeed(30_000) + 100 * SURGE_RATE);
-    expect(lavaRise(0, LAVA_REACH + 100)).toBe(100 * SURGE_RATE);
+  });
+
+  it('stays still for the whole wait, however far ahead a leader races', () => {
+    expect(lavaRise(0, LAVA_REACH + 400)).toBe(0);
+    expect(lavaRise(LAVA_WAIT_MS - 1, LAVA_REACH + 400)).toBe(0);
+    expect(lavaRise(LAVA_WAIT_MS, LAVA_REACH + 100)).toBe(lavaSpeed(LAVA_WAIT_MS) + 100 * SURGE_RATE);
   });
 });
 

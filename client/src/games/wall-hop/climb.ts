@@ -35,8 +35,10 @@ import { MARKER_PX, PX_PER_M } from './shaft.ts';
 /** The climber's box. The avatar is drawn bigger (BODY_DRAW). */
 export const BODY_W = 44;
 export const BODY_H = 56;
-/** Avatar size as a multiple of the box's width: about 72 px. */
+/** Avatar size as a multiple of the box's larger side (the kit's sizing): about 92 px. */
 export const BODY_DRAW = 1.64;
+/** The avatar as drawn, in world units (stage pixels at zoom 1). */
+export const AVATAR_PX = BODY_DRAW * Math.max(BODY_W, BODY_H);
 export const GRAVITY = 2600;
 export const MAX_FALL = 1100;
 /** A hop: across and up. Across seven tiles it takes about 0.30 s and gains about 130 (2.7 tiles). */
@@ -77,8 +79,9 @@ export function lavaSpeed(ms: number): number {
   return Math.min(LAVA_MAX, LAVA_BASE + (LAVA_ACCEL * ms) / 1000);
 }
 
-/** The lava's speed: its own, or faster while it is more than LAVA_REACH below the leader. */
+/** The lava's speed: its own, or faster while it is more than LAVA_REACH below the leader. Still during the wait, however far ahead the leader is. */
 export function lavaRise(ms: number, gap: number): number {
+  if (ms < LAVA_WAIT_MS) return 0;
   const own = lavaSpeed(ms);
   return gap > LAVA_REACH ? own + (gap - LAVA_REACH) * SURGE_RATE : own;
 }
@@ -345,8 +348,8 @@ export function stepClimb(climb: Climb, dtMs: number): ClimbEvent[] {
     }));
     const gap = lava.y - leaderFeet;
     lava.rise = lavaRise(now, gap);
-    // A little hysteresis, so a leader hovering at the reach does not flicker it on and off.
-    const surging = climb.surging ? gap > LAVA_REACH : gap > LAVA_REACH + SURGE_SHOWS;
+    // A little hysteresis, so a leader hovering at the reach does not flicker it on and off. No surge while it waits.
+    const surging = now >= LAVA_WAIT_MS && (climb.surging ? gap > LAVA_REACH : gap > LAVA_REACH + SURGE_SHOWS);
     if (surging !== climb.surging) {
       climb.surging = surging;
       events.push({ type: 'surge', on: surging });

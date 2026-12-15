@@ -26,11 +26,15 @@ export function deal(ids: readonly PlayerId[]): Seat[] {
   return ids.map((id, i) => ({ id, copy: i % copies, slot: Math.floor(i / copies) as Slot }));
 }
 
-/** Stage rectangles for the copies, side by side and centred, the full height of the stage. */
-export function copyViews(copies: number): Rect[] {
+/**
+ * Stage rectangles for the copies, side by side and centred, from `top` (under
+ * the score strip: the kit's playArea().y) down to the bottom of the stage,
+ * where the lava pool covers them.
+ */
+export function copyViews(copies: number, top = 0): Rect[] {
   const total = copies * COPY_W;
   const x0 = Math.round((STAGE_WIDTH - total) / 2);
-  return Array.from({ length: copies }, (_, i) => ({ x: x0 + i * COPY_W, y: 0, w: COPY_W, h: STAGE_HEIGHT }));
+  return Array.from({ length: copies }, (_, i) => ({ x: x0 + i * COPY_W, y: top, w: COPY_W, h: STAGE_HEIGHT - top }));
 }
 
 /** Groups of ids, best first; equal scores share a place. */
