@@ -39,6 +39,8 @@ export const RECOIL_INSET = 0.02;
 export const SHOVE_COOLDOWN_MS = 1200;
 /** A fall this soon after a shove is the shover's knock-out. */
 export const CREDIT_MS = 2000;
+/** A shover whose lunge reached the victim's tile is put back this far outside it. */
+export const STOP_SHORT = 0.02;
 
 // ---------------------------------------------------------------------------
 // State
@@ -63,15 +65,21 @@ export interface Runner {
   fy: number;
   /** The fling is a clash's recoil, which stops at the edge of their tile. */
   recoil: boolean;
+  /** A shove's fling moved them this step: a tile they leave now is nobody's trap. */
+  carried: boolean;
   /** Radians, 0 is right, clockwise: where a still Shove goes. */
   facing: number;
   /** The tile they stand on, `r * cols + c`. */
   tile: number;
+  /** When they came onto it: a tile is the first one's, and only they drop it by leaving. */
+  tileSince: number;
   lungeUntil: number;
   lungeX: number;
   lungeY: number;
   /** When they last lunged, for drawing. */
   lungedAt: number;
+  /** The tile they lunged from. */
+  lungeFrom: number;
   /** Who this lunge has already hit. */
   hit: Set<string>;
   readyAt: number;
@@ -113,6 +121,11 @@ export class World {
   readonly at: Float64Array;
   /** Who left a crumbling or dropped tile, or null (the edge, or a hole from the start). */
   readonly leaver: (string | null)[];
+  /**
+   * Who gets the knock-out if the tile drops with a rival on it: the leaver,
+   * unless a shove flung them off it (then nobody).
+   */
+  readonly credit: (string | null)[];
   readonly runners = new Map<string, Runner>();
   readonly puffs: Puff[] = [];
   /** The ring blinking before it falls, or -1. */
@@ -129,6 +142,7 @@ export class World {
     this.state = new Uint8Array(n);
     this.at = new Float64Array(n);
     this.leaver = new Array<string | null>(n).fill(null);
+    this.credit = new Array<string | null>(n).fill(null);
     for (let k = 0; k < n; k++) {
       if (!floor.tiles[k]) {
         this.state[k] = GONE;
@@ -153,12 +167,32 @@ export class World {
     return k >= 0 && this.state[k] !== GONE;
   }
 
-  /** Starts a tile crumbling, if it is whole. */
-  private leave(k: number, who: Runner, now: number): void {
-    if (k < 0 || this.state[k] !== WHOLE) return;
+  /**
+   * Starts a tile crumbling as someone leaves it, if it is whole and theirs: a
+   * tile is the first one's on it, so walking over someone's tile leaves it be.
+   */
+  private leave(k: number, who: Runner, now: number, credited = true): void {
+    if (k < 0 || this.state[k] !== WHOLE || !this.owns(who, k)) return;
     this.state[k] = CRUMBLING;
     this.at[k] = now + CRUMBLE_MS;
     this.leaver[k] = who.id;
+    this.credit[k] = credited && !who.carried ? who.id : null;
+  }
+
+  /** Tiles left by this runner still crumbling, which will count as theirs when they drop. */
+  crumblingBy(id: string): number {
+    let n = 0;
+    for (let k = 0; k < this.state.length; k++) if (this.state[k] === CRUMBLING && this.credit[k] === id) n += 1;
+    return n;
+  }
+
+  /** The tile is theirs: nobody still standing on it came onto it before them. */
+  owns(who: Runner, k = who.tile): boolean {
+    if (k < 0) return false;
+    for (const r of this.runners.values()) {
+      if (r !== who && !r.out && r.tile === k && r.tileSince < who.tileSince) return false;
+    }
+    return true;
   }
 
   // --- Runners ---
@@ -173,12 +207,16 @@ export class World {
       fx: 0,
       fy: 0,
       recoil: false,
+      carried: false,
       facing,
       tile: this.tileAt(x, y),
+      // Before the round, in the order they were put on the board.
+      tileSince: -1e9 + this.runners.size,
       lungeUntil: -Infinity,
       lungeX: 0,
       lungeY: 0,
       lungedAt: -Infinity,
+      lungeFrom: -1,
       hit: new Set(),
       readyAt: 0,
       stunUntil: -Infinity,
@@ -243,6 +281,7 @@ export class World {
     runner.lungeY = Math.sin(angle);
     runner.lungeUntil = now + LUNGE_MS;
     runner.lungedAt = now;
+    runner.lungeFrom = runner.tile;
     runner.readyAt = now + SHOVE_COOLDOWN_MS;
     runner.hit.clear();
     this.events.sound('push', runner);
@@ -267,6 +306,7 @@ export class World {
         this.state[k] = GONE;
         this.at[k] = now;
         this.leaver[k] = null;
+        this.credit[k] = null;
       }
     }
     this.events.sound('crumble');
@@ -291,6 +331,7 @@ export class World {
         }
         r.x += (vx + r.fx) * dt;
         r.y += (vy + r.fy) * dt;
+        r.carried = !r.recoil && (r.fx !== 0 || r.fy !== 0);
         const f = Math.hypot(r.fx, r.fy);
         if (f > 0) {
           const k = Math.max(0, f - FLING_DECEL * dt) / f;
@@ -310,7 +351,8 @@ export class World {
       if (this.state[k] !== CRUMBLING || this.at[k] > now || held?.has(k)) continue;
       this.state[k] = GONE;
       dropped.add(k);
-      const who = this.leaver[k];
+      // Floor eater counts the tiles dropped by your own steps, not by a shove.
+      const who = this.credit[k];
       const owner = who ? this.runners.get(who) : undefined;
       if (owner) owner.eaten += 1;
     }
@@ -324,6 +366,7 @@ export class World {
       if (r.tile >= 0 && this.pastBorder(r, r.tile)) {
         this.leave(r.tile, r, now);
         r.tile = k;
+        r.tileSince = now;
       }
     }
 
@@ -349,21 +392,22 @@ export class World {
       if (r.shovedBy && now - r.shovedAt <= CREDIT_MS && this.runners.has(r.shovedBy)) {
         cause = 'shove';
         by = r.shovedBy;
-      } else if (k >= 0 && dropped.has(k) && this.leaver[k] && this.leaver[k] !== r.id && this.runners.has(this.leaver[k]!)) {
+      } else if (k >= 0 && dropped.has(k) && this.credit[k] && this.credit[k] !== r.id && this.runners.has(this.credit[k]!)) {
         cause = 'trap';
-        by = this.leaver[k];
+        by = this.credit[k];
       }
       falls.push({ runner: r, cause, by });
     }
     // Everyone falls first, then the news goes out, so falls in one step are together.
     for (const f of falls) {
       const r = f.runner;
+      // Falling is leaving: the tile they stood on goes too, if it was theirs,
+      // but whoever it takes is nobody's knock-out.
+      if (r.tile !== this.tileAt(r.x, r.y)) this.leave(r.tile, r, now, false);
       r.out = true;
       r.outAt = now;
       r.vx = r.vy = r.fx = r.fy = 0;
       r.lungeUntil = -Infinity;
-      // Falling is leaving: the tile they stood on goes too.
-      if (r.tile !== this.tileAt(r.x, r.y)) this.leave(r.tile, r, now);
     }
     for (const f of falls) {
       this.events.sound('fall', f.runner);
@@ -404,10 +448,12 @@ export class World {
             const fl = Math.hypot(fx, fy) || 1;
             fx /= fl;
             fy /= fl;
+            const struck = to.tile;
             this.fling(to, from, fx, fy, 1, now);
-            // The shover stops where they hit.
+            // The shover stops where they hit, never on the tile they knocked the victim off.
             from.lungeUntil = now;
             from.vx = from.vy = 0;
+            this.stopShort(from, struck, now);
             this.puffs.push({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, at: now, kind: 'shove' });
             this.events.sound('hit', to);
             this.events.shoved(to, from);
@@ -436,8 +482,43 @@ export class World {
     victim.vx = victim.vy = 0;
     victim.lungeUntil = Math.min(victim.lungeUntil, now);
     victim.stunUntil = now + STUN_MS;
+    // A clash is nobody's shove: only a real one is credited.
+    if (recoil) return;
     victim.shovedBy = by.id;
     victim.shovedAt = now;
+  }
+
+  /**
+   * A lunge that carried the shover onto the victim's tile ends at its near
+   * edge instead: they are put back the way they came, just outside it, and
+   * the tile they lunged through is theirs again. Not when they lunged from
+   * that very tile (sharing it), or if the edge is not there to stand on.
+   */
+  private stopShort(r: Runner, k: number, now: number): void {
+    if (k < 0 || r.lungeFrom === k || this.tileAt(r.x, r.y) !== k) return;
+    const c = k % this.cols;
+    const row = Math.floor(k / this.cols);
+    // How far back along the lunge to leave the tile: the nearer of the two sides behind.
+    const back = (pos: number, dir: number, lo: number): number =>
+      dir > 1e-9 ? (pos - lo + STOP_SHORT) / dir : dir < -1e-9 ? (lo + 1 + STOP_SHORT - pos) / -dir : Infinity;
+    const s = Math.min(back(r.x, r.lungeX, c), back(r.y, r.lungeY, row));
+    if (!Number.isFinite(s)) return;
+    const x = r.x - r.lungeX * s;
+    const y = r.y - r.lungeY * s;
+    const to = this.tileAt(x, y);
+    if (!this.standable(to)) return;
+    r.x = x;
+    r.y = y;
+    if (r.tile === to) return;
+    // The lunge took them over that tile's border a moment ago, starting it
+    // crumbling behind them: they never really left it.
+    if (this.state[to] === CRUMBLING && this.leaver[to] === r.id && this.at[to] - CRUMBLE_MS >= r.lungedAt) {
+      this.state[to] = WHOLE;
+      this.leaver[to] = null;
+      this.credit[to] = null;
+    }
+    r.tile = to;
+    r.tileSince = now;
   }
 
   /** A clash's recoil stops at the edge of the runner's own tile; it ends when they come to rest. */

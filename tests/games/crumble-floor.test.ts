@@ -5,7 +5,9 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import { makeFloor } from '../../client/src/games/crumble-floor/floors.ts';
 import type { FloorKind } from '../../client/src/games/crumble-floor/floors.ts';
-import game, { FIRST_RING_S, LIFT, RING_EVERY_S, viewFor } from '../../client/src/games/crumble-floor/host.ts';
+import game, { FIRST_RING_S, LIFT, RING_EVERY_S, TAG_MIN, boardArea, tagScale, viewFor } from '../../client/src/games/crumble-floor/host.ts';
+import { PIT_PAD } from '../../client/src/games/crumble-floor/art.ts';
+import { playArea } from '../../client/src/games/_platform-kit/camera.ts';
 import type { Saved } from '../../client/src/games/crumble-floor/host.ts';
 import { SHOVE_COOLDOWN_MS } from '../../client/src/games/crumble-floor/world.ts';
 import { safeArea } from '../../client/src/sdk/helpers.ts';
@@ -46,7 +48,7 @@ const status = (t: Play, id: string): StatusPanelPart => {
 function where(t: Play, id: string): { x: number; y: number } | null {
   const a = t.avatarOf(id);
   if (!a || a.options.expression === 'hit' && a.options.rotation !== undefined) return null;
-  const v = viewFor(t.saved()!.size, safeArea());
+  const v = viewFor(boardArea(t.ctx.players.length, Number(t.ctx.options.rounds), safeArea()), t.saved()!.size);
   return { x: (a.x - v.x) / v.px, y: (a.y - v.y) / v.px + LIFT };
 }
 
@@ -156,11 +158,13 @@ describe('Crumble Floor', () => {
     expect((after.x - before.x) * dir).toBeGreaterThan(1.3);
   });
 
-  it('ends a round of statues at the edge: a draw', async () => {
+  it('ends a round of statues at the edge: a draw, its words on the floor and not over it', async () => {
     const t = start({ players: 2, options: { rounds: 1 } });
-    await t.runUntil(() => t.hud.banners.includes('Draw'), 70_000);
-    expect(t.hud.banners).toContain('Closing in');
+    await t.runUntil(() => status(t, 'p1').title === 'Draw', 70_000);
     for (const id of ['p1', 'p2']) expect(status(t, id)).toMatchObject({ title: 'Draw', place: 1, score: 0 });
+    expect(t.sfx).toContain('tick');
+    // Closing in and Draw are drawn on the board, under the players: no banner covers its top row.
+    expect(t.hud.banners).toEqual([]);
   });
 
   it('gives the last one standing the round, and a point for every rival who fell first', async () => {
@@ -171,7 +175,7 @@ describe('Crumble Floor', () => {
     await t.runUntil(() => status(t, 'p1').title === 'Round win', 70_000);
     for (const id of ['p2', 'p3']) expect(status(t, id)).toMatchObject({ title: 'Out', text: 'Edge', tone: 'bad' });
     expect(status(t, 'p1')).toMatchObject({ icon: 'crown', score: 2 });
-    expect(t.hud.banners.at(-1)).toBe('P1 wins');
+    expect(t.hud.banners).toEqual([]);
     expect(t.hud.scores.at(-1)!.find((s) => s.playerId === 'p1')!.value).toBe(2);
   });
 
@@ -190,47 +194,122 @@ describe('Crumble Floor', () => {
     expect(status(t, 'p1')).toMatchObject({ title: 'Round win', score: 2 });
   });
 
-  it('springs the trap: two on one tile, one steps off, the other goes down with it', async () => {
+  it('springs the trap: two on one tile, the first one on steps off, the other goes down with it', async () => {
     const t = startOn('slab', { players: 2, options: { rounds: 1 } });
     t.run(50);
     const left = where(t, 'p1')!.x < 6.5 ? 'p1' : 'p2';
     const right = left === 'p1' ? 'p2' : 'p1';
-    // Both onto the middle tile, in opposite corners of it.
+    // Both onto the middle tile, in opposite corners of it: left gets there first.
     walkTo(t, left, 6.25, 3.3);
     walkTo(t, right, 6.75, 3.7);
-    // p1 steps off upwards; p2 stays put.
-    const p1 = where(t, 'p1')!;
-    walkTo(t, 'p1', p1.x, 2.45);
-    await t.runUntil(() => status(t, 'p2').title === 'Out', 3000);
-    expect(status(t, 'p2')).toMatchObject({ title: 'Out', text: 'by P1' });
-    expect(status(t, 'p1')).toMatchObject({ title: 'Round win', score: 2 });
+    // Left steps off upwards; right stays put.
+    const at = where(t, left)!;
+    walkTo(t, left, at.x, 2.45);
+    await t.runUntil(() => status(t, right).title === 'Out', 3000);
+    expect(status(t, right)).toMatchObject({ title: 'Out', text: `by ${left.toUpperCase()}` });
+    expect(status(t, left)).toMatchObject({ title: 'Round win', score: 2 });
   });
 
-  it('saves each round with its floor, and a refresh replays it with the points kept', async () => {
+  it('saves each round with its floor, and a refresh mid-round replays it with the points kept', async () => {
     const t = start({ players: 2 });
     const first = t.saved()!;
     expect(first).toMatchObject({ round: 1, size: 2, points: { p1: 0, p2: 0 }, wins: { p1: 0, p2: 0 } });
     expect([...first.order].sort()).toEqual(['isles', 'pocked', 'slab']);
-    await t.runUntil(() => t.saved()?.round === 2, 80_000);
-    const saved = t.saved()!;
-    expect(saved.order).toEqual(first.order);
-    expect(t.hud.interstitials).toContain('Round 2');
-
-    const back = start({ players: 2, resume: { ...saved, points: { p1: 4, p2: 1 } } });
-    expect(back.saved()).toMatchObject({ round: 2, order: first.order, points: { p1: 4, p2: 1 } });
+    t.run(3000);
+    const back = start({ players: 2, resume: { ...first, points: { p1: 4, p2: 1 } } });
+    expect(back.saved()).toMatchObject({ round: 1, order: first.order, seed: first.seed, points: { p1: 4, p2: 1 } });
     expect(status(back, 'p1').score).toBe(4);
     expect(back.hud.scores.at(-1)!.map((s) => s.value)).toEqual([4, 1]);
+    // The same floor, everyone starting where they did (nobody has moved in the first).
+    back.run(50);
+    for (const id of ['p1', 'p2']) expect(where(back, id)).toEqual(where(t, id));
+  });
+
+  it('banks a round as it ends: a refresh in the break goes on to the next round, points kept', async () => {
+    const t = start({ players: 3, options: { rounds: 2 } });
+    t.run(50);
+    for (const step of path(t, 'p1', { c: 6, r: 3 })) walkTo(t, 'p1', step.x, step.y);
+    await t.runUntil(() => status(t, 'p1').title === 'Round win', 70_000);
+    // In the break, before the Round 2 card: the save is round 2's, with round 1's points.
+    const saved = t.saved()!;
+    expect(t.hud.interstitials).toEqual([]);
+    expect(saved).toMatchObject({ round: 2, size: 3, points: { p1: 2, p2: 0, p3: 0 }, wins: { p1: 1, p2: 0, p3: 0 } });
+    expect(saved.eaten.p1).toBeGreaterThan(0);
+
+    const back = start({ players: 3, options: { rounds: 2 }, resume: saved });
+    back.run(50);
+    expect(back.saved()).toMatchObject({ round: 2, seed: saved.seed, points: saved.points });
+    expect(status(back, 'p1')).toMatchObject({ score: 2 });
+    expect(back.screen('p1')!.template).toBe('gamepad');
+    expect(back.hud.scores.at(-1)!.map((s) => s.value)).toEqual([2, 0, 0]);
+
+    // Without the refresh, round 2 is the very same: its floor and everyone's start.
+    await t.runUntil(() => t.hud.interstitials.includes('Round 2'), 5000);
+    t.run(50);
+    for (const id of ['p1', 'p2', 'p3']) expect(where(t, id)).toEqual(where(back, id));
+    expect(t.saved()).toEqual(back.saved());
+  });
+
+  it('goes on to the results after a refresh in the last break', async () => {
+    const t = start({ players: 3, options: { rounds: 1 } });
+    t.run(50);
+    for (const step of path(t, 'p1', { c: 6, r: 3 })) walkTo(t, 'p1', step.x, step.y);
+    await t.runUntil(() => status(t, 'p1').title === 'Round win', 70_000);
+    const saved = t.saved()!;
+    expect(saved).toMatchObject({ round: 2, points: { p1: 2, p2: 0, p3: 0 } });
+
+    const back = playGame(game, { players: 3, options: { rounds: 1 }, resume: saved });
+    active.push(back);
+    // Under the countdown the phones show where everyone stands, not a stick.
+    expect(back.screen('p1')!.template).toBe('message');
+    expect(status(back, 'p1')).toMatchObject({ place: 1, score: 2 });
+    expect(status(back, 'p2')).toMatchObject({ place: 2, score: 0 });
+    expect(status(back, 'p3')).toMatchObject({ place: 2, score: 0 });
+    back.go();
+    await settle();
+    const outcome = back.ended[0]!;
+    expect(outcome.type).toBe('finished');
+    if (outcome.type !== 'finished') return;
+    expect(outcome.result.placements).toEqual([['p1'], ['p2', 'p3']]);
+    expect(outcome.result.awards).toEqual([{ playerId: 'p1', title: 'Floor eater', value: String(saved.eaten.p1) }]);
+    expect(back.hud.interstitials).toEqual([]);
+  });
+
+  it('keeps the board clear of the score strip and the clock, the same all game, with name tags big enough', () => {
+    const safe = safeArea();
+    for (let n = 2; n <= 12; n++) {
+      for (let rounds = 1; rounds <= 5; rounds++) {
+        const area = boardArea(n, rounds, safe);
+        const digits = String(rounds * 2 * (n - 1)).length;
+        const kit = playArea({ players: n, clock: true, digits });
+        expect(area.y).toBeGreaterThanOrEqual(kit.y);
+        // Every board the game can play in that room (the count only falls), pit and all.
+        for (let size = 2; size <= n; size++) {
+          const v = viewFor(area, size);
+          const pad = v.px * PIT_PAD;
+          expect(v.y - pad).toBeGreaterThanOrEqual(kit.y);
+          expect(v.x - pad).toBeGreaterThanOrEqual(kit.x);
+          expect(v.x + v.cols * v.px + pad).toBeLessThanOrEqual(kit.x + kit.w);
+          expect(v.y + v.rows * v.px + pad).toBeLessThanOrEqual(kit.y + kit.h);
+          expect(tagScale(v.px)).toBeGreaterThanOrEqual(TAG_MIN);
+        }
+      }
+    }
+    expect(TAG_MIN).toBeGreaterThanOrEqual(0.72);
+    // Full size where there is room.
+    expect(tagScale(viewFor(boardArea(2, 3, safe), 2).px)).toBe(1);
   });
 
   it('plays the rounds asked for, then ranks by points with round wins to split ties', async () => {
     const t = start({ players: 3, options: { rounds: 2 } });
     t.run(50);
-    let round = 1;
+    let cards = 0;
     for (const step of path(t, 'p1', { c: 6, r: 3 })) walkTo(t, 'p1', step.x, step.y);
     await t.runUntil(() => {
-      const saved = t.saved();
-      if (saved && saved.round !== round && t.session.state === 'running') {
-        round = saved.round;
+      // Each Round N card: the next round has begun on a new floor.
+      if (t.hud.interstitials.length !== cards && t.session.state === 'running') {
+        cards = t.hud.interstitials.length;
+        t.run(50);
         for (const step of path(t, 'p1', { c: 6, r: 3 })) walkTo(t, 'p1', step.x, step.y);
       }
       return t.session.state === 'ended';

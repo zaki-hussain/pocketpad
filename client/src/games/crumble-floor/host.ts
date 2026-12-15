@@ -4,17 +4,22 @@
 // you and for every one you knock in. A few rounds, each on one of three floors.
 //
 // The rules live in world.ts and the boards in floors.ts; this file deals with
-// the platform: phones, the score strip, rounds, checkpoints and drawing. Each
-// round is a checkpoint, so a host refresh replays the round on the same floor.
+// the platform: phones, the score strip, rounds, checkpoints and drawing. A
+// round's end saves the next one, so a host refresh during a round replays it
+// on the same floor, and one in the break goes on to the next (or the results).
+//
+// Nothing the HUD lays over the stage covers the board: it sits under the
+// score strip and the round clock, and the game's words (Closing in, who won)
+// are drawn on the floor, under the players, instead of as banners.
 
 import { colorIndex } from '../../../../shared/palette.ts';
 import type { GamepadScreen, MessageScreen } from '../../../../shared/controller.ts';
 import type { PlayerId } from '../../../../shared/protocol.ts';
 import { defineGame } from '../../sdk/game.ts';
-import { createRandom } from '../../sdk/helpers.ts';
+import { clamp, createRandom } from '../../sdk/helpers.ts';
 import type { Rect } from '../../sdk/helpers.ts';
 import type { Player } from '../../sdk/types.ts';
-import { boardView, drawOwnTile, drawPit, drawPointer, drawPuff, drawTiles, toStage } from './art.ts';
+import { boardView, drawOwnTile, drawPit, drawPointer, drawPuff, drawTail, drawTiles, drawWord, toStage, wordFill } from './art.ts';
 import type { View } from './art.ts';
 import { FLOOR_KINDS, boardSize, makeFloor, ringCount } from './floors.ts';
 import type { FloorKind } from './floors.ts';
@@ -23,7 +28,7 @@ import { SHOVE_COOLDOWN_MS, World } from './world.ts';
 import type { Fall, Runner, WorldEvents } from './world.ts';
 
 export interface Saved {
-  /** The round to play, from 1. */
+  /** The round to play, from 1; past the last, the game is played and the results are next. */
   round: number;
   /** The floors, in the order they are played. */
   order: FloorKind[];
@@ -53,23 +58,74 @@ export const WARN_S = 2;
 const BREAK_MS = 2600;
 /** How long a falling player takes to vanish. */
 const FALL_MS = 700;
-/**
- * The board's place on the stage: under the score strip, with room for name
- * tags below. With eleven or more, two-digit scores wrap the strip onto a
- * second row, so the board starts lower.
- */
-const TOP = 172;
-const TOP_TWO_ROWS = 214;
-const BOTTOM_ROOM = 26;
 /** Avatars are drawn this wide, and this far up from where they stand, in tiles. */
 export const AVATAR_TILES = 0.84;
 export const LIFT = 0.08;
+/** Name tags: full size on tiles this big (in pixels) or more, smaller with the tiles down to TAG_MIN. */
+const TAG_FULL_PX = 90;
+export const TAG_MIN = 0.72;
+/** A comet tail: where a player was over this many steps. */
+const TAIL_STEPS = 9;
+/** Closing in shows on the floor this long. */
+const WORD_MS = 2600;
 
-/** Where the board for this many players sits on the stage. */
-export function viewFor(players: number, safe: Rect): View {
-  const { cols, rows } = boardSize(players);
-  const top = players >= 11 ? TOP_TWO_ROWS : TOP;
-  return boardView(cols, rows, { x: safe.x, y: top, w: safe.w, h: safe.y + safe.h - top - BOTTOM_ROOM });
+// ---------------------------------------------------------------------------
+// Where the board goes: under the score strip and the round clock
+// ---------------------------------------------------------------------------
+
+/**
+ * The score strip and the round clock as the host lays them out (runner.css),
+ * measured on the TV under every theme (the platform kit's playArea uses the
+ * same numbers): the strip 54 down, 1534 wide, cells wrapping into rows 12
+ * apart; cells 80 tall, or 68 with more than 8 players, widening with each
+ * digit of the score (the widest theme's widths, so a row here never holds
+ * more than on the TV). `clear` is the cells' drop shadow and a little air.
+ * The clock sits in the top-right corner; its bottom, shadow and all, is at
+ * `CLOCK.bottom`. Below the strip's first row nothing goes above PLAY_TOP.
+ */
+const STRIP = { top: 54, width: 1534, gap: 12, tall: 80, short: 68, many: 8, cell: 118, digit: 27, cellSmall: 98, digitSmall: 22, clear: 16 } as const;
+const CLOCK = { bottom: 198, clear: 12 } as const;
+const PLAY_TOP = 150;
+
+/** Where the score strip ends, with air under it, for this many cells with scores of this many digits. */
+export function stripBottom(players: number, digits: number): number {
+  const small = players > STRIP.many;
+  const cell = small ? STRIP.cellSmall + STRIP.digitSmall * digits : STRIP.cell + STRIP.digit * digits;
+  const perRow = Math.max(1, Math.floor((STRIP.width + STRIP.gap) / (cell + STRIP.gap)));
+  const rows = Math.ceil(players / perRow);
+  return STRIP.top + rows * (small ? STRIP.short : STRIP.tall) + (rows - 1) * STRIP.gap + STRIP.clear;
+}
+
+/** The most points anyone can end with: every rival outlasted and knocked in, every round. */
+export const maxPoints = (players: number, rounds: number): number => rounds * 2 * (players - 1);
+
+/**
+ * The board's room on the stage for a whole game, from the players at the
+ * start: the count only falls, so the strip never grows and nothing moves.
+ * Under the strip however it wraps and under the clock, across the safe area.
+ */
+export function boardArea(players: number, rounds: number, safe: Rect): Rect {
+  const top = Math.max(PLAY_TOP, stripBottom(players, String(maxPoints(players, rounds)).length), CLOCK.bottom + CLOCK.clear);
+  return { x: safe.x, y: top, w: safe.w, h: safe.y + safe.h - top };
+}
+
+/** The board for a round sized for this many players, in the game's room. */
+export function viewFor(area: Rect, size: number): View {
+  const { cols, rows } = boardSize(size);
+  return boardView(cols, rows, area);
+}
+
+/** Name tags as big as the tiles leave room for. */
+export const tagScale = (px: number): number => clamp(px / TAG_FULL_PX, TAG_MIN, 1);
+
+/** A word on the floor: Closing in along the edge, or the round's result in the middle. */
+interface FloorWord {
+  text: string;
+  /** A player's colour, or `plain` (the theme's pale word colour). */
+  fill: string;
+  at: number;
+  until: number;
+  place: 'edge' | 'middle';
 }
 
 interface Seat {
@@ -82,6 +138,8 @@ interface Seat {
   /** Place in this round, given at the fall (1 for the winner). */
   place: number;
   runner: Runner | null;
+  /** Where they have just been, oldest first: the comet tail. */
+  tail: { x: number; y: number }[];
 }
 
 type Stage = 'ready' | 'playing' | 'break' | 'over';
@@ -104,8 +162,11 @@ export default defineGame<Saved>({
         eaten: resume?.eaten[player.id] ?? 0,
         place: 0,
         runner: null,
+        tail: [],
       });
     }
+    /** The board's room, fixed for the whole game. */
+    const area = boardArea(ctx.players.length, rounds, ctx.stage.safe);
     let world: World | null = null;
     let view: View | null = null;
     let stage: Stage = 'ready';
@@ -113,13 +174,15 @@ export default defineGame<Saved>({
     let roundSize = 0;
     let rings = 0;
     let winner: Seat | null = null;
+    let word: FloorWord | null = null;
     const pending: Fall[] = [];
     let dead = false;
 
     const sorted = (): Seat[] => [...seats.values()].sort((a, b) => a.player.index - b.player.index);
     const standing = (): Seat[] => [...seats.values()].filter((s) => s.runner && !s.runner.out);
     const seatOf = (id: string | null): Seat | undefined => (id ? seats.get(id) : undefined);
-    const eatenOf = (s: Seat): number => s.eaten + (s.runner?.eaten ?? 0);
+    /** Tiles eaten so far, counting their tiles still crumbling (between rounds one under someone never drops). */
+    const eatenOf = (s: Seat): number => s.eaten + (s.runner?.eaten ?? 0) + (world?.crumblingBy(s.player.id) ?? 0);
     const lastRingMs = (): number => (FIRST_RING_S + (rings - 1) * RING_EVERY_S) * 1000;
 
     // --- Phones ---
@@ -141,6 +204,11 @@ export default defineGame<Saved>({
     const drawScreen = (seat: Seat): MessageScreen => ({
       template: 'message',
       status: { type: 'status', id: 'state', title: 'Draw', place: 1, score: seat.points },
+    });
+    /** The game is played: their place on points, until the results. */
+    const doneScreen = (seat: Seat, place: number): MessageScreen => ({
+      template: 'message',
+      status: { type: 'status', id: 'state', place, score: seat.points },
     });
 
     const showScores = (): void => {
@@ -205,11 +273,12 @@ export default defineGame<Saved>({
         s.eaten = eatenOf(s);
         s.runner = null;
         s.place = 0;
+        s.tail = [];
       }
       const floor = makeFloor(order[(round - 1) % order.length]!, size);
       world = new World(floor, events);
       rings = ringCount(floor.cols, floor.rows);
-      view = viewFor(size, ctx.stage.safe);
+      view = viewFor(area, size);
       const mid = { x: floor.cols / 2, y: floor.rows / 2 };
       createRandom(seed)
         .shuffle(sorted())
@@ -218,10 +287,26 @@ export default defineGame<Saved>({
           seat.runner = world!.addRunner(seat.player.id, spot.x, spot.y, Math.atan2(mid.y - spot.y, mid.x - spot.x));
         });
       winner = null;
+      word = null;
       pending.length = 0;
       stage = 'ready';
       for (const seat of seats.values()) ctx.controller.set(seat.player, playScreen(seat));
       if (scores) showScores();
+    };
+
+    /** The checkpoint: the round to play next, its board size and starts, and everyone's tallies so far. */
+    const save = (at: number, atSize: number, atSeed: number): void => {
+      const record = (pick: (s: Seat) => number): Record<PlayerId, number> => Object.fromEntries(sorted().map((s) => [s.player.id, pick(s)]));
+      ctx.checkpoint({
+        round: at,
+        order,
+        size: atSize,
+        seed: atSeed,
+        points: record((s) => s.points),
+        wins: record((s) => s.wins),
+        kos: record((s) => s.kos),
+        eaten: record(eatenOf),
+      });
     };
 
     const go = (): void => {
@@ -232,17 +317,7 @@ export default defineGame<Saved>({
       stage = 'playing';
       roundStart = ctx.time.now();
       roundSize = seats.size;
-      const record = (pick: (s: Seat) => number): Record<PlayerId, number> => Object.fromEntries(sorted().map((s) => [s.player.id, pick(s)]));
-      ctx.checkpoint({
-        round,
-        order,
-        size,
-        seed,
-        points: record((s) => s.points),
-        wins: record((s) => s.wins),
-        kos: record((s) => s.kos),
-        eaten: record((s) => s.eaten),
-      });
+      save(round, size, seed);
       ctx.hud.timer({ endsAt: roundStart + lastRingMs(), totalMs: lastRingMs() });
       showScores();
     };
@@ -254,18 +329,23 @@ export default defineGame<Saved>({
       if (world) world.warning = -1;
       ctx.hud.timer(null);
       winner = top;
+      const now = ctx.time.now();
       if (top) {
         top.wins += 1;
         top.place = 1;
         ctx.controller.set(top.player, winScreen(top));
         ctx.controller.buzz(top.player, 'win');
-        ctx.hud.banner(`${top.player.name} wins`, { player: top.player, tone: 'good' });
+        word = { text: `${top.player.name} wins`, fill: top.player.color.base, at: now, until: Infinity, place: 'middle' };
       } else {
         for (const s of seats.values()) if (s.place === 1) ctx.controller.set(s.player, drawScreen(s));
-        ctx.hud.banner('Draw');
+        word = { text: 'Draw', fill: 'plain', at: now, until: Infinity, place: 'middle' };
       }
       ctx.audio.sfx('round-end');
       showScores();
+      // The round is banked: a refresh from here goes on to the next one (or the results).
+      const nextSeed = ctx.random.int(1, 2 ** 31 - 1);
+      const nextSize = seats.size;
+      save(round + 1, nextSize, nextSeed);
       ctx.time.after(BREAK_MS, () => {
         if (dead) return;
         if (seats.size < 2 || round >= rounds) {
@@ -273,8 +353,8 @@ export default defineGame<Saved>({
           return;
         }
         round += 1;
-        seed = ctx.random.int(1, 2 ** 31 - 1);
-        size = seats.size;
+        seed = nextSeed;
+        size = nextSize;
         prepare();
         // The card runs on real time, so the game may have been quit meanwhile.
         void ctx.hud.interstitial(`Round ${round}`).then(() => {
@@ -325,14 +405,31 @@ export default defineGame<Saved>({
       checkRoundEnd();
     });
 
-    // The first floor is ready under the how-to card; the score strip waits for GO.
-    prepare(false);
+    /** Back from a refresh in the last break: the game is played, and the results come at GO. */
+    const played = round > rounds;
+    if (played) {
+      // The last round's floor, empty, under the countdown; the phones show where everyone stands.
+      world = new World(makeFloor(order[(rounds - 1) % order.length]!, size), events);
+      view = viewFor(area, size);
+      const ranked = sorted().sort((a, b) => b.points - a.points || b.wins - a.wins);
+      let place = 1;
+      for (let i = 0; i < ranked.length; i++) {
+        const s = ranked[i]!;
+        const ahead = ranked[i - 1];
+        if (ahead && (ahead.points !== s.points || ahead.wins !== s.wins)) place = i + 1;
+        ctx.controller.set(s.player, doneScreen(s, place));
+      }
+    } else {
+      // The first floor is ready under the how-to card; the score strip waits for GO.
+      prepare(false);
+    }
 
     // --- The frame ---
 
     return {
       start() {
-        go();
+        if (played) finishGame();
+        else go();
       },
 
       update(dt) {
@@ -348,6 +445,15 @@ export default defineGame<Saved>({
         }
         world.step(dt, now, live);
         world.tidy(now);
+        for (const seat of seats.values()) {
+          const r = seat.runner;
+          if (!r || r.out || !live) {
+            seat.tail.length = 0;
+            continue;
+          }
+          seat.tail.push({ x: r.x, y: r.y });
+          if (seat.tail.length > TAIL_STEPS) seat.tail.shift();
+        }
         if (!live) return;
 
         // The edge: each ring blinks, then falls.
@@ -357,7 +463,7 @@ export default defineGame<Saved>({
           if (t >= at - WARN_S * 1000 && world.warning !== world.closed) {
             world.warning = world.closed;
             ctx.audio.sfx('tick');
-            if (world.closed === 0) ctx.hud.banner('Closing in', { tone: 'warn' });
+            if (world.closed === 0) word = { text: 'Closing in', fill: 'plain', at: now, until: now + WORD_MS, place: 'edge' };
           }
           if (t >= at) world.closeRing(now);
         }
@@ -392,7 +498,24 @@ export default defineGame<Saved>({
         drawTiles(g, t, world, v, now, colorOf);
 
         const up = list.filter((s) => !s.runner!.out).sort((a, b) => a.runner!.y - b.runner!.y);
-        for (const s of up) drawOwnTile(g, t, v, s.runner!.tile, s.player.color);
+        // The ring shows what goes when they move: only on a tile that is theirs.
+        for (const s of up) if (world.owns(s.runner!)) drawOwnTile(g, t, v, s.runner!.tile, s.player.color);
+
+        // A word on the floor, under the players, so it never hides one.
+        if (word && now < word.until) {
+          const fade = Math.min((now - word.at) / 180, (word.until - now) / 400, 1);
+          const fill = word.fill === 'plain' ? wordFill(t) : word.fill;
+          const mid = v.x + (v.cols * v.px) / 2;
+          if (word.place === 'edge') {
+            // Along the top edge: the ring about to fall.
+            drawWord(g, t, word.text, mid, v.y + v.px * 0.45, Math.max(40, v.px * 0.8), fill, { alpha: fade, maxWidth: v.cols * v.px * 0.6 });
+          } else {
+            const pop = 0.85 + 0.15 * Math.min(1, (now - word.at) / 260);
+            drawWord(g, t, word.text, mid, v.y + (v.rows * v.px) / 2, clamp(v.px * 1.2, 72, 120), fill, { alpha: fade, scale: pop, maxWidth: v.cols * v.px * 0.8 });
+          }
+        }
+
+        for (const s of up) drawTail(g, v, s.tail, s.player.color);
         for (const s of up) {
           const r = s.runner!;
           const at = toStage(v, r.x, r.y);
@@ -423,7 +546,7 @@ export default defineGame<Saved>({
           });
         }
         for (const p of world.puffs) drawPuff(g, t, p, v, now);
-        const tag = Math.min(0.8, Math.max(0.55, v.px / 125));
+        const tag = tagScale(v.px);
         for (const s of up) {
           const at = toStage(v, s.runner!.x, s.runner!.y);
           ctx.hud.nameTag(g, s.player, at.x, at.y + size * 0.55, { scale: tag });

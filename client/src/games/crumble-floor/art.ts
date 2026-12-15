@@ -1,6 +1,6 @@
 // Crumble Floor's drawing: the pit, the tiles (whole, crumbling, dropping), the
-// ring under each player's feet, puffs and the library card. Every colour that
-// is not a player's comes from the theme.
+// ring under each player's feet, comet tails, puffs, words on the floor and the
+// library card. Every colour that is not a player's comes from the theme.
 
 import { playerColor } from '../../../../shared/palette.ts';
 import type { PlayerColor } from '../../../../shared/palette.ts';
@@ -24,9 +24,12 @@ export interface View {
   rows: number;
 }
 
-/** The board as large as fits in `area`, centred, with tiles at most `maxPx`. */
+/** The pit's rim round the board, in tiles: name tags on the bottom row and avatars on the top row stay inside it. */
+export const PIT_PAD = 0.3;
+
+/** The board as large as fits in `area`, pit and all (with a pixel to spare each side), centred, with tiles at most `maxPx`. */
 export function boardView(cols: number, rows: number, area: Rect, maxPx = 124): View {
-  const px = Math.floor(Math.min(area.w / cols, area.h / rows, maxPx));
+  const px = Math.floor(Math.min((area.w - 2) / (cols + PIT_PAD * 2), (area.h - 2) / (rows + PIT_PAD * 2), maxPx));
   return { x: Math.round(area.x + (area.w - cols * px) / 2), y: Math.round(area.y + (area.h - rows * px) / 2), px, cols, rows };
 }
 
@@ -41,6 +44,53 @@ export function toStage(v: View, x: number, y: number): { x: number; y: number }
 /** Gap round a tile and the depth of its front face, in tiles. */
 const GAP = 0.045;
 const LIP = 0.15;
+/** Tiles must stand off the holes at least this much (contrast ratio). */
+export const HOLE_CONTRAST = 3;
+
+/** Relative luminance of a `#rgb`, `#rrggbb` or `rgb()` colour; null for any other form. */
+function luminance(color: string): number | null {
+  const text = color.trim();
+  let rgb: number[] | null = null;
+  const hex = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(text)?.[1];
+  if (hex) {
+    const full = hex.length === 3 ? [...hex].map((c) => c + c).join('') : hex;
+    rgb = [0, 2, 4].map((i) => Number.parseInt(full.slice(i, i + 2), 16));
+  } else {
+    const parts = /^rgba?\(([^)]+)\)$/i.exec(text)?.[1]?.split(/[\s,/]+/).filter(Boolean);
+    if (parts && parts.length >= 3) rgb = parts.slice(0, 3).map(Number);
+  }
+  if (!rgb || rgb.some((v) => !Number.isFinite(v))) return null;
+  const [r, g, b] = rgb.map((v) => {
+    const c = v / 255;
+    return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  }) as [number, number, number];
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
+/** The contrast ratio of two colours, 1 to 21; 0 if either cannot be read. */
+export function contrast(a: string, b: string): number {
+  const la = luminance(a);
+  const lb = luminance(b);
+  if (la === null || lb === null) return 0;
+  return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
+}
+
+/**
+ * The rim drawn round every tile when the floor itself is too close to the
+ * holes (a dark floor over a black void): the first of the line, wall and item
+ * colours that stands off the void. Null when the floor already does.
+ */
+export function rimInk(t: ThemeTokens): string | null {
+  const v = t['world-void'];
+  if (Math.min(contrast(t['world-ground'], v), contrast(t['world-ground-2'], v)) >= HOLE_CONTRAST) return null;
+  const inks = [t['world-line'], t['world-wall'], t['world-item']];
+  return inks.find((c) => contrast(c, v) >= HOLE_CONTRAST) ?? inks.reduce((a, b) => (contrast(b, v) > contrast(a, v) ? b : a));
+}
+
+/** The pale word colour: whichever of the surface, text and item colours stands off the outline most. */
+export function wordFill(t: ThemeTokens): string {
+  return [t.surface, t['on-bg'], t['world-item']].reduce((a, b) => (contrast(b, t.outline) > contrast(a, t.outline) ? b : a));
+}
 
 interface SlabLook {
   /** Fill for the top face. */
@@ -56,6 +106,8 @@ interface SlabLook {
   /** An outline round the top face, and how strong. */
   edge?: string;
   edgeAlpha?: number;
+  /** A rim round the whole tile, so it stands off the holes (rimInk). */
+  rim?: string | null;
 }
 
 /** One raised tile: a body in the edge colour with the top face on it. (x, y) is its top-left in pixels. */
@@ -79,6 +131,15 @@ function drawSlab(g: G, t: ThemeTokens, x: number, y: number, px: number, look: 
     g.fillStyle = look.wash;
     g.fill();
     g.globalAlpha = look.alpha ?? 1;
+  }
+  if (look.rim) {
+    g.beginPath();
+    g.roundRect(ox, oy, s, s, radius);
+    g.lineWidth = Math.max(2, px * 0.05);
+    g.strokeStyle = look.rim;
+    g.stroke();
+    g.beginPath();
+    g.roundRect(ox, oy, s, s - lip, radius);
   }
   if (look.edge && look.edgeAlpha) {
     g.globalAlpha = (look.alpha ?? 1) * look.edgeAlpha;
@@ -118,7 +179,8 @@ function topOf(t: ThemeTokens, c: number, r: number): string {
  * and the whole tiles both go over them.
  */
 export function drawPit(g: G, t: ThemeTokens, w: World, v: View, now: number, colorOf: (id: string) => Ramp | null): void {
-  const pad = v.px * 0.3;
+  const pad = v.px * PIT_PAD;
+  const rim = rimInk(t);
   g.beginPath();
   g.roundRect(v.x - pad, v.y - pad, v.cols * v.px + pad * 2, v.rows * v.px + pad * 2, t['radius-l']);
   g.fillStyle = t['world-void'];
@@ -142,7 +204,7 @@ export function drawPit(g: G, t: ThemeTokens, w: World, v: View, now: number, co
       v.x + c * v.px,
       v.y + r * v.px + q * q * v.px * 0.5,
       v.px,
-      { top: topOf(t, c, r), wash: ramp ? ramp.light : t.warn, washAlpha: 0.7, cracks: 1, crackColor: ramp?.dark, alpha: 1 - q, scale: 1 - 0.45 * q },
+      { top: topOf(t, c, r), wash: ramp ? ramp.light : t.warn, washAlpha: 0.7, cracks: 1, crackColor: ramp?.dark, alpha: 1 - q, scale: 1 - 0.45 * q, rim },
       k,
     );
   }
@@ -151,6 +213,7 @@ export function drawPit(g: G, t: ThemeTokens, w: World, v: View, now: number, co
 /** Every tile still up: whole ones, crumbling ones shaking in the leaver's colour, and the ring about to go. */
 export function drawTiles(g: G, t: ThemeTokens, w: World, v: View, now: number, colorOf: (id: string) => Ramp | null): void {
   const blink = 0.5 + 0.5 * Math.sin(now / 85);
+  const rim = rimInk(t);
   for (let r = 0; r < v.rows; r++) {
     for (let c = 0; c < v.cols; c++) {
       const k = r * v.cols + c;
@@ -158,7 +221,7 @@ export function drawTiles(g: G, t: ThemeTokens, w: World, v: View, now: number, 
       if (state === GONE) continue;
       let x = v.x + c * v.px;
       let y = v.y + r * v.px;
-      const look: SlabLook = { top: topOf(t, c, r) };
+      const look: SlabLook = { top: topOf(t, c, r), rim };
       if (state === CRUMBLING) {
         const p = Math.min(1, Math.max(0, 1 - (w.at[k]! - now) / CRUMBLE_MS));
         const who = w.leaver[k];
@@ -192,6 +255,54 @@ export function drawOwnTile(g: G, t: ThemeTokens, v: View, tile: number, color: 
   g.lineWidth = Math.max(3, v.px * 0.06);
   g.strokeStyle = color.base;
   g.stroke();
+}
+
+/**
+ * A moving player's comet tail: dots in their colour along where they have
+ * just been, growing towards them. `path` is oldest first; nothing when still.
+ */
+export function drawTail(g: G, v: View, path: readonly { x: number; y: number }[], color: Ramp): void {
+  let length = 0;
+  for (let i = 1; i < path.length; i++) length += Math.hypot(path[i]!.x - path[i - 1]!.x, path[i]!.y - path[i - 1]!.y);
+  if (length < 0.08) return;
+  const n = path.length;
+  for (let i = 0; i < n - 1; i++) {
+    const k = (i + 1) / n;
+    const at = toStage(v, path[i]!.x, path[i]!.y);
+    g.globalAlpha = 0.55 * k * Math.min(1, length / 0.4);
+    g.beginPath();
+    g.arc(at.x, at.y, v.px * 0.24 * k, 0, TAU);
+    g.fillStyle = color.light;
+    g.fill();
+  }
+  g.globalAlpha = 1;
+}
+
+/**
+ * A word in the display font, centred on (x, y): `fill` inside a thick outline,
+ * like the countdown's numbers. Shrunk to fit `maxWidth`; `scale` grows it about its middle.
+ */
+export function drawWord(g: G, t: ThemeTokens, text: string, x: number, y: number, size: number, fill: string, look: { alpha?: number; scale?: number; maxWidth?: number } = {}): void {
+  const font = (px: number): string => `${t['weight-display']} ${px}px ${t['font-display']}`;
+  g.save();
+  g.font = font(size);
+  const width = g.measureText(text).width;
+  if (look.maxWidth && width > look.maxWidth) {
+    size *= look.maxWidth / width;
+    g.font = font(size);
+  }
+  g.translate(x, y);
+  g.scale(look.scale ?? 1, look.scale ?? 1);
+  g.globalAlpha = Math.min(1, Math.max(0, look.alpha ?? 1));
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  g.lineJoin = 'round';
+  g.lineWidth = Math.max(4, size * 0.13);
+  g.strokeStyle = t.outline;
+  g.strokeText(text, 0, 0);
+  g.fillStyle = fill;
+  g.fillText(text, 0, 0);
+  g.restore();
 }
 
 /** A small arrow at the feet, in the player's colour: where Shove goes. */
@@ -255,6 +366,7 @@ export function drawCard(g: G, width: number, height: number, t: ThemeTokens): v
   const mid = Math.floor(cols / 2);
   const red = playerColor('cherry');
   const blue = playerColor('sky');
+  const rim = rimInk(t);
   // Red's trail of holes from the left, the last tiles still crumbling; a few holes ahead of blue.
   const holes = new Set([
     [mid - 7, 2],
@@ -279,8 +391,8 @@ export function drawCard(g: G, width: number, height: number, t: ThemeTokens): v
       if (holes.has(key)) continue;
       const hit = crumbling.get(key);
       const look: SlabLook = hit
-        ? { top: topOf(t, c, r), wash: hit[1].light, washAlpha: 0.45 + 0.4 * hit[0], cracks: 0.35 + 0.65 * hit[0], crackColor: hit[1].dark }
-        : { top: topOf(t, c, r) };
+        ? { top: topOf(t, c, r), wash: hit[1].light, washAlpha: 0.45 + 0.4 * hit[0], cracks: 0.35 + 0.65 * hit[0], crackColor: hit[1].dark, rim }
+        : { top: topOf(t, c, r), rim };
       drawSlab(g, t, v.x + c * px, v.y + r * px, px, look, c * 7 + r);
     }
   }
