@@ -596,7 +596,7 @@ describe('Pillow Brawl', () => {
     expect(t.sfx.filter((s) => s === 'whoosh').length).toBeGreaterThanOrEqual(3);
   });
 
-  it('ends a round on time: every phone shows Time with its splashes and place, then the next round is saved', async () => {
+  it('ends a round on time: every phone shows Time with its splashes and place, and the next round is saved at once', async () => {
     const t = start({ players: 3 });
     expect(t.saved()).toEqual({ round: 1, splashes: { p1: 0, p2: 0, p3: 0 }, falls: { p1: 0, p2: 0, p3: 0 }, bops: { p1: 0, p2: 0, p3: 0 }, wallops: { p1: 0, p2: 0, p3: 0 } });
     await bopUntilSplash(t);
@@ -604,12 +604,25 @@ describe('Pillow Brawl', () => {
     expect(status(t, 'p1')).toMatchObject({ title: 'Time', score: 1, place: 1 });
     expect(status(t, 'p2')).toMatchObject({ title: 'Time', score: 0 });
     expect(t.hud.banners).toContain('P1 leads');
-    await t.runUntil(() => t.saved()?.round === 2, 10_000);
-    expect(t.hud.interstitials).toContain('Round 2');
+    // Saved before the break, so a refresh in it goes on to round 2.
+    expect(t.saved()!.round).toBe(2);
     expect(t.saved()!.splashes).toEqual({ p1: 1, p2: 0, p3: 0 });
     expect(t.saved()!.falls.p2).toBeGreaterThanOrEqual(1);
     expect(t.saved()!.bops.p1).toBeGreaterThanOrEqual(1);
-    expect(t.screen('p1')!.template).toBe('gamepad');
+    await t.runUntil(() => t.screen('p1')!.template === 'gamepad', 10_000);
+    expect(t.hud.interstitials).toContain('Round 2');
+  });
+
+  it('after a refresh in the last break, goes straight to the results', async () => {
+    const saved: Saved = { round: ROUNDS + 1, splashes: { p1: 1, p2: 3 }, falls: { p1: 3, p2: 1 }, bops: { p1: 0, p2: 2 }, wallops: { p1: 0, p2: 0 } };
+    const t = start({ players: 2, resume: saved });
+    t.run(100);
+    await settle();
+    expect(t.session.state).toBe('ended');
+    const outcome = t.ended[0]!;
+    if (outcome.type !== 'finished') throw new Error('not finished');
+    expect(outcome.result.placements).toEqual([['p2'], ['p1']]);
+    expect(outcome.result.awards).toEqual([{ playerId: 'p2', title: 'Most bops', value: '2' }]);
   });
 
   it('resumes after a host refresh in the saved round, with the splashes kept', async () => {

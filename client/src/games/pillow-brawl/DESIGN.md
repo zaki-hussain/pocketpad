@@ -84,8 +84,9 @@ knock-back that grows with hits taken; no lives, timed rounds scored by splashes
 - Late joiners spectate until the next game. Kicked: gone at once, nobody scores.
 - Disconnected: floats off asleep in a rubber ring, out of play, score kept. Back: climbs
   aboard, safe, same controller.
-- Host refresh: the round replays from its start on the same raft; splashes, falls and
-  award counts come from the checkpoint at each round start.
+- Host refresh: mid-round, the round replays from its start on the same raft; in the
+  break, play goes on with the next round (after the last, the results). Splashes, falls
+  and award counts come from the checkpoint at each round's start and end.
 
 ## Secrets
 

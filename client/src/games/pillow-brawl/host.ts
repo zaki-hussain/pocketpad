@@ -6,8 +6,9 @@
 // splashes wins.
 //
 // The rules live in world.ts and the rafts in rafts.ts; this file deals with the
-// platform: phones, the score strip, rounds, checkpoints and drawing. Each round
-// is a checkpoint, so a host refresh replays the round on the same raft.
+// platform: phones, the score strip, rounds, checkpoints and drawing. Each round's
+// start and end is a checkpoint: a host refresh mid-round replays the round on the
+// same raft, and one in the break goes on to the next round (or the results).
 
 import { colorIndex } from '../../../../shared/palette.ts';
 import type { GamepadScreen, MessageScreen } from '../../../../shared/controller.ts';
@@ -23,7 +24,7 @@ import { BODY_RADIUS, CLIMB_MS, EFFECT_MS, FULL_MS, SPLASH_MS, SWELL_ACCEL, SWIN
 import type { Brawler, WorldEvents } from './world.ts';
 
 export interface Saved {
-  /** The round to play, from 1. It also picks the raft. */
+  /** The round to play, from 1. It also picks the raft. Past ROUNDS: the game is over. */
   round: number;
   /** Splashes scored, by player id. */
   splashes: Record<PlayerId, number>;
@@ -237,6 +238,13 @@ export default defineGame<Saved>({
       stage = 'ready';
     };
 
+    /** Saves the totals so far, with `next` the round a refresh plays. */
+    const save = (next: number): void => {
+      const all = sorted();
+      const record = (key: 'splashes' | 'falls' | 'bops' | 'wallops'): Record<PlayerId, number> => Object.fromEntries(all.map((s) => [s.player.id, s[key]]));
+      ctx.checkpoint({ round: next, splashes: record('splashes'), falls: record('falls'), bops: record('bops'), wallops: record('wallops') });
+    };
+
     /** GO for the round: the clock, the first swell, the checkpoint. */
     const goRound = (): void => {
       if (seats.size < 2) {
@@ -248,9 +256,7 @@ export default defineGame<Saved>({
       nextSwellAt = roundStart + SWELL_FIRST_MS;
       storm = false;
       ctx.hud.timer({ endsAt: roundStart + ROUND_MS, totalMs: ROUND_MS });
-      const all = sorted();
-      const record = (key: 'splashes' | 'falls' | 'bops' | 'wallops'): Record<PlayerId, number> => Object.fromEntries(all.map((s) => [s.player.id, s[key]]));
-      ctx.checkpoint({ round, splashes: record('splashes'), falls: record('falls'), bops: record('bops'), wallops: record('wallops') });
+      save(round);
       showScores();
     };
 
@@ -272,6 +278,8 @@ export default defineGame<Saved>({
       }
       ctx.audio.sfx('round-end');
       if (storm) ctx.audio.music('action');
+      // The round is decided: a refresh from here goes on with the next one.
+      save(round + 1);
       ctx.time.after(BREAK_MS, () => {
         if (dead) return;
         if (last || seats.size < 2) {
@@ -341,7 +349,8 @@ export default defineGame<Saved>({
       showScores();
     });
 
-    setupRound();
+    // A refresh after the last round comes back to a game already played.
+    if (round <= ROUNDS) setupRound();
 
     // --- Drawing ---
 
@@ -470,7 +479,8 @@ export default defineGame<Saved>({
 
     return {
       start() {
-        goRound();
+        if (round > ROUNDS) finishGame();
+        else goRound();
       },
 
       update(dt) {
