@@ -98,7 +98,7 @@ async function playSteps(t: Play, players: PlayerId[], steps: number, skip: (id:
 }
 
 /** Waits for each chain's like screens and has every phone pick with `pick`. */
-async function playAlbum(t: Play, pick: (viewer: PlayerId, options: { id: string; playerId?: string }[]) => string[]): Promise<void> {
+async function playAlbum(t: Play, pick: (viewer: PlayerId, options: { id: string; playerId?: string; label?: string }[]) => string[]): Promise<void> {
   let lastRev = new Map<PlayerId, number>();
   while (t.ended.length === 0) {
     await t.runUntil(() => t.ended.length > 0 || t.ctx.players.some((p) => asked(t.screen(p.id)) === 'like' && t.link.revOf(p.id) !== lastRev.get(p.id)), 200_000);
@@ -109,7 +109,7 @@ async function playAlbum(t: Play, pick: (viewer: PlayerId, options: { id: string
       const screen = t.screen(p.id);
       next.set(p.id, t.link.revOf(p.id) ?? -1);
       if (asked(screen) !== 'like') continue;
-      const content = (screen as FormScreen).content as { options: { id: string; playerId?: string }[] };
+      const content = (screen as FormScreen).content as { options: { id: string; playerId?: string; label?: string }[] };
       const ids = pick(p.id, content.options);
       t.link.event(p.id, PICK_ID, { n: 'pick', ids });
       t.link.event(p.id, PICK_ID, { n: 'choose', ids });
@@ -460,7 +460,14 @@ describe('Doodle Telephone', () => {
     expect(theirs.entries.length).toBeGreaterThan(2);
     // p3 left before drawing: their prompt is all they made.
     expect(chains.flatMap((c) => c.entries).filter((e) => e.author === 'p3')).toEqual([theirs.entries[0]]);
-    await playAlbum(t, () => []);
+    // In the album p3's prompt can still be liked: shown by name, as the phones no longer know their face.
+    const seen: { id: string; playerId?: string; label?: string }[] = [];
+    await playAlbum(t, (_viewer, options) => {
+      seen.push(...options);
+      return [];
+    });
+    expect(seen.some((o) => o.playerId === 'p3')).toBe(false);
+    expect(seen.some((o) => o.label === player('p3').name)).toBe(true);
     const outcome = t.ended[0]!;
     if (outcome.type !== 'finished') throw new Error('not finished');
     expect(outcome.result.placements.flat().sort()).toEqual(rest);

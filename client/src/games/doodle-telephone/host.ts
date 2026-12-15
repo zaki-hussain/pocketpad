@@ -29,7 +29,7 @@
 
 import type { AvatarSpec } from '../../../../shared/avatar.ts';
 import { DRAW_PAD_PAPER } from '../../../../shared/controller.ts';
-import type { ControllerScreen, Drawing, TimerBarPart } from '../../../../shared/controller.ts';
+import type { ChoiceOption, ControllerScreen, Drawing, TimerBarPart } from '../../../../shared/controller.ts';
 import { colorIndex, playerColor } from '../../../../shared/palette.ts';
 import type { PlayerId } from '../../../../shared/protocol.ts';
 import type { Award } from '../../../../shared/scoring.ts';
@@ -430,6 +430,19 @@ export default defineGame<Saved>({
       l.cancel = ctx.time.after(LIKES_DONE_MS, () => closeLikes(l.chain));
     };
 
+    /**
+     * The entries of a chain a player may like. Someone who has left is no longer
+     * on the phones' roster, so their entries are shown by name (and a pencil for
+     * a drawing) rather than by a face the phone cannot draw.
+     */
+    const likeOptions = (chain: Chain, viewer: PlayerId): ChoiceOption[] =>
+      entryOptions(chain, viewer).map((option) => {
+        const author = option.playerId;
+        if (author === undefined || ctx.player(author)) return option;
+        const { playerId: _gone, ...rest } = option;
+        return { ...rest, label: everyone.get(author)?.name ?? '?' };
+      });
+
     const openLikes = (i: number): void => {
       const chain = shown[i];
       if (!chain) return;
@@ -437,7 +450,7 @@ export default defineGame<Saved>({
       const l: Liking = { chain: i, voters: new Set(), done: new Set(), cancel: ctx.time.after(LIKE_MS, () => closeLikes(i)), closing: false };
       liking = l;
       for (const p of ctx.players) {
-        const options = entryOptions(chain, p.id);
+        const options = likeOptions(chain, p.id);
         if (options.length === 0) {
           ctx.controller.set(p, watchScreen({ timer }));
           continue;
