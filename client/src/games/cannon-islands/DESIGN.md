@@ -51,8 +51,9 @@ islands crack and crumble until nobody is left standing.
   islands a height map of 4 px columns (`world-ground` top, `world-ground-2` rock,
   `world-wall-edge` outline).
 - A cannon: a squat fort (`world-wall`) with a band and pennant in the player's colour,
-  avatar riding behind; pennants stream downwind. Over the pennant's pole, three hearts
-  (22 px or more) on a `surface` plate, lost ones as `ink-soft` outlines.
+  avatar riding behind; pennants stream downwind. Over the fort, clear of the pole and
+  the upright barrel, three hearts (22 px or more) on a `surface` plate, lost ones as
+  `ink-soft` outlines.
 - Wind gauge in the top right under the clock: 1 to 3 chevrons, a ring when calm,
   swinging to each new wind with a `whoosh`. (Not top centre: with hearts the score
   strip wraps to two rows from 6 players, and the banners drop from y 196.)
@@ -62,7 +63,7 @@ islands crack and crumble until nobody is left standing.
   band from the sea up past the island's top, with a dashed crack where they break off.
 - Volley: a broadside of muzzle flashes, `shoot` in each player's note 30 ms apart.
   Shots are balls in the player's colour with dark outlines and fading trails; one above
-  the top shows as a marker on the edge. A burst rings in the shooter's colour; a hit
+  the top shows as a marker on the edge (under the score strip, lower when it wraps). A burst rings in the shooter's colour; a hit
   avatar goes `hit` and a heart pops off. A sunk fort tips into the sea: `fall`, banner
   "Sam sunk" (or "3 sunk").
 - Name tags in the sea under each island: full size in one row up to 6 players, 0.86
