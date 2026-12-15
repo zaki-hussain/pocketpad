@@ -12,6 +12,7 @@ import { manifest as tankTussle } from './tank-tussle/manifest.ts';
 import { manifest as timer } from './timer/manifest.ts';
 import { manifest as ropePals } from './rope-pals/manifest.ts';
 import { manifest as swingRush } from './swing-rush/manifest.ts';
+import { manifest as balloonDrift } from './balloon-drift/manifest.ts';
 
 export const games = createRegistry([
   { manifest: timer, load: () => import('./timer/host.ts') },
@@ -24,4 +25,5 @@ export const games = createRegistry([
   { manifest: rooftopRush, load: () => import('./rooftop-rush/host.ts') },
   { manifest: ropePals, load: () => import('./rope-pals/host.ts') },
   { manifest: swingRush, load: () => import('./swing-rush/host.ts') },
+  { manifest: balloonDrift, load: () => import('./balloon-drift/host.ts') },
 ]);
