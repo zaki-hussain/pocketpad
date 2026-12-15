@@ -249,6 +249,28 @@ export function drawMarkerLine(g: CanvasRenderingContext2D, t: ThemeTokens, x: n
 /** The height of a marker's number pill. */
 export const MARKER_LABEL_H = 38;
 
+/** Relative luminance of a '#rgb' or '#rrggbb' colour; null for anything else. */
+function luminance(color: string): number | null {
+  const hex = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(color.trim())?.[1];
+  if (!hex) return null;
+  const full = hex.length === 3 ? [...hex].map((c) => c + c).join('') : hex;
+  const [r, g, b] = [0, 2, 4].map((i) => {
+    const v = parseInt(full.slice(i, i + 2), 16) / 255;
+    return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!;
+}
+
+/** Of `on-bg` and `bg` (a pair that always contrasts), the one that reads better on `fill`. */
+function textOn(t: ThemeTokens, fill: string): string {
+  const lf = luminance(fill);
+  const la = luminance(t['on-bg']);
+  const lb = luminance(t.bg);
+  if (lf === null || la === null || lb === null) return t['on-bg'];
+  const ratio = (l: number): number => (Math.max(l, lf) + 0.05) / (Math.min(l, lf) + 0.05);
+  return ratio(lb) > ratio(la) ? t.bg : t['on-bg'];
+}
+
 /** A marker's number in a small pill centred on (x, y). Stage coordinates. */
 export function drawMarkerLabel(g: CanvasRenderingContext2D, t: ThemeTokens, x: number, y: number, text: string): void {
   g.font = `${t['weight-display']} 28px ${t['font-display']}`;
@@ -258,7 +280,8 @@ export function drawMarkerLabel(g: CanvasRenderingContext2D, t: ThemeTokens, x: 
   g.roundRect(x - w / 2, y - h / 2, w, h, t['radius-pill']);
   g.fillStyle = t['world-wall-edge'];
   g.fill();
-  g.fillStyle = t['on-bg'];
+  // Light on the dark pill in most themes; Sketchbook's on-bg is ink, so there it is the paper.
+  g.fillStyle = textOn(t, t['world-wall-edge']);
   g.textAlign = 'center';
   g.textBaseline = 'middle';
   g.fillText(text, x, y + 1);

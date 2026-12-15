@@ -8,6 +8,9 @@ import { describe, expect, it } from 'vitest';
 import { LAVA_BASE, LAVA_MAX, LAVA_REACH, LAVA_WAIT_MS, SURGE_RATE, lavaRise, lavaSpeed, metres } from '../../client/src/games/wall-hop/climb.ts';
 import { LAVA_STAGE_Y, roundSeed } from '../../client/src/games/wall-hop/host.ts';
 import { playArea } from '../../client/src/games/_platform-kit/index.ts';
+import { drawMarkerLabel } from '../../client/src/games/wall-hop/art.ts';
+import type { ThemeTokens } from '../../shared/theme.ts';
+import { TEST_THEME } from './harness.ts';
 import { manifest } from '../../client/src/games/wall-hop/manifest.ts';
 import { FLOOR, FLOOR_ROWS, LEGEND, PIECES, PIECE_ROWS, SHAFT_COLS, SLIDER_TILES, mirrorGrid, pieceSource } from '../../client/src/games/wall-hop/pieces.ts';
 import type { Piece } from '../../client/src/games/wall-hop/pieces.ts';
@@ -188,6 +191,29 @@ describe('Wall Hop copies on the TV', () => {
     }
     // Twelve players wrap the strip to two rows: the copies start lower.
     expect(playArea({ players: 12 }).y).toBeGreaterThan(playArea({ players: 8 }).y);
+  });
+});
+
+describe('Wall Hop marker numbers', () => {
+  it('draw in whichever of on-bg and bg reads on the pill', () => {
+    const textFill = (tokens: Record<string, string>): string => {
+      let at = '';
+      const g = {
+        fillStyle: '',
+        measureText: (text: string) => ({ width: text.length * 16 }),
+        beginPath() {},
+        roundRect() {},
+        fill() {},
+        fillText() {
+          at = this.fillStyle;
+        },
+      };
+      drawMarkerLabel(g as unknown as CanvasRenderingContext2D, { ...TEST_THEME, ...tokens } as ThemeTokens, 100, 100, '10');
+      return at;
+    };
+    // A dark pill: light text, whichever token holds it (Cute's on-bg, Sketchbook's bg).
+    expect(textFill({ 'world-wall-edge': '#2b2140', 'on-bg': '#fff7e8', bg: '#2a1f4e' })).toBe('#fff7e8');
+    expect(textFill({ 'world-wall-edge': '#2d2a26', 'on-bg': '#2d2a26', bg: '#f4efe3' })).toBe('#f4efe3');
   });
 });
 
