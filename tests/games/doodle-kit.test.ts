@@ -21,6 +21,8 @@ import {
   PAD_ID,
   PICK_ID,
   PassingOrder,
+  CLEAR_WAIT_MS,
+  RESEND_GAP_MS,
   RESEND_QUIET_MS,
   STATUS_ID,
   TEXT_ID,
@@ -38,6 +40,7 @@ import {
   doneScreen,
   drawScreen,
   entryOptions,
+  GONE_ICON,
   guessPatch,
   guessScreen,
   hintSlots,
@@ -199,7 +202,8 @@ describe('live drawings', () => {
   const end: PartEvent = { n: 'stroke-end' };
 
   it('builds a picture from events in order', () => {
-    const live = new LiveDrawings({ aspect: 4 / 3 });
+    let now = 0;
+    const live = new LiveDrawings({ aspect: 4 / 3, time: { now: () => now } });
     expect(live.drawing('p1').strokes).toEqual([]);
     expect(live.drawing('p1').aspect).toBe(4 / 3);
     expect(live.drawing('p1').bg).toBe(DRAW_PAD_PAPER);
@@ -218,6 +222,9 @@ describe('live drawings', () => {
     expect(live.apply('p1', { n: 'undo' })).toBe(true);
     expect(live.drawing('p1').strokes).toHaveLength(1);
     expect(live.apply('p1', { n: 'clear' })).toBe(true);
+    // A clear may start a resend: the page stays a moment, then goes blank.
+    expect(live.drawing('p1').strokes).toHaveLength(1);
+    now += CLEAR_WAIT_MS;
     expect(live.drawing('p1').strokes).toEqual([]);
     expect(live.version('p1')).toBeGreaterThan(5);
     // Other players are separate.
@@ -378,10 +385,10 @@ describe('live drawings', () => {
     };
     for (const s of strokes) send(s);
     live.apply('p1', { n: 'clear' });
-    // A clear and nothing after it: the player cleared, and the page is blank at once.
-    expect(live.drawing('p1').strokes).toEqual([]);
+    // Between the clear and the first stroke the picture stays: no blank frame.
+    now += CLEAR_WAIT_MS - 20;
+    expect(live.drawing('p1').strokes).toEqual(strokes);
     // The first stroke again: a resend. The picture stays whole while the rest comes in.
-    now += 20;
     const v = live.version('p1');
     live.apply('p1', start(10, 10));
     expect(live.drawing('p1').strokes).toEqual(strokes);
@@ -432,22 +439,43 @@ describe('live drawings', () => {
     live.apply('p1', { n: 'drawing', drawing: drawing([line(1, 1, 2, 2)]) });
     expect(live.drawing('p1').strokes).toEqual([line(1, 1, 2, 2)]);
 
-    // The last two were undone offline: the resend stops after one. Quiet for
-    // RESEND_QUIET_MS, the board shows what came in, and its version moves on.
+    // The last two were undone offline: the resend stops after one. Nothing more
+    // for RESEND_GAP_MS after it ended, the board shows what came in, and its
+    // version moves on, so a time-out then keeps the undo.
     live = fresh();
-    now += RESEND_QUIET_MS - 10;
+    now += RESEND_GAP_MS - 10;
     expect(live.drawing('p1').strokes).toHaveLength(3);
     const v = live.version('p1');
     now += 20;
     expect(live.version('p1')).toBe(v + 1);
     expect(live.drawing('p1').strokes).toEqual([strokes[0]]);
+    // A resend cut off mid-stroke (the link went again) waits longer for the rest.
+    live = fresh();
+    live.apply('p1', start(100, 100));
+    now += RESEND_GAP_MS + 10;
+    expect(live.drawing('p1').strokes).toHaveLength(3);
+    now += RESEND_QUIET_MS;
+    expect(live.drawing('p1').strokes).toHaveLength(2);
+    // The player clears the page: blank once CLEAR_WAIT_MS goes by with no stroke.
+    live = fresh();
+    live.apply('p1', start(100, 100));
+    live.apply('p1', add(200, 200));
+    live.apply('p1', end);
+    live.apply('p1', start(300, 300));
+    live.apply('p1', add(400, 400));
+    live.apply('p1', end);
+    live.apply('p1', { n: 'clear' });
+    now += CLEAR_WAIT_MS - 1;
+    expect(live.drawing('p1').strokes).toHaveLength(3);
+    now += 2;
+    expect(live.drawing('p1').strokes).toEqual([]);
     // A held picture a second clear finds is held again, not lost.
     live = fresh();
     live.apply('p1', { n: 'clear' });
     live.apply('p1', { n: 'clear' });
     live.apply('p1', start(10, 10));
     expect(live.drawing('p1').strokes).toHaveLength(3);
-    // Without the game clock there is no hold: a resend fills the page as it comes.
+    // Without the game clock it holds on the wall clock.
     const plain = new LiveDrawings();
     for (const s of strokes) {
       plain.apply('p1', start(s.p[0]!, s.p[1]!, s.c, s.w));
@@ -456,7 +484,7 @@ describe('live drawings', () => {
     }
     plain.apply('p1', { n: 'clear' });
     plain.apply('p1', start(10, 10));
-    expect(plain.drawing('p1').strokes).toHaveLength(1);
+    expect(plain.drawing('p1').strokes).toHaveLength(3);
   });
 
   it('forgets players and listens through ctx.input', () => {
@@ -711,5 +739,32 @@ describe('phone screens', () => {
     expect(chainOptions(chains)).toHaveLength(3);
     expect(entryOptions(chains[0]!, 'p1')).toEqual([{ id: '2', playerId: 'p2', icon: 'pencil' }]);
     expect(entryOptions(chains[1]!, 'p3')).toEqual([{ id: '0', playerId: 'p2', icon: 'pencil' }, { id: '1', playerId: 'p1' }]);
+  });
+
+  it('shows a player who has left by name, as the phones no longer have their face', () => {
+    const chains: Chain[] = [
+      { id: 'p1', owner: 'p1', entries: [{ kind: 'text', author: 'p1', text: 'a rocket' }, { kind: 'drawing', author: 'p2', drawing: pic }, { kind: 'text', author: 'p3', text: 'a moon' }] },
+      { id: 'p2', owner: 'p2', entries: [{ kind: 'drawing', author: 'p2', drawing: pic }] },
+    ];
+    // p2 has left the room; the game still knows their name. Nobody knows p3's.
+    const here = new Set(['p1', 'p4']);
+    const ctx = { player: (id: string) => (here.has(id) ? { id } : undefined) };
+    const cast = new Map([['p1', { name: 'Ann' }], ['p2', { name: 'Bartholomew' }]]);
+    const players = { ctx, known: (id: string) => cast.get(id) };
+    expect(entryOptions(chains[0]!, 'p4', players)).toEqual([
+      { id: '0', playerId: 'p1' },
+      { id: '1', label: 'Bartholomew', icon: GONE_ICON },
+      { id: '2', label: '?', icon: GONE_ICON },
+    ]);
+    expect(chainOptions(chains, 'p4', players)).toEqual([
+      { id: 'p1', label: 'a rocket' },
+      { id: 'p2', label: 'Bartholomew', icon: GONE_ICON },
+    ]);
+    // Without a cast, still never a blank row.
+    expect(entryOptions(chains[0]!, 'p4', { ctx })[1]).toEqual({ id: '1', label: '?', icon: GONE_ICON });
+    // Everyone still here: as before.
+    here.add('p2');
+    here.add('p3');
+    expect(entryOptions(chains[0]!, 'p4', players)).toEqual(entryOptions(chains[0]!, 'p4'));
   });
 });

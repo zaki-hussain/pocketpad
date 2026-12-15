@@ -3,9 +3,9 @@
 // player leaving, a host refresh, and no drawing on the TV while people draw.
 
 import { describe, expect, it } from 'vitest';
-import type { ControllerScreen, Drawing } from '../../shared/controller.ts';
+import type { ChoiceOption, ControllerScreen, Drawing } from '../../shared/controller.ts';
 import game from '../../client/src/games/doodle-demo/host.ts';
-import { PAD_ID, PICK_ID, TEXT_ID } from '../../client/src/games/_doodle-kit/index.ts';
+import { GONE_ICON, PAD_ID, PICK_ID, TEXT_ID } from '../../client/src/games/_doodle-kit/index.ts';
 import type { Chain } from '../../client/src/games/_doodle-kit/index.ts';
 import { player } from '../sdk/fakes.ts';
 import { playGame } from './harness.ts';
@@ -170,7 +170,7 @@ describe('the doodle demo', () => {
     expect(drawingBy('p2')).toMatchObject({ drawing: { strokes: [{ c: INK, w: 12, p: [300, 300, 400, 400, 500, 450] }] } });
   }, 60_000);
 
-  it('still names a player who left before a host refresh in the replay and album', async () => {
+  it('still names a player who left before a host refresh in the replay, the album and the phones', async () => {
     const t = playGame(game, { players: 4, options: { seconds: 20 }, seed: 5 }) as Run;
     t.go();
     const answer = phones(t);
@@ -178,22 +178,38 @@ describe('the doodle demo', () => {
       answer();
       return (t.saved()?.step ?? 0) >= 1;
     }, 120_000);
-    t.link.remove('p3');
+    // The owner of the first chain leaves: it is the first one the album reveals.
+    const gone = (t.saved()!.chains as Chain[])[0]!.owner!;
+    const stay = ['p1', 'p2', 'p3', 'p4'].filter((id) => id !== gone);
+    t.link.remove(gone);
     t.run(500);
     const saved = JSON.parse(JSON.stringify(t.saved()));
-    // The host comes back without p3 in the room.
-    const again = playGame(game, { players: [player('p1'), player('p2'), player('p4')], options: { seconds: 20 }, seed: 9, resume: saved }) as Run;
+    // The host comes back without them in the room.
+    const again = playGame(game, { players: stay.map((id) => player(id)), options: { seconds: 20 }, seed: 9, resume: saved }) as Run;
     again.go();
     const answerAgain = phones(again);
     await again.runUntil(() => {
       answerAgain();
       return again.saved()?.stage === 'replay';
     }, 120_000);
-    // The replay draws every first drawing with its author, p3's too (asleep).
+    // The replay draws every first drawing with its author, theirs too (asleep).
     again.run(6000);
     const faces = again.drawn();
-    expect(faces.map((f) => f.color)).toContain(player('p3').avatar.color);
-    expect(faces.find((f) => f.color === player('p3').avatar.color)!.options.expression).toBe('asleep');
+    expect(faces.map((f) => f.color)).toContain(player(gone).avatar.color);
+    expect(faces.find((f) => f.color === player(gone).avatar.color)!.options.expression).toBe('asleep');
+    // On the phones' like lists they are a name, never a blank row the phone has no face for.
+    const options: ChoiceOption[] = [];
+    await again.runUntil(() => {
+      for (const id of stay) {
+        const s = again.screen(id);
+        if (s?.template === 'form' && s.content.type === 'choice') options.push(...s.content.options);
+      }
+      answerAgain();
+      return again.ended.length > 0;
+    }, 300_000);
+    expect(options.some((o) => o.playerId === gone)).toBe(false);
+    expect(options.some((o) => o.label === player(gone).name && o.icon === GONE_ICON)).toBe(true);
+    for (const o of options) expect(o.playerId !== undefined || !!o.label).toBe(true);
   }, 60_000);
 
   it('picks up from a checkpoint after a host refresh', async () => {

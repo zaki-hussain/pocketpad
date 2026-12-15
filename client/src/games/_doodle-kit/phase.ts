@@ -280,13 +280,13 @@ export interface DrawingPhaseOptions extends Omit<PrivatePhaseOptions<Drawing>, 
   partId?: PartId;
   /**
    * Builds the pictures from the live strokes, for the fallback. Default: a
-   * new `LiveDrawings` with `aspect`, `bg` and the game clock. Pass your own
-   * (with `time: ctx.time`) to read them too; the phase feeds it (do not also
-   * `listen` with it) and starts each player's page afresh when it hands out
-   * their screen.
+   * new `LiveDrawings` on the game clock. Pass your own (with `time: ctx.time`)
+   * to read them too; the phase feeds it (do not also `listen` with it) and
+   * starts each player's page afresh, the shape and paper of the pad on their
+   * screen, when it hands the screen out.
    */
   live?: LiveDrawings;
-  /** The pad's aspect and paper, as on the screens. Defaults as in `LiveOptions`. */
+  /** The pad's aspect and paper. Default: each player's screen's pad (its `aspect` and `bg`), as the pad itself does. */
   aspect?: number;
   bg?: string;
   /**
@@ -311,9 +311,17 @@ export function drawingPhase(ctx: KitContext, options: DrawingPhaseOptions): Pri
     ...options,
     partId,
     screen: (player, timer) => {
-      // A fresh page for everyone who still has to draw.
-      if (!resumed.has(player.id)) live.reset(player.id);
-      return options.screen(player, timer);
+      const screen = options.screen(player, timer);
+      // A fresh page for everyone who still has to draw, the shape and paper of their pad.
+      if (!resumed.has(player.id)) {
+        const pad = findPart(screen, partId);
+        const fromPad = pad?.type === 'draw' ? pad : null;
+        live.reset(player.id, {
+          aspect: options.aspect ?? fromPad?.aspect ?? fromPad?.value?.aspect,
+          bg: options.bg ?? (fromPad?.bg || fromPad?.value?.bg || undefined),
+        });
+      }
+      return screen;
     },
     answer: (player, event) => {
       live.apply(player.id, event);

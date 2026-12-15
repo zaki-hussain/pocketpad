@@ -305,6 +305,23 @@ describe('private phases', () => {
     expect(got!.get('p1')!.strokes).toEqual(picture);
   });
 
+  it('takes the shape and paper of each pad from the screen when not told them', () => {
+    const t = room(2);
+    let got: Map<string, Drawing> | null = null;
+    const phase = drawingPhase(t.ctx, {
+      durationMs: 5000,
+      screen: (p, timer) => drawScreen({ prompt: 'x', timer, pad: p.id === 'p1' ? { aspect: 0.75, bg: '#fff3c4' } : {} }),
+      onEnd: (d) => (got = d),
+    });
+    phase.start();
+    // A tall pad: a stroke down to y 1300 is on its page (1000 / 0.75 tall).
+    strokes(t, 'p1', [{ n: 'stroke-start', c: INK, w: 18, x: 500, y: 100 }, { n: 'stroke-add', p: [500, 700, 500, 1300] }, { n: 'stroke-end' }]);
+    strokes(t, 'p2', [{ n: 'stroke-start', c: INK, w: 18, x: 500, y: 100 }, { n: 'stroke-add', p: [500, 900] }, { n: 'stroke-end' }]);
+    t.run(7000);
+    expect(got!.get('p1')).toMatchObject({ aspect: 0.75, bg: '#fff3c4', strokes: [{ p: [500, 100, 500, 700, 500, 1300] }] });
+    expect(got!.get('p2')).toMatchObject({ aspect: 1, bg: DRAW_PAD_PAPER });
+  });
+
   it('puts the picture so far back on a pad after a reconnect', () => {
     const t = room(2);
     const phase = drawingPhase(t.ctx, { durationMs: 30_000, screen: (_p, timer) => drawScreen({ prompt: 'x', timer }), onEnd: () => {} });

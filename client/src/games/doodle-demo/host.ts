@@ -89,6 +89,8 @@ export default defineGame<Saved>({
       if (!everyone.has(m.id)) everyone.set(m.id, { ...m, color: playerColor(m.avatar.color), connected: false });
     }
     const cast = [...everyone.values()].map(({ id, index, name, avatar }) => ({ id, index, name, avatar }));
+    // On the phones, a player who has left is shown by the name kept here.
+    const faces = { ctx, known: (id: PlayerId) => everyone.get(id) };
     const ids = ctx.players.map((p) => p.id);
     const order = resume ? PassingOrder.load(resume.order) : new PassingOrder(ids, Math.min(ids.length, 3), ctx.random);
     // Anyone who left while the host was away is given nothing more.
@@ -250,7 +252,7 @@ export default defineGame<Saved>({
           },
           onChainShown: (i) => {
             const timer = ctx.time.timerBar(TIMER_ID, LIKE_MS);
-            for (const p of ctx.players) ctx.controller.set(p, likeScreen({ options: entryOptions(revealed[i]!, p.id), timer }));
+            for (const p of ctx.players) ctx.controller.set(p, likeScreen({ options: entryOptions(revealed[i]!, p.id, faces), timer }));
             ctx.time.after(LIKE_MS, () => {
               if (!dead && album === reveal) reveal.next();
             });
@@ -291,7 +293,7 @@ export default defineGame<Saved>({
         durationMs: VOTE_MS,
         title: 'Vote!',
         resume: snapshot,
-        screen: (player, timer) => voteScreen({ options: chainOptions(chains, player.id), timer }),
+        screen: (player, timer) => voteScreen({ options: chainOptions(chains, player.id, faces), timer }),
         onAnswer: (player, ids) => {
           answers[player.id] = ids;
           save();
