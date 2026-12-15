@@ -7,15 +7,17 @@ import { describe, expect, it } from 'vitest';
 import { STEP_MS } from '../../client/src/sdk/helpers.ts';
 import { parseLevel, validateLevel } from '../../client/src/games/_platform-kit/level.ts';
 import { makeTileset } from '../../client/src/games/_platform-kit/tiles.ts';
-import { requestJump } from '../../client/src/games/_platform-kit/bodies.ts';
+import { overlapsSolid } from '../../client/src/games/_platform-kit/world.ts';
+import { requestJump, teleport } from '../../client/src/games/_platform-kit/bodies.ts';
 import type { Body } from '../../client/src/games/_platform-kit/bodies.ts';
-import { LEVELS, LIGHT_TILES, THING_TYPES } from '../../client/src/games/light-and-shadow/levels.ts';
+import { FIRST_LIGHT, LEVELS, LIGHT_TILES, THING_TYPES } from '../../client/src/games/light-and-shadow/levels.ts';
 import { buildRig } from '../../client/src/games/light-and-shadow/light.ts';
 import type { Role } from '../../client/src/games/light-and-shadow/light.ts';
 import { solveLevel } from '../../client/src/games/light-and-shadow/solve.ts';
 import type { SolveStep } from '../../client/src/games/light-and-shadow/solve.ts';
-import { bodyOf, createPlay, everyoneHome, memberOf, stepPlay } from '../../client/src/games/light-and-shadow/play.ts';
-import type { Play } from '../../client/src/games/light-and-shadow/play.ts';
+import { bodyOf, createPlay, everyoneHome, memberOf, now, stepPlay } from '../../client/src/games/light-and-shadow/play.ts';
+import type { Play, PlayEvent } from '../../client/src/games/light-and-shadow/play.ts';
+import { GHOST_MS } from '../../client/src/games/light-and-shadow/rules.ts';
 
 const TILES = makeTileset(LIGHT_TILES);
 const ID: Record<Role, string> = { light: 'sun', shadow: 'moon' };
@@ -97,7 +99,7 @@ describe('Light & Shadow levels', () => {
         for (const s of [...rig.levers, ...rig.plates]) expect(s.lamps.length).toBeGreaterThan(0);
       });
 
-      it('needs both sides', () => {
+      it('needs both sides in the solver\'s model (light-and-shadow-solo.test.ts checks it with real physics)', () => {
         const level = parseLevel(source, TILES);
         const rig = buildRig(level);
         expect(solveLevel(level, rig)).not.toBeNull();
@@ -128,4 +130,35 @@ describe('Light & Shadow levels', () => {
       });
     });
   }
+});
+
+describe('Light & Shadow squish', () => {
+  /** Shadow deep inside First Light's lit bridge (air to Shadow) when lever a puts its lamp out. */
+  const caught = (ghostMs: number): { play: Play; events: PlayEvent[] } => {
+    const play = createPlay(parseLevel(FIRST_LIGHT, TILES), 7, [
+      { id: ID.light, role: 'light' },
+      { id: ID.shadow, role: 'shadow' },
+    ]);
+    for (let t = 0; t < GHOST_MS + 200; t += STEP_MS) stepPlay(play, [], STEP_MS);
+    const moon = bodyOf(play, ID.shadow)!;
+    teleport(moon, 8.5 * play.rig.tile, 9.5 * play.rig.tile);
+    memberOf(play, ID.shadow)!.ghostUntil = now(play) + ghostMs;
+    play.levers[0] = true;
+    const events: PlayEvent[] = [];
+    for (let t = 0; t < 120; t += STEP_MS) events.push(...stepPlay(play, [], STEP_MS));
+    return { play, events };
+  };
+
+  it('sends home a player caught inside a block that turns solid for them', () => {
+    expect(caught(0).events).toContainEqual(expect.objectContaining({ type: 'fall', id: ID.shadow, squish: true }));
+  });
+
+  it('spares a player still see-through after coming back: the world eases them out instead', () => {
+    const { play, events } = caught(60);
+    expect(events.some((e) => e.type === 'fall')).toBe(false);
+    const moon = bodyOf(play, ID.shadow)!;
+    expect(moon.active).toBe(true);
+    expect(overlapsSolid(play.world, moon)).toBe(false);
+    expect(memberOf(play, ID.shadow)!.caught).toBe(false);
+  });
 });

@@ -1,7 +1,8 @@
 // Light & Shadow on the real session with a fake room: the phones it sends,
 // whole games played from the phones by a script that follows the solver's
-// solutions (at 2 and at 12 players), the clock, hurry, reset votes, a
-// checkpoint and a resume, kicks, and sleeping phones.
+// solutions (at 2, 3, 9 and 12 players: teams of two, three and four), the
+// clock, hurry, reset votes, checkpoints and resumes (mid-level, in the break,
+// after the last level), kicks, sleeping phones, and the TV layout.
 
 import { afterEach, describe, expect, it } from 'vitest';
 
@@ -16,7 +17,8 @@ import { BREAK_MS, HURRY_MS, LEVEL_MS, MIN_AVATAR_PX, RESET_HOLD_MS } from '../.
 import { parseLevel } from '../../client/src/games/_platform-kit/level.ts';
 import { makeTileset } from '../../client/src/games/_platform-kit/tiles.ts';
 import { BODY_SIZE } from '../../client/src/games/_platform-kit/tuning.ts';
-import { PLAY_AREA, splitViews } from '../../client/src/games/_platform-kit/camera.ts';
+import { playArea } from '../../client/src/games/_platform-kit/camera.ts';
+import { STAR_DIGITS, TAG_BAND, placeCopies } from '../../client/src/games/light-and-shadow/layout.ts';
 import { STEP_MS } from '../../client/src/sdk/helpers.ts';
 import type { ButtonPart, GamepadScreen, StatusPanelPart } from '../../shared/controller.ts';
 import { playGame, settle } from './harness.ts';
@@ -60,6 +62,8 @@ const bodyAt = (t: T, id: string): { x: number; y: number } | null => {
   return { x: d.x, y: d.y - BODY_SIZE / 2 + (d.size * sy) / 2 };
 };
 const cellAt = (p: { x: number; y: number }): number => Math.floor(p.y / TILE) * COLS + Math.floor(p.x / TILE);
+
+const buzzes = (t: T, id: string): string[] => t.link.to(id).filter((d) => d[0] === 'b').map((d) => String(d[1]));
 
 const holdReset = (t: T, id: string, ms = RESET_HOLD_MS + 100): void => {
   t.link.event(id, 'reset', { n: 'down' });
@@ -202,12 +206,35 @@ describe('Light & Shadow', () => {
     expect(t.hud.timers.at(-1)).toMatchObject({ totalMs: LEVEL_MS });
   });
 
-  it('keeps avatars at least MIN_AVATAR_PX on screen, even in three split views', () => {
+  it('lays the copies out clear of the strip and the clock, with a tag band over each, and avatars never under MIN_AVATAR_PX', () => {
     const level = parseLevel(LEVELS[0]!, TILES);
-    for (const count of [1, 2, 3]) {
-      for (const view of splitViews(count, level.width / level.height, PLAY_AREA)) {
-        const zoom = Math.min(view.w / level.width, view.h / level.height);
+    const aspect = level.width / level.height;
+    for (let players = 2; players <= 12; players += 1) {
+      const count = Math.ceil(players / 4);
+      const places = placeCopies(count, aspect, players);
+      expect(places).toHaveLength(count);
+      // Laid out for two-digit stars from the start: the strip's last row is above every copy.
+      const strip = playArea({ players, digits: STAR_DIGITS });
+      const under = playArea({ players, digits: STAR_DIGITS, clock: true });
+      const beside = playArea({ players, digits: STAR_DIGITS, clock: true, aspect: 0.01 });
+      const inside = (r: { x: number; y: number; w: number; h: number }, a: typeof under): boolean =>
+        r.x >= a.x - 0.5 && r.y >= a.y - 0.5 && r.x + r.w <= a.x + a.w + 0.5 && r.y + r.h <= a.y + a.h + 0.5;
+      for (const place of places) {
+        const box = place.tag ? { ...place.view, y: place.tag.y, h: place.view.h + TAG_BAND } : place.view;
+        expect(box.y).toBeGreaterThanOrEqual(strip.y - 0.5);
+        expect(inside(box, under) || inside(box, beside)).toBe(true);
+        expect(place.tag === null).toBe(count === 1);
+        const zoom = Math.min(place.view.w / level.width, place.view.h / level.height);
         expect(avatarSize(zoom) * zoom).toBeGreaterThanOrEqual(MIN_AVATAR_PX - 0.01);
+      }
+      // Copies never overlap.
+      for (const [i, a] of places.entries()) {
+        for (const b of places.slice(i + 1)) {
+          const ay = a.tag?.y ?? a.view.y;
+          const by = b.tag?.y ?? b.view.y;
+          const apart = a.view.x + a.view.w <= b.view.x || b.view.x + b.view.w <= a.view.x || a.view.y + a.view.h <= by || b.view.y + b.view.h <= ay;
+          expect(apart).toBe(true);
+        }
       }
     }
   });
@@ -228,7 +255,26 @@ describe('Light & Shadow', () => {
     expect(t.hud.interstitials).toEqual(['Level 2', 'Level 3', 'Level 4', 'Level 5', 'Level 6']);
     expect(outcome.result.awards!.map((a) => a.title)).toContain('Most flips');
     expect(t.sfx).toContain('goal');
+    // A lone team's clear is the seal on its copy, not a banner as well.
+    expect(t.hud.banners).not.toContain('Cleared');
   }, 120_000);
+
+  for (const [players, sizes] of [
+    [3, [3]],
+    [9, [3, 3, 3]],
+  ] as const) {
+    it(`plays all six levels at ${players} players, in teams of three`, async () => {
+      const t = start({ players });
+      const teams = t.saved()!.teams;
+      expect(teams.map((team) => team.length)).toEqual(sizes);
+      await play(t, new Script(t), 6 * LEVEL_MS);
+      await settle();
+      const outcome = t.ended[0]!;
+      expect(outcome.type).toBe('finished');
+      const stars = new Map(t.hud.scores.at(-1)!.map((s) => [s.playerId, Number(s.value)]));
+      for (const id of ids(t)) expect(stars.get(id)).toBeGreaterThanOrEqual(6);
+    }, 300_000);
+  }
 
   it('plays all six levels at 12 players in three teams of four, racing', async () => {
     const t = start({ players: 12 });
@@ -323,13 +369,16 @@ describe('Light & Shadow', () => {
     expect(t.sfx).not.toContain('crumble');
   });
 
-  it('saves at each level start and resumes there with the stars kept', async () => {
+  it('saves when a level ends, so a refresh in the break goes on to the next level with the stars kept', async () => {
     const t = start({ players: 2 });
     expect(t.saved()!.level).toBe(0);
     const team = t.saved()!.teams[0]!;
     expect([...team].sort()).toEqual(['p1', 'p2']);
     const firstSide = roleOf(t, 'p1');
     await play(t, new Script(t), LEVEL_MS, () => t.saved()!.level === 1);
+    // Saved at the clear, before the break's card.
+    expect(t.hud.interstitials).toEqual([]);
+    expect(t.screen('p1')!.template).toBe('message');
     const saved = t.saved()!;
     expect(saved.tallies.p1!.stars).toBe(1);
     expect(saved.tallies.p2!.stars).toBe(1);
@@ -343,6 +392,49 @@ describe('Light & Shadow', () => {
     await play(again, new Script(again), LEVEL_MS, () => again.saved()!.level === 2);
     expect(again.saved()!.tallies.p1!.stars).toBe(2);
   }, 60_000);
+
+  it('replays the level it was in after a refresh mid-level, with the stars from before it', async () => {
+    const t = start({ players: 2, resume: { level: 2, teams: [['p1', 'p2']], tallies: { p1: { stars: 2, ms: 1000, flips: 1, firstHome: 1 } } } });
+    expect(t.hud.banners[0]).toBe(LEVELS[2]!.name);
+    expect(statusOf(t, 'p1').score).toBe(2);
+    expect(statusOf(t, 'p2').score).toBe(0);
+    expect(t.saved()).toMatchObject({ level: 2, tallies: { p1: { stars: 2 } } });
+  });
+
+  it('saves a finished game after the last level, and a refresh then goes straight to the results', async () => {
+    const before = { stars: 5, ms: 50_000, flips: 3, firstHome: 2 };
+    const t = start({ players: 2, resume: { level: LEVELS.length - 1, teams: [['p1', 'p2']], tallies: { p1: { ...before }, p2: { ...before } } } });
+    await play(t, new Script(t), LEVEL_MS, () => t.saved()?.level === LEVELS.length);
+    const saved = t.saved()!;
+    expect(t.ended).toEqual([]);
+    expect(saved.tallies.p1!.stars).toBe(6);
+
+    const again = start({ players: 2, resume: saved });
+    await settle();
+    const outcome = again.ended[0]!;
+    expect(outcome.type).toBe('finished');
+    if (outcome.type !== 'finished') return;
+    expect(outcome.result.placements).toEqual([['p1', 'p2']]);
+    expect(again.hud.interstitials).toEqual([]);
+  });
+
+  it('buzzes a new side only to those whose side changed', async () => {
+    const t = start({ players: 3 });
+    const sides = new Map(ids(t).map((id) => [id, roleOf(t, id)]));
+    const buzzed = new Map(ids(t).map((id) => [id, buzzes(t, id).filter((b) => b === 'turn').length]));
+    t.run(LEVEL_MS + 100);
+    await t.runUntil(() => t.saved()!.level === 1 && ids(t).every((id) => pad(t, id)), 10_000);
+    let changed = 0;
+    for (const id of ids(t)) {
+      const turned = buzzes(t, id).filter((b) => b === 'turn').length - buzzed.get(id)!;
+      const now = roleOf(t, id);
+      expect(turned).toBe(now === sides.get(id) ? 0 : 1);
+      if (now !== sides.get(id)) changed += 1;
+    }
+    // A team of three: the lone side passes round, so some keep their side.
+    expect(changed).toBeGreaterThan(0);
+    expect(changed).toBeLessThan(3);
+  });
 
   it('switches a teammate over when a kick leaves one side empty', () => {
     const t = start({ players: 3 });
@@ -368,11 +460,30 @@ describe('Light & Shadow', () => {
     // The trio had two of one side: the newcomer takes the other.
     const sides = [...trio, moved].map((id) => roleOf(t, id));
     expect(sides.filter((r) => r === 'light')).toHaveLength(2);
-    // The next level starts with one team of four, and the kicked player is gone from the scores.
+    // The next level starts with one team of four, and the kicked player is gone from the scores and the checkpoint.
     t.run(LEVEL_MS);
     await t.runUntil(() => t.saved()!.level === 1, 20_000);
     expect(t.saved()!.teams).toEqual([[...trio, moved]]);
+    expect(Object.keys(t.saved()!.tallies)).not.toContain(pair[0]);
     expect(t.hud.scores.at(-1)!.map((s) => s.playerId)).not.toContain(pair[0]);
+  }, 60_000);
+
+  it('never moves a player left alone into a team that has cleared: the level ends at once', async () => {
+    const t = start({ players: 5 });
+    const teams = t.saved()!.teams;
+    const pair = teams.find((team) => team.length === 2)!;
+    const trio = teams.find((team) => team.length === 3)!;
+    await play(t, new Script(t, (team) => team[0] === trio[0]), LEVEL_MS, () => t.hud.banners.includes('Hurry'));
+    const cleared = t.saved()!.tallies;
+    t.link.remove(pair[0]!);
+    t.run(100);
+    const lone = pair[1]!;
+    // Not joined to the cleared trio for a Cleared screen with no star: the level is over, on Time.
+    expect(statusOf(t, lone).title).toBe('Time');
+    expect(t.saved()!.level).toBe(1);
+    expect(t.saved()!.tallies[lone]).toMatchObject({ stars: cleared[lone]?.stars ?? 0, ms: LEVEL_MS });
+    await t.runUntil(() => t.hud.interstitials.length === 1, 10_000);
+    expect(t.saved()!.teams).toEqual([[...trio, lone]]);
   }, 60_000);
 
   it('draws a disconnected player asleep and stops needing their vote', () => {

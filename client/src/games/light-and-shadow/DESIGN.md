@@ -18,14 +18,16 @@ Side view, one screen per level, working together. Each player is **Light** or *
 ## Phone
 - `gamepad`: joystick `move` (horizontal); buttons **Jump**; **Flip** (`bolt`, disabled unless a lever is in reach); **Reset** (`undo`, secondary, hold 1.2 s, pips for the team's votes).
 - Status: `sun` icon and **Light**, or `moon` and **Shadow**, with the player's stars. While at their door it says **Home** (good).
-- Team cleared, waiting for the others: `message`, `star`, **Cleared** (good). Clock ran out: `message`, `clock`, **Time** (warn). Buzz `turn` when a new level gives a new role, `hit` on a fall, `win` on a clear.
+- Team cleared, waiting for the others: `message`, `star`, **Cleared** (good). Clock ran out: `message`, `clock`, **Time** (warn). Buzz `turn` only when a player's side changes (a new level, or a teammate leaving), `hit` on a fall, `win` on a clear. A refresh after the last level shows `message`, `star`, **Done** until the results.
 
 ## TV
-- Play area: the safe area under the score strip. Copies follow the kit's `splitViews`: 1 copy fills it (24 × 12 tiles at 64 px); 2 sit side by side; 3 take two on top and one centred below. Each copy has a small team tag over its stone frame with the team's stars.
+- Play area: the kit's `playArea`, clear of the score strip (laid out for two-digit stars from the start, so nothing moves when a count reaches 10) and of the round clock. Copies follow the kit's `splitViews`: 1 copy fills it (24 × 12 tiles); 2 sit side by side; 3 take two on top and one centred below. With two or more copies each has a band over its stone frame holding its team tag (name and stars), so the tag never covers a lamp or a lever; a copy whose whole team has gone is no longer drawn.
 - Each copy: a night backdrop of its own (`world-bg` darkening to `world-void`; the kit's backdrop is the pale `world-ground` sky, which would hide lit blocks), stone frame and ledges, lamps with beams falling straight down (or sideways for wall lamps) and stopping at stone, glow blocks lit or dark, levers that tip, plates that sink, dashed wires from each lever and plate to its lamps, and the two doors, each with a pip per member that fills when they are home.
 - **Lit against dark, in every theme:** the light colour is the brightest of the world tokens (`world-item`, `world-ground`, `world-ground-2`) and the dark colour the darkest (`world-void`, `world-wall-edge`, `world-bg`), picked by luminance each frame. If they come out closer than 3:1, the pair falls back to `surface` and `ink`, which every theme keeps far apart for text. Colour is never the only cue: lit blocks sit inside a visible beam with a bright top rim and small ray marks; dark blocks have a hard outline in `world-line` and star specks, so they stand off a near-black Midnight backdrop and differ from brick-patterned stone. Beams take `glow` (Arcade neon), outlines take `wobble` (Sketchbook).
 - Avatars: the kit's `drawBodies` with `ring`, 1.3 × the body and never under 56 px on screen, so they stay readable in split copies while the whole level stays in view; Light players have a soft light aura and a sun badge, Shadow players a dark aura and a moon badge, each badge 0.4 × the avatar and never under 26 px. Name tags from the kit.
-- A flip snaps the beam on or off and ripples across its blocks; a fall puffs; a clear bursts the doors. Shared HUD: score strip (stars), level clock, banners ("Candle clears", "Hurry").
+- Levers are drawn over the avatars, so a player at a lever never hides it. Name tags are the SDK's, sized as the kit's; tags that would overlap (two players at their doors side by side) spread apart sideways.
+- A flip snaps the beam on or off and ripples across its blocks; a fall puffs; a clear bursts both doors (rays in the light colour over the dark, and a ring in `good`, every theme) and puts a **Cleared** seal on the copy. Shared HUD: score strip (stars), level clock, banners ("Candle clears" when teams race, "Hurry"); a lone team's clear is the seal only.
+- On a pale backdrop (Sketchbook's paper, where the light colour is under 3:1 against `world-bg`) beams are denser and pencil-hatched in the dark colour.
 - Sound: lamp on `reveal`, lamp off `whoosh`, fall `fall`, home `score`, team clear `goal`, reset `crumble`, clock out `timer-end`. Music `chill`, `tense` for the last 20 s.
 
 ## Results
@@ -37,14 +39,14 @@ Side view, one screen per level, working together. Each player is **Light** or *
 
 ## Tuning
 - Tile 64 px, smaller in copies. Body 48 × 48 (the kit's). Run 384 px/s (6 tiles/s). Jump 2.35 tiles with its apex at 330 ms (2-tile steps yes, 3 no), the kit's 1.6 × gravity falling; coyote 90 ms, jump buffer 120 ms (the kit's).
-- Flip reach 72 px across and 36 px up or down from the lever, standing; a lever ignores flips for 0.4 s after one. Respawn 0.8 s, then 1 s of see-through safety. Squish nudge up to 0.5 tile.
+- Flip reach 72 px across and 36 px up or down from the lever, standing; a lever ignores flips for 0.4 s after one. Respawn 0.8 s, then 1 s of see-through safety: a block turning solid around them then does not send them back, the kit's world eases them out of it (checked again when the second is up). Squish nudge up to 0.5 tile.
 - Level clock 150 s; hurry 45 s; Reset hold 1.2 s, 2 votes within 10 s.
 
 ## Joining
 - Late joiners watch and join from the next game (platform).
 - Disconnected: asleep where they stand, stick at zero, not needed at a door while asleep; on return they carry on from there.
-- Kicked: gone at once. If their team has lost its last Light or Shadow, a teammate switches side and restarts at that side's start. A player left alone moves to the smallest other team and starts in that copy. Stars go with the player.
-- Host refresh: a checkpoint at every level start (level, teams, role turn, stars, clear times, award counts). The current level replays from its start with a full clock.
+- Kicked: gone at once. If their team has lost its last Light or Shadow, a teammate switches side and restarts at that side's start. A player left alone moves to the smallest other team still playing the level and starts in that copy. If every other team has cleared, nobody can finish alone, so the level ends there and then (their copy on Time); with a team again from the next level. A player left alone on a team that has already cleared stays put until the next level. If the last team still playing loses everyone, the level ends. Stars go with the player.
+- Host refresh: a checkpoint at every level start and every level end (level, teams without anyone kicked, role turn, stars, clear times, award counts); at a level end it names the next level, or "all played" after the last. A refresh mid-level replays that level from its start with a full clock and the stars from before it; a refresh in the break goes on to the next level; a refresh after the last level goes straight to the results.
 
 ## Secrets
 - None. The whole puzzle is on the TV.
@@ -55,12 +57,12 @@ Side view, one screen per level, working together. Each player is **Light** or *
 - In this folder: lamps and their beam cells, levers, plates and wires, doors and home checks, roles and teams, squish and respawn, reset votes, scoring, and the drawing of beams, glow blocks, lamps and role badges.
 
 ## Levels
-Hand-built for 2–4 on a 24 × 12 grid, each solvable by one Light and one Shadow, and each needing at least one flip or plate from each side, both checked by a test that solves every level by script.
+Hand-built for 2–4 on a 24 × 12 grid, each solvable by one Light and one Shadow, and each needing at least one flip or plate from each side. A test solves every level by script and plays the solution with the kit's physics; another searches every level with the real physics (walks, run-ups, held and tapped jumps, late jumps off ledges in the coyote window) with each side in turn doing no puzzle work, and finds no way through.
 1. **First Light:** two gaps, one bridge lit and one dark, a lever on each far side: each crosses first, then flips for the other.
-2. **Hold On:** two plates; each side holds one so the other can cross.
+2. **Hold On:** two plates; each side holds one so the other can cross. The two-tile wall stands against the first gap with two tiles of floor before the second, so nobody jumps the second gap off its top.
 3. **Light Walls:** lamps over glow columns: lit columns stop Light and let Shadow through, dark ones the other way round.
 4. **Crossing:** the starts are swapped, each door is behind a wall only the other side can open, from a shelf only they can stand on.
 5. **Climb:** two shafts side by side; each side climbs its own, and every lever is for the other shaft.
 6. **Seesaw:** one pair of lamps, one on and one off, and two levers each wired to both, so every flip swaps which bridge is lit; each lever sits on a shelf only one side can stand on, one of them lit by a wall lamp.
 
-Bigger teams play the same levels: extra members walk the same routes and bring spare hands (one holds a plate while another flips). The game tests play all six from the phones at 2 players and at 12 (three teams of four), and `play.ts` plays each solution with the kit's physics.
+Bigger teams play the same levels: extra members walk the same routes and bring spare hands (one holds a plate while another flips). The game tests play all six from the phones at 2, 3, 9 and 12 players (teams of two, three and four), and `play.ts` plays each solution with the kit's physics.

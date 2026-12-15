@@ -3,15 +3,16 @@
 // Plates are held by whoever stands on them; a lamp change drops anyone whose
 // floor goes and sends anyone caught inside a block back to their start.
 //
-// The movement model is cautious next to the real one (tuning in host.ts): a
+// The movement model is cautious next to the real one (tuning in play.ts): a
 // walk is one cell, a jump rises one cell and carries up to three across, or
-// rises two and carries one. Real jumps go a little further, so levels keep
-// their gaps either short (two cells or fewer) or long (five or more), and
-// their climbs to two cells; the scripted runs with the kit's physics then
-// play the solution for real.
+// rises two and carries one. Real jumps go further, above all off a ledge and
+// down, so a solution found here is one a team can really play (the level
+// tests play it with the kit's physics), but `forbid` finding nothing does not
+// prove one side cannot finish alone: tests/games/light-and-shadow-solo.test.ts
+// searches that with the real physics.
 //
 //   solveLevel(level, rig)                      // the shortest solution, or null
-//   solveLevel(level, rig, { forbid: 'light' })  // null if Light's levers and plates are needed
+//   solveLevel(level, rig, { forbid: 'light' })  // null if, in this model, Light's levers and plates are needed
 //
 // Not used by the game itself.
 

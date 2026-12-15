@@ -1,8 +1,11 @@
 // The six levels, hand-built for two to four players on a 24 x 12 grid, in the
 // kit's level format. Each can be finished by one Light and one Shadow, and
 // each needs at least one lever or plate from each side: tests/games/
-// light-and-shadow-levels.test.ts solves every one by script, and checks that
-// neither side can finish it alone.
+// light-and-shadow-levels.test.ts solves every one by script and plays it with
+// the kit's physics, and light-and-shadow-solo.test.ts searches every one with
+// the real physics, each side in turn doing no puzzle work, and finds no way
+// through. Mind ledges above a gap: a jump off a ledge carries far further
+// than one off the floor.
 //
 // Legend (shared by every level):
 //   #  stone: solid for everyone, stops light
@@ -71,7 +74,9 @@ export const FIRST_LIGHT = level(
   ],
 );
 
-// Plates: standing on one flips its lamp for as long as someone stays.
+// Plates: standing on one flips its lamp for as long as someone stays. The
+// wall stands back from the second gap: off its top, a late running jump
+// would carry Shadow across the lit gap with nobody holding plate 2.
 export const HOLD_ON = level(
   'Hold On',
   [
