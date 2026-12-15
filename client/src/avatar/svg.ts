@@ -23,7 +23,13 @@ const CSS_INK: AvatarInk = { outline: 'var(--outline, #2b2140)', paper: 'var(--a
 /** The sticker ring: a theme's `--avatar-ring` (as on the canvas), else the paper. */
 const CSS_RING = `var(--avatar-ring, ${CSS_INK.paper})`;
 
-let clipSeq = 0;
+/**
+ * A clip id unique in the page. Random rather than counted, so the ids on a
+ * phone never tell how many avatars it has drawn (a held card shows partners).
+ */
+function clipId(): string {
+  return `ppav-${Math.random().toString(36).slice(2, 10)}`;
+}
 
 function layerMarkup(layer: AvatarLayer, spec: AvatarSpec, clips: string[]): string {
   const color = playerColor(spec.color);
@@ -35,7 +41,7 @@ function layerMarkup(layer: AvatarLayer, spec: AvatarSpec, clips: string[]): str
   if (layer.opacity !== undefined) attrs += ` opacity="${layer.opacity}"`;
   if (layer.evenodd) attrs += ' fill-rule="evenodd"';
   if (layer.clip) {
-    const id = `ppav${++clipSeq}`;
+    const id = clipId();
     clips.push(`<clipPath id="${id}"><path d="${layer.clip}"/></clipPath>`);
     attrs += ` clip-path="url(#${id})"`;
   }

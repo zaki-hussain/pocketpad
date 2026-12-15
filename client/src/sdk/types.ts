@@ -332,6 +332,13 @@ export interface GameTime {
    * resumes. Added after the freeze, for Tug of War.
    */
   beat(everyMs: number, nextInMs?: number): { at: number; everyMs: number };
+  /**
+   * The server's clock in ms, the one phones count on, for props set on it: a
+   * button's `cooldownUntil` is `serverNow() + msLeft`. It runs on through a
+   * pause, but phones hold a cooldown still while the game is paused, so it
+   * ends with yours. Added after the freeze.
+   */
+  serverNow(): number;
 }
 
 export type PlayerEvent = 'playerJoined' | 'playerLeft' | 'playerDisconnected' | 'playerReconnected';

@@ -103,7 +103,8 @@ The library then shows the card. The placeholder card for a planned game in
    (`ctx.controller.set`). `resume` is undefined unless the host page was refreshed
    mid-game (section 5).
 2. **The runner shows the shared screens**: how-to-play with your options, ready-up,
-   and the countdown. You draw nothing for these. A `utility` skips all of them.
+   and the countdown. They sit over your stage, and `render` already runs under the
+   countdown, so what `create` builds shows behind it. A `utility` skips all of them.
 3. **GO.** The runner calls `start()`, and the game clock starts.
 4. **The loop.** `update(dt)` runs at a fixed 60 steps a second, and `dt` is in
    **seconds** (1/60). `render(g, alpha)` runs once per displayed frame. `g` is a
@@ -174,7 +175,9 @@ Calls:
 
 - `set(who, screen)`: `who` is a player, an id, a list, or `'all'`; `null` clears the screen.
 - `patch(who, partId, props)` changes a few props of one part without resending the
-  screen. `null` removes a prop. Use it for frequent changes such as ammo, hearts,
+  screen. `null` removes a prop. The part must be on that player's screen: a patch
+  for one that isn't throws in development and tests, and is skipped with a warning
+  in production. Use it for frequent changes such as ammo, hearts,
   score or an icon.
 - `buzz(who, pattern)`: `'tap' | 'hit' | 'win' | 'lose' | 'turn'`, a vibration plus a phone sound.
 - `get(who)` is the screen a player has now, patches included. Tests use it.
@@ -265,6 +268,10 @@ the game is paused or the big screen is away, as your game clock does.
 - `beat(everyMs, nextInMs?)`: a `beat` for a tap zone, the next beat `nextInMs` of game
   time from now. Phones count it on the server clock, which does not stop for a
   pause: send a fresh one when the game resumes. Added after the freeze.
+- `serverNow()`: the server's clock, the one phones count on, only for props set on
+  it: a button's `cooldownUntil` is `ctx.time.serverNow() + msLeft`. Phones hold a
+  cooldown still while the game is paused, so it ends when yours does. Never use it
+  for game logic. Added after the freeze.
 
 ### The HUD (`ctx.hud`)
 

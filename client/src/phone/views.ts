@@ -372,7 +372,7 @@ export function roomView(options: RoomViewOptions): RoomView {
         pill.append(icon('tv'), 'Watch');
         break;
       case 'next':
-        title.textContent = 'Next round';
+        title.textContent = 'Next game';
         pill.append(icon('clock'), info.game ?? 'Soon');
         break;
       case 'results':

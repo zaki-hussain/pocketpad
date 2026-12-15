@@ -122,7 +122,8 @@ Platform fixes found by checkers, all optional additions: every phone gets its s
 **Next, in order:**
 
 1. Phase 3 (9.3), as above. The user tries it at three milestones: parts and themes in, Wave A games in, all games in.
-2. Phase 4 (9.4): consistency review under all four themes, the networking talk with the user, then deployment and the real-device pass.
+2. Phase 4 (9.4): consistency review under all four themes. The networking talk, HTTPS deployment and the real-device pass are not for now (the user, 2026-12-15).
+3. Game feel and balance come from the user's own play sessions, with fixes made live while they play (dev server, so changes show on a refresh).
 
 Trying a build on a real phone before Phase 4 works over plain HTTP on the same wifi (9.6), as in the first play test.
 
@@ -767,9 +768,12 @@ Each game builder is a **fresh** sub-agent, not a copy of the coordinator's conv
 - Review each game against the checklist in 6.10 and fix inconsistencies.
 - Check every game under all four themes (the three extra themes are built in Wave A).
 - Automated checks: server room logic and protocol tests; bot-driven runs of join, reconnect, kick, host refresh, and a full round of each game.
+
+**Not for now (the user, 2026-12-15).** These stay in the plan but are not being worked on. The user runs the server themselves for now and has already tested on their own phone.
+
 - Networking: talk it through with the user before deploying (section 0). Nothing in it changes before then.
 - Real-device pass on an iPhone and an Android phone with a TV: touch feel, orientation, tilt, sound balance, readability from the sofa.
-- Deployment to a subdomain.
+- Deployment to a subdomain, with HTTPS.
 
 ### 9.5 What must be in order and what can overlap
 
