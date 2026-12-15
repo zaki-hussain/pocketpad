@@ -135,13 +135,49 @@ describe('the doodle demo', () => {
     expect(chains.find((c) => c.owner === 'p5')!.entries.length).toBeGreaterThanOrEqual(3);
   }, 60_000);
 
+  it('leaves the phones alone on a refresh mid-step, and keeps the answers in and the time left', async () => {
+    const t = playGame(game, { players: 4, options: { seconds: 20 }, seed: 3 }) as Run;
+    t.go();
+    t.link.event('p1', PAD_ID, { n: 'drawing', drawing: picture });
+    t.link.event('p2', PAD_ID, { n: 'stroke-start', c: INK, w: 12, x: 300, y: 300 });
+    t.link.event('p2', PAD_ID, { n: 'stroke-add', p: [400, 400] });
+    t.run(6000);
+    const saved = JSON.parse(JSON.stringify(t.saved()));
+    expect(saved.stage).toBe('steps');
+    expect(Object.keys(saved.phase.answers)).toEqual(['p1']);
+    expect(saved.phase.leftMs).toBeLessThanOrEqual(15_000);
+
+    const again = playGame(game, { players: 4, options: { seconds: 20 }, seed: 9, resume: saved }) as Run;
+    // Before GO nothing replaces what the phones show: p2's pad keeps its picture.
+    for (const p of again.link.players) expect(again.screen(p.id)).toBeNull();
+    again.go();
+    // p1 is still done; p2 draws on, against the time that was left.
+    expect(again.screen('p1')).toMatchObject({ template: 'message', status: { title: 'Done' } });
+    const form = again.screen('p2');
+    expect(form).toMatchObject({ template: 'form', content: { type: 'draw' } });
+    if (form?.template !== 'form') return;
+    expect(form.timer!.endsAt - again.link.now).toBeCloseTo(saved.phase.leftMs, -2);
+    // At GO p2's pad sends its picture again; nobody presses Done this time.
+    again.link.event('p2', PAD_ID, { n: 'clear' });
+    again.link.event('p2', PAD_ID, { n: 'stroke-start', c: INK, w: 12, x: 300, y: 300 });
+    again.link.event('p2', PAD_ID, { n: 'stroke-add', p: [400, 400, 500, 450] });
+    again.link.event('p2', PAD_ID, { n: 'stroke-end' });
+    await again.runUntil(() => (again.saved()?.step ?? 0) >= 1, 60_000);
+    const chains = again.saved()!.chains;
+    const drawingBy = (id: string) => chains.flatMap((c) => c.entries).find((e) => e.author === id && e.kind === 'drawing');
+    expect(drawingBy('p1')).toMatchObject({ drawing: { strokes: picture.strokes } });
+    expect(drawingBy('p2')).toMatchObject({ drawing: { strokes: [{ c: INK, w: 12, p: [300, 300, 400, 400, 500, 450] }] } });
+  }, 60_000);
+
   it('picks up from a checkpoint after a host refresh', async () => {
     const t = playGame(game, { players: 4, options: { seconds: 20 }, seed: 2 }) as Run;
     t.go();
     const answer = phones(t);
+    // Saved as the describing step starts, before anyone has answered it.
     await t.runUntil(() => {
+      if ((t.saved()?.step ?? 0) >= 2) return true;
       answer();
-      return (t.saved()?.step ?? 0) >= 2;
+      return false;
     }, 120_000);
     const saved = JSON.parse(JSON.stringify(t.saved()));
     expect(saved.stage).toBe('steps');
