@@ -1,0 +1,40 @@
+# Builds Pocketpad and publishes it as a GitHub release when a version tag is pushed:
+#
+#   git tag v0.1 && git push origin v0.1
+#
+# Type-check, tests and build must all pass; if any fails, no release is made.
+# The release carries pocketpad.tar.gz (the dist folder), always under that name, so
+# the newest is at .../releases/latest/download/pocketpad.tar.gz.
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    env:
+      COREPACK_ENABLE_DOWNLOAD_PROMPT: 0
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+
+      - run: corepack enable
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm typecheck
+      - run: pnpm test
+      - run: pnpm build
+
+      - run: tar czf pocketpad.tar.gz dist
+
+      - run: gh release create "$GITHUB_REF_NAME" pocketpad.tar.gz --generate-notes
+        env:
+          GH_TOKEN: ${{ github.token }}
