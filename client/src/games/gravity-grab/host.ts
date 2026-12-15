@@ -98,20 +98,24 @@ const EFFECT_MS = 900;
 
 // ---------------------------------------------------------------------------
 // Room on the TV. The arena is framed whole in the kit's playArea, clear of
-// the round clock and of the score strip at its widest: every cell at two
-// digits (a game's points stay under 100). It is worked out once, from the
-// players at the start, so it never moves; leavers only shrink the strip.
+// the round clock and of the score strip at its widest. It is worked out once,
+// from the players at the start, so it never moves; leavers only shrink the
+// strip. The widest strip a game can reach: up to 8 players, two-digit points
+// (at most 3 x (7 x 3 + 3) = 72) and hearts; from 9, three digits (12 players
+// could reach 108) and no hearts.
 // ---------------------------------------------------------------------------
 
 /**
- * A strip cell with points to 99 and three hearts, measured on the TV under
- * the four themes, widest (full size: up to 8 players).
+ * A strip cell with points to 99 and three hearts, full size (up to 8
+ * players), measured on the TV: Arcade 298, Midnight 293, Cute 291,
+ * Sketchbook 287. Four to a row: 5-8 players take two rows.
  */
-export const STRIP_CELL = 272;
+export const STRIP_CELL = 300;
 /**
  * From this many players the strip leaves the hearts out: with them its small
- * cells would wrap to a third row at 11-12 players and push the arena down a
- * tenth. Each player's hearts then show past their name tag, and on their phone.
+ * cells (255-264 wide at two digits) wrap to a third row at 11-12 players,
+ * which would take 80 px (a tenth) off the arena's height. Each player's
+ * hearts then show past their name tag, and on their phone.
  */
 export const HEARTS_OFF_FROM = 9;
 
@@ -120,7 +124,7 @@ export const stripHearts = (players: number): boolean => players < HEARTS_OFF_FR
 
 /** Where the arena goes on the TV with this many players. */
 export function arenaView(players: number): Rect {
-  const cell = stripHearts(players) ? { cellWidth: STRIP_CELL } : { digits: 2 };
+  const cell = stripHearts(players) ? { cellWidth: STRIP_CELL } : { digits: 3 };
   return playArea({ players, ...cell, clock: true, aspect: ARENA_ASPECT });
 }
 

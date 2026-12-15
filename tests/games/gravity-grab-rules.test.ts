@@ -4,7 +4,7 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { ARENAS, ARENA_LEGEND, DRIFT_DECK, GAP_YARD, LARGE_FROM, SPIKE_MILL, arenaFor } from '../../client/src/games/gravity-grab/arenas.ts';
+import { ARENAS, ARENA_ASPECT, ARENA_LEGEND, DRIFT_DECK, GAP_YARD, LARGE_FROM, SPIKE_MILL, arenaFor } from '../../client/src/games/gravity-grab/arenas.ts';
 import {
   BACK_MS,
   CRUMBLE_EVERY_MS,
@@ -56,6 +56,7 @@ describe('Gravity Grab arenas', () => {
   it('come in a small and a large size, walled at the sides, floor and ceiling at the ends', () => {
     for (const s of sources) {
       const [cols, rows] = s.large ? [32, 16] : [24, 12];
+      expect(cols / rows, s.name).toBe(ARENA_ASPECT);
       expect(s.grid, s.name).toHaveLength(rows);
       for (const line of s.grid) expect(line, s.name).toHaveLength(cols);
       for (let row = 0; row < rows; row++) {

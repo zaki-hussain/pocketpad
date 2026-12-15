@@ -38,12 +38,13 @@ const TEST_TOKENS = TEST_THEME as unknown as ThemeTokens;
 const TEST_LINE = 3;
 
 /**
- * The score strip's lowest edge (stage px, its shadow included) with every
- * score at two digits, by player count: hearts in the cells up to eight
- * players, none from nine. Measured on the TV under the four themes, the
- * worst of them.
+ * The score strip's lowest edge (stage px, before its 5 px shadow) at its
+ * widest, by player count, measured on the TV under the four themes, worst
+ * of them: up to eight players with hearts at two digits (Arcade wraps five
+ * to a second row), from nine without hearts and allowing three digits (two
+ * rows of small cells).
  */
-const STRIP_BOTTOM: Record<number, number> = { 2: 0, 5: 0, 6: 0, 8: 0, 9: 0, 12: 0 };
+const STRIP_BOTTOM: Record<number, number> = { 2: 134, 5: 226, 6: 226, 8: 226, 9: 202, 12: 202 };
 /** The round clock: its left edge and its bottom, shadow included. */
 const CLOCK = { left: 1682, bottom: 198 };
 
