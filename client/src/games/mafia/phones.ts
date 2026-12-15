@@ -79,9 +79,9 @@ export function sleepScreen(card: PrivateCardPart): FormScreen {
   return { template: 'form', prompt: PROMPT.night, content: card };
 }
 
-/** The players a list offers, in seat order. */
-export function playerOptions(ids: readonly PlayerId[]): ChoiceOption[] {
-  return ids.map((id) => ({ id, playerId: id }));
+/** The players a list offers, in seat order; `off` are shown but cannot be picked (a Mafia player's teammates). */
+export function playerOptions(ids: readonly PlayerId[], off: ReadonlySet<PlayerId> = new Set()): ChoiceOption[] {
+  return ids.map((id) => (off.has(id) ? { id, playerId: id, disabled: true } : { id, playerId: id }));
 }
 
 export interface PickState {
@@ -120,26 +120,33 @@ export function discussScreen(card: PrivateCardPart, timer: TimerBarPart | undef
   return withTimer({ template: 'form', prompt: PROMPT.talk, content: card, action: action('skip', 'Skip', 'arrow-right', skipped, 'secondary') }, timer);
 }
 
+/** The vote option that keeps everyone in: two short words, so a narrow cell can wrap them rather than shrink them. */
+export const NOBODY_LABEL = 'No one';
+
 /** The day's vote: everyone else alive, or nobody. */
 export function voteScreen(others: readonly PlayerId[], timer: TimerBarPart | undefined, state: PickState = {}): FormScreen {
-  const options = [...playerOptions(others), { id: NOBODY, label: 'Nobody', icon: 'cross' as const }];
+  const options = [...playerOptions(others), { id: NOBODY, label: NOBODY_LABEL, icon: 'cross' as const }];
   return withTimer({ template: 'form', prompt: PROMPT.vote, content: choice('vote', options, 'Vote', false, state) }, timer);
 }
 
 /**
- * An eliminated player's view: every role, the dead dimmed. They keep their
- * eyes open, so the picks being made show on it as they happen.
+ * An eliminated player's view: every role. The living are lit (shown as the
+ * list's selection, in the ghost's own colour) and come first; the dead follow,
+ * greyed out. They keep their eyes open, so the picks being made show on it as
+ * they happen.
  */
 export function ghostScreen(everyone: readonly { id: PlayerId; name: string; role: Role; out: boolean }[], peerPicks?: Record<string, PlayerId[]>): FormScreen {
   const order: Role[] = ['mafia', 'doctor', 'detective', 'villager'];
-  const sorted = [...everyone].sort((a, b) => order.indexOf(a.role) - order.indexOf(b.role));
+  const rank = (p: { role: Role; out: boolean }): number => (p.out ? order.length : 0) + order.indexOf(p.role);
+  const sorted = [...everyone].sort((a, b) => rank(a) - rank(b));
   // The role's icon where a face would go (a player option shows only their face), and their name.
   const options: ChoiceOption[] = sorted.map((p) => {
     const option: ChoiceOption = { id: p.id, label: p.name, icon: ROLE_ICON[p.role] };
     if (p.out) option.disabled = true;
     return option;
   });
-  const part: ChoiceListPart = { type: 'choice', id: 'ghost', options, locked: true, layout: 'list' };
+  const living = sorted.filter((p) => !p.out).map((p) => p.id);
+  const part: ChoiceListPart = { type: 'choice', id: 'ghost', options, locked: true, layout: 'list', selected: living, max: Math.max(1, living.length) };
   if (peerPicks && Object.keys(peerPicks).length > 0) part.peerPicks = peerPicks;
   return { template: 'form', prompt: PROMPT.out, content: part };
 }

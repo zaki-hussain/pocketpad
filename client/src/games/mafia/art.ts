@@ -44,6 +44,155 @@ export function towardsMiddle(seat: Seat, k: number): Seat {
   return { x: seat.x + (RING.x - seat.x) * k, y: seat.y + (RING.y - seat.y) * k };
 }
 
+// --- The vote reveal ---
+
+/** A rectangle on the stage, by its centre and size. */
+export interface Box {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+/** A voter's face in the reveal, and the spacing of a group's faces. */
+export const MINI = 54;
+const FACE_STEP = MINI + 4;
+const ROW_STEP = MINI + 2;
+const PER_ROW = 4;
+/** Between a group's faces and its count. */
+const GAP = 10;
+/** The cross that marks the Nobody group, a badge's size. */
+const CROSS = 60;
+const COUNT_H = 64;
+/** The count's pill: 44 px digits with 16 px either side, never narrower than it is tall. */
+export function countWidth(n: number): number {
+  return Math.max(COUNT_H, 32 + String(n).length * 28);
+}
+/** How far apart two groups, or a group and a seat, are kept. */
+const CLEAR = 14;
+/** Where the reveal may draw: inside the TV's safe area. */
+const BOUNDS = { left: 110, right: 1810, top: 70, bottom: 1010 } as const;
+
+/** A name tag's width, near enough (the shared tag: 28 px display type), for keeping the reveal off it. */
+export function tagWidth(name: string, scale: number): number {
+  return (31 + name.length * 17) * scale;
+}
+
+/**
+ * Everything drawn at a seat while the votes show: the avatar, the badge on its
+ * corner, and the name tag under it (`tagWidth` wide).
+ */
+export function seatBox(seat: Seat, size: number, tagWidth: number): Box {
+  const left = seat.x - Math.max(size / 2, tagWidth / 2);
+  const right = seat.x + Math.max(size * 0.38 + 32, tagWidth / 2);
+  const top = seat.y - size / 2 - 8;
+  const bottom = seat.y + size * 0.66 + 24;
+  return { x: (left + right) / 2, y: (top + bottom) / 2, w: right - left, h: bottom - top };
+}
+
+/** The votes for one choice: a player's seat, or null for Nobody. */
+export interface VoteGroup {
+  choice: string;
+  seat: Seat | null;
+  voters: number;
+}
+
+/** Where one group goes: its faces in rows, its count right after them, and Nobody's cross before them. */
+export interface VoteSpot {
+  choice: string;
+  box: Box;
+  faces: Seat[];
+  count: Seat;
+  cross: Seat | null;
+}
+
+function overlap(a: Box, b: Box, clear: number): { x: number; y: number } | null {
+  const x = (a.w + b.w) / 2 + clear - Math.abs(a.x - b.x);
+  const y = (a.h + b.h) / 2 + clear - Math.abs(a.y - b.y);
+  return x > 0 && y > 0 ? { x, y } : null;
+}
+
+/**
+ * Lays out the day's votes: each group of faces in front of whoever they were
+ * for (Nobody's in the middle), the count right beside its own faces, and every
+ * group clear of the others and of every seat (`seats`, from seatBox).
+ */
+export function voteLayout(groups: readonly VoteGroup[], seats: readonly Box[]): VoteSpot[] {
+  const boxes = groups.map((group) => {
+    const cols = Math.min(PER_ROW, group.voters);
+    const rows = Math.ceil(group.voters / PER_ROW);
+    const facesW = cols * FACE_STEP - 4;
+    const w = (group.seat ? 0 : CROSS + GAP) + facesW + GAP + countWidth(group.voters);
+    const h = Math.max(COUNT_H, rows * ROW_STEP - 2);
+    const at = group.seat ? towardsMiddle(group.seat, 0.25) : { x: RING.x, y: RING.y };
+    return { x: at.x, y: at.y, w, h };
+  });
+  // Push apart whatever overlaps, a little at a time, until nothing does.
+  for (let round = 0; round < 200; round++) {
+    let moved = false;
+    for (const box of boxes) {
+      for (const seat of seats) {
+        const o = overlap(box, seat, CLEAR);
+        if (!o) continue;
+        moved = true;
+        // Off a seat towards the middle of the square, as far as clears it on one side.
+        const dx = RING.x - seat.x;
+        const dy = RING.y - seat.y;
+        const length = Math.hypot(dx, dy) || 1;
+        const ux = dx / length;
+        const uy = dy / length;
+        const ways: number[] = [];
+        if (Math.abs(ux) > 0.05 && Math.sign(box.x - seat.x) !== -Math.sign(ux)) ways.push(o.x / Math.abs(ux));
+        if (Math.abs(uy) > 0.05 && Math.sign(box.y - seat.y) !== -Math.sign(uy)) ways.push(o.y / Math.abs(uy));
+        const d = Math.min(ways.length > 0 ? Math.min(...ways) : Math.max(o.x, o.y), 240) + 0.5;
+        box.x += ux * d;
+        box.y += uy * d;
+      }
+    }
+    for (let i = 0; i < boxes.length; i++) {
+      for (let j = i + 1; j < boxes.length; j++) {
+        const a = boxes[i]!;
+        const b = boxes[j]!;
+        const o = overlap(a, b, CLEAR);
+        if (!o) continue;
+        moved = true;
+        if (o.x < o.y) {
+          const d = (a.x === b.x ? (i < j ? -1 : 1) : Math.sign(a.x - b.x)) * (o.x / 2 + 0.5);
+          a.x += d;
+          b.x -= d;
+        } else {
+          const d = (a.y === b.y ? (i < j ? -1 : 1) : Math.sign(a.y - b.y)) * (o.y / 2 + 0.5);
+          a.y += d;
+          b.y -= d;
+        }
+      }
+    }
+    for (const box of boxes) {
+      box.x = Math.min(BOUNDS.right - box.w / 2, Math.max(BOUNDS.left + box.w / 2, box.x));
+      box.y = Math.min(BOUNDS.bottom - box.h / 2, Math.max(BOUNDS.top + box.h / 2, box.y));
+    }
+    if (!moved) break;
+  }
+  return groups.map((group, i) => {
+    const box = boxes[i]!;
+    const left = box.x - box.w / 2;
+    const cross = group.seat ? null : { x: left + CROSS / 2, y: box.y };
+    const facesLeft = left + (group.seat ? 0 : CROSS + GAP);
+    const cols = Math.min(PER_ROW, group.voters);
+    const rows = Math.ceil(group.voters / PER_ROW);
+    const top = box.y - ((rows - 1) * ROW_STEP) / 2;
+    const faces = Array.from({ length: group.voters }, (_, k) => {
+      const row = Math.floor(k / PER_ROW);
+      const inRow = Math.min(PER_ROW, group.voters - row * PER_ROW);
+      // A short last row sits in the middle of the block.
+      const shift = ((cols - inRow) * FACE_STEP) / 2;
+      return { x: facesLeft + MINI / 2 + shift + (k % PER_ROW) * FACE_STEP, y: top + row * ROW_STEP };
+    });
+    const count = { x: facesLeft + cols * FACE_STEP - 4 + GAP + countWidth(group.voters) / 2, y: box.y };
+    return { choice: group.choice, box: { ...box }, faces, count, cross };
+  });
+}
+
 /** Fixed star positions, the same every frame. */
 const STARS = Array.from({ length: 46 }, (_, i) => {
   const a = Math.sin(i * 12.9898) * 43758.5453;

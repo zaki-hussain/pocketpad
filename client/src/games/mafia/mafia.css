@@ -115,20 +115,42 @@
   height: 84px;
 }
 
+/* The replay's word (Saved, Town, Mafia): ink on a card with a side-coloured rim and icon, readable on day or night in every theme. */
 .maf__mark[data-kind='word'] {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 24px 8px 16px;
   font-family: var(--font-display);
   font-weight: var(--weight-display);
-  font-size: 40px;
+  font-size: 44px;
   line-height: 1;
   white-space: nowrap;
+  color: var(--ink);
+  background: var(--surface);
+  border: calc(var(--ow) * 2) solid var(--outline);
+  border-radius: var(--radius-pill);
 }
 
-.maf__mark[data-tone='good'] {
+.maf__mark[data-kind='word'] .pp-icon {
+  width: 44px;
+  height: 44px;
+}
+
+.maf__mark[data-tone='good'] .pp-icon {
   color: var(--good);
 }
 
-.maf__mark[data-tone='bad'] {
+.maf__mark[data-tone='bad'] .pp-icon {
   color: var(--bad);
+}
+
+.maf__mark[data-kind='word'][data-tone='good'] {
+  border-color: var(--good);
+}
+
+.maf__mark[data-kind='word'][data-tone='bad'] {
+  border-color: var(--bad);
 }
 
 .maf__mark[data-kind='badge'][data-tone='good'] {

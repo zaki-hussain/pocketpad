@@ -22,10 +22,18 @@ const ids = (n: number): string[] => Array.from({ length: n }, (_, i) => `p${i +
 const count = (roles: Record<string, Role>, role: Role): number => Object.values(roles).filter((r) => r === role).length;
 
 describe('Mafia setup', () => {
-  it('pre-sets the Mafia count from the room and keeps it below half', () => {
+  it('pre-sets the Mafia count from the room, and caps it so no game ends at the first dawn', () => {
     expect([5, 6, 7, 8, 9, 10, 11, 12].map(defaultMafia)).toEqual([1, 1, 2, 2, 2, 3, 3, 3]);
-    expect([5, 6, 7, 8, 9, 10, 11, 12].map(maxMafia)).toEqual([2, 2, 3, 3, 4, 4, 5, 5]);
-    for (let n = 5; n <= 12; n++) expect(maxMafia(n) * 2).toBeLessThan(n);
+    expect([5, 6, 7, 8, 9, 10, 11, 12].map(maxMafia)).toEqual([1, 2, 2, 3, 3, 4, 4, 5]);
+    for (let n = 5; n <= 12; n++) {
+      // One night's kill still leaves the Mafia fewer than the town: no game ends at the first dawn.
+      const mafia = maxMafia(n);
+      expect(mafia, `${n} players`).toBeLessThan(n - mafia - 1);
+      // And it is the most that does: one more could end the game that morning.
+      expect(mafia + 1, `${n} players`).toBeGreaterThanOrEqual(n - (mafia + 1) - 1);
+      // The pre-set count is always allowed.
+      expect(defaultMafia(n)).toBeLessThanOrEqual(mafia);
+    }
   });
 
   it('gives the host a stepper for the Mafia and switches for the Doctor and Detective', () => {
@@ -74,6 +82,12 @@ describe('Mafia nights', () => {
   it('takes the Mafia’s most picked target', () => {
     expect(mafiaTarget({ m1: 'v1', m2: 'v1', m3: 'v2' }, roles, all, createRandom(1))).toBe('v1');
     expect(mafiaTarget({ m1: 'd' }, roles, all, createRandom(1))).toBe('d');
+  });
+
+  it('never takes one of the Mafia’s own', () => {
+    expect(mafiaTarget({ m1: 'm2', m2: 'v1', m3: 'm2' }, roles, all, createRandom(1))).toBe('v1');
+    // Only teammates picked: as if nobody picked, someone from the town.
+    for (let seed = 0; seed < 20; seed++) expect(roles[mafiaTarget({ m1: 'm2', m2: 'm1' }, roles, all, createRandom(seed))!]).not.toBe('mafia');
   });
 
   it('settles a split at random between the tied picks', () => {

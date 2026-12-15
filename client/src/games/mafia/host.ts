@@ -6,35 +6,44 @@
 // The game is a chain of phases, each saved with ctx.checkpoint as it starts, so
 // a host refresh picks up in the phase it was in:
 //
-//   roles → nightfall → mafia → doctor → detective → dawn → discuss → vote → nightfall …
-//                                                       ↘ end (a side has won) ↙
+//   roles → nightfall → mafia → doctor → detective → dawn → news → discuss → vote → verdict → nightfall …
+//                                                              ↘ end (a side has won) ↙
+//
+// Anything secret or final is saved the moment it happens: every answer
+// confirmed on a phone (state.ballots), each night step's result, the morning's
+// loss, the vote's tally, the elimination and the winner. A resumed phase goes on
+// from what was saved and never decides anything again. Each phase also saves a
+// seed for its words and timings, so a resumed phase says the same lines.
 //
 // Every phase has a timer and a default, so a sleepy phone never holds the room
 // up. Words and timings all come from script.ts; the rules from rules.ts; the
-// phone screens from phones.ts.
+// phone screens from phones.ts; the scenery and the vote reveal's layout from art.ts.
 //
 // Secrets: nothing secret is ever drawn, shown or said on the TV until the end,
 // and at night every living phone gets a screen of the same shape at the same
-// moment, with no buzz. A Doctor or Detective step plays out even when that
-// player is out, for a believable while (PACING.emptyStep*).
+// moment, with no buzz. A Doctor or Detective step lasts a length drawn the same
+// way whether that player is in or out (PACING.roleStepMinMs).
 
 import './mafia.css';
 
 import { findPart } from '../../../../shared/controller.ts';
+import type { AvatarSpec } from '../../../../shared/avatar.ts';
 import type { ControllerPart, ControllerScreen, IconId, PartPatch, PrivateCardPart, TimerBarPart } from '../../../../shared/controller.ts';
-import { colorIndex } from '../../../../shared/palette.ts';
+import { colorIndex, playerColor } from '../../../../shared/palette.ts';
 import type { PlayerId } from '../../../../shared/protocol.ts';
 import type { Award } from '../../../../shared/scoring.ts';
 import { icon } from '../../design/icons.ts';
 import { defineGame } from '../../sdk/game.ts';
-import { clamp } from '../../sdk/helpers.ts';
+import { clamp, createRandom } from '../../sdk/helpers.ts';
+import type { Random } from '../../sdk/helpers.ts';
 import type { Player } from '../../sdk/types.ts';
 import { h } from '../../ui/index.ts';
-import { RING, drawScene, lineupPositions, lineupSize, seatPositions, seatSize, towardsMiddle } from './art.ts';
-import type { Seat } from './art.ts';
+import { MINI, drawScene, lineupPositions, lineupSize, seatBox, seatPositions, seatSize, tagWidth, voteLayout } from './art.ts';
+import type { Box, Seat, VoteGroup, VoteSpot } from './art.ts';
 import { manifest } from './manifest.ts';
 import {
   ROLE_ICON,
+  SIDE_ICON,
   SIDE_NAME,
   checkedScreen,
   dayScreen,
@@ -56,7 +65,7 @@ import type { Role, Side } from './rules.ts';
 import { PACING } from './script.ts';
 import type { NarrationStep } from './script.ts';
 
-export type Phase = 'roles' | 'nightfall' | 'mafia' | 'doctor' | 'detective' | 'dawn' | 'discuss' | 'vote' | 'end';
+export type Phase = 'roles' | 'nightfall' | 'mafia' | 'doctor' | 'detective' | 'dawn' | 'news' | 'discuss' | 'vote' | 'verdict' | 'end';
 
 /** One night and the day after it, for the morning news and the end replay. */
 export interface NightRecord {
@@ -71,19 +80,33 @@ export interface NightRecord {
   checked: PlayerId | null;
   /** Who was lost: the target, unless saved. */
   killed: PlayerId | null;
-  /** The day's votes and who went; absent if the game ended that morning. */
+  /** The night's steps already decided, in order: a resumed step goes straight to "close your eyes". */
+  done: NightStep[];
+  /** The day's votes and who went, saved the moment the vote closes; absent if the game ended that morning. */
   day?: { votes: Record<PlayerId, string>; out: PlayerId | null };
+}
+
+/** A player's name and look, kept for the end even if they leave the room. */
+export interface CastMember {
+  name: string;
+  avatar: AvatarSpec;
 }
 
 export interface Saved {
   phase: Phase;
+  /** Draws for this phase's words and timings, so a resumed phase says and does the same. */
+  seed: number;
   roles: Record<PlayerId, Role>;
   /** Everyone dealt in, in their seats' order round the square; a seat stays empty when its player leaves. */
   seats: PlayerId[];
+  /** Everyone dealt in, so the end replay can still show players who were kicked. */
+  cast: Record<PlayerId, CastMember>;
   /** Eliminated in play, in order. Players who left the room are simply no longer there. */
   out: PlayerId[];
   nights: NightRecord[];
   winner: Side | null;
+  /** Answers confirmed on the list now up (a night step's picks, or the day's votes), kept over a refresh. */
+  ballots: Record<PlayerId, string>;
 }
 
 /** What the phones are showing; the same kind for every living phone at any moment. */
@@ -127,6 +150,8 @@ const DUSK_S = 1.6;
 const OUT_MS = 900;
 
 interface Mark {
+  /** Stays the same while the mark means the same thing, so it is updated in place, not rebuilt. */
+  key: string;
   x: number;
   y: number;
   kind: 'badge' | 'count' | 'icon' | 'word';
@@ -144,12 +169,25 @@ function copy<T>(value: T): T {
   return JSON.parse(JSON.stringify(value)) as T;
 }
 
+/** A saved game as this version keeps it, whatever an older one left out. */
+function upgrade(saved: Saved): Saved {
+  const state = copy(saved);
+  state.seed ??= 1;
+  state.cast ??= {};
+  state.ballots ??= {};
+  for (const record of state.nights) record.done ??= [];
+  return state;
+}
+
+/** The phases from "close your eyes" until dawn: every phone is quiet. */
+const NIGHT_PHASES: readonly Phase[] = ['nightfall', 'mafia', 'doctor', 'detective'];
+
 export default defineGame<Saved>({
   manifest,
   create(ctx, resume) {
     const setup = { mafia: Number(ctx.options.mafia), doctor: ctx.options.doctor === true, detective: ctx.options.detective === true };
     const state: Saved = resume
-      ? copy(resume)
+      ? upgrade(resume)
       : {
           phase: 'roles',
           roles: deal(
@@ -157,10 +195,13 @@ export default defineGame<Saved>({
             setup,
             ctx.random,
           ),
+          seed: ctx.random.int(1, 0x7fffffff),
           seats: ctx.players.map((p) => p.id),
+          cast: Object.fromEntries(ctx.players.map((p) => [p.id, { name: p.name, avatar: { ...p.avatar } }])),
           out: [],
           nights: [],
           winner: null,
+          ballots: {},
         };
 
     // --- Who is who ---
@@ -174,6 +215,29 @@ export default defineGame<Saved>({
     const holders = (role: Role): PlayerId[] => livingIds().filter((id) => roleOf(id) === role);
     const winnerNow = (): Side | null => winner(state.roles, livingIds());
     const tonight = (): NightRecord => state.nights[state.nights.length - 1]!;
+
+    /** A player to draw: from the room, or for someone who has left, from the cast as dealt. */
+    const gone = new Map<PlayerId, Player>();
+    const figure = (id: PlayerId): Player | undefined => {
+      const here = ctx.player(id);
+      if (here) return here;
+      const member = state.cast[id];
+      if (!member) return undefined;
+      let player = gone.get(id);
+      if (!player) {
+        player = { id, index: Math.max(0, state.seats.indexOf(id)), name: member.name, avatar: member.avatar, color: playerColor(member.avatar.color), connected: false };
+        gone.set(id, player);
+      }
+      return player;
+    };
+    const nameOf = (id: PlayerId): string => figure(id)?.name ?? '';
+
+    /** This phase's own random draws, one stream per purpose: the same after a refresh. */
+    const draw = (key: string, n = 0): Random => {
+      let hash = (state.seed ^ 0x811c9dc5) >>> 0;
+      for (let i = 0; i < key.length; i++) hash = Math.imul(hash ^ key.charCodeAt(i), 0x01000193) >>> 0;
+      return createRandom((hash ^ Math.imul(n + 1, 0x9e3779b1)) >>> 0);
+    };
 
     // --- The phase in hand: what phones show, picks and presses ---
 
@@ -246,13 +310,13 @@ export default defineGame<Saved>({
 
     // --- The narrator ---
 
-    const night = resume && resume.phase !== 'roles' && resume.phase !== 'dawn' && resume.phase !== 'discuss' && resume.phase !== 'vote' ? 1 : 0;
+    const night = resume && (NIGHT_PHASES.includes(resume.phase) || (resume.phase === 'end' && resume.winner === 'mafia')) ? 1 : 0;
     let nightTarget = night;
 
     /** Says one line of the script and shows its few words; then a pause before the next step. */
     const speak = async (key: NarrationStep, fill: { name?: string; n?: number } = {}, pause: number = PACING.afterLineMs): Promise<void> => {
       if (stopping || destroyed) throw STOP;
-      const line = scriptLine(key, ctx.random, fill);
+      const line = scriptLine(key, draw(key, fill.n), fill);
       headline(line.show, LINE_ICON[key]);
       await ctx.audio.say(line.say);
       if (stopping || destroyed) throw STOP;
@@ -293,6 +357,11 @@ export default defineGame<Saved>({
 
     /** Who a night list offers: everyone alive but yourself; the Doctor's step offers yourself too. */
     const pickable = (forStep: NightStep, id: PlayerId): PlayerId[] => livingIds().filter((other) => forStep === 'doctor' || other !== id);
+    /** On a Mafia phone in the Mafia's step, the teammates are on the list but cannot be picked. */
+    const teammates = (forStep: NightStep, id: PlayerId): Set<PlayerId> =>
+      new Set(forStep === 'mafia' && roleOf(id) === 'mafia' ? holders('mafia').filter((mate) => mate !== id) : []);
+    const canPick = (forStep: NightStep, id: PlayerId, target: string): boolean => pickable(forStep, id).includes(target) && !teammates(forStep, id).has(target);
+    const canVote = (id: PlayerId, choice: string): boolean => choice === NOBODY || (alive(choice) && choice !== id);
 
     /** Whose picks count in a step. */
     const stepRole: Record<NightStep, Role> = { mafia: 'mafia', doctor: 'doctor', detective: 'detective' };
@@ -333,7 +402,6 @@ export default defineGame<Saved>({
     const endTitle = (): string => endLine?.show ?? SIDE_NAME[state.winner ?? 'town'];
 
     /** From "close your eyes" until dawn every phone is quiet: no taps, no sounds, no buzz, the same for all. */
-    const NIGHT_PHASES: readonly Phase[] = ['nightfall', 'mafia', 'doctor', 'detective'];
     const screenFor = (id: PlayerId): ControllerScreen => {
       const screen = screenOf(id);
       return NIGHT_PHASES.includes(state.phase) ? { ...screen, quiet: true } : screen;
@@ -354,7 +422,7 @@ export default defineGame<Saved>({
           return sleepScreen(card);
         case 'pick':
           if (step === 'detective' && confirmed.has(id)) return checkedScreen(card, timer(), pressed.has(id));
-          return pickScreen(step!, playerOptions(pickable(step!, id)), timer(), {
+          return pickScreen(step!, playerOptions(pickable(step!, id), teammates(step!, id)), timer(), {
             selected: picks.get(id),
             locked: confirmed.has(id),
             peerPicks: peerPicksFor(id),
@@ -448,10 +516,13 @@ export default defineGame<Saved>({
       const id = player.id;
       if (view !== 'pick' || !step || !alive(id) || confirmed.has(id)) return;
       const target = ids[0];
-      if (!target || !pickable(step, id).includes(target)) return;
+      if (!target || !canPick(step, id, target)) return;
       picks.set(id, target);
       if (confirm) {
         confirmed.add(id);
+        // Confirmed is final: saved at once, so a refresh gives nobody a second go (the Detective's check above all).
+        state.ballots[id] = target;
+        save();
         // The Detective's step turns the list into the card and Done, on every phone that checks.
         if (step === 'detective') send(id);
         else patchIf([id], 'pick', { selected: [target], locked: true });
@@ -468,9 +539,11 @@ export default defineGame<Saved>({
       const id = player.id;
       if (view !== 'vote' || !alive(id) || confirmed.has(id)) return;
       const choice = event.ids[0];
-      if (!choice || (choice !== NOBODY && (!alive(choice) || choice === id))) return;
+      if (!choice || !canVote(id, choice)) return;
       picks.set(id, choice);
       confirmed.add(id);
+      state.ballots[id] = choice;
+      save();
       patchIf([id], 'vote', { selected: [choice], locked: true });
       updateGhosts();
     });
@@ -482,16 +555,18 @@ export default defineGame<Saved>({
       picks.delete(player.id);
       confirmed.delete(player.id);
       pressed.delete(player.id);
+      delete state.ballots[player.id];
       for (const [id, target] of [...picks]) {
         if (target !== player.id) continue;
         picks.delete(id);
         confirmed.delete(id);
+        delete state.ballots[id];
       }
-      if (reveal) delete reveal[player.id];
       if (started && state.phase !== 'end' && !stopping && winnerNow()) {
         interrupt();
         return;
       }
+      if (started) save();
       if (view !== 'wait') for (const p of ctx.players) refresh(p.id);
     });
 
@@ -500,15 +575,30 @@ export default defineGame<Saved>({
     const save = (): void => ctx.checkpoint(copy(state));
 
     const enter = (phase: Phase): void => {
-      if (phase === 'nightfall') state.nights.push({ n: state.nights.length + 1, picks: {}, target: null, saved: null, checked: null, killed: null });
+      if (phase === 'nightfall') state.nights.push({ n: state.nights.length + 1, picks: {}, target: null, saved: null, checked: null, killed: null, done: [] });
       if (phase === 'end' && state.winner === null) state.winner = winnerNow() ?? 'town';
       state.phase = phase;
+      state.seed = ctx.random.int(1, 0x7fffffff);
+      state.ballots = {};
       save();
+    };
+
+    /** A list opens: answers confirmed before a refresh come back, locked, and count as they did. */
+    const openList = (valid: (id: PlayerId, choice: string) => boolean): void => {
+      picks.clear();
+      confirmed.clear();
+      pressed.clear();
+      for (const [id, choice] of Object.entries(state.ballots)) {
+        if (!alive(id) || !valid(id, choice)) continue;
+        picks.set(id, choice);
+        confirmed.add(id);
+      }
     };
 
     // --- Eliminations ---
 
     const outAt = new Map<PlayerId, number>();
+    /** Out of the game, with sound and the ghost view. The caller saves. */
     const eliminate = (id: PlayerId): void => {
       if (state.out.includes(id)) return;
       state.out.push(id);
@@ -553,47 +643,60 @@ export default defineGame<Saved>({
       return 'mafia';
     };
 
-    /** One role's turn at night. Every living phone gets the list; only the role's picks count. */
-    const nightStep = async (which: NightStep): Promise<void> => {
-      toNight();
-      view = 'sleep';
-      step = null;
-      sendAll();
-      await speak(WAKE[which], {}, 0);
-      picks.clear();
-      confirmed.clear();
-      pressed.clear();
-      const total = pickMs(which);
-      const from = ctx.time.now();
-      step = which;
-      view = 'pick';
-      startClock(total);
-      sendAll();
-      if (which === 'mafia') {
-        await until(total, () => holders('mafia').every((id) => confirmed.has(id)));
-      } else {
-        const holder = holders(stepRole[which])[0];
-        if (holder) {
-          // At least the shortest empty step, so a quick player sounds like an absent one.
-          const finished = (): boolean => !alive(holder) || (which === 'doctor' ? confirmed.has(holder) : pressed.has(holder));
-          await until(total, () => finished() && ctx.time.now() - from >= PACING.emptyStepMinMs);
-        } else {
-          await wait(ctx.random.float(PACING.emptyStepMinMs, PACING.emptyStepMaxMs));
-        }
-      }
+    /** How long a step's list stays up. A Doctor's or Detective's is drawn the same way whether they are in or out. */
+    const stepMs = (which: NightStep): number => {
+      const most = pickMs(which);
+      if (which === 'mafia') return most;
+      return Math.round(draw('length').float(Math.min(PACING.roleStepMinMs, most), most));
+    };
+
+    /** Settles a night step from the picks in hand, and saves it before anything else happens. */
+    const decide = (which: NightStep): void => {
       const record = tonight();
       const live = livingSet();
       if (which === 'mafia') {
-        record.picks = Object.fromEntries(holders('mafia').flatMap((id) => (picks.has(id) ? [[id, picks.get(id)!]] : [])));
-        record.target = mafiaTarget(record.picks, state.roles, live, ctx.random);
+        record.picks = Object.fromEntries(
+          holders('mafia').flatMap((id) => {
+            const target = picks.get(id);
+            return target && canPick('mafia', id, target) ? [[id, target]] : [];
+          }),
+        );
+        record.target = mafiaTarget(record.picks, state.roles, live, draw('target'));
       } else if (which === 'doctor') {
         const doctor = holders('doctor')[0];
-        const save = doctor ? picks.get(doctor) : undefined;
-        record.saved = save && live.has(save) ? save : null;
+        const pick = doctor ? picks.get(doctor) : undefined;
+        record.saved = pick && live.has(pick) ? pick : null;
       } else {
         const detective = holders('detective')[0];
         const check = detective && confirmed.has(detective) ? picks.get(detective) : undefined;
         record.checked = check && live.has(check) ? check : null;
+      }
+      if (!record.done.includes(which)) record.done.push(which);
+      save();
+    };
+
+    /**
+     * One role's turn at night. Every living phone gets the list; only the role's
+     * picks count. The Mafia's turn ends when they have all confirmed; a Doctor's
+     * or Detective's runs its drawn length whatever happens, so nothing about it
+     * says whether that player is still in.
+     */
+    const nightStep = async (which: NightStep): Promise<void> => {
+      toNight();
+      if (!tonight().done.includes(which)) {
+        view = 'sleep';
+        step = null;
+        sendAll();
+        await speak(WAKE[which], {}, 0);
+        openList((id, target) => canPick(which, id, target));
+        const total = stepMs(which);
+        step = which;
+        view = 'pick';
+        startClock(total);
+        sendAll();
+        if (which === 'mafia') await until(total, () => holders('mafia').every((id) => confirmed.has(id)));
+        else await wait(total);
+        decide(which);
       }
       stopClock();
       view = 'sleep';
@@ -608,6 +711,7 @@ export default defineGame<Saved>({
       return next ?? 'dawn';
     };
 
+    /** Morning: eyes open, then the night's loss is settled and saved before a word of it is said. */
     const dawnPhase = async (): Promise<Phase> => {
       toDay();
       stopClock();
@@ -618,13 +722,21 @@ export default defineGame<Saved>({
       await speak('dawn');
       const record = tonight();
       record.killed = nightVictim(record.target, record.saved, livingSet());
-      if (record.killed) {
-        const name = ctx.player(record.killed)?.name ?? '';
-        eliminate(record.killed);
-        await speak('killed', { name });
-      } else {
-        await speak('quietNight');
-      }
+      if (record.killed) eliminate(record.killed);
+      save();
+      return 'news';
+    };
+
+    /** The morning news, from what dawn saved. */
+    const newsPhase = async (): Promise<Phase> => {
+      toDay();
+      stopClock();
+      view = 'day';
+      step = null;
+      sendAll();
+      const killed = tonight().killed;
+      if (killed) await speak('killed', { name: nameOf(killed) });
+      else await speak('quietNight');
       return winnerNow() ? 'end' : 'discuss';
     };
 
@@ -647,11 +759,11 @@ export default defineGame<Saved>({
       return 'vote';
     };
 
+    /** The day's vote. When it closes, the tally is saved before anything shows. */
     const votePhase = async (): Promise<Phase> => {
       toDay();
       ctx.audio.music('tense');
-      picks.clear();
-      confirmed.clear();
+      openList(canVote);
       startClock(PACING.voteMs);
       view = 'vote';
       sendAll();
@@ -660,31 +772,43 @@ export default defineGame<Saved>({
       await until(PACING.voteMs, () => line.spoken() && living().every((p) => !p.connected || confirmed.has(p.id)));
       await line.done;
       stopClock();
-
-      // Every vote at once, on the TV.
       const votes: Record<PlayerId, string> = {};
       for (const id of confirmed) {
         const choice = picks.get(id);
-        if (choice && alive(id)) votes[id] = choice;
+        if (choice && alive(id) && canVote(id, choice)) votes[id] = choice;
       }
-      reveal = votes;
+      const { out } = tally(votes, livingSet());
+      tonight().day = { votes, out };
+      save();
+      return 'verdict';
+    };
+
+    /**
+     * The saved votes shown together on the TV, then who goes: eliminated and
+     * saved before the verdict is said. A refresh after that only says it again.
+     */
+    const verdictPhase = async (): Promise<Phase> => {
+      toDay();
+      stopClock();
+      step = null;
+      const day = tonight().day ?? { votes: {}, out: null };
       view = 'day';
       sendAll();
-      headline(null);
-      ctx.audio.sfx('reveal');
-      await wait(PACING.revealMs);
-      const { out } = tally(reveal, livingSet());
-      tonight().day = { votes: { ...reveal }, out };
-      // The faces clear for the verdict, so its words have the middle to themselves.
-      reveal = null;
       try {
-        if (out) {
-          const name = ctx.player(out)?.name ?? '';
-          eliminate(out);
-          await speak('votedOut', { name });
-        } else {
-          await speak('noMajority');
+        if (!(day.out && state.out.includes(day.out))) {
+          reveal = { ...day.votes };
+          headline(null);
+          ctx.audio.sfx('reveal');
+          await wait(PACING.revealMs);
+          // The faces clear for the verdict, so its words have the middle to themselves.
+          reveal = null;
+          if (day.out) {
+            eliminate(day.out);
+            save();
+          }
         }
+        if (day.out) await speak('votedOut', { name: nameOf(day.out) });
+        else await speak('noMajority');
       } finally {
         reveal = null;
         ctx.audio.music('chill');
@@ -700,8 +824,7 @@ export default defineGame<Saved>({
       reveal = null;
       // The town wins in daylight; the Mafia take the night.
       nightTarget = side === 'town' ? 0 : 1;
-      const line = scriptLine(key, ctx.random);
-      endLine = line;
+      endLine = scriptLine(key, draw(key));
       view = 'end';
       sendAll();
       // Everyone's eyes are open now: every phone may buzz.
@@ -710,10 +833,7 @@ export default defineGame<Saved>({
       ctx.controller.buzz(dealt.filter(won), 'win');
       ctx.controller.buzz(dealt.filter((p) => !won(p)), 'lose');
       ctx.audio.sfx('win');
-      headline(line.show, LINE_ICON[key]);
-      await ctx.audio.say(line.say);
-      if (destroyed) throw STOP;
-      await wait(PACING.afterLineMs);
+      await speak(key);
 
       unmasked = true;
       await speak('replay');
@@ -744,8 +864,10 @@ export default defineGame<Saved>({
         return afterStep('detective');
       },
       dawn: dawnPhase,
+      news: newsPhase,
       discuss: discussPhase,
       vote: votePhase,
+      verdict: verdictPhase,
       end: endPhase,
     };
 
@@ -804,78 +926,93 @@ export default defineGame<Saved>({
       head.classList.add('is-new');
     }
 
-    let marksKey = '';
+    /** The marks on the overlay, by key: one that stays is moved or left alone, so only a new or changed one pops in. */
+    const markEls = new Map<string, { el: HTMLElement; look: string; x: number; y: number }>();
     const showMarks = (marks: Mark[]): void => {
-      const key = JSON.stringify(marks.map((m) => [Math.round(m.x), Math.round(m.y), m.kind, m.icon, m.text, m.tone]));
-      if (key === marksKey) return;
-      marksKey = key;
-      marksLayer.replaceChildren(
-        ...marks.map((m) => {
-          const el = h('div', { class: 'maf__mark', 'data-kind': m.kind, 'data-tone': m.tone, style: `left:${Math.round(m.x)}px;top:${Math.round(m.y)}px` });
+      const keep = new Set<string>();
+      for (const m of marks) {
+        keep.add(m.key);
+        const look = JSON.stringify([m.kind, m.icon, m.text, m.tone]);
+        let entry = markEls.get(m.key);
+        if (!entry || entry.look !== look) {
+          const el = h('div', { class: 'maf__mark', 'data-kind': m.kind, 'data-tone': m.tone });
           if (m.icon) el.append(icon(m.icon));
-          if (m.text !== undefined) el.append(m.text);
-          return el;
-        }),
-      );
+          if (m.text !== undefined) el.append(h('span', {}, m.text));
+          if (entry) entry.el.replaceWith(el);
+          else marksLayer.append(el);
+          entry = { el, look, x: Number.NaN, y: Number.NaN };
+          markEls.set(m.key, entry);
+        }
+        const x = Math.round(m.x);
+        const y = Math.round(m.y);
+        if (x !== entry.x || y !== entry.y) {
+          entry.el.style.left = `${x}px`;
+          entry.el.style.top = `${y}px`;
+          entry.x = x;
+          entry.y = y;
+        }
+      }
+      for (const [key, entry] of markEls) {
+        if (keep.has(key)) continue;
+        entry.el.remove();
+        markEls.delete(key);
+      }
     };
 
-    /** Where each player in the room sits. Everyone keeps their seat when someone leaves. */
-    const layout = (): { player: Player; seat: Seat }[] => {
+    /**
+     * Where each player sits. Everyone keeps their seat when someone leaves. At
+     * the end, players who were kicked come back for the line-up, from the cast.
+     */
+    const layout = (): { player: Player; seat: Seat; left: boolean }[] => {
       const seats = seatPositions(state.seats.length);
-      const list: { player: Player; seat: Seat }[] = [];
+      const list: { player: Player; seat: Seat; left: boolean }[] = [];
       state.seats.forEach((id, i) => {
-        const player = ctx.player(id);
-        if (player && roleOf(id) !== undefined) list.push({ player, seat: seats[i]! });
+        if (roleOf(id) === undefined) return;
+        const here = ctx.player(id);
+        if (here) list.push({ player: here, seat: seats[i]!, left: false });
+        else if (unmasked) {
+          const member = figure(id);
+          if (member) list.push({ player: member, seat: seats[i]!, left: true });
+        }
       });
       return list;
     };
 
-    /** The day's votes as little faces gathered in front of whoever they were for. */
-    const voteClusters = (seats: Map<PlayerId, Seat>): { choice: string; at: Seat; away: Seat; voters: PlayerId[] }[] => {
-      if (!reveal) return [];
-      const groups = new Map<string, PlayerId[]>();
-      for (const [voter, choice] of Object.entries(reveal)) {
-        if (!ctx.player(voter)) continue;
+    /** The day's votes as groups of little faces by whoever they were for, each with its count. */
+    let voteKey = '';
+    let voteSpots: VoteSpot[] = [];
+    const voteGroups = (seats: Map<PlayerId, Seat>): { groups: VoteGroup[]; voters: Map<string, PlayerId[]> } => {
+      const voters = new Map<string, PlayerId[]>();
+      if (!reveal) return { groups: [], voters };
+      for (const id of state.seats) {
+        const choice = reveal[id];
+        if (!choice || !ctx.player(id)) continue;
         if (choice !== NOBODY && !seats.has(choice)) continue;
-        const list = groups.get(choice) ?? [];
-        list.push(voter);
-        groups.set(choice, list);
+        const list = voters.get(choice) ?? [];
+        list.push(id);
+        voters.set(choice, list);
       }
-      return [...groups].map(([choice, voters]) => {
-        if (choice === NOBODY) return { choice, at: { x: RING.x, y: RING.y + 60 }, away: { x: 0, y: -1 }, voters };
-        // In front of whoever they were for, with the count on the far side from their seat.
-        const seat = seats.get(choice)!;
-        const dx = RING.x - seat.x;
-        const dy = RING.y - seat.y;
-        const length = Math.hypot(dx, dy) || 1;
-        return { choice, at: towardsMiddle(seat, 0.45), away: { x: dx / length, y: dy / length }, voters };
-      });
-    };
-    const MINI = 54;
-    const clusterSpots = (at: Seat, count: number): Seat[] => {
-      const perRow = Math.min(4, count);
-      return Array.from({ length: count }, (_, i) => {
-        const row = Math.floor(i / perRow);
-        const col = i % perRow;
-        const inRow = Math.min(perRow, count - row * perRow);
-        return { x: at.x + (col - (inRow - 1) / 2) * (MINI + 4), y: at.y + row * (MINI + 2) };
-      });
+      const order = [...voters.keys()].sort((a, b) => (a === NOBODY ? 1 : b === NOBODY ? -1 : state.seats.indexOf(a) - state.seats.indexOf(b)));
+      return { groups: order.map((choice) => ({ choice, seat: choice === NOBODY ? null : seats.get(choice)!, voters: voters.get(choice)!.length })), voters };
     };
 
     /** The replay of one night: who each role went for, in columns across the middle. */
-    const replayColumns = (record: NightRecord): { icon: IconId; who: PlayerId | null; word?: string; tone?: 'good' | 'bad' }[] => {
-      const columns: { icon: IconId; who: PlayerId | null; word?: string; tone?: 'good' | 'bad' }[] = [];
-      columns.push({ icon: ROLE_ICON.mafia, who: record.target, ...(record.target && !record.killed ? { word: 'Saved', tone: 'good' as const } : {}) });
+    type Column = { icon: IconId; who: PlayerId | null; word?: { text: string; icon: IconId; tone: 'good' | 'bad' } };
+    const replayColumns = (record: NightRecord): Column[] => {
+      const columns: Column[] = [];
+      const rescued = record.target !== null && record.killed === null && record.saved === record.target;
+      columns.push({ icon: ROLE_ICON.mafia, who: record.target, ...(rescued ? { word: { text: 'Saved', icon: ROLE_ICON.doctor, tone: 'good' as const } } : {}) });
       if (setup.doctor) columns.push({ icon: ROLE_ICON.doctor, who: record.saved });
       if (setup.detective) {
-        const side = record.checked ? roleOf(record.checked) : undefined;
-        columns.push({ icon: ROLE_ICON.detective, who: record.checked, ...(side ? { word: SIDE_NAME[sideOf(side)], tone: sideOf(side) === 'mafia' ? ('bad' as const) : ('good' as const) } : {}) });
+        const role = record.checked ? roleOf(record.checked) : undefined;
+        const side = role ? sideOf(role) : undefined;
+        columns.push({ icon: ROLE_ICON.detective, who: record.checked, ...(side ? { word: { text: SIDE_NAME[side], icon: SIDE_ICON[side], tone: side === 'mafia' ? ('bad' as const) : ('good' as const) } } : {}) });
       }
       if (record.day) columns.push({ icon: 'sun', who: record.day.out });
       return columns;
     };
-    const columnX = (i: number, n: number): number => RING.x + (i - (n - 1) / 2) * 300;
-    const COLUMN = { icon: 340, avatar: 488, tag: 584, word: 652 } as const;
+    const columnX = (i: number, n: number): number => 960 + (i - (n - 1) / 2) * 300;
+    const COLUMN = { icon: 340, avatar: 488, tag: 584, word: 662 } as const;
 
     let sceneK = night;
     /** 0 while the players sit round the square, 1 once they stand in a row for the replay. */
@@ -931,69 +1068,82 @@ export default defineGame<Saved>({
         const marks: Mark[] = [];
         const corner = (seat: Seat): Seat => ({ x: seat.x + size * 0.38, y: seat.y - size * 0.36 });
 
-        for (const { player, seat } of seated) {
+        for (const { player, seat, left } of seated) {
           const out = state.out.includes(player.id);
           const role = roleOf(player.id)!;
           let alpha = 1;
           let x = seat.x;
           let expression: 'idle' | 'happy' | 'hit' | 'asleep' | 'cheer' = 'idle';
-          if (out) {
-            const k = clamp((now - (outAt.get(player.id) ?? -1e9)) / OUT_MS, 0, 1);
-            alpha = 1 - 0.62 * k;
-            x += (1 - k) * Math.sin(now / 28) * 12;
+          if (left) {
+            // Kicked: back for the line-up, faint and asleep, with their role like everyone else.
+            alpha = 0.45 * k;
+            expression = 'asleep';
+          } else if (out) {
+            const fade = clamp((now - (outAt.get(player.id) ?? -1e9)) / OUT_MS, 0, 1);
+            alpha = 1 - 0.62 * fade;
+            x += (1 - fade) * Math.sin(now / 28) * 12;
             expression = 'hit';
           } else if (unmasked && state.winner) {
             expression = sideOf(role) === state.winner ? 'cheer' : 'hit';
           } else if ((sceneK > 0.5 && view !== 'end') || !player.connected) {
             expression = 'asleep';
           }
-          ctx.drawAvatar(g, player, x, seat.y, size, { expression, alpha, shadow: t['world-shadow'] });
+          if (alpha > 0.01) ctx.drawAvatar(g, player, x, seat.y, size, { expression, alpha, shadow: t['world-shadow'] });
 
           // Beside each player: their role at the end; otherwise out, or done (by day only).
+          const key = `seat:${player.id}`;
           if (unmasked) {
-            marks.push({ ...corner(seat), kind: 'badge', icon: ROLE_ICON[role], tone: role === 'mafia' ? 'bad' : 'good' });
+            if (!left || k > 0.5) marks.push({ key, ...corner(seat), kind: 'badge', icon: ROLE_ICON[role], tone: role === 'mafia' ? 'bad' : 'good' });
           } else if (out) {
-            marks.push({ ...corner(seat), kind: 'badge', icon: 'ghost' });
+            marks.push({ key, ...corner(seat), kind: 'badge', icon: 'ghost' });
           } else if ((view === 'roles' || view === 'discuss') && pressed.has(player.id)) {
-            marks.push({ ...corner(seat), kind: 'badge', icon: view === 'discuss' ? 'arrow-right' : 'check', tone: 'good' });
+            marks.push({ key, ...corner(seat), kind: 'badge', icon: view === 'discuss' ? 'arrow-right' : 'check', tone: 'good' });
           } else if (view === 'vote' && confirmed.has(player.id)) {
-            marks.push({ ...corner(seat), kind: 'badge', icon: 'check', tone: 'good' });
+            marks.push({ key, ...corner(seat), kind: 'badge', icon: 'check', tone: 'good' });
           }
         }
 
-        for (const cluster of voteClusters(seats)) {
-          const spots = clusterSpots(cluster.at, cluster.voters.length);
-          cluster.voters.forEach((voter, i) => {
-            const p = ctx.player(voter);
-            if (p) ctx.drawAvatar(g, p, spots[i]!.x, spots[i]!.y, MINI, { expression: 'idle' });
-          });
-          const rows = Math.ceil(cluster.voters.length / 4);
-          const cols = Math.min(4, cluster.voters.length);
-          // Clear of the faces whichever way it goes: half the cluster's size that way, and a gap.
-          const reach = Math.abs(cluster.away.x) * ((cols * (MINI + 4)) / 2) + Math.abs(cluster.away.y) * (cluster.away.y > 0 ? rows * (MINI + 2) - MINI / 2 : MINI / 2) + 44;
-          marks.push({ x: cluster.at.x + cluster.away.x * reach, y: cluster.at.y + cluster.away.y * reach, kind: 'count', text: String(cluster.voters.length) });
-          if (cluster.choice === NOBODY) marks.push({ x: cluster.at.x, y: cluster.at.y + rows * (MINI + 2) + 30, kind: 'badge', icon: 'cross' });
+        if (reveal) {
+          const { groups, voters } = voteGroups(seats);
+          const key = JSON.stringify([groups, size, tagScale]);
+          if (key !== voteKey) {
+            voteKey = key;
+            const clear: Box[] = seated.map(({ player, seat }) => seatBox(seat, size, tagWidth(player.name, tagScale)));
+            voteSpots = voteLayout(groups, clear);
+          }
+          for (const spot of voteSpots) {
+            const list = voters.get(spot.choice) ?? [];
+            list.forEach((voter, i) => {
+              const p = ctx.player(voter);
+              const at = spot.faces[i];
+              if (p && at) ctx.drawAvatar(g, p, at.x, at.y, MINI, { expression: 'idle' });
+            });
+            marks.push({ key: `count:${spot.choice}`, ...spot.count, kind: 'count', text: String(list.length) });
+            if (spot.cross) marks.push({ key: 'count:nobody-cross', ...spot.cross, kind: 'badge', icon: 'cross' });
+          }
         }
 
         const tags: { player: Player; x: number; y: number }[] = [];
         if (replaying) {
           const columns = replayColumns(replaying);
+          const night = `night${replaying.n}`;
           columns.forEach((column, i) => {
             const x = columnX(i, columns.length);
-            marks.push({ x, y: COLUMN.icon, kind: 'icon', icon: column.icon });
-            const who = column.who ? ctx.player(column.who) : undefined;
+            marks.push({ key: `${night}:${i}:icon`, x, y: COLUMN.icon, kind: 'icon', icon: column.icon });
+            const who = column.who ? figure(column.who) : undefined;
             if (who) {
               ctx.drawAvatar(g, who, x, COLUMN.avatar, 140, { expression: 'idle' });
               tags.push({ player: who, x, y: COLUMN.tag });
             } else {
-              marks.push({ x, y: COLUMN.avatar, kind: 'badge', icon: 'cross' });
+              marks.push({ key: `${night}:${i}:none`, x, y: COLUMN.avatar, kind: 'badge', icon: 'cross' });
             }
-            if (column.word) marks.push({ x, y: COLUMN.word, kind: 'word', text: column.word, ...(column.tone ? { tone: column.tone } : {}) });
+            if (column.word) marks.push({ key: `${night}:${i}:word`, x, y: COLUMN.word, kind: 'word', icon: column.word.icon, text: column.word.text, tone: column.word.tone });
           });
         }
 
-        for (const { player, seat } of seated) {
-          ctx.hud.nameTag(g, player, seat.x, seat.y + size * 0.66, { scale: tagScale, alpha: state.out.includes(player.id) ? 0.55 : 1 });
+        for (const { player, seat, left } of seated) {
+          const alpha = left ? 0.8 * k : state.out.includes(player.id) ? 0.55 : 1;
+          if (alpha > 0.01) ctx.hud.nameTag(g, player, seat.x, seat.y + size * 0.66, { scale: tagScale, alpha });
         }
         for (const tag of tags) ctx.hud.nameTag(g, tag.player, tag.x, tag.y);
         showMarks(marks);

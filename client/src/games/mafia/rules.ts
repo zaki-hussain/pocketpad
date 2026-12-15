@@ -21,9 +21,12 @@ export function defaultMafia(players: number): number {
   return players <= 6 ? 1 : players <= 9 ? 2 : 3;
 }
 
-/** The most Mafia a room can have: always fewer than half of it. */
+/**
+ * The most Mafia a room can have: few enough that one night's kill still leaves
+ * them fewer than the town, so no game is over at the first dawn.
+ */
 export function maxMafia(players: number): number {
-  return Math.max(1, Math.ceil(players / 2) - 1);
+  return Math.max(1, Math.floor((players - 2) / 2));
 }
 
 export interface Setup {
@@ -56,8 +59,9 @@ export function withRole(roles: Record<PlayerId, Role>, role: Role, among: Itera
 }
 
 /**
- * Who the Mafia take tonight. Each living Mafia player's pick counts once; the
- * most picked goes, a tie is settled at random. With no pick at all (asleep,
+ * Who the Mafia take tonight. Each living Mafia player's pick of a living
+ * townsperson counts once (never a teammate); the most picked goes, a tie is
+ * settled at random. With no pick at all (asleep,
  * distracted, gone) they take someone from the town at random, so a night
  * always does something and the game cannot stall. Null only when nobody is left to take.
  */
@@ -69,7 +73,7 @@ export function mafiaTarget(
 ): PlayerId | null {
   const counts = new Map<PlayerId, number>();
   for (const [picker, target] of Object.entries(picks)) {
-    if (!target || roles[picker] !== 'mafia' || !living.has(picker) || !living.has(target)) continue;
+    if (!target || roles[picker] !== 'mafia' || roles[target] === 'mafia' || !living.has(picker) || !living.has(target)) continue;
     counts.set(target, (counts.get(target) ?? 0) + 1);
   }
   if (counts.size > 0) {

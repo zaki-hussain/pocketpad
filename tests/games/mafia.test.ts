@@ -503,39 +503,66 @@ describe('Mafia: the night', () => {
     for (const id of table.living().filter((id) => id !== detective)) expect(cardOf(table.t.screen(id)).text).toBe(ROLE_NAME[table.role(id)]);
   });
 
-  it('still plays the Doctor’s and Detective’s steps when they are out, for a believable while', async () => {
+  /** Game time from a wake line to its sleep line on night `night`. */
+  const stepTime = (table: Table, wake: NarrationStep, sleep: NarrationStep, night: number): number => {
+    const wakes = table.said.filter((l) => table.stepOf(l.text) === wake);
+    const sleeps = table.said.filter((l) => table.stepOf(l.text) === sleep);
+    return sleeps[night - 1]!.at - wakes[night - 1]!.at;
+  };
+  /** The timer each night's list for a step showed, in order, as one phone that stays in saw it. */
+  const stepTimers = (table: Table, id: PlayerId, kind: string): number[] => {
+    const timers: number[] = [];
+    let last = '';
+    for (const { screen } of table.screens.get(id)!) {
+      const k = kindOf(screen);
+      if (k === kind && last !== kind) timers.push(form(screen).timer!.durationMs);
+      last = k;
+    }
+    return timers;
+  };
+
+  it('runs a Doctor’s or Detective’s step for a drawn length, alive or out, quick or slow', async () => {
     const table = open(
       { players: 8, seed: 17 },
       {
-        // Night 1 takes the Doctor; night 2 the Detective (the Doctor's save is not there to stop it).
+        // Night 1 takes the Doctor; night 2 the Detective. Both press at once while they are in.
         kill: (n, tb) => (n === 1 ? tb.ids('doctor')[0] : tb.living('detective')[0] ?? town(tb)[0]),
+        save: (_n, tb) => tb.living()[0],
+        check: (_n, tb) => tb.living().find((id) => tb.role(id) !== 'detective'),
         vote: () => NOBODY,
         skip: true,
       },
     );
     await table.until(() => table.night === 3 && table.phase === 'dawn');
-    const lines = table.said;
-    const between = (wake: NarrationStep, sleep: NarrationStep, night: number): number => {
-      const wakes = lines.filter((l) => table.stepOf(l.text) === wake);
-      const sleeps = lines.filter((l) => table.stepOf(l.text) === sleep);
-      return sleeps[night - 1]!.at - wakes[night - 1]!.at;
-    };
-    // Night 2: the Doctor is out; night 3: the Detective too. Each step still lasts between the empty-step bounds.
-    for (const night of [2, 3]) {
-      const ms = between('doctorWake', 'doctorSleep', night);
-      expect(ms).toBeGreaterThanOrEqual(PACING.emptyStepMinMs);
-      expect(ms).toBeLessThanOrEqual(PACING.emptyStepMaxMs + 50);
+    const watcher = table.living('mafia')[0]!;
+    const doctorTimers = stepTimers(table, watcher, 'pick:doctor');
+    const detectiveTimers = stepTimers(table, watcher, 'pick:detective');
+    expect(doctorTimers).toHaveLength(3);
+    expect(detectiveTimers).toHaveLength(3);
+    for (let night = 1; night <= 3; night++) {
+      // The step lasts exactly what every phone's timer showed: never cut short by a quick Done, never longer.
+      const doctor = doctorTimers[night - 1]!;
+      expect(doctor).toBeGreaterThanOrEqual(PACING.roleStepMinMs);
+      expect(doctor).toBeLessThanOrEqual(PACING.doctorPickMs);
+      expect(Math.abs(stepTime(table, 'doctorWake', 'doctorSleep', night) - doctor)).toBeLessThanOrEqual(40);
+      const detective = detectiveTimers[night - 1]!;
+      expect(detective).toBeGreaterThanOrEqual(PACING.roleStepMinMs);
+      expect(detective).toBeLessThanOrEqual(PACING.detectivePickMs);
+      expect(Math.abs(stepTime(table, 'detectiveWake', 'detectiveSleep', night) - detective)).toBeLessThanOrEqual(40);
     }
-    const ms = between('detectiveWake', 'detectiveSleep', 3);
-    expect(ms).toBeGreaterThanOrEqual(PACING.emptyStepMinMs);
-    expect(ms).toBeLessThanOrEqual(PACING.emptyStepMaxMs + 50);
-    // A quick living Doctor still takes at least the shortest empty step.
-    expect(between('doctorWake', 'doctorSleep', 1)).toBeGreaterThanOrEqual(PACING.emptyStepMinMs);
-    // And the phones' timers look the same either way.
-    const doctorTimers = new Set(
-      [...table.screens.values()].flatMap((list) => list.map((s) => s.screen)).filter((s) => kindOf(s) === 'pick:doctor').map((s) => form(s).timer?.durationMs),
-    );
-    expect([...doctorTimers]).toEqual([PACING.doctorPickMs]);
+    // Every living phone got the same timer.
+    for (const id of table.living()) expect(stepTimers(table, id, 'pick:doctor')).toEqual(doctorTimers);
+  });
+
+  it('draws the same step length whether the Doctor is alive or not', async () => {
+    // Two games alike in every draw, but one loses the Doctor on the first night and the other a villager.
+    const plan = (first: (tb: Table) => PlayerId | undefined): Plan => ({ kill: (n, tb) => (n === 1 ? first(tb) : town(tb, tb.ids('doctor'))[0]), vote: () => NOBODY, skip: true });
+    const out = open({ players: 8, seed: 40 }, plan((tb) => tb.ids('doctor')[0]));
+    const alive = open({ players: 8, seed: 40 }, plan((tb) => town(tb, tb.ids('doctor'))[0]));
+    for (const table of [out, alive]) await table.until(() => table.night === 2 && table.phase === 'dawn');
+    expect(out.saved!.out).toEqual(out.ids('doctor'));
+    expect(alive.saved!.out).not.toContain(alive.ids('doctor')[0]);
+    expect(stepTime(out, 'doctorWake', 'doctorSleep', 2)).toBe(stepTime(alive, 'doctorWake', 'doctorSleep', 2));
   });
 
   it('takes someone at random when the Mafia never pick, so the game cannot stall', async () => {
@@ -595,7 +622,7 @@ describe('Mafia: the day', () => {
     expect(nobody.saved!.nights[0]!.day?.out).toBeNull();
   });
 
-  it('gives an eliminated player the ghost view: every role, the dead dimmed', async () => {
+  it('gives an eliminated player the ghost view: every role, the living lit, the dead greyed out', async () => {
     const table = open({ players: 7, seed: 8 }, { kill: (n, tb) => (n === 1 ? town(tb)[0] : undefined), skip: true, vote: () => NOBODY });
     await table.toPhase('discuss');
     const victim = table.saved!.out[0]!;
@@ -610,8 +637,12 @@ describe('Mafia: the day', () => {
       expect(option.icon).toBe({ mafia: 'skull', doctor: 'shield', detective: 'eye', villager: 'heart' }[role]);
       expect(!!option.disabled).toBe(option.id === victim);
     }
-    // The Mafia first.
+    // The living are the list's selection (lit in the ghost's colour), the dead are not.
+    expect([...list.selected!].sort()).toEqual(table.living().sort());
+    expect(list.max).toBe(table.living().length);
+    // The living Mafia first; the dead last.
     expect(table.role(list.options[0]!.id)).toBe('mafia');
+    expect(list.options.at(-1)!.id).toBe(victim);
     // At night the ghost sees the picks as they are made.
     await table.until(() => table.phase === 'mafia' && kindOf(table.t.screen(table.living('mafia')[0]!)) === 'pick:mafia');
     const mafia = table.living('mafia')[0]!;
@@ -867,6 +898,200 @@ describe('Mafia: players coming and going', () => {
     table.t.run(100);
     expect(table.t.screen('p9')).toBeNull();
     expect(table.saved!.roles.p9).toBeUndefined();
+  });
+});
+
+describe('Mafia: a host refresh never decides anything twice', () => {
+  /** The host page reloads: a new game from the last checkpoint, the same players. */
+  const reload = (table: Table, players: number, plan: Plan = {}): Table => open({ players, seed: 99, resume: table.saved! }, plan);
+  const lineOf = (table: Table, step: NarrationStep): string | undefined => table.said.filter((l) => table.stepOf(l.text) === step).at(-1)?.text;
+
+  it('keeps a Mafia player’s confirmed pick, locked on their phone', async () => {
+    const table = open({ players: 7, seed: 3 }, {});
+    await table.until(() => table.ids().every((id) => kindOf(table.t.screen(id)) === 'pick:mafia'));
+    const [m1] = table.ids('mafia');
+    const target = town(table)[1]!;
+    table.t.link.event(m1!, 'pick', { n: 'choose', ids: [target] });
+    table.tick();
+    expect(table.saved!.ballots).toEqual({ [m1!]: target });
+    const back = reload(table, 7);
+    await back.until(() => kindOf(back.t.screen(m1!)) === 'pick:mafia');
+    expect(listOf(back.t.screen(m1!))).toMatchObject({ selected: [target], locked: true });
+    await back.toPhase('doctor');
+    expect(back.tonight.target).toBe(target);
+  });
+
+  it('keeps the Detective’s check: the same answer comes back, and no second check', async () => {
+    const table = open({ players: 7, seed: 13 }, { check: (_n, tb) => tb.ids('mafia')[0], kill: (_n, tb) => town(tb, tb.ids('detective'))[0] });
+    const detective = table.ids('detective')[0]!;
+    await table.until(() => table.phase === 'detective' && kindOf(table.t.screen(detective)) === 'checked');
+    const answer = cardOf(table.t.screen(detective));
+    expect(answer).toMatchObject({ text: 'Mafia', players: [table.ids('mafia')[0]] });
+    const back = reload(table, 7);
+    await back.until(() => ['checked', 'pick:detective'].includes(kindOf(back.t.screen(detective))));
+    expect(back.steps()).toEqual(['detectiveWake']);
+    expect(kindOf(back.t.screen(detective))).toBe('checked');
+    expect(cardOf(back.t.screen(detective))).toEqual(answer);
+    // Another check goes nowhere.
+    const other = town(back, [detective])[0]!;
+    back.t.link.event(detective, 'pick', { n: 'choose', ids: [other] });
+    back.tick();
+    expect(cardOf(back.t.screen(detective))).toEqual(answer);
+    await back.toPhase('dawn');
+    expect(back.saved!.nights[0]!.checked).toBe(table.ids('mafia')[0]);
+  });
+
+  it('goes on from a settled night step to "close your eyes", the target kept', async () => {
+    const table = open({ players: 7, seed: 5 }, { kill: (_n, tb) => town(tb)[2] });
+    await table.until(() => table.phase === 'mafia' && table.tonight.done.includes('mafia'));
+    const target = table.tonight.target;
+    expect(target).toBe(town(table)[2]);
+    const back = reload(table, 7, { kill: (_n, tb) => town(tb)[0] });
+    await back.toPhase('doctor');
+    expect(back.steps()[0]).toBe('mafiaSleep');
+    expect(back.steps()).not.toContain('mafiaWake');
+    expect(back.tonight.target).toBe(target);
+  });
+
+  it('keeps the morning’s loss: the same player stays out, told in the same words', async () => {
+    const table = open({ players: 7, seed: 8 }, { kill: (_n, tb) => town(tb)[0] });
+    await table.until(() => table.phase === 'news' && lineOf(table, 'killed') !== undefined);
+    const victim = table.saved!.nights[0]!.killed!;
+    expect(table.saved!.out).toEqual([victim]);
+    const words = lineOf(table, 'killed');
+    const back = reload(table, 7);
+    await back.toPhase('discuss');
+    expect(back.steps().slice(0, 2)).toEqual(['killed', 'discuss']);
+    expect(lineOf(back, 'killed')).toBe(words);
+    expect(back.saved!.out).toEqual([victim]);
+    expect(kindOf(back.t.screen(victim))).toBe('ghost');
+  });
+
+  it('keeps the vote once it has closed: shown again, never held again, the same player out', async () => {
+    // Everyone votes for the third player still in; they vote for the first.
+    const plan: Plan = { kill: (_n, tb) => town(tb)[0], skip: true, vote: (voter, _n, tb) => (voter === tb.living()[2] ? tb.living()[0] : tb.living()[2]) };
+    const table = open({ players: 7, seed: 6 }, plan);
+    await table.toPhase('verdict');
+    const day = table.saved!.nights[0]!.day!;
+    expect(day.out).toBe(table.living()[2]);
+    expect(table.saved!.out).not.toContain(day.out);
+    // The host goes away during the reveal; the original carries on to see what it would have said.
+    const back = reload(table, 7, { vote: () => NOBODY });
+    await table.until(() => lineOf(table, 'votedOut') !== undefined);
+    await back.until(() => back.phase === 'nightfall');
+    expect([...back.screens.values()].flat().some((s) => kindOf(s.screen) === 'vote')).toBe(false);
+    expect(back.t.sfx).toContain('reveal');
+    expect(lineOf(back, 'votedOut')).toBe(lineOf(table, 'votedOut'));
+    expect(back.saved!.out).toContain(day.out);
+    expect(back.saved!.nights[0]!.day).toEqual(day);
+  });
+
+  it('keeps a player voted out: still out after a refresh during the verdict, the same words said', async () => {
+    const plan: Plan = { kill: (_n, tb) => town(tb)[0], skip: true, vote: (voter, _n, tb) => (voter === tb.living()[2] ? tb.living()[0] : tb.living()[2]) };
+    const table = open({ players: 7, seed: 6 }, plan);
+    await table.until(() => table.phase === 'verdict' && lineOf(table, 'votedOut') !== undefined);
+    const out = table.saved!.nights[0]!.day!.out!;
+    expect(table.saved!.out).toContain(out);
+    expect(kindOf(table.t.screen(out))).toBe('ghost');
+    const back = reload(table, 7, { vote: () => NOBODY });
+    await back.until(() => back.phase === 'nightfall');
+    expect(back.steps()[0]).toBe('votedOut');
+    expect(lineOf(back, 'votedOut')).toBe(lineOf(table, 'votedOut'));
+    expect(back.t.sfx).not.toContain('reveal');
+    expect([...back.screens.values()].flat().some((s) => kindOf(s.screen) === 'vote')).toBe(false);
+    expect(back.saved!.out).toEqual(table.saved!.out);
+    expect(kindOf(back.t.screen(out))).toBe('ghost');
+  });
+
+  it('keeps each vote cast before a refresh', async () => {
+    const table = open({ players: 6, seed: 23 }, { kill: (_n, tb) => town(tb)[0], skip: true });
+    await table.until(() => table.phase === 'vote' && kindOf(table.t.screen(table.living()[0]!)) === 'vote');
+    const [a, b] = table.living();
+    table.t.link.event(a!, 'vote', { n: 'choose', ids: [b!] });
+    table.tick();
+    const back = reload(table, 6);
+    await back.until(() => kindOf(back.t.screen(a!)) === 'vote');
+    expect(listOf(back.t.screen(a!))).toMatchObject({ selected: [b], locked: true });
+    expect(listOf(back.t.screen(b!)).locked).toBeFalsy();
+  });
+
+  it('keeps the winner and its words at the end', async () => {
+    const table = open({ players: 5, seed: 12 }, { ...brisk });
+    await table.until(() => table.phase === 'end' && lineOf(table, 'replay') !== undefined);
+    const winner = table.saved!.winner;
+    const words = table.said.find((l) => ['townWins', 'mafiaWins'].includes(table.stepOf(l.text) ?? ''))!.text;
+    const back = reload(table, 5);
+    await back.toEnd();
+    expect(back.said[0]!.text).toBe(words);
+    expect(back.lastSaved!.winner).toBe(winner);
+    expect(back.t.ended[0]).toMatchObject({ type: 'finished' });
+  });
+});
+
+describe('Mafia: the Mafia’s own', () => {
+  it('lets no Mafia player pick a teammate, while every list keeps the same shape', async () => {
+    const table = open({ players: 8, seed: 5 }, {});
+    await table.until(() => table.ids().every((id) => kindOf(table.t.screen(id)) === 'pick:mafia'));
+    const [m1, m2] = table.ids('mafia');
+    const list = listOf(table.t.screen(m1!));
+    expect(list.options.find((o) => o.id === m2)).toMatchObject({ disabled: true });
+    expect(list.options).toHaveLength(7);
+    for (const id of town(table)) {
+      expect(listOf(table.t.screen(id)).options.some((o) => o.disabled)).toBe(false);
+      expect(listOf(table.t.screen(id)).options).toHaveLength(7);
+    }
+    table.t.link.event(m1!, 'pick', { n: 'choose', ids: [m2!] });
+    table.tick();
+    expect(listOf(table.t.screen(m1!)).locked).toBeFalsy();
+    expect(table.saved!.ballots).toEqual({});
+  });
+});
+
+describe('Mafia: the TV', () => {
+  it('updates the badges in place, so only a new one pops in', async () => {
+    const table = open({ players: 7, seed: 6 }, { kill: (_n, tb) => town(tb)[0], skip: true });
+    await table.until(() => table.phase === 'vote' && kindOf(table.t.screen(table.living()[0]!)) === 'vote');
+    const marks = (): Element[] => [...table.t.stage.overlay.querySelectorAll('.maf__mark')];
+    const [a, b] = table.living();
+    table.t.link.event(a!, 'vote', { n: 'choose', ids: [NOBODY] });
+    table.t.run(40);
+    const first = marks();
+    table.t.link.event(b!, 'vote', { n: 'choose', ids: [NOBODY] });
+    table.t.run(40);
+    const second = marks();
+    expect(second).toHaveLength(first.length + 1);
+    for (const el of first) expect(second).toContain(el);
+  });
+
+  it('brings kicked players back for the end, with their roles, and shows who the Mafia went for', async () => {
+    const table = open({ players: 7, seed: 9, options: { mafia: 1 } }, { vote: () => NOBODY, skip: true });
+    const mafia = table.ids('mafia')[0]!;
+    const victim = town(table, table.ids('doctor'))[0]!;
+    const colour = (id: PlayerId): string => table.t.ctx.player(id)!.avatar.color;
+    const victimColour = colour(victim);
+    const mafiaColour = colour(mafia);
+    // Night 1: the Mafia go for the victim, who is kicked before dawn.
+    await table.until(() => kindOf(table.t.screen(mafia)) === 'pick:mafia');
+    table.t.link.event(mafia, 'pick', { n: 'choose', ids: [victim] });
+    await table.until(() => table.phase === 'doctor');
+    table.t.link.remove(victim);
+    await table.toPhase('news');
+    expect(table.tonight.killed).toBeNull();
+    // Night 2: the Mafia are kicked, and the town wins.
+    await table.until(() => table.phase === 'mafia' && table.night === 2);
+    table.t.link.remove(mafia);
+    await table.until(() => table.said.some((l) => table.stepOf(l.text) === 'replayNight'));
+    table.t.run(1200);
+    // Both kicked players stand in the line-up, and the replay of night 1 shows the victim, not "nobody", and no "Saved".
+    const colours = table.t.drawn().map((d) => d.color);
+    expect(colours).toContain(victimColour);
+    expect(colours).toContain(mafiaColour);
+    expect(table.t.drawn().filter((d) => d.color === victimColour)).toHaveLength(2);
+    const overlay = table.t.stage.overlay;
+    expect(overlay.textContent).not.toContain('Saved');
+    expect([...overlay.querySelectorAll('.maf__mark[data-kind="badge"] [data-icon="skull"]')]).toHaveLength(1);
+    await table.toEnd();
+    expect(table.t.ended[0]).toMatchObject({ type: 'finished' });
   });
 });
 
