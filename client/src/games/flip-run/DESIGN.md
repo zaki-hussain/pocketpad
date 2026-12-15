@@ -19,7 +19,7 @@ Everyone auto-runs along one long corridor and taps to flip gravity between floo
   - Round won: `message`, crown, **Round win**.
 - **TV:** one side view, rock above and below, the corridor between, scrolling left.
   - Runners are the shared avatars with a run bob, upside down on the ceiling, turning over mid-flip with a short streak in their colour. Tags above floor runners, below ceiling runners.
-  - A bunch on one surface fans out a few pixels behind its front, in seat order, so every colour shows. Tags never cover each other: front runners' tags sit nearest, others step further out. After a flip a tag fades over to the other side.
+  - A bunch on one surface fans out a few pixels behind its front, in seat order, so every colour shows. Tags never cover each other and stay in the corridor: front runners' tags sit nearest, others step further out. After a flip a tag fades out and back in on the other side, once there is room there.
   - The left edge is a dark band with chevrons, the void eating the corridor. A runner near it glows warn. How far each runner is from it shows who is in trouble at a glance.
   - Gates: small flags on floor and ceiling at each section's end, lit as runners pass.
   - Score strip (points, out dimmed). Banners: "Sam is out" once 3 or fewer are left (earlier outs show on the strip and phone), "Faster" at each step up, "Sam wins".
@@ -45,7 +45,7 @@ Everyone auto-runs along one long corridor and taps to flip gravity between floo
 - Late joiners: the platform's waiting screen; they play from the next game.
 - Kicked or gone: the runner vanishes with a puff and leaves the score strip at once; then the round-end check runs.
 - Disconnected: keeps running, drawn asleep with a grey tag, but cannot flip, so the edge usually takes it. Back in time, the phone shows **Flip** again; too late, **Out**.
-- Host refresh: the round restarts from its start (same sections, from the saved seed) after a fresh countdown, earlier rounds' points kept. Checkpoint at each round start: round, seed, points, gates, flips, close calls.
+- Host refresh: the round restarts from its start (same sections, from the saved seed) after a fresh countdown, earlier rounds' points kept. Checkpoint at each round's start and end (the end saves the next round and its seed, so a refresh in the break keeps the round just played): round, seed, points, gates, flips, close calls.
 
 ## Secrets
 
