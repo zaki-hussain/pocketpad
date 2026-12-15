@@ -12,6 +12,7 @@ import { manifest as kartDash } from './kart-dash/manifest.ts';
 import { manifest as kickabout } from './kickabout/manifest.ts';
 import { manifest as heavyAndLight } from './heavy-and-light/manifest.ts';
 import { manifest as playground } from './playground/manifest.ts';
+import { manifest as snowballFort } from './snowball-fort/manifest.ts';
 import { manifest as rooftopRush } from './rooftop-rush/manifest.ts';
 import { manifest as tankTussle } from './tank-tussle/manifest.ts';
 import { manifest as pillowBrawl } from './pillow-brawl/manifest.ts';
@@ -51,6 +52,7 @@ export const games = createRegistry([
   { manifest: gravityGrab, load: () => import('./gravity-grab/host.ts') },
   { manifest: bounceBall, load: () => import('./bounce-ball/host.ts') },
   { manifest: spinTops, load: () => import('./spin-tops/host.ts') },
+  { manifest: snowballFort, load: () => import('./snowball-fort/host.ts') },
   { manifest: rooftopRush, load: () => import('./rooftop-rush/host.ts') },
   { manifest: ropePals, load: () => import('./rope-pals/host.ts') },
   { manifest: swingRush, load: () => import('./swing-rush/host.ts') },
