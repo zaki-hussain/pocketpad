@@ -185,6 +185,9 @@ export default defineGame<Saved>({
     let windDown = false;
     let tense = false;
     let word: FloorWord | null = null;
+    /** Name tags grow as the bowl empties: the size shown, easing to the size for the tops still spinning. */
+    let tagSize = 1;
+    let tagAt = 0;
     const sparks: Spark[] = [];
     const scrapes: Scrape[] = [];
     let dead = false;
@@ -287,6 +290,7 @@ export default defineGame<Saved>({
       roundSize = order.length;
       windDown = false;
       word = null;
+      tagSize = tagScale(order.length);
       sparks.length = 0;
       scrapes.length = 0;
       stage = 'ready';
@@ -536,9 +540,11 @@ export default defineGame<Saved>({
         }
 
         const list = sorted().filter((s) => s.top);
-        const tagSize = tagScale(roundSize);
+        const live = list.filter((s) => !s.top!.out).length;
+        tagSize += (tagScale(live) - tagSize) * clamp((now - tagAt) / 400, 0, 1);
+        tagAt = now;
         /** Name tags sit above the spin ring, but never up under the score strip. */
-        const tagAt = (y: number): number => Math.max(y - RING_RADIUS - RING_WIDTH / 2 - 6 - 21 * tagSize, place.top - STRIP_AIR + 21 * tagSize);
+        const tagY = (y: number): number => Math.max(y - RING_RADIUS - RING_WIDTH / 2 - 6 - 21 * tagSize, place.top - STRIP_AIR + 21 * tagSize);
         const tags: { seat: Seat; x: number; y: number; alpha: number }[] = [];
 
         // Tops that went out: sailing off past the rim, or tipping over.
@@ -557,7 +563,7 @@ export default defineGame<Saved>({
             ctx.drawAvatar(g, s.player, top.x, top.y - 6 - p * 44, RIDER_SIZE, { expression: 'hit', alpha: 1 - p });
           }
           // Its name goes with it: who is out, without a banner over the bowl.
-          tags.push({ seat: s, x: top.x, y: tagAt(top.y), alpha: 1 - p * p });
+          tags.push({ seat: s, x: top.x, y: tagY(top.y), alpha: 1 - p * p });
         }
 
         const drop = droppedAt < 0 ? 1 : clamp((now - droppedAt) / DROP_MS, 0, 1);
@@ -581,7 +587,7 @@ export default defineGame<Saved>({
                   ? 'happy'
                   : 'idle';
           ctx.drawAvatar(g, s.player, x, y - 6, RIDER_SIZE, { expression });
-          tags.push({ seat: s, x: top.x, y: tagAt(top.y - lift), alpha: 1 });
+          tags.push({ seat: s, x: top.x, y: tagY(top.y - lift), alpha: 1 });
         }
 
         for (const spark of sparks) drawSpark(g, t, spark, now);
