@@ -59,7 +59,7 @@ import {
 } from '../_doodle-kit/index.ts';
 import type { Chain, PassingState, PhaseSnapshot, PrivatePhase } from '../_doodle-kit/index.ts';
 import { drawSteps } from './art.ts';
-import { BADGE_ROOM, FACES_H, MIN_TEXT, VOTERS_H, boardLayout, drawBoard, drawVoters, nameMeasure, voterTagsFit } from './board.ts';
+import { BADGE_ROOM, BADGE_W, FACES_H, MIN_TEXT, VOTERS_H, boardLayout, drawBoard, drawVoters, nameMeasure, voterTagsFit } from './board.ts';
 import type { BoardCell, BoardChain } from './board.ts';
 import { manifest } from './manifest.ts';
 import {
@@ -457,11 +457,13 @@ export default defineGame<Saved>({
     let layout: BoardCell[] = [];
     const boardCells = (g: CanvasRenderingContext2D, area: Rect): BoardCell[] => {
       const t = ctx.theme;
-      const key = `${shown.length}|${area.x},${area.y},${area.w},${area.h}|${t['font-display']}|${t['weight-display']}`;
+      // The results board keeps room beside each card for its votes.
+      const badge = tally ? BADGE_W : 0;
+      const key = `${shown.length}|${area.x},${area.y},${area.w},${area.h}|${badge}|${t['font-display']}|${t['weight-display']}`;
       if (key !== layoutKey) {
         g.save();
         g.font = fontOf(t, MIN_TEXT);
-        layout = boardLayout(shown.map(promptOf), area, PAD_ASPECT, (text) => g.measureText(text).width);
+        layout = boardLayout(shown.map(promptOf), area, PAD_ASPECT, (text) => g.measureText(text).width, badge);
         g.restore();
         layoutKey = key;
       }

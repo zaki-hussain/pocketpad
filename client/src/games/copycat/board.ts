@@ -39,8 +39,11 @@ const GAP_Y = 20;
 const GAP_IN = 14;
 /** Between the first drawing and the last, with the arrow in it. */
 const ARROW_W = 34;
-/** Room over the top row for the vote badges, which sit on the cards' corners. */
-export const BADGE_ROOM = 28;
+/** The votes badge, beside its card on the results board: its height, and the width kept for it (two digits). */
+const BADGE_H = 52;
+export const BADGE_W = 118;
+/** Room over the top row for a badge taller than its card. */
+export const BADGE_ROOM = 6;
 /** Shares of its cell a card beside the drawings may take: a wider card needs fewer lines. */
 const SIDE_CARD = [0.3, 0.36, 0.44, 0.52];
 /** A board's chains pop in one after another. */
@@ -55,6 +58,8 @@ export interface BoardCell {
   cell: Rect;
   /** The prompt card. */
   card: Rect;
+  /** Beside the card, on its right: room for the votes badge (results), or null. */
+  badge: Rect | null;
   /** The first drawing, and the last. A chain of one drawing has both slots. */
   first: Rect;
   last: Rect;
@@ -85,10 +90,12 @@ export function cardHeight(lines: number): number {
 
 /**
  * Cells for these prompts' chains in `area`, row by row, each row centred.
- * `aspect` is the drawings' width / height. Empty if no layout keeps every
- * prompt at MIN_TEXT within MAX_LINES.
+ * `aspect` is the drawings' width / height. `badge`: width kept on each card's
+ * right for its votes (BADGE_W on the results board), so the badge never
+ * covers the prompt. Empty if no layout keeps every prompt at MIN_TEXT within
+ * MAX_LINES.
  */
-export function boardLayout(prompts: readonly string[], area: Rect, aspect: number, measure: MeasureText): BoardCell[] {
+export function boardLayout(prompts: readonly string[], area: Rect, aspect: number, measure: MeasureText, badge = 0): BoardCell[] {
   const n = prompts.length;
   if (n === 0) return [];
   const linesAt = new Map<number, number | null>();
@@ -97,7 +104,7 @@ export function boardLayout(prompts: readonly string[], area: Rect, aspect: numb
     if (!linesAt.has(key)) {
       let most = 0;
       for (const p of prompts) {
-        const lines = linesFor(p, cardW - CARD_PAD * 2, measure);
+        const lines = linesFor(p, cardW - badge - CARD_PAD * 2, measure);
         if (lines === null || lines > MAX_LINES) {
           most = -1;
           break;
@@ -139,9 +146,16 @@ export function boardLayout(prompts: readonly string[], area: Rect, aspect: numb
     const inRow = Math.min(cols, n - row * cols);
     const left = area.x + (area.w - inRow * w - (inRow - 1) * GAP_X) / 2;
     const cell = { x: left + (i - row * cols) * (w + GAP_X), y: top + row * (h + GAP_Y), w, h };
-    cells.push(side ? sideCell(cell, cell.w * share, cardH, sheetH, aspect) : stackedCell(cell, cardH, sheetH, aspect));
+    const c = side ? sideCell(cell, cell.w * share, cardH, sheetH, aspect) : stackedCell(cell, cardH, sheetH, aspect);
+    cells.push(badge > 0 ? withBadge(c, badge) : c);
   }
   return cells;
+}
+
+/** Takes `width` off the card's right for the votes badge. */
+function withBadge(c: BoardCell, width: number): BoardCell {
+  const card = { ...c.card, w: c.card.w - width };
+  return { ...c, card, badge: { x: card.x + card.w, y: c.card.y, w: width, h: c.card.h } };
 }
 
 function stackedCell(cell: Rect, cardH: number, sheetH: number, aspect: number): BoardCell {
@@ -149,7 +163,7 @@ function stackedCell(cell: Rect, cardH: number, sheetH: number, aspect: number):
   const sheetW = sheetH * aspect;
   const x = cell.x + (cell.w - sheetW * 2 - ARROW_W) / 2;
   const y = cell.y + cardH + GAP_IN;
-  return { cell, card, first: { x, y, w: sheetW, h: sheetH }, last: { x: x + sheetW + ARROW_W, y, w: sheetW, h: sheetH } };
+  return { cell, card, badge: null, first: { x, y, w: sheetW, h: sheetH }, last: { x: x + sheetW + ARROW_W, y, w: sheetW, h: sheetH } };
 }
 
 function sideCell(cell: Rect, cardW: number, cardH: number, sheetH: number, aspect: number): BoardCell {
@@ -157,7 +171,7 @@ function sideCell(cell: Rect, cardW: number, cardH: number, sheetH: number, aspe
   const sheetW = sheetH * aspect;
   const x = cell.x + cardW + GAP_IN + (cell.w - cardW - GAP_IN - sheetW * 2 - ARROW_W) / 2;
   const y = cell.y + (cell.h - sheetH) / 2;
-  return { cell, card, first: { x, y, w: sheetW, h: sheetH }, last: { x: x + sheetW + ARROW_W, y, w: sheetW, h: sheetH } };
+  return { cell, card, badge: null, first: { x, y, w: sheetW, h: sheetH }, last: { x: x + sheetW + ARROW_W, y, w: sheetW, h: sheetH } };
 }
 
 /** One chain on the board, as drawn. */
@@ -194,20 +208,20 @@ export function drawBoard(g: CanvasRenderingContext2D, t: ThemeTokens, chains: r
       const both = { x: c.first.x, y: c.first.y, w: c.last.x + c.last.w - c.first.x, h: c.first.h };
       drawSheet(g, t, chain.last ?? chain.first, both, { tilt: tilt(i, 1), seed: i * 100 + 1 });
     }
-    if (chain.votes !== null) drawVotes(g, t, c.card.x + c.card.w, c.card.y, chain.votes);
+    if (chain.votes !== null && c.badge) drawVotes(g, t, c.badge, chain.votes);
     g.restore();
   });
 }
 
-/** A star with the number of votes, on the card's top right corner. */
-function drawVotes(g: CanvasRenderingContext2D, t: ThemeTokens, right: number, top: number, votes: number): void {
-  const h = 52;
+/** A star with the number of votes, in the room beside the card, at its right. */
+function drawVotes(g: CanvasRenderingContext2D, t: ThemeTokens, box: Rect, votes: number): void {
+  const h = BADGE_H;
   const label = String(votes);
   g.save();
   g.font = fontOf(t, 36);
-  const w = h * 1.02 + g.measureText(label).width + h * 0.38;
-  const x = right - w + h * 0.3;
-  const y = top - h * 0.5;
+  const w = Math.min(box.w - 6, h * 1.02 + g.measureText(label).width + h * 0.38);
+  const x = box.x + box.w - w;
+  const y = box.y + box.h / 2 - h / 2;
   g.beginPath();
   g.roundRect(x, y, w, h, h / 2);
   g.fillStyle = t.surface;

@@ -6,6 +6,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   BADGE_ROOM,
+  BADGE_W,
   FACES_H,
   MIN_TAG_SCALE,
   MIN_TEXT,
@@ -47,19 +48,24 @@ describe('Copycat board: prompts at 28 px', () => {
     ['a rounded font', ROUND],
     ['a wide font', WIDE],
   ] as const) {
-    for (const [name, area] of [
-      ['vote', VOTE],
-      ['vote over name tags', VOTE_TAGS],
-      ['results', RESULTS],
+    for (const [name, area, badge] of [
+      ['vote', VOTE, 0],
+      ['vote over name tags', VOTE_TAGS, 0],
+      ['results', RESULTS, BADGE_W],
     ] as const) {
       it(`fits every prompt whole on the ${name} board in ${font}, 3 to 12 chains`, () => {
         for (let n = 3; n <= 12; n++) {
           const prompts = longest.slice(0, n);
-          const cells = boardLayout(prompts, area, PAD_ASPECT, measure);
+          const cells = boardLayout(prompts, area, PAD_ASPECT, measure, badge);
           expect(cells).toHaveLength(n);
           cells.forEach((c, i) => {
             expect(inside(c.cell, area)).toBe(true);
             for (const part of [c.card, c.first, c.last]) expect(inside(part, c.cell)).toBe(true);
+            // The votes have room of their own beside the card, never over the prompt.
+            if (badge) {
+              expect(c.badge).toMatchObject({ w: BADGE_W, x: c.card.x + c.card.w });
+              expect(inside(c.badge!, c.cell)).toBe(true);
+            } else expect(c.badge).toBeNull();
             // The card holds its prompt at MIN_TEXT, between words, in at most three lines.
             const lines = linesFor(prompts[i]!, c.card.w - 26, measure);
             expect(lines).not.toBeNull();
