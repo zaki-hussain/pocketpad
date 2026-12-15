@@ -46,22 +46,28 @@ islands crack and crumble until nobody is left standing.
 ## TV
 
 - Side view. Sky `world-bg` with clouds drifting downwind; sea `world-void` from y 930
-  with wave lines; islands a height map of 4 px columns (`world-ground` top,
-  `world-ground-2` rock, `world-wall-edge` outline).
+  with a strong waterline and two rows of waves moving downwind (a theme whose void is
+  as dark as its sky, Midnight, gets a wash of `world-line` so the sea is its own tone);
+  islands a height map of 4 px columns (`world-ground` top, `world-ground-2` rock,
+  `world-wall-edge` outline).
 - A cannon: a squat fort (`world-wall`) with a band and pennant in the player's colour,
-  avatar riding behind, three small hearts above; pennants stream downwind.
-- Wind gauge top centre under the score strip: an arrow with 1 to 3 chevrons, a dot when
-  calm, swinging to each new wind with a `whoosh`.
+  avatar riding behind; pennants stream downwind. Over the pennant's pole, three hearts
+  (22 px or more) on a `surface` plate, lost ones as `ink-soft` outlines.
+- Wind gauge in the top right under the clock: 1 to 3 chevrons, a ring when calm,
+  swinging to each new wind with a `whoosh`. (Not top centre: with hearts the score
+  strip wraps to two rows from 6 players, and the banners drop from y 196.)
 - Aiming: barrels rest straight up, so no aim shows. A ready cannon lights its fuse with
   a `ready` note in its colour. Last volley's paths stay as faint dotted lines in each
-  colour to correct from. `hud.timer` counts down; edges due to crumble flash `warn`.
+  colour to correct from. `hud.timer` counts down; slices due to crumble glow `warn` as a
+  band from the sea up past the island's top, with a dashed crack where they break off.
 - Volley: a broadside of muzzle flashes, `shoot` in each player's note 30 ms apart.
   Shots are balls in the player's colour with dark outlines and fading trails; one above
   the top shows as a marker on the edge. A burst rings in the shooter's colour; a hit
   avatar goes `hit` and a heart pops off. A sunk fort tips into the sea: `fall`, banner
   "Sam sunk" (or "3 sunk").
-- Name tags in the sea under each island, two staggered rows so twelve fit. Score strip:
-  points and hearts, out cannons dimmed.
+- Name tags in the sea under each island: full size in one row up to 6 players, 0.86
+  (24 px) in two staggered rows past that, so twelve fit. Score strip: points and
+  hearts, out cannons dimmed.
 
 ## Results
 
@@ -76,19 +82,25 @@ islands crack and crumble until nobody is left standing.
 
 - Gravity 380 px/s²; top shot speed 820 px/s (~1770 px at 45° in calm); power 10–100%.
 - Wind levels -3 to 3 at 32 px/s² each; a fresh level each volley, never twice running.
-- Nudge: counts past 0.5 of the stick, lets go under 0.3; repeats after 0.3 s at 12
-  steps/s, rising to 40/s by 1.2 s.
+- Nudge: counts past 0.5 of the stick, lets go under 0.3; repeats after 0.3 s at 8
+  steps/s, rising to 20/s by 1.5 s (a quarter second late letting go overshoots by 5).
+  The phone is patched every 50 ms while the stick is held. 90° of turn takes ~5 s.
 - Shot radius 9, blast 46, crater 34, cannon hit circle 22 px. Islands 110–240 px high.
   Crumble slice 1/6 of the starting half-width. Flight cap 5.5 s; round break 2.6 s.
 
 ## Joining
 
 - Late joiners wait for the next game. Kicked: fort, avatar and any shot in flight vanish
-  at once, nobody scores, the island stays; round end and "all ready" are re-checked.
+  at once, nobody scores, the island stays; "all ready" is re-checked, and so is the
+  round's end, in any part of a volley: with one cannon left the round is over at once
+  (shots still in the air vanish; those the volley already took out get their places).
 - Disconnected: asleep, holds fire, never holds up a volley, can still be hit. Back: the
   gamepad returns with the aim as it was.
 - Host refresh: a checkpoint at every aim start (round, volley, wind, height map, hearts,
-  aims, places, points, award stats) resumes at that aim.
+  aims, places, how each was put out, points, award stats) resumes at that aim; players
+  already out get their Out card again. A round is saved as it ends, with the next
+  round's seed and the points banked: a refresh in the break starts the next round on
+  that row, or after the last round goes to the results (the phones show places).
 
 ## Secrets
 
