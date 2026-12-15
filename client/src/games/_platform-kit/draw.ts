@@ -15,16 +15,18 @@
 //     });
 //   }
 //
-// Order inside drawScene: backdrop, zones behind (currents, wind), tiles,
-// movers, `under`, links, bodies, zones in front (water, lava), `over`, then
-// name tags in stage coordinates so they stay readable at any zoom. Each piece
-// is exported for a game that needs its own order.
+// Order inside drawScene: backdrop, zones behind (currents, wind, water's
+// depth), tiles, movers, `under`, links, bodies, zones in front (water's veil
+// and surface, lava), `over`, then name tags in stage coordinates so they stay
+// readable at any zoom. Each piece is exported for a game that needs its own
+// order.
 //
 // Token use, as in Flutter Rush, the first side-view game: world-ground for the
-// sky, world-ground-2 for the parallax shapes and crates, world-wall and
-// world-wall-edge for solid tiles and outlines, world-line for planks, ropes
-// and markings, world-item for spikes and pickups, world-void for water, lava
-// and pits, world-shadow for shading, world-bg past the level's edge; good,
+// sky (shaded with world-void in a cave), world-ground-2 for the parallax
+// shapes and crates, world-wall and world-wall-edge for solid tiles and
+// outlines, world-line for planks, ropes and markings, world-item for spikes
+// and pickups, world-void for water, lava and pits, world-shadow for shading,
+// world-bg past the level's edge; good,
 // bad and warn for marker states. Player colours appear only through
 // `tileColors`, markers' `color` and the avatars. Outlines are
 // `outline-width` thick at zoom 1 and scale with the world.
@@ -48,11 +50,23 @@ export const AVATAR_MIN_PX = 56;
 export const TAG_MIN_SCALE = 0.6;
 /** Avatar size as a multiple of the body's box, by default. */
 export const AVATAR_SCALE = 1.3;
+/** The cave backdrop: how far world-void shades its open space, and its near rocks. */
+const CAVE_SHADE = 0.3;
+const CAVE_ROCK = 0.22;
+/** Water: world-void behind the bodies, and a lighter veil over them. */
+const WATER_DEPTH = 0.3;
+const WATER_VEIL = 0.14;
+/** How deep lava's glow reaches under its surface. */
+const LAVA_GLOW = 60;
 
 /** What drawing needs from the game: pass `ctx`. */
 export type KitArt = Pick<GameContext, 'theme' | 'drawAvatar' | 'hud' | 'player'>;
 
-/** Parallax shapes behind the level, in theme colours. `plain` is the flat sky (world-ground). */
+/**
+ * Parallax shapes behind the level, in theme colours. `plain` is the flat sky
+ * (world-ground); hills, city and sky add shapes in world-ground-2; cave shades
+ * the space with world-void and hangs darker rock from top and bottom.
+ */
 export type Backdrop = 'plain' | 'hills' | 'city' | 'cave' | 'sky';
 
 /** Colours for one tile, overriding its look's token colours. */
@@ -147,15 +161,24 @@ export function drawBackdrop(g: CanvasRenderingContext2D, theme: ThemeTokens, vi
   g.clip();
   g.fillStyle = theme['world-ground'];
   g.fillRect(vp.x, vp.y, vp.w, vp.h);
+  const cave = style === 'cave';
+  if (cave) {
+    // Rock all round: the open space in shade, so it reads as a hollow, never as land or sky.
+    g.globalAlpha = CAVE_SHADE;
+    g.fillStyle = theme['world-void'];
+    g.fillRect(vp.x, vp.y, vp.w, vp.h);
+    g.globalAlpha = 1;
+  }
   if (style !== 'plain') {
-    g.fillStyle = theme['world-ground-2'];
+    // Shapes a shade lighter than the sky; in a cave, darker rock in the gloom.
+    g.fillStyle = cave ? theme['world-void'] : theme['world-ground-2'];
     const k = Math.max(0.35, cam.zoom);
     // Two layers, the far one paler and slower.
     for (const [factor, alpha, size] of [
       [0.12, 0.5, 1.4],
       [0.3, 1, 1],
     ] as const) {
-      g.globalAlpha = alpha;
+      g.globalAlpha = cave ? alpha * CAVE_ROCK : alpha;
       const ox = cam.x * factor * cam.zoom;
       const oy = cam.y * factor * cam.zoom;
       drawLayer(g, style, vp, ox, oy, size * k, factor);
@@ -207,6 +230,32 @@ export function drawTiles(
       if (shake !== undefined) g.restore();
     }
   }
+  // A soft shine along the open tops of ground and brick, one strip per run, so walkable surfaces read at once.
+  const rad = Math.min(theme['radius-s'] * 1.2, t * 0.3);
+  const inset = line * 1.2 + rad * 0.3;
+  g.save();
+  g.globalAlpha = 0.35;
+  g.fillStyle = theme['world-ground-2'];
+  for (let row = r0; row <= r1; row += 1) {
+    let start = -1;
+    for (let col = c0; col <= c1 + 1; col += 1) {
+      const type = col <= c1 ? world.tiles.types[state.cells[row * level.cols + col]!] : undefined;
+      const lit = !!type && massLook(type) && openSide(world, type, col, row - 1);
+      if (lit && start < 0) start = col;
+      if (lit || start < 0) continue;
+      const first = world.tiles.types[state.cells[row * level.cols + start]!]!;
+      const last = world.tiles.types[state.cells[row * level.cols + col - 1]!]!;
+      const x0 = start * t + (openSide(world, first, start - 1, row) ? inset : 0);
+      const x1 = col * t - (openSide(world, last, col, row) ? inset : 0);
+      if (x1 > x0) {
+        g.beginPath();
+        g.roundRect(x0, row * t + line * 1.2, x1 - x0, Math.min(14, t * 0.2), 4);
+        g.fill();
+      }
+      start = -1;
+    }
+  }
+  g.restore();
 }
 
 /** Movers the view shows (look 'none' is skipped). World coordinates. */
@@ -221,6 +270,16 @@ export function drawPlatforms(g: CanvasRenderingContext2D, theme: ThemeTokens, w
       continue;
     }
     const h = Math.min(p.h, Math.max(18, world.level.tile * 0.3));
+    if (p.kind === 'solid' && p.h > h + 2) {
+      // A solid mover deeper than a plank: drawn whole, so nobody expects to walk under it.
+      g.beginPath();
+      g.roundRect(x + line / 2, y + line / 2, p.w - line, p.h - line, theme['radius-s']);
+      g.fillStyle = theme['world-wall'];
+      g.fill();
+      g.lineWidth = line;
+      g.strokeStyle = theme['world-wall-edge'];
+      g.stroke();
+    }
     g.beginPath();
     g.roundRect(x + line / 2, y + line / 2, p.w - line, h - line, Math.min(theme['radius-s'], h / 2));
     g.fillStyle = theme['world-line'];
@@ -228,30 +287,32 @@ export function drawPlatforms(g: CanvasRenderingContext2D, theme: ThemeTokens, w
     g.lineWidth = line;
     g.strokeStyle = theme['world-wall-edge'];
     g.stroke();
-    if (p.h > h + 2) {
-      // A deeper mover: a struts below the deck.
-      g.fillStyle = theme['world-wall-edge'];
-      g.globalAlpha = 0.5;
-      g.fillRect(x + p.w * 0.25 - line / 2, y + h, line, p.h - h);
-      g.fillRect(x + p.w * 0.75 - line / 2, y + h, line, p.h - h);
-      g.globalAlpha = 1;
-    }
   }
 }
 
-/** Zones: 'back' draws currents and wind, 'front' draws water and lava over the bodies. World coordinates. */
+/**
+ * Zones: 'back' draws currents, wind and the depth of water, behind the tiles;
+ * 'front' draws water's veil, ripples and surface, and lava, over the bodies.
+ * World coordinates.
+ */
 export function drawZones(g: CanvasRenderingContext2D, theme: ThemeTokens, world: World, view: View, layer: 'back' | 'front'): void {
   const time = world.state.time;
   const line = theme['outline-width'] * 2;
   for (const z of world.state.zones) {
     if (z.look === 'none' || z.w <= 0 || z.h <= 0) continue;
     const back = z.look === 'current' || z.look === 'wind';
-    if (back !== (layer === 'back')) continue;
+    const water = z.look === 'water';
+    if (!water && back !== (layer === 'back')) continue;
     g.save();
     g.beginPath();
     g.rect(z.x, z.y, z.w, z.h);
     g.clip();
-    if (back) {
+    if (water && layer === 'back') {
+      // The depth, behind the bodies: the pool reads at once, and a swimmer inside stays bright.
+      g.globalAlpha = WATER_DEPTH;
+      g.fillStyle = theme['world-void'];
+      g.fillRect(z.x, z.y, z.w, z.h);
+    } else if (back) {
       const len = Math.hypot(z.flowX, z.flowY);
       const ux = len > 0 ? z.flowX / len : 1;
       const uy = len > 0 ? z.flowY / len : 0;
@@ -277,20 +338,56 @@ export function drawZones(g: CanvasRenderingContext2D, theme: ThemeTokens, world
       }
     } else {
       const lava = z.look === 'lava';
-      g.globalAlpha = lava ? 0.92 : 0.38;
+      g.globalAlpha = lava ? 0.92 : WATER_VEIL;
       g.fillStyle = theme['world-void'];
       g.fillRect(z.x, z.y, z.w, z.h);
+      if (lava) {
+        // A glow under the surface, fading with depth, so lava never reads as a plain pit.
+        g.fillStyle = theme.bad;
+        const band = Math.min(z.h, LAVA_GLOW);
+        for (const [deep, a] of [
+          [1, 0.25],
+          [0.6, 0.35],
+          [0.3, 0.5],
+        ] as const) {
+          g.globalAlpha = a;
+          g.fillRect(z.x, z.y, z.w, band * deep);
+        }
+      }
       g.globalAlpha = 1;
-      // The surface: a gentle wave along the top.
+      if (water) {
+        // Ripples drifting along under the surface, so water never reads as a pit.
+        g.strokeStyle = theme['world-item'];
+        g.lineWidth = line * 0.7;
+        g.lineCap = 'round';
+        g.globalAlpha = 0.28;
+        g.beginPath();
+        for (let row = 1, y = z.y + 34; y < z.y + z.h - 10; row += 1, y += 46) {
+          const drift = (time * 0.012 * (row % 2 === 0 ? 1 : -1) + row * 53) % 150;
+          for (let x = z.x - 150 + drift; x < z.x + z.w; x += 150) {
+            g.moveTo(x, y);
+            g.lineTo(x + 34, y);
+          }
+        }
+        g.stroke();
+        g.globalAlpha = 1;
+      }
+      // The surface: a gentle wave along the top, dark under light so it reads on any ground.
       g.beginPath();
       for (let x = z.x; x <= z.x + z.w + 8; x += 8) {
         const y = z.y + Math.sin(x * 0.03 + time * 0.004) * 4;
         if (x === z.x) g.moveTo(x, y);
         else g.lineTo(x, y);
       }
+      if (!lava) {
+        g.lineWidth = line * 1.6;
+        g.strokeStyle = theme['world-wall-edge'];
+        g.globalAlpha = 0.55;
+        g.stroke();
+      }
       g.lineWidth = line;
       g.strokeStyle = lava ? theme.bad : theme['world-item'];
-      g.globalAlpha = lava ? 1 : 0.7;
+      g.globalAlpha = lava ? 1 : 0.8;
       g.stroke();
       if (lava) {
         g.fillStyle = theme.warn;
@@ -313,13 +410,14 @@ export function drawLinks(g: CanvasRenderingContext2D, theme: ThemeTokens, world
   for (const l of world.state.links) {
     const a = world.state.bodies.find((b) => b.id === l.a);
     const end = linkEnd(world, l);
-    if (!a || !end) continue;
+    if (!a || !end || !a.active) continue;
     const ax = lerp(a.px, a.x, alpha);
     const ay = lerp(a.py, a.y, alpha);
     let bx = end.x;
     let by = end.y;
     if (l.b !== null) {
       const b = world.state.bodies.find((o) => o.id === l.b);
+      if (b && !b.active) continue;
       if (b) {
         bx = lerp(b.px, b.x, alpha);
         by = lerp(b.py, b.y, alpha);
@@ -551,6 +649,23 @@ export function drawMarker(
     g.closePath();
     g.fillStyle = options.color ?? theme['world-item'];
     g.fill();
+    // The lower facet in shade, so a light gem still reads on light ground.
+    g.save();
+    g.globalAlpha *= 0.45;
+    g.fillStyle = theme['world-wall-edge'];
+    g.beginPath();
+    g.moveTo(x - r * 0.7, y - r * 0.2);
+    g.lineTo(x + r * 0.7, y - r * 0.2);
+    g.lineTo(x, y + r * 0.9);
+    g.closePath();
+    g.fill();
+    g.restore();
+    g.beginPath();
+    g.moveTo(x, y - r * 0.9);
+    g.lineTo(x + r * 0.7, y - r * 0.2);
+    g.lineTo(x, y + r * 0.9);
+    g.lineTo(x - r * 0.7, y - r * 0.2);
+    g.closePath();
     g.stroke();
     g.beginPath();
     g.moveTo(x - r * 0.7, y - r * 0.2);
@@ -760,16 +875,6 @@ function drawTile(
         g.moveTo(x + (shift === 0 ? 0 : t / 2) + t / 4, y + t / 2);
         g.lineTo(x + (shift === 0 ? 0 : t / 2) + t / 4, y + t);
         g.stroke();
-        g.restore();
-      }
-      if (top) {
-        // A soft shine along an open top, so walkable surfaces read at once.
-        g.save();
-        g.globalAlpha = 0.35;
-        g.fillStyle = theme['world-ground-2'];
-        g.beginPath();
-        g.roundRect(x + line * 1.2 + (left ? rad * 0.3 : 0), y + line * 1.2, t - line * 2.4 - (left ? rad * 0.3 : 0) - (right ? rad * 0.3 : 0), Math.min(14, t * 0.2), 4);
-        g.fill();
         g.restore();
       }
       // Outline the open sides only.
