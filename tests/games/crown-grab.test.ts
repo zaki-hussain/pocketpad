@@ -669,11 +669,14 @@ describe('Crown Grab', () => {
     const saved = t.saved()!;
     expect(saved.round).toBe(2);
     expect(saved.points.p1).toBeGreaterThan(55_000);
-    // After the last round: a refresh goes straight to the results, with the points kept.
+    // After the last round: a refresh ends the game as it is built (no GO, so no
+    // countdown), with the points kept.
     const last: Saved = { round: ROUNDS + 1, points: { p1: 5000, p2: 9000 }, steals: { p1: 1, p2: 0 }, longest: { p1: 5000, p2: 9000 } };
-    const back = start({ players: 2, resume: last });
-    await back.runUntil(() => back.session.state === 'ended', 1000);
+    const back = playGame(game, { players: 2, resume: last });
+    expect(back.session.state).toBe('ended');
+    expect(back.session.outcome).toMatchObject({ type: 'finished' });
     await settle();
+    expect(back.hud.timers).toEqual([]);
     const outcome = back.ended[0]!;
     if (outcome.type !== 'finished') throw new Error('not finished');
     expect(outcome.result.placements).toEqual([['p2'], ['p1']]);

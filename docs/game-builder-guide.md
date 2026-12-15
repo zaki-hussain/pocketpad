@@ -69,9 +69,9 @@ export const manifest: GameManifest = {
 };
 ```
 
-`parts` are the controller parts players use, for pictures only: the library card shows
-each kind once as an icon, and the how-to card draws a phone from the list, with one
-button for each `'button'` listed (up to three), so a two-button phone lists it twice.
+`parts` are the controller parts players use, each kind once, shown as icons on the
+library card. The how-to card draws its phone from the screen you `set` in `create`
+(from `parts` only if there is none), so a two-button phone shows two buttons.
 The thumbnail is drawn on a 776×184 canvas, which
 the card shows about 92 px tall with the sides cropped: keep what matters between about
 x 120 and 656. There is no `ctx` there, so draw avatars with `drawAvatar` from
@@ -121,10 +121,11 @@ The library then shows the card. The placeholder card for a planned game in
 5. **Pause.** The host can pause, and the game pauses by itself while the host is
    offline. While paused, `update` stops and the game clock stands still. Timers you
    made with `ctx.time` wait, and phone timer bars freeze. `paused(true/false)` tells
-   you, if you care.
+   you, if you care. A TV tab in the background pauses the game too, until it is back.
 6. **The end.** Call `ctx.end({ placements, awards })` once. The runner shows the shared
    podium and the leaderboard, then calls `destroy()`. `destroy` drops your references.
-   The stage and the controllers are cleared for you.
+   The stage and the controllers are cleared for you. A TV refresh during the results
+   comes back to them.
 
 If a game drops below `minPlayers` (people leave), the platform ends it with no
 scores. You don't handle that.
@@ -190,10 +191,9 @@ Calls:
 
 - `set(who, screen)`: `who` is a player, an id, a list, or `'all'`; `null` clears the screen.
 - `patch(who, partId, props)` changes a few props of one part without resending the
-  screen. `null` removes a prop. The part must be on that player's screen: a patch
-  for one that isn't throws in development and tests, and is skipped with a warning
-  in production. Use it for frequent changes such as ammo, hearts,
-  score or an icon.
+  screen. `null` removes a prop. A patch for a part that is not on that player's
+  screen (they are out, or waiting) is skipped, with a warning in development. Use it
+  for frequent changes such as ammo, hearts, score or an icon.
 - `buzz(who, pattern)`: `'tap' | 'hit' | 'win' | 'lose' | 'turn'`, a vibration plus a phone sound.
 - `get(who)` is the screen a player has now, patches included. Tests use it.
 
@@ -210,10 +210,17 @@ comes back, every phone gets its screen again, unchanged: an answer the game nev
 received reopens on the phone, and stays shut only where the game patched it
 `locked: true`. Events from the copy it replaced still count.
 
+Through a host refresh the phones keep the screens they had until the game sends new
+ones (a draw pad keeps its picture). If what they show would mislead after the resume
+(a round that is over, a choice already made), send fresh screens in `create`. During
+a game the phone's header shows no session score: a player's points in this game go in
+their `status`.
+
 Any screen may add `quiet: true`: the phone then makes no sound and no vibration while
 it is up (taps, parts and `buzz` alike). Use it where a sound would give a secret away,
 such as Mafia's night, and give every player the same so the silence says nothing.
-Added after the freeze.
+The checkpoint remembers that the phones were quiet, so the countdown after a refresh
+is silent on them too. Added after the freeze.
 
 Status `tone` is `'neutral' | 'good' | 'bad' | 'warn'`. Icons are the list `ICON_IDS` in
 `shared/controller.ts`; `bounce`, `joystick`, `centre`, `pillow`, `drop`, `splash`,
@@ -231,7 +238,8 @@ file in `client/src/controller-kit/` says more):
 - `choice`: `{ type: 'choice', id, options, min?, max?, submitLabel?, live?, selected?, peerPicks?, layout?, locked? }`.
   Sends `choose` with the ids, and `pick` on every change when `live`. With `max` 1
   and no `submitLabel` a tap chooses at once; with a `submitLabel` a button confirms.
-  An option with `playerId` shows that player: that is a vote. `peerPicks` shows
+  An option with `playerId` shows that player: that is a vote; its `icon` shows as a
+  small badge on the face (a role, in Mafia's ghost view). `peerPicks` shows
   other players' picks as small faces (Mafia's night). It fits twelve players on a
   small phone and scrolls only past that. To close the question, patch
   `{ locked: true, selected }`. To ask a new one, use a new part id, or send
@@ -246,8 +254,9 @@ file in `client/src/controller-kit/` says more):
   `maxLength` counts characters as people see them (an emoji is one).
 - `card`: `{ type: 'card', id, title?, text?, icon?, tone?, players?, drawing?, reveal? }`.
   Something only this player sees. With `reveal: 'hold'` it stays covered until
-  held down, and a covered card looks the same whatever it hides. It emits
-  nothing and makes no sound.
+  held down, and a covered card looks the same whatever it hides. `players` show
+  with their names up to four, and as faces only past that. It emits nothing and
+  makes no sound.
 - `draw`: `{ type: 'draw', id, colors?, sizes?, bg?, aspect?, live?, submitLabel?, value?, locked? }`.
   A drawing pad with inks, brushes, undo, clear and Done. It emits `drawing` on Done;
   with `live` it also streams `stroke-start`, `stroke-add`, `stroke-end`, `undo` and
@@ -335,16 +344,21 @@ These are shared furniture, so every game looks related:
 
 - The strip starts at y 54 and runs from x 96 to x 1630, in cells 80 tall (68 from 9
   players), 12 apart. A cell widens with its value: about 25 px a digit, and 125 px
-  for three hearts. Under each row there is a drop shadow of up to 8 px.
+  for three hearts. It never takes more than two rows: where a third would be needed,
+  the cells shrink to 58 px. Under the last row there is a 6 px shadow.
 
-  | The strip shows | One row (to y 134, or 122 from 9 players) | Two rows reach | Three rows reach |
-  |---|---|---|---|
-  | Scores under 100 | up to 10 players | y 202 at 11-12 | |
-  | Three-digit scores | up to 7, and at 9 | y 226 at 8, y 202 at 10-12 | |
-  | Three hearts and a score under 100 | up to 5 | y 226 at 6-8, y 202 at 9-10 | y 282 at 11-12 |
+  | The strip shows | One row (to y 134, or 122 from 9 players) | Two rows reach |
+  |---|---|---|
+  | Scores under 100 | up to 10 players | y 202 at 11-12 |
+  | Three-digit scores | up to 7, and at 9 | y 226 at 8, y 202 at 10-12 |
+  | Three hearts and a score under 100 | up to 5 | y 226 at 6-8, y 202 at 9-10, y 180 at 11-12 (small cells) |
 
-- The round clock (`timer`) is about x 1682-1824, y 44-198 with its shadow.
-- Banners hang centred from y 196, 92 px tall, two at most.
+- The round clock (`timer`) is about x 1682-1824, y 44-186, plus its 6 px shadow.
+- Banners hang centred 16 px below the strip as measured, never above y 196 (224 under
+  two small rows, 248 under two big ones), 92 px tall, two at most.
+
+`top()` gives the real bottom of all this for the scores now shown. In the test harness
+it answers from estimates (the clock counts to y 214), so tests see a little less room.
 
 Size the play area once per game, from the widest the strip can get with your player
 count and highest likely value, so it never jumps mid-game (Gravity Grab, which also
@@ -433,7 +447,7 @@ When to save:
 
 - **When a round begins and when it ends.** At the end, save the next round's number
   with the points won, so a refresh in the break plays on from the next round, and
-  after the last round goes straight to the results (Crown Grab, section 7). A
+  one after the last round ends the game at once (below). A
   puzzle saves the same way when a level is cleared. Saving only at the start
   replays or loses the round just won: checkers found it in most games.
 - **Every 10 s or so in a long phase**: a match clock, a goalless spell (Kickabout's
@@ -446,6 +460,10 @@ ctx.checkpoint({ round, seed, wins: { p1: 1, p2: 0 }, hits: { p1: 2, p2: 0 } });
 
 Late joiners stay out after a refresh too: the platform remembers who was playing.
 
+**A resume with nothing left to play** (refreshed in the break after the last round):
+call `ctx.end` in `create`. The results then follow at once, with no how-to and no
+countdown. A game that ends before GO never gets `start()`.
+
 **`ctx.end({ placements, awards })`**:
 
 - `placements` is a list of groups, best first. Players in a group share the place:
@@ -453,6 +471,8 @@ Late joiners stay out after a refresh too: the platform remembers who was playin
   leaderboard are worked out by the platform from the groups.
 - `awards` are cosmetic: `{ playerId, title, value? }`, with a title of a few words
   ("Most hits") and a short value ("4"). Only give one that was earned (value above zero).
+  The podium shows at most three awards (the same title won by several is grouped),
+  and up to three names on a step, so give the two or three that matter most.
 - A utility ends with `{ placements: [] }`.
 
 ## 6. The checklist
@@ -497,8 +517,10 @@ let dead = false;                       // set in destroy()
 /** The totals so far, to play on from round `next`. */
 const save = (next: number): Saved => ({ round: next, points: ..., steals: ... });
 
+const setupRound = (): void => { /* place everyone, give out the controllers */ };
+
 const beginRound = (): void => {
-  // reset the world, give everyone their controller, update the score strip
+  // start the round's clock, update the score strip
   stage = 'playing';
   ctx.checkpoint(save(round));
 };
@@ -515,15 +537,21 @@ const finishRound = (): void => {
     round += 1;
     // The card runs on real time: the game may have been quit while it showed.
     void ctx.hud.interstitial(`Round ${round}`).then(() => {
-      if (!dead && stage === 'break') beginRound();
+      if (dead || stage !== 'break') return;
+      setupRound();
+      beginRound();
     });
   });
 };
 
+// at the end of create: refreshed after the last round, the game ends as it is built
+// (results at once, no countdown); otherwise round one is set up for the countdown.
+if (round > ROUNDS) finishGame();
+else setupRound();
+
 // in the object create returns:
 start() {
-  if (round > ROUNDS) finishGame();     // refreshed after the last round: straight to the results
-  else beginRound();
+  beginRound();
 },
 ```
 
@@ -571,8 +599,9 @@ panel, sheets, replays and the album. Its `index.ts` says which file does what, 
 
 - **Under the strip.** With no area given, the kit draws in `boardArea(ctx)`: the
   safe area below the score strip, as tall as the strip wraps for this game (the
-  platform kit's `playArea`: one row up to 10 players, two for 11 and 12). It is
-  fixed the first time it is asked, so nothing jumps when someone leaves. Scores of
+  platform kit's `playArea`: with scores under 100, one row up to 10 players, two
+  for 11 and 12). It is fixed the first time it is asked, so nothing jumps when
+  someone leaves. Scores of
   100 or more make the cells wider: call `stripSize(ctx, { digits: 3 })` before the
   first frame. Lay out your own boards in `boardArea(ctx)` (or
   `belowHud(stage, { players })`) too. `BELOW_HUD` is only the one-row figure.
@@ -740,7 +769,7 @@ Use `runUntil` rather than `run` whenever an interstitial or a spoken line sits
 between steps. A long `run` does not let promise callbacks in. Every game should test
 at least these: the controllers it sends; a full game at `minPlayers` and at
 `maxPlayers` that ends with sensible placements; a checkpoint, then a resume from it,
-including one taken in the break; a kicked player removed; a disconnected player
+including one taken in the break and one after the last round (ended before `go()`); a kicked player removed; a disconnected player
 shown asleep. A crew puzzle also solves every level with a script, and shows that no
 level can be finished with a member idle (checkers search for solo routes and keep
 finding them).

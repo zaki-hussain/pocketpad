@@ -292,13 +292,15 @@ export default defineGame<Saved>({
       checkRoundEnd();
     });
 
+    // Refreshed after the deciding round: nothing is left to play, so the game
+    // ends here, in create, and the results follow with no countdown.
+    if (gameOver()) finishGame();
+
     // --- The frame ---
 
     return {
       start() {
-        // Refreshed after the deciding round: straight to the results.
-        if (gameOver()) finishGame();
-        else beginRound();
+        beginRound();
       },
 
       update(dt) {

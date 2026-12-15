@@ -359,11 +359,13 @@ export default defineGame<Saved>({
       });
     };
 
+    // Refreshed after the last round: nothing is left to play, so the game ends
+    // here, in create, and the results follow with no countdown.
+    if (round > ROUNDS) finishGame();
+
     return {
       start() {
-        // Refreshed after the last round: straight to the results.
-        if (round > ROUNDS) finishGame();
-        else beginRound();
+        beginRound();
       },
 
       update(dt) {

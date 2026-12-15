@@ -496,7 +496,11 @@ describe('Tank Tussle', () => {
     }, 400_000);
     const deciding = last as unknown as Saved;
 
-    const back = start({ players: 3, resume: deciding });
+    // It ends as it is built: no GO, so no countdown before the results.
+    const back = playGame(game, { players: 3, resume: deciding });
+    active.push(back);
+    expect(back.session.state).toBe('ended');
+    expect(back.hud.timers).toEqual([]);
     await settle();
     const outcome = back.ended[0]!;
     expect(outcome.type).toBe('finished');
