@@ -572,7 +572,12 @@ export default defineGame<Saved>({
 
     // --- Saving ---
 
-    const save = (): void => ctx.checkpoint(copy(state));
+    /** Set once the game has reported its end: nothing is saved after that, so a refresh cannot bring it back. */
+    let over = false;
+    const save = (): void => {
+      if (over || destroyed) return;
+      ctx.checkpoint(copy(state));
+    };
 
     const enter = (phase: Phase): void => {
       if (phase === 'nightfall') state.nights.push({ n: state.nights.length + 1, picks: {}, target: null, saved: null, checked: null, killed: null, done: [] });
@@ -901,6 +906,7 @@ export default defineGame<Saved>({
       const detective = present.find((p) => roleOf(p.id) === 'detective');
       const finds = state.nights.filter((r) => r.checked !== null && roleOf(r.checked) === 'mafia').length;
       if (detective && finds > 0) awards.push({ playerId: detective.id, title: 'Sharp eye', value: String(finds) });
+      over = true;
       ctx.end({ placements: [winners, losers].filter((group) => group.length > 0), awards });
     };
 

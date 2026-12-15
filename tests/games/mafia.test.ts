@@ -1025,6 +1025,10 @@ describe('Mafia: a host refresh never decides anything twice', () => {
     expect(back.said[0]!.text).toBe(words);
     expect(back.lastSaved!.winner).toBe(winner);
     expect(back.t.ended[0]).toMatchObject({ type: 'finished' });
+    // A kick on the results leaves nothing saved to come back to.
+    back.t.link.remove(back.lastIds()[0]!);
+    back.t.run(100);
+    expect(back.saved).toBeNull();
   });
 });
 
