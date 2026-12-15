@@ -304,11 +304,13 @@
   container: ppk-draw-form / size;
 }
 
-/* A drawing to copy sits beside its words, at about a fifth of the height. */
+/* A drawing to copy sits beside its words, at about a fifth of the height; the
+ * words a little smaller, so "Copy it" keeps to one line beside it. */
 .ppk-form:has(> .ppk-form__content > .ppk-draw) > .ppk-prompt:has(.ppk-drawing) {
   flex-direction: row;
   justify-content: center;
-  gap: 0.7em;
+  gap: 0.6em;
+  font-size: 1.3em;
 }
 
 .ppk-form:has(> .ppk-form__content > .ppk-draw) > .ppk-prompt .ppk-drawing {
