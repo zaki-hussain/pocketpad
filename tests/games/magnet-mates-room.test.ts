@@ -379,6 +379,32 @@ describe('Magnet Mates: a room', () => {
     expect(room.links.some((l) => (l.a === 'p1' && l.b === 'p2') || (l.a === 'p2' && l.b === 'p1'))).toBe(false);
   });
 
+  it('lets a mate wait on a still head, but carries nobody hands-off: they slide off a mate who walks', () => {
+    const room = new Room(STEP_UP, ['p1', 'p2'], 1);
+    room.poles = { p1: 1, p2: 1 };
+    const d = driver(room);
+    standAt(room, 'p1', 6, 10);
+    d.run(100);
+    // p2 hops onto p1's head, then lets go of the phone.
+    teleport(getBody(room.world, 'p2')!, 6.5 * TILE, 8.6 * TILE);
+    d.sticks.set('p2', { x: 0, y: -1 });
+    d.run(STEP_MS);
+    d.sticks.delete('p2');
+    d.run(PLAYING_MS + 1000);
+    expect(at(room, 'p2').y).toBeLessThan(at(room, 'p1').y - 0.5);
+    expect(room.body('p2')!.support).toBe('body');
+    // p1 walks off left: p2 is not carried along; they slide off onto the floor and stay behind.
+    const x2 = at(room, 'p2').x;
+    d.sticks.set('p1', { x: -1, y: 0 });
+    d.run(1200);
+    d.sticks.delete('p1');
+    d.run(500);
+    expect(room.body('p2')!.support).toBe('tile');
+    expect(at(room, 'p2').y).toBeGreaterThan(10);
+    expect(at(room, 'p2').x).toBeGreaterThan(x2 - 0.5);
+    expect(at(room, 'p2').x - at(room, 'p1').x).toBeGreaterThan(2);
+  });
+
   it('keeps a hang through a drop and a return: waking counts as a touch', () => {
     const { room, d } = hanging();
     d.asleep.add('p1');

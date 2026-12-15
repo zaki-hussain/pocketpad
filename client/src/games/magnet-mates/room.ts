@@ -7,7 +7,7 @@
 import type { PlayerId } from '../../../../shared/protocol.ts';
 import { STEP_MS } from '../../sdk/helpers.ts';
 import type { Rect } from '../../sdk/helpers.ts';
-import type { Body, Level, Thing, World, WorldEvent } from '../_platform-kit/index.ts';
+import type { Body, ContactMode, Level, Thing, World, WorldEvent } from '../_platform-kit/index.ts';
 import {
   BODY_SIZE,
   addBody,
@@ -171,7 +171,7 @@ export class Room {
     const world = createWorld(this.level, {
       seed: this.seed,
       tuning: WORLD_TUNING,
-      hooks: { forces: (w) => this.forces(w) },
+      hooks: { forces: (w) => this.forces(w), contact: (a, b) => this.contact(a, b) },
     });
     this.crateStart.clear();
     for (const b of world.state.bodies) {
@@ -250,7 +250,7 @@ export class Room {
     const copy = Object.create(Room.prototype) as Room;
     Object.assign(copy, this);
     copy.members = [...this.members];
-    copy.world = createWorld(this.level, { state: this.world.state, hooks: { forces: (w) => copy.forces(w) } });
+    copy.world = createWorld(this.level, { state: this.world.state, hooks: { forces: (w) => copy.forces(w), contact: (a, b) => copy.contact(a, b) } });
     copy.poles = { ...this.poles };
     copy.links = [...this.links];
     copy.flippedAt = { ...this.flippedAt };
@@ -407,6 +407,20 @@ export class Room {
   /** A sleeping member's body, where they dropped: drawn ghosted, out of play. */
   ghost(id: PlayerId): Body | undefined {
     return this.asleep.has(id) ? getBody(this.world, id) : undefined;
+  }
+
+  /**
+   * The kit's contact hook. Players stand on each other as usual, but one who
+   * has not touched the phone a while is not carried (DESIGN.md "Idle"): while
+   * the mate under them walks or is in the air, they slide off. Waiting on a
+   * still mate's head is fine. The same answer either way round.
+   */
+  private contact(a: Body, b: Body): ContactMode | undefined {
+    if (a.kind !== 'player' || b.kind !== 'player') return undefined;
+    const [top, under] = a.y < b.y ? [a, b] : [b, a];
+    if (under.y - top.y < BODY_SIZE / 2) return undefined;
+    if (this.touched(top.id) || (under.move === 0 && under.ground)) return undefined;
+    return 'soft';
   }
 
   /** The kit's forces hook: every magnet pushes and pulls, by the one rule. */
