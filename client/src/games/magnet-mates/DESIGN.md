@@ -30,9 +30,10 @@ Side view. Everyone is a magnet with a pole, + or −, and flips it with one but
 - How-to bullets: "Same poles push", "Opposites pull", "All reach the door".
 
 ## TV
-- 1 team: the level (24 x 12 tiles, 68 px tiles) fills the stage under the score strip and clear of the round clock, which shows the level clock; level pips sit on its ceiling.
-- Races sit under a score strip of two rows (y 240 down). 2 teams: halves side by side, each level at 35 px tiles, with its team's faces, level pips and a clock bar above it. The HUD timer shows only the last call.
-- 3 teams: a 2 x 2 grid at 32 px tiles, each header on its level's ceiling; the fourth cell is the race board (each team's place, faces and pips). Four copies never happen: teams hold up to four.
+- Every copy sits in the kit's `playArea`: clear of the score strip, however many rows it wraps to, and of the round clock.
+- 1 team: the level (24 x 12 tiles, 68 px tiles) fills the stage under the round clock, which shows the level clock; level pips sit on its ceiling.
+- 2 teams: halves side by side, each level at 35 px tiles, with its team's faces, level pips and a clock bar above it. In a race the round clock shows only the last call.
+- 3 teams: a 2 x 2 grid at about 33 px tiles, each header on its level's ceiling; the fourth cell is the race board (each team's place, faces and pips). Four copies never happen: teams hold up to four.
 - Small copies stay readable from the sofa: avatars are drawn bigger than their bodies (feet on the floor), never under 58 px; pole badges never under 30 px across, field lines never under 4 px.
 - Poles at a glance: every magnet shows its pole the same way, + in the warm `team-1` tint with a + mark, − in the cool `team-2` tint with a − mark (the theme's two side colours, never a player's). Players wear a ring of the tint and a pole badge by the name tag; crates and plates are faced in it.
 - Forces at a glance: each pair in range is joined by a field line, dots flowing together for a pull, chevrons pushing apart for a push. A flip sends a ring out to the 4-tile range.

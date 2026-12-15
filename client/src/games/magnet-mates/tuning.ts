@@ -93,15 +93,6 @@ export const CREDIT_DISTANCE = 2 * TILE;
 
 // --- The TV ---
 
-/**
- * Stage rectangles the copies are fitted into. One copy (2-4 players, so a
- * one-row score strip) starts under the round clock in the top-right corner;
- * a race starts under a score strip of two rows (it reaches y 226 at 7-8
- * players) and the clock. Both end at the TV-safe bottom.
- */
-export const SINGLE_AREA = { x: 96, y: 206, w: 1728, h: 820 } as const;
-export const RACE_AREA = { x: 96, y: 240, w: 1728, h: 786 } as const;
-
 /** On screen, in stage pixels: no avatar smaller than this, so a copy reads across a room. */
 export const MIN_AVATAR_PX = 58;
 /** The kit's avatar size as a multiple of the body's box, at full size. */

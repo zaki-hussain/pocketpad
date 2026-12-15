@@ -15,7 +15,7 @@ import { defineGame } from '../../sdk/game.ts';
 import { STAGE_HEIGHT, STAGE_WIDTH, worldToStage } from '../../sdk/helpers.ts';
 import type { Rect } from '../../sdk/helpers.ts';
 import type { CameraState, TileType, View } from '../_platform-kit/index.ts';
-import { BODY_SIZE, createCamera, drawMarker, drawScene, formTeams, splitViews, thingRect, viewOf } from '../_platform-kit/index.ts';
+import { BODY_SIZE, createCamera, drawMarker, drawScene, formTeams, playArea, splitViews, thingRect, viewOf } from '../_platform-kit/index.ts';
 import {
   drawClockBar,
   drawCopyCard,
@@ -50,10 +50,8 @@ import {
   MAGNET_RANGE,
   MIN_AVATAR_PX,
   PUFF_MS,
-  RACE_AREA,
   RESET_HOLD_MS,
   SAVE_EVERY_MS,
-  SINGLE_AREA,
 } from './tuning.ts';
 
 export type { Saved } from './race.ts';
@@ -82,6 +80,34 @@ export function avatarScale(zoom: number): number {
 }
 
 const ORDINALS = ['1st', '2nd', '3rd', '4th'];
+
+export interface CopyLayout {
+  /** Where the copies fit: clear of the score strip, however many rows it wraps to, and of the round clock. */
+  area: Rect;
+  views: Rect[];
+  /** The race board's cell, beside the third copy. */
+  spare: Rect | null;
+}
+
+/**
+ * The copies on the TV for this many players (the score strip's cells): one
+ * copy beside or under the round clock, which shows its level clock; two side
+ * by side; three in a 2 x 2 grid with the race board in the fourth cell.
+ */
+export function copyLayout(players: number, copies: number): CopyLayout {
+  const aspect = LEVEL_COLS / LEVEL_ROWS;
+  if (copies <= 1) {
+    const area = playArea({ players, clock: true, aspect });
+    return { area, views: splitViews(1, aspect, area), spare: null };
+  }
+  // A race shows the clock only for the last call; keep clear of it all the same.
+  const area = playArea({ players, clock: true });
+  if (copies === 3) {
+    const grid = splitViews(4, aspect, area);
+    return { area, views: grid.slice(0, 3), spare: grid[3] ?? null };
+  }
+  return { area, views: splitViews(copies, aspect, area), spare: null };
+}
 
 export default defineGame<Saved>({
   manifest,
@@ -329,23 +355,6 @@ export default defineGame<Saved>({
 
     // --- Drawing ---
 
-    const aspect = LEVEL_COLS / LEVEL_ROWS;
-
-    /**
-     * The viewports for the copies now, all clear of the score strip and the
-     * clock: one copy under a one-row strip and beside the clock; two side by
-     * side, or three in a 2 x 2 grid with the race board in the fourth cell,
-     * under a strip of two rows.
-     */
-    const layout = (): { views: Rect[]; spare: Rect | null } => {
-      if (copies.length <= 1) return { views: splitViews(1, aspect, SINGLE_AREA), spare: null };
-      if (copies.length === 3) {
-        const grid = splitViews(4, aspect, RACE_AREA);
-        return { views: grid.slice(0, 3), spare: grid[3] ?? null };
-      }
-      return { views: splitViews(copies.length, aspect, RACE_AREA), spare: null };
-    };
-
     const cameraFor = (copy: Copy, viewport: Rect): CameraState | null => {
       if (!copy.room) return null;
       const same = copy.viewport && copy.viewport.x === viewport.x && copy.viewport.y === viewport.y && copy.viewport.w === viewport.w && copy.viewport.h === viewport.h;
@@ -538,9 +547,9 @@ export default defineGame<Saved>({
         g.fillStyle = t['world-bg'];
         g.fillRect(0, 0, STAGE_WIDTH, STAGE_HEIGHT);
         if (copies.length === 0) return;
-        const { views, spare } = layout();
+        const { area, views, spare } = copyLayout(ctx.players.length, copies.length);
         copies.forEach((copy, i) => {
-          const viewport = views[i] ?? SINGLE_AREA;
+          const viewport = views[i] ?? area;
           const camera = cameraFor(copy, viewport);
           if (!camera || !copy.room) return;
           const view = viewOf(camera, alpha);
@@ -550,7 +559,7 @@ export default defineGame<Saved>({
             drawLevelPips(g, t, lr.x + 16, lr.y + Math.min(36, lr.h * 0.05), 10, copy.team.cleared, copy.team.level);
           } else {
             // Two copies have room above their levels; three draw it on their ceilings.
-            const above = copies.length === 2 ? lr.y - RACE_AREA.y : 0;
+            const above = copies.length === 2 ? lr.y - area.y : 0;
             const header = above >= 56 ? { x: lr.x, y: lr.y - 60, w: lr.w, h: 56 } : { x: lr.x, y: lr.y, w: lr.w, h: Math.min(56, lr.h * 0.12) };
             drawHeader(g, copy, header);
           }

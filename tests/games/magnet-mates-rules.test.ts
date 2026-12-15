@@ -23,9 +23,7 @@ import {
 } from '../../client/src/games/magnet-mates/race.ts';
 import type { Stats, TeamProgress } from '../../client/src/games/magnet-mates/race.ts';
 import { GRAVITY, HOP_HEIGHT, HOP_SPEED, LEVEL_COLS, LEVEL_ROWS, MAGNET_FORCE, MAGNET_RANGE, RUN_SPEED } from '../../client/src/games/magnet-mates/tuning.ts';
-import { avatarScale } from '../../client/src/games/magnet-mates/host.ts';
-import { RACE_AREA, SINGLE_AREA } from '../../client/src/games/magnet-mates/tuning.ts';
-import { splitViews } from '../../client/src/games/_platform-kit/index.ts';
+import { avatarScale, copyLayout } from '../../client/src/games/magnet-mates/host.ts';
 
 const player = (id: string, x: number, y: number, pole: 1 | -1, free = true): Magnet => ({ id, x, y, pole, mass: 1, free });
 
@@ -301,14 +299,22 @@ describe('Magnet Mates: sizes on the TV', () => {
     expect(avatarScale(1.125)).toBeCloseTo(1.3);
   });
 
-  it('keeps every copy clear of the round clock and of a score strip of two rows', () => {
-    // The clock's ring ends about y 198 at the top right; a two-row strip about y 226.
-    const [one] = splitViews(1, 2, SINGLE_AREA);
-    expect(one!.y).toBeGreaterThan(200);
-    expect(one!.w / LEVEL_COLS).toBeGreaterThan(64);
-    for (const n of [2, 4]) {
-      for (const v of splitViews(n, 2, RACE_AREA)) {
-        expect(v.y).toBeGreaterThan(232);
+  it('keeps every copy clear of the round clock and of the score strip, at every count', () => {
+    // The clock ends about y 198 at the top right (x from 1682); the strip wraps to two rows at 12 (about y 202).
+    const one = copyLayout(4, 1).views[0]!;
+    expect(one.y > 198 || one.x + one.w < 1682).toBe(true);
+    expect(one.w / LEVEL_COLS).toBeGreaterThan(64);
+    for (const [players, copies] of [
+      [5, 2],
+      [8, 2],
+      [9, 3],
+      [12, 3],
+    ] as const) {
+      const layout = copyLayout(players, copies);
+      expect(layout.views).toHaveLength(copies);
+      expect(layout.spare !== null).toBe(copies === 3);
+      for (const v of [...layout.views, ...(layout.spare ? [layout.spare] : [])]) {
+        expect(v.y, `${players}`).toBeGreaterThan(players > 8 ? 202 : 198);
         expect(v.y + v.h).toBeLessThanOrEqual(1026);
         // Small copies still draw avatars at about 56 px or more.
         const zoom = v.w / (LEVEL_COLS * TILE);
