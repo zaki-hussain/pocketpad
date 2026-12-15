@@ -243,6 +243,33 @@ describe('Rooftop Rush', () => {
     expect(t.hud.scores.at(-1)!.map((s) => s.value)).toEqual([30, 12]);
   });
 
+  it('saves the run just played before the break, with the next run\'s seed', async () => {
+    const t = start({ players: 2 });
+    const first = t.saved()!.seed;
+    const sky = buildSkyline(first);
+    const play = bot(t, () => sky, ['p2'], () => cameraSpeed(t.ctx.time.now()));
+    await t.runUntil(() => {
+      play();
+      return t.screen('p1')?.template === 'message';
+    }, RUN_MS + 1000);
+    const saved = t.saved()!;
+    expect(saved.run).toBe(2);
+    expect(saved.seed).not.toBe(first);
+    expect(saved.points).toEqual({ p1: status(t, 'p1').score, p2: status(t, 'p2').score });
+    expect(saved.points.p2).toBeGreaterThan(0);
+    // The next run is played on the skyline saved for it.
+    await t.runUntil(() => tap(t, 'p1') !== null, 10_000);
+    expect(t.saved()).toMatchObject({ run: 2, seed: saved.seed, points: saved.points });
+  });
+
+  it('a refresh in the last break comes back to the results, points kept', async () => {
+    const t = start({ players: 2, resume: { run: RUNS + 1, seed: 99, points: { p1: 12, p2: 40 }, best: { p1: 5, p2: 9 }, leaps: { p1: 0, p2: 3 }, falls: { p1: 4, p2: 1 }, order: ['p2', 'p1'] } });
+    await settle();
+    const result = (t.ended[0] as { type: 'finished'; result: { placements: string[][]; awards: { title: string; playerId: string }[] } }).result;
+    expect(result.placements).toEqual([['p2'], ['p1']]);
+    expect(result.awards).toEqual(expect.arrayContaining([expect.objectContaining({ title: 'Big leaper', playerId: 'p2' })]));
+  });
+
   it('removes a kicked player at once', () => {
     const t = start({ players: 3 });
     t.run(500);
@@ -259,11 +286,13 @@ describe('Rooftop Rush', () => {
     t.run(200);
     expect(t.avatarOf('p3')!.options.expression).toBe('asleep');
     expect(t.hud.scores.at(-1)!.find((s) => s.playerId === 'p3')).toMatchObject({ out: true });
+    expect(tap(t, 'p3')!.zone.disabled).toBe(true);
     t.run(3000);
     expect(t.avatarOf('p3')!.options.expression).toBe('asleep');
     t.link.reconnect('p3');
     await t.runUntil(() => t.hud.scores.at(-1)!.find((s) => s.playerId === 'p3')!.out === false, 5000);
     expect(t.avatarOf('p3')!.options.expression).not.toBe('asleep');
+    expect(tap(t, 'p3')!.zone.disabled).toBeFalsy();
   });
 
   it('shows place and score between runs, with the crown for the leader', async () => {

@@ -244,14 +244,16 @@ export default defineGame<Saved>({
       const leader = runners.get(order[0] ?? '');
       if (leader && runners.size > 1) ctx.hud.banner(`${leader.player.name} leads`, { player: leader.player, tone: 'good' });
       else if (leader) ctx.hud.banner(`${leader.tally.points} points`, { player: leader.player });
+      // The run just played is saved before the break: a refresh now comes back to the next run, or to the results.
+      run += 1;
+      seed = ctx.random.int(1, 2 ** 31 - 1);
+      save();
       ctx.time.after(BREAK_MS, () => {
         if (dead) return;
-        if (run >= RUNS) {
+        if (run > RUNS) {
           finishGame();
           return;
         }
-        run += 1;
-        seed = ctx.random.int(1, 2 ** 31 - 1);
         // The card's own timer runs on real time, so the game may have been quit meanwhile.
         void ctx.hud.interstitial(`Run ${run}`).then(() => {
           if (dead || stage !== 'break') return;
@@ -290,6 +292,9 @@ export default defineGame<Saved>({
       r.stateAt = now;
       r.body.active = false;
       r.leaping = false;
+      // Dim on the phone too, for when it comes back: Jump wakes once the umbrella lands.
+      ctx.controller.patch(r.player, 'jump', { disabled: true });
+      patchStatus(r);
       showScores();
     };
 
@@ -532,7 +537,9 @@ export default defineGame<Saved>({
 
     return {
       start() {
-        beginRun();
+        // A refresh in the last break comes back to a game already played.
+        if (run > RUNS) finishGame();
+        else beginRun();
       },
       update() {
         if (stage === 'running') update();
