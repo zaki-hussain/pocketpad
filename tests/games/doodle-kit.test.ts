@@ -638,6 +638,38 @@ describe('words', () => {
     expect(new WordDealer(createRandom(2)).deal().every((w) => typeof w === 'string' && w.length > 0)).toBe(true);
   });
 
+  it('never deals a word inside another dealt this game while there are others', () => {
+    const inside = (a: string, b: string): boolean => {
+      const x = normalizeGuess(a);
+      const y = normalizeGuess(b);
+      return x !== y && (x.includes(y) || y.includes(x));
+    };
+    const words = {
+      easy: ['pillow', 'snow', 'cat', 'sun'],
+      medium: ['pillow fort', 'snowman', 'kite', 'drum'],
+      hard: ['catapult', 'sunflower', 'Snow globe', 'harp'],
+    };
+    for (let seed = 0; seed < 40; seed++) {
+      const dealer = new WordDealer(createRandom(seed), { words });
+      const seen: string[] = [];
+      for (let turn = 0; turn < 2; turn++) seen.push(...dealer.deal());
+      // Six words dealt from lists where a clean set of six exists.
+      for (const a of seen) for (const b of seen) expect(inside(a, b)).toBe(false);
+    }
+    // A resumed game remembers what was dealt.
+    const resumed = new WordDealer(createRandom(3), { words, used: ['pillow fort'] });
+    for (let turn = 0; turn < 2; turn++) expect(resumed.deal()).not.toContain('pillow');
+    // The real lists, a long game: no word follows one it is inside, or that is inside it, within four turns.
+    const real = new WordDealer(createRandom(11));
+    const dealt: string[] = [];
+    for (let turn = 0; turn < 20; turn++) {
+      const deal = real.deal();
+      for (const w of deal) for (const o of dealt.slice(-12)) expect(inside(w, o)).toBe(false);
+      for (const a of deal) for (const b of deal) expect(inside(a, b)).toBe(false);
+      dealt.push(...deal);
+    }
+  });
+
   it('compares guesses without case, accents, spaces or punctuation', () => {
     expect(normalizeGuess('Traffic-Light!')).toBe('trafficlight');
     expect(normalizeGuess('Crème Brûlée')).toBe('cremebrulee');
@@ -659,8 +691,13 @@ describe('words', () => {
     expect(order).not.toContain(7);
     expect(hintSlots('ice-cream', [])).toEqual([null, null, null, '-', null, null, null, null, null]);
     expect(hintSlots('red cat', [4])).toEqual([null, null, null, ' ', 'c', null, null]);
-    expect(hintText('red cat', [4])).toBe('_ _ _   c _ _');
-    expect(hintText('sun', [0, 1, 2])).toBe('s u n');
+    // Slots of a word are held together by no-break spaces; words are apart by plain ones.
+    expect(hintText('red cat', [4])).toBe('_\u00a0_\u00a0_   c\u00a0_\u00a0_');
+    expect(hintText('sun', [0, 1, 2])).toBe('s\u00a0u\u00a0n');
+    const long = hintText('a pillow fort for us', [3, 10]);
+    // Wrapped where a narrow box may wrap it (at plain spaces), every word stays whole.
+    expect(long.split(/ +/)).toEqual(['_', '_\u00a0i\u00a0_\u00a0_\u00a0_\u00a0_', '_\u00a0o\u00a0_\u00a0_', '_\u00a0_\u00a0_', '_\u00a0_']);
+    expect(long.replace(/\u00a0/g, '')).not.toMatch(/_ _/);
   });
 });
 

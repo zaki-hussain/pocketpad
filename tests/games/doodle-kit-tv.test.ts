@@ -9,6 +9,7 @@ import type { Drawing, FormScreen, PartEvent } from '../../shared/controller.ts'
 import { defineGame } from '../../client/src/sdk/game.ts';
 import {
   Album,
+  BELOW_HUD,
   DonePanel,
   FLIP_MS,
   FLIP_TEXT_MS,
@@ -21,6 +22,8 @@ import {
   REVEAL_TEXT_MS,
   Replay,
   TEXT_ID,
+  belowHud,
+  boardArea,
   chainTimeline,
   choicePhase,
   copyScreen,
@@ -33,11 +36,14 @@ import {
   guessScreen,
   hintText,
   isBlankDrawing,
+  stepPadId,
+  stripSize,
   textPhase,
   voteScreen,
   writeScreen,
 } from '../../client/src/games/_doodle-kit/index.ts';
 import type { Chain } from '../../client/src/games/_doodle-kit/index.ts';
+import { player } from '../sdk/fakes.ts';
 import { TEST_THEME, playGame } from './harness.ts';
 
 const idle = defineGame({
@@ -74,6 +80,44 @@ function recorder() {
     texts: () => log.filter((e) => e.op === 'fillText').map((e) => e.args[0]),
     styles: () => log.filter((e) => e.op === '=fillStyle' || e.op === '=strokeStyle').map((e) => e.args[0]),
   };
+}
+
+const LONG_NAMES = ['Ann', 'MMMMMMMMMMMM', 'Wilhelmina W', 'Christopher', 'Bartholomew', 'Jo', 'Gwendolyn M', 'Kit', 'Maximilian', 'Anastasia', 'Lu', 'Bea'];
+
+/** 12 players with long names, at GO. */
+function longNames() {
+  const t = playGame(idle, { players: LONG_NAMES.map((name, i) => player(`p${i + 1}`, { name })) });
+  t.go();
+  return t;
+}
+
+interface Tag {
+  name: string;
+  x: number;
+  y: number;
+  scale: number;
+}
+
+/** Records the name tags drawn through `ctx.hud.nameTag`. */
+function watchTags(t: ReturnType<typeof room>): Tag[] {
+  const tags: Tag[] = [];
+  (t.ctx.hud as { nameTag: unknown }).nameTag = (_g: unknown, p: { name: string }, x: number, y: number, o: { scale?: number } = {}) =>
+    void tags.push({ name: p.name, x, y, scale: o.scale ?? 1 });
+  return tags;
+}
+
+/** A tag's width as the HUD draws it, with the recorder's 10 px a letter. */
+const tagW = (tag: Tag): number => [...tag.name].length * 10 + 28 * tag.scale * 1.1;
+
+/** Every tag readable (scale 0.72 or more) and clear of the others on its line. */
+function expectApart(tags: Tag[]): void {
+  for (const tag of tags) expect(tag.scale).toBeGreaterThanOrEqual(0.72);
+  for (const a of tags) {
+    for (const b of tags) {
+      if (a === b || Math.abs(a.y - b.y) > 42 * Math.max(a.scale, b.scale)) continue;
+      expect(Math.abs(a.x - b.x)).toBeGreaterThanOrEqual((tagW(a) + tagW(b)) / 2);
+    }
+  }
 }
 
 const INK = '#ff00aa';
@@ -147,6 +191,49 @@ describe('the who-has-finished panel', () => {
     panel.setPlayers([t.ctx.player('p1')!]);
     expect(panel.isFinished('p3')).toBe(false);
     expect(panel.allFinished()).toBe(true);
+  });
+
+  it('keeps 12 long names readable and apart, below a score strip of two rows', () => {
+    const t = longNames();
+    const tags = watchTags(t);
+    const panel = new DonePanel(t.ctx, { title: 'Draw!' });
+    panel.timer({ endsAt: t.ctx.time.now() + 30_000, totalMs: 30_000 });
+    const rec = recorder();
+    t.stage.onBegin = null;
+    panel.render(rec.g);
+    // Nothing above the strip's second row (it ends at y 202).
+    const title = rec.log.find((e) => e.op === 'fillText' && e.args[0] === 'Draw!')!;
+    expect(title.args[2] as number).toBeGreaterThan(218);
+    for (const a of t.drawn()) expect(a.y - a.size * 0.55).toBeGreaterThanOrEqual(218);
+    expect(tags).toHaveLength(12);
+    expectApart(tags);
+    // The row layout too, in a strip along the bottom.
+    tags.length = 0;
+    panel.render(recorder().g, { x: 96, y: 900, w: 1728, h: 120 }, 'row');
+    expect(tags).toHaveLength(12);
+    expectApart(tags);
+    // A name cut short ends on an ellipsis; a short one is whole.
+    expect(tags.some((tag) => tag.name.endsWith('…'))).toBe(true);
+    expect(tags.map((tag) => tag.name)).toContain('Jo');
+  });
+
+  it('lays out under the strip as it is for this game, and keeps it when a player leaves', () => {
+    const stage = { safe: { x: 96, y: 54, w: 1728, h: 972 } };
+    expect(belowHud(stage)).toEqual({ x: 96, y: BELOW_HUD, w: 1728, h: 856 });
+    expect(belowHud(stage, { players: 8 }).y).toBe(BELOW_HUD);
+    expect(belowHud(stage, { players: 10 }).y).toBe(BELOW_HUD);
+    expect(belowHud(stage, { players: 12 }).y).toBe(218);
+    // Three-digit scores make the cells wider: 8 players wrap to two rows.
+    expect(belowHud(stage, { players: 8, digits: 3 }).y).toBeGreaterThan(BELOW_HUD);
+    const t = longNames();
+    expect(boardArea(t.ctx).y).toBe(218);
+    t.link.remove('p12');
+    t.link.remove('p11');
+    t.run(100);
+    expect(boardArea(t.ctx).y).toBe(218);
+    // A game can say what its strip holds.
+    stripSize(t.ctx, { players: 4 });
+    expect(boardArea(t.ctx).y).toBe(BELOW_HUD);
   });
 });
 
@@ -305,6 +392,26 @@ describe('private phases', () => {
     expect(got!.get('p1')!.strokes).toEqual(picture);
   });
 
+  it('listens only to its own pad, so the last step\'s picture cannot come into this one', () => {
+    const t = room(2);
+    let got: Map<string, Drawing> | null = null;
+    const id = stepPadId(1);
+    expect(id).not.toBe(stepPadId(0));
+    const phase = drawingPhase(t.ctx, { partId: id, durationMs: 5000, screen: (_p, timer) => drawScreen({ prompt: 'x', timer, pad: { id } }), onEnd: (d) => (got = d) });
+    phase.start();
+    expect(t.screen('p1')).toMatchObject({ content: { type: 'draw', id } });
+    // p1's phone dropped across the change: it sends the last step's picture again, and its Done.
+    const old: PartEvent[] = [{ n: 'clear' }, { n: 'stroke-start', c: INK, w: 8, x: 10, y: 10 }, { n: 'stroke-add', p: [20, 20] }, { n: 'stroke-end' }, { n: 'drawing', drawing: pic() }];
+    for (const e of old) t.link.event('p1', stepPadId(0), e);
+    expect(phase.has('p1')).toBe(false);
+    // On this step's pad it counts.
+    t.link.event('p1', id, { n: 'drawing', drawing: pic(1) });
+    expect(phase.has('p1')).toBe(true);
+    t.run(7000);
+    expect(got!.get('p1')!.strokes).toEqual(pic(1).strokes);
+    expect(got!.get('p2')!.strokes).toEqual([]);
+  });
+
   it('takes the shape and paper of each pad from the screen when not told them', () => {
     const t = room(2);
     let got: Map<string, Drawing> | null = null;
@@ -350,7 +457,7 @@ describe('guess hints', () => {
     t.ctx.controller.patch('p1', TEXT_ID, guessPatch({ hint: hintText('cat', [1]) }));
     t.ctx.controller.patch('p1', TEXT_ID, guessPatch({ hint: hintText('cat', [1]), note: 'Close!' }));
     expect(t.link.revOf('p1')).toBe(rev);
-    expect(t.link.patchesTo('p1').map((p) => p.patch)).toEqual([{ placeholder: '_ a _' }, { placeholder: 'Close!' }]);
+    expect(t.link.patchesTo('p1').map((p) => p.patch)).toEqual([{ placeholder: '_\u00a0a\u00a0_' }, { placeholder: 'Close!' }]);
     // A guess typed against the screen as first sent.
     t.link.event('p1', TEXT_ID, { n: 'text', text: 'cot' }, rev);
     expect(guesses).toEqual(['cot']);
@@ -537,14 +644,41 @@ describe('the album', () => {
     const cell = { x: 110, y: 184, w: 260, h: 260 };
     const known = drawEntry(t.ctx, recorder().g, drawn('p2'), cell, { author: t.ctx.player('p2')! });
     const before = t.drawn().length;
-    const unknown = drawEntry(t.ctx, recorder().g, drawn('p9'), cell, { author: null });
+    // As the album does it: the band kept for any entry with an author.
+    const unknown = drawEntry(t.ctx, recorder().g, drawn('p9'), cell, { author: null, row: true });
     expect(unknown).toEqual(known);
     expect(t.drawn().length).toBe(before); // no avatar for nobody
+    // Not told the author: looked up in the room, and no empty band for one who is not there.
+    expect(drawEntry(t.ctx, recorder().g, drawn('p2'), cell)).toEqual(known);
+    expect(t.drawn().length).toBe(before + 1);
+    expect(drawEntry(t.ctx, recorder().g, drawn('p9'), cell).h).toBeGreaterThan(known.h);
     // A dealt prompt has no author and takes the whole cell; `row` says otherwise.
     const wide = { ...cell, w: 600 };
     const prompt = drawEntry(t.ctx, recorder().g, text('a dragon'), wide);
     const kept = drawEntry(t.ctx, recorder().g, text('a dragon'), wide, { row: true });
     expect(kept.h).toBeLessThan(prompt.h);
+  });
+
+  it('keeps the author row readable and inside its cell, however narrow', () => {
+    const t = longNames();
+    const tags = watchTags(t);
+    const author = t.ctx.player('p2')!; // MMMMMMMMMMMM
+    for (const w of [600, 260, 160]) {
+      const cell = { x: 1000, y: 300, w, h: 300 };
+      tags.length = 0;
+      const rec = recorder();
+      drawEntry(t.ctx, rec.g, drawn('p2'), cell, { author, marks: Array.from({ length: 11 }, (_, i) => `p${i + 1}`) });
+      expect(tags).toHaveLength(1);
+      const tag = tags[0]!;
+      expect(tag.scale).toBeGreaterThanOrEqual(0.72);
+      expect(tag.x - tagW(tag) / 2).toBeGreaterThanOrEqual(cell.x - 1);
+      expect(tag.x + tagW(tag) / 2).toBeLessThanOrEqual(cell.x + cell.w + 1);
+      if (w === 160) expect(tag.name.endsWith('…')).toBe(true);
+      // The likes' count is 28 px or more.
+      const at = rec.log.findIndex((e) => e.op === 'fillText' && e.args[0] === '11');
+      const font = rec.log.slice(0, at).reverse().find((e) => e.op === '=font')!.args[0] as string;
+      expect(Number(/(\d+)px/.exec(font)![1])).toBeGreaterThanOrEqual(28);
+    }
   });
 
   it('shows players who left, through a lookup that still knows them', () => {
@@ -598,7 +732,7 @@ describe('sheets and cards', () => {
     expect(lines.at(-1)!.endsWith('…')).toBe(true);
   });
 
-  it('shrinks a long word rather than split it', () => {
+  it('never goes under 28 px or splits a word: what does not fit is cut short', () => {
     // Text half as wide as the font is tall, per letter.
     const texts: { text: string; font: string }[] = [];
     const state: Record<string | symbol, unknown> = {};
@@ -614,9 +748,21 @@ describe('sheets and cards', () => {
         return true;
       },
     }) as unknown as CanvasRenderingContext2D;
-    // 120 wide, inner 96: "penguin" is 7 letters, so it fits on one line at 26px or less, under minFont 28.
-    drawTextCard(g, TEST_THEME, 'penguin', { x: 0, y: 0, w: 120, h: 120 }, { maxFont: 40, minFont: 28 });
-    expect(texts.map((t) => t.text)).toEqual(['penguin']);
-    expect(Number(/(\d+)px/.exec(texts[0]!.font)![1])).toBeLessThan(28);
+    const size = (t: { font: string }): number => Number(/(\d+)px/.exec(t.font)![1]);
+    // 120 wide, inner 96: "penguin" is 7 letters, so it would need 26px; at 28 the word is cut short.
+    drawTextCard(g, TEST_THEME, 'penguin', { x: 0, y: 0, w: 120, h: 120 }, { maxFont: 40, minFont: 20 });
+    expect(texts.map((t) => t.text)).toEqual(['pengu…']);
+    expect(size(texts[0]!)).toBe(28);
+    // Lines break between words; only a word too long for any line is cut, never carried on.
+    texts.length = 0;
+    drawTextCard(g, TEST_THEME, 'a Supercalifragilisticexpialidocious hat', { x: 0, y: 0, w: 300, h: 300 }, { maxFont: 40 });
+    expect(texts.map((t) => t.text)).toEqual(['a', 'Supercalifragili…', 'hat']);
+    expect(texts.every((t) => size(t) === 28)).toBe(true);
+    // Too many lines: the last that fits ends on an ellipsis, cut at a word.
+    texts.length = 0;
+    drawTextCard(g, TEST_THEME, 'two cats arguing about pizza on a roof in the rain', { x: 0, y: 0, w: 200, h: 100 });
+    expect(texts.every((t) => size(t) >= 28)).toBe(true);
+    expect(texts.at(-1)!.text.endsWith('…')).toBe(true);
+    for (const t of texts.slice(0, -1)) for (const w of t.text.split(' ')) expect('two cats arguing about pizza on a roof in the rain'.split(' ')).toContain(w);
   });
 });

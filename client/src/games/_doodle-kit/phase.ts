@@ -276,7 +276,12 @@ export class PrivatePhase<T> {
 // ---------------------------------------------------------------------------
 
 export interface DrawingPhaseOptions extends Omit<PrivatePhaseOptions<Drawing>, 'partId' | 'answer' | 'fallback'> {
-  /** The draw pad's id. Default PAD_ID. */
+  /**
+   * The draw pad's id, as on the screens. Default PAD_ID. Only this pad's
+   * events count. When drawing steps follow one another, give each its own
+   * (`stepPadId(step)`, the same on its screens' `pad.id`), so a phone that
+   * drops across the change cannot send the last step's picture into this one.
+   */
   partId?: PartId;
   /**
    * Builds the pictures from the live strokes, for the fallback. Default: a
@@ -307,11 +312,16 @@ export function drawingPhase(ctx: KitContext, options: DrawingPhaseOptions): Pri
   const live = options.live ?? new LiveDrawings({ aspect: options.aspect, bg: options.bg, time: ctx.time });
   const partId = options.partId ?? PAD_ID;
   const resumed = new Set(Object.keys(options.resume?.answers ?? {}));
+  let warned = false;
   const phase = new PrivatePhase<Drawing>(ctx, {
     ...options,
     partId,
     screen: (player, timer) => {
       const screen = options.screen(player, timer);
+      if (!warned && screen.template === 'form' && screen.content.type === 'draw' && screen.content.id !== partId) {
+        warned = true;
+        console.warn(`drawingPhase: the screen's pad is "${screen.content.id}" but the phase listens to "${partId}"; pass the same id as partId.`);
+      }
       // A fresh page for everyone who still has to draw, the shape and paper of their pad.
       if (!resumed.has(player.id)) {
         const pad = findPart(screen, partId);

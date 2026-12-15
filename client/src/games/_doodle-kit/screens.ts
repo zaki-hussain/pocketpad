@@ -79,8 +79,21 @@ export const PROMPT_LENGTH = 40;
 /** Longest guess, in characters. */
 export const GUESS_LENGTH = 24;
 
+/**
+ * A pad id of its own for each drawing step (`pad-0`, `pad-1`, ...): give it to
+ * the screens (`pad.id`) and to `drawingPhase` (`partId`). The phone keeps a
+ * pad when the next screen looks the same (same template, a prompt, the same
+ * part ids), so with one id for every step a phone that drops across the
+ * change sends the last step's picture, or its Done, into the next.
+ */
+export function stepPadId(step: number): PartId {
+  return `${PAD_ID}-${step}`;
+}
+
 /** How the draw pad is set up. Everything but `live` goes straight onto the `DrawPadPart`. */
 export interface PadOptions {
+  /** The pad's part id. Default PAD_ID; in games with drawing steps one after another, `stepPadId(step)`. */
+  id?: PartId;
   /** Stream strokes as they are drawn (see live.ts). Default true. */
   live?: boolean;
   /** Width / height. Default 1 (copyScreen: the aspect of the drawing to copy). */
@@ -311,7 +324,7 @@ function form(prompt: FormPrompt, content: FormScreen['content'], timer: TimerBa
 function padPart(options: PadOptions = {}): DrawPadPart {
   return clean({
     type: 'draw',
-    id: PAD_ID,
+    id: options.id ?? PAD_ID,
     live: options.live ?? true,
     aspect: options.aspect,
     colors: options.colors,
