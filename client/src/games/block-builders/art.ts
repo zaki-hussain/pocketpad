@@ -347,6 +347,9 @@ function levelDots(g: G, t: ThemeTokens, x: number, cy: number, r: number, clear
  * A copy's corner badge: the crew (when there are several), the levels as
  * dots, and live reset votes. Bottom left of the view.
  */
+/** The corner badge's text ("Crew 2", "Reset 1/3"): TV text, so 28 px or more. */
+export const BADGE_PX = 30;
+
 export function drawBadge(
   g: G,
   t: ThemeTokens,
@@ -361,7 +364,7 @@ export function drawBadge(
   const r = 8;
   const pad = 18;
   g.save();
-  g.font = font(t, 30);
+  g.font = font(t, BADGE_PX);
   const labelW = label ? g.measureText(label).width + 14 : 0;
   const dotsW = r * 2 + (total - 1) * r * 2.7;
   const votesText = votes ? `Reset ${votes.have}/${votes.need}` : '';

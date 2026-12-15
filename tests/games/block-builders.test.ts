@@ -4,11 +4,16 @@
 // kicks and dropped phones.
 
 import { afterEach, describe, expect, it } from 'vitest';
+import { PLAY_AREA, getBody, playArea, teleport } from '../../client/src/games/_platform-kit/index.ts';
+import type { Rect } from '../../client/src/sdk/helpers.ts';
+import { BADGE_PX, chipHeight, layoutLabels } from '../../client/src/games/block-builders/art.ts';
 import { KINDS, landing } from '../../client/src/games/block-builders/blocks.ts';
 import type { KindId } from '../../client/src/games/block-builders/blocks.ts';
 import { dealHands, heirOf, receive, votesNeeded } from '../../client/src/games/block-builders/crew.ts';
 import type { Hand } from '../../client/src/games/block-builders/crew.ts';
-import game, { GAME_MS } from '../../client/src/games/block-builders/host.ts';
+import { createCopy, member, sleep, standingInDoor, startTry, stepCopy, wake } from '../../client/src/games/block-builders/copy.ts';
+import type { CopyEvent } from '../../client/src/games/block-builders/copy.ts';
+import game, { CLOCK_SAVE_MS, GAME_MS, crewViews } from '../../client/src/games/block-builders/host.ts';
 import type { Saved } from '../../client/src/games/block-builders/host.ts';
 import { LEVELS, floodSeconds } from '../../client/src/games/block-builders/levels.ts';
 import { RESET_HOLD_MS } from '../../client/src/games/block-builders/phone.ts';
@@ -147,6 +152,101 @@ describe('ranking', () => {
   });
 });
 
+describe('the door and the water', () => {
+  it('the door counts a crewmate standing in it, not one passing through the air', () => {
+    const copy = createCopy(0, ['p1'], () => true, 0, 0);
+    const e = copy.exit;
+    const b = getBody(copy.world, 'p1')!;
+    teleport(b, e.x + e.w / 2, e.y + e.h - b.h / 2);
+    b.ground = true;
+    expect(standingInDoor(copy, b)).toBe(true);
+    b.ground = false;
+    expect(standingInDoor(copy, b)).toBe(false);
+    // Overlapping the door by a few units from the side, on the ground beside it: not in.
+    teleport(b, e.x - b.w / 2 + 6, e.y + e.h - b.h / 2);
+    b.ground = true;
+    expect(standingInDoor(copy, b)).toBe(false);
+  });
+
+  it('a sleeper the water reaches floats in a bubble, not a flood; woken, they go to the crewmate nearest the door', () => {
+    // The Cave: the two awake stand in the tunnel; the sleeper is down in its hole.
+    const copy = createCopy(0, ['p1', 'p2', 'p3'], () => true, 2, 0);
+    startTry(copy, 0);
+    const world = copy.world;
+    const body = (id: string) => getBody(world, id)!;
+    teleport(body('p1'), 3.5 * T, 4 * T - body('p1').h / 2 - 0.5);
+    teleport(body('p2'), 0.5 * T, 4 * T - body('p2').h / 2 - 0.5);
+    teleport(body('p3'), 5.5 * T, 6 * T - body('p3').h / 2 - 0.5);
+    expect(sleep(copy, 'p3')).not.toBeNull();
+    const events: CopyEvent[] = [];
+    let now = 0;
+    while (!member(copy, 'p3')!.bubble && copy.phase === 'play' && now < 120_000) {
+      now += STEP_MS;
+      events.push(...stepCopy(copy, () => 0, STEP_MS, now));
+    }
+    expect(copy.phase).toBe('play');
+    expect(events.map((e) => e.type)).toEqual(['bubble']);
+    expect(member(copy, 'p3')!.bubble).toBe(true);
+    // Floating: the water carries them up, and the try goes on.
+    for (let i = 0; i < 60; i += 1) stepCopy(copy, () => 0, STEP_MS, (now += STEP_MS));
+    expect(copy.phase).toBe('play');
+    wake(copy, 'p3');
+    expect(member(copy, 'p3')!.bubble).toBe(false);
+    expect(body('p3').x).toBe(body('p1').x);
+    expect(body('p3').y).toBe(body('p1').y);
+    expect(body('p3').active).toBe(true);
+  });
+});
+
+describe('the TV', () => {
+  const clear = (players: number) => {
+    const strip = playArea({ players }).y;
+    const under = playArea({ players, clock: true }).y;
+    const beside = playArea({ players, clock: true, aspect: 0.01 });
+    return { strip, under, clockLeft: beside.x + beside.w };
+  };
+  const overlap = (a: Rect, b: Rect): boolean => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+
+  it('each crew\'s view, and the race board, stays clear of the score strip and the clock at every size', () => {
+    for (let players = 2; players <= 12; players += 1) {
+      const copies = Math.ceil(players / 4);
+      const { views, board } = crewViews(players, copies);
+      expect(views).toHaveLength(copies);
+      const all = board ? [...views, board] : views;
+      const c = clear(players);
+      for (const v of all) {
+        expect(v.y).toBeGreaterThanOrEqual(c.strip - 0.5);
+        expect(v.x).toBeGreaterThanOrEqual(PLAY_AREA.x - 0.5);
+        expect(v.x + v.w).toBeLessThanOrEqual(PLAY_AREA.x + PLAY_AREA.w + 0.5);
+        expect(v.y + v.h).toBeLessThanOrEqual(PLAY_AREA.y + PLAY_AREA.h + 0.5);
+        expect(v.x + v.w <= c.clockLeft + 0.5 || v.y >= c.under - 0.5).toBe(true);
+      }
+      for (let a = 0; a < all.length; a += 1) for (let b = a + 1; b < all.length; b += 1) expect(overlap(all[a]!, all[b]!)).toBe(false);
+    }
+  });
+
+  it('name tags and held counts stay whole inside a view, and crewmates together stack instead of hiding each other', () => {
+    const view = { x: 100, y: 200, w: 800, h: 450 };
+    const box = (x: number, head: number) => ({ x, head, w: 180, h: 44 });
+    const rect = (at: { x: number; y: number }) => ({ x: at.x - 90, y: at.y, w: 180, h: 44 });
+    // Three standing together in the middle: stacked, no two overlapping.
+    const together = layoutLabels([box(500, 500), box(502, 500), box(498, 500)], view, 60).map(rect);
+    for (let a = 0; a < 3; a += 1) for (let b = a + 1; b < 3; b += 1) expect(overlap(together[a]!, together[b]!)).toBe(false);
+    // At the left edge, and with no room above the heads: still whole and inside.
+    for (const at of layoutLabels([box(view.x + 4, 400), box(700, view.y + 10)], view, 60).map(rect)) {
+      expect(at.x).toBeGreaterThanOrEqual(view.x);
+      expect(at.x + at.w).toBeLessThanOrEqual(view.x + view.w);
+      expect(at.y).toBeGreaterThanOrEqual(view.y);
+      expect(at.y + at.h).toBeLessThanOrEqual(view.y + view.h);
+    }
+  });
+
+  it('text on the TV is 28 px or more: the corner badge, and held counts at any zoom', () => {
+    expect(BADGE_PX).toBeGreaterThanOrEqual(28);
+    for (const zoom of [0.3, 0.5, 0.74, 1, 1.5]) expect(chipHeight(zoom) * 0.7).toBeGreaterThanOrEqual(28);
+  });
+});
+
 // ---------------------------------------------------------------------------
 // The game, on the platform
 // ---------------------------------------------------------------------------
@@ -269,13 +369,36 @@ describe('Block Builders', () => {
     // Level 1 is planks and bricks: one each, the whole stock of their kind.
     const labels = ['p1', 'p2'].map((id) => kindButtons(t, id)[0]!);
     expect(labels.map((b) => b.label).sort()).toEqual(['Brick', 'Plank']);
-    expect(labels.find((b) => b.label === 'Plank')!.pips).toEqual({ filled: 3, total: 3 });
-    expect(labels.find((b) => b.label === 'Brick')!.pips).toEqual({ filled: 4, total: 4 });
+    expect(labels.find((b) => b.label === 'Plank')!.pips).toEqual({ filled: 2, total: 2 });
+    expect(labels.find((b) => b.label === 'Brick')!.pips).toEqual({ filled: 2, total: 2 });
     expect(t.hud.timers.at(-1)).toMatchObject({ totalMs: GAME_MS });
     expect(t.hud.scores.at(-1)).toEqual([
       { playerId: 'p1', value: 0 },
       { playerId: 'p2', value: 0 },
     ]);
+  });
+
+  // The platform keeps presses before GO on the phone (it reacts, the game does not).
+  it('before GO the phones show the real controls, live to try; a press places nothing', () => {
+    const t = playGame(game, { players: 2 });
+    running.push(t);
+    for (const id of ['p1', 'p2']) expect(kindButtons(t, id)[0]!.disabled).toBe(false);
+    const b = kindButtons(t, 'p1')[0]!;
+    t.link.event('p1', b.id, { n: 'down' });
+    t.link.event('p1', b.id, { n: 'up', ms: 80 });
+    expect(t.sfx).not.toContain('bounce');
+    expect(kindButtons(t, 'p1')[0]!.pips).toEqual(b.pips);
+  });
+
+  it('saves the clock every few seconds, so a host refresh loses at most that much', () => {
+    const t = start({ players: 2 });
+    t.run(10_000);
+    const saved = t.saved()!;
+    expect(saved.elapsed).toBeGreaterThan(10_000 - CLOCK_SAVE_MS - 100);
+    t.session.destroy();
+    const back = start({ players: 2, resume: saved });
+    const timer = back.hud.timers.at(-1)!;
+    expect(timer.endsAt! - back.ctx.time.now()).toBeCloseTo(GAME_MS - saved.elapsed, -2);
   });
 
   it('splits 12 players into three crews of four, each showing its crew number', () => {
@@ -286,20 +409,20 @@ describe('Block Builders', () => {
       for (const id of crew) expect(status(t, id)).toMatchObject({ title: 'Level 1', text: `Crew ${i + 1}` });
       // A, B, A, B: two of each kind, each kind's stock split.
       const kinds = crew.map((id) => kindButtons(t, id)[0]!);
-      expect(kinds.filter((b) => b.label === 'Plank').map((b) => b.pips!.filled).sort()).toEqual([1, 2]);
-      expect(kinds.filter((b) => b.label === 'Brick').map((b) => b.pips!.filled)).toEqual([2, 2]);
+      expect(kinds.filter((b) => b.label === 'Plank').map((b) => b.pips!.filled)).toEqual([1, 1]);
+      expect(kinds.filter((b) => b.label === 'Brick').map((b) => b.pips!.filled)).toEqual([1, 1]);
     });
   });
 
   it('places a block where the ghost shows: one pip fewer, a sound, and solid to walk on', () => {
     const t = start({ players: 2 });
     const planker = holderOf(t, ['p1', 'p2'], 'plank');
-    walkTo(t, ['p1', 'p2'], 2);
+    walkTo(t, ['p1', 'p2'], 3);
     placeKind(t, planker, 'plank', 1);
     t.run(200);
-    expect(kindButtons(t, planker)[0]!.pips).toEqual({ filled: 2, total: 3 });
+    expect(kindButtons(t, planker)[0]!.pips).toEqual({ filled: 1, total: 2 });
     expect(t.sfx).toContain('bounce');
-    // It rests on the bank's lip, so it bridges the puddle a step up: walk up onto it.
+    // It rests on the bank beyond, so it bridges the puddle a step up: walk up onto it.
     walkTo(t, ['p1', 'p2'], 5);
     expect(look(t, 'p1').row).toBe(3);
   });
@@ -307,14 +430,11 @@ describe('Block Builders', () => {
   it('a press with no room does nothing but say so', () => {
     const t = start({ players: 2 });
     const bricker = holderOf(t, ['p1', 'p2'], 'brick');
-    walkTo(t, [bricker], 3);
-    // Facing left into the spawn bank: rows 4, 3 and 2 in front are open, so it fits; stack until it does not.
-    for (let i = 0; i < 4; i++) {
-      placeKind(t, bricker, 'brick', -1);
-      t.run(400);
-    }
-    const left = kindButtons(t, bricker)[0]!.pips!.filled;
-    expect(left).toBe(1);
+    walkTo(t, [bricker], 0);
+    // Facing left at the level's edge: no column in front.
+    placeKind(t, bricker, 'brick', -1);
+    t.run(400);
+    expect(kindButtons(t, bricker)[0]!.pips!.filled).toBe(2);
     expect(t.sfx).toContain('error');
   });
 
@@ -388,16 +508,16 @@ describe('Block Builders', () => {
   it('a kicked player is gone at once: their blocks pass on, and they are not ranked', async () => {
     const t = start({ players: 3 });
     const crew = crewsOf(t)[0]!;
-    // Level 1 with three: two planks holders and one brick holder.
+    // Level 1 with three: two plank holders (one each) and one brick holder (two).
     const brick = holderOf(t, crew, 'brick');
     const plankers = crew.filter((id) => id !== brick);
     const leaving = plankers[0]!;
     t.link.remove(leaving);
     t.run(100);
-    // The one holding fewest gets them: the other plank holder (1 plank) over the brick holder (4).
+    // The one holding fewest gets them: the other plank holder (1 plank) over the brick holder (2).
     const heir = plankers[1]!;
     expect(kindButtons(t, heir)).toHaveLength(1);
-    expect(kindButtons(t, heir)[0]).toMatchObject({ label: 'Plank', pips: { filled: 3, total: 3 } });
+    expect(kindButtons(t, heir)[0]).toMatchObject({ label: 'Plank', pips: { filled: 2, total: 2 } });
     // The two left can still clear the level.
     await playLevel(t, [[brick, heir]], 0);
     await t.runUntil(() => status(t, heir).title !== 'Level 1', 5000);
@@ -416,7 +536,7 @@ describe('Block Builders', () => {
     expect(t.avatarOf(sleeper)?.options.expression).toBe('asleep');
     // Their planks went to whoever held fewest of the two still here.
     const plankTotal = others.flatMap((id) => kindButtons(t, id)).filter((b) => b.label === 'Plank').reduce((n, b) => n + (b.pips?.filled ?? 0), 0);
-    expect(plankTotal).toBe(3);
+    expect(plankTotal).toBe(2);
     // Sticks from a sleeping phone do nothing.
     const before = look(t, sleeper).x;
     t.link.axis(sleeper, 'move', 1, 0);
@@ -437,6 +557,8 @@ describe('Block Builders', () => {
     // Standing still at the start, the water reaches them before the sill.
     const first = await t.runUntil(() => status(t, 'p1').title === 'Flooded', LEVELS[0]!.floodSec * 1000);
     expect(t.sfx).toContain('fall');
+    // Saved at once: a refresh during the pause keeps this try's count.
+    expect(t.saved()!.crews[0]!.tries).toBe(1);
     // Everyone's buttons are off until the next try.
     expect(kindButtons(t, 'p1')[0]!.disabled).toBe(true);
     await t.runUntil(() => status(t, 'p1').title === 'Level 1', 4000);
@@ -461,7 +583,7 @@ describe('Block Builders', () => {
     walkTo(t, [brick], 2);
     placeKind(t, brick, 'brick', 1);
     t.run(300);
-    expect(kindButtons(t, brick)[0]!.pips!.filled).toBe(3);
+    expect(kindButtons(t, brick)[0]!.pips!.filled).toBe(1);
     // A short press is not a vote.
     t.link.event(crew[0]!, 'reset', { n: 'down' });
     t.link.event(crew[0]!, 'reset', { n: 'up', ms: 300 });
@@ -479,7 +601,7 @@ describe('Block Builders', () => {
     expect(t.sfx).toContain('crumble');
     t.run(2500);
     expect(status(t, crew[0]!).title).toBe('Level 1');
-    expect(kindButtons(t, brick)[0]!.pips!.filled).toBe(4);
+    expect(kindButtons(t, brick)[0]!.pips!.filled).toBe(2);
   });
 
   it('a crew whose members all leave drops out of the race; the rest play on', async () => {

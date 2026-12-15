@@ -57,6 +57,20 @@ export const FLOOD_PAUSE_MS = 2000;
 export const CLOCK_SAVE_MS = 3000;
 /** Most players on one copy. */
 export const CREW_MAX = 4;
+
+/**
+ * Where each crew's copy is drawn on the TV, for `players` in `copies` crews:
+ * clear of the score strip, however many rows it wraps to, and of the clock.
+ * With three crews, a 2x2 grid with the race board in the fourth cell.
+ */
+export function crewViews(players: number, copies: number): { views: Rect[]; board: Rect | null } {
+  const level0 = levelOf(0);
+  const aspect = level0.width / level0.height;
+  // The shape that is fitted: two copies side by side are twice as wide.
+  const area = playArea({ players, clock: true, aspect: copies === 2 ? aspect * 2 : aspect });
+  const rects = splitViews(copies === 3 ? 4 : copies, aspect, area);
+  return { views: rects.slice(0, copies), board: copies === 3 ? rects[3]! : null };
+}
 /** Sticks inside this read as still. */
 const DEADZONE = 0.18;
 /** Room between a name tag and the chips beside it. */
@@ -126,15 +140,9 @@ export default defineGame<Saved>({
 
     // --- Views: one per crew; with three, the fourth cell holds the race board. ---
 
-    const level0 = levelOf(0);
-    const aspect = level0.width / level0.height;
-    // Clear of the score strip (however many rows it wraps to) and the clock. Worked out
-    // once: late joiners wait, so the strip never grows, and the views never move.
-    const area = playArea({ players: ctx.players.length, clock: true, aspect: copies.length === 2 ? aspect * 2 : aspect });
-    // Three crews: a 2x2 grid, the race board in the fourth cell.
-    const rects = splitViews(copies.length === 3 ? 4 : copies.length, aspect, area);
-    const boardRect: Rect | null = copies.length === 3 ? rects[3]! : null;
-    const cams: CameraState[] = copies.map((c, i) => createCamera(c.world, { mode: 'fit', viewport: rects[i]! }));
+    // Worked out once: late joiners wait, so the strip never grows, and the views never move.
+    const { views, board: boardRect } = crewViews(ctx.players.length, copies.length);
+    const cams: CameraState[] = copies.map((c, i) => createCamera(c.world, { mode: 'fit', viewport: views[i]! }));
 
     let over = false;
     let dead = false;
