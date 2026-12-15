@@ -26,6 +26,7 @@ import { manifest as cannonIslands } from './cannon-islands/manifest.ts';
 import { manifest as gravityGrab } from './gravity-grab/manifest.ts';
 import { manifest as bounceBall } from './bounce-ball/manifest.ts';
 import { manifest as spinTops } from './spin-tops/manifest.ts';
+import { manifest as laneDash } from './lane-dash/manifest.ts';
 import { manifest as ropePals } from './rope-pals/manifest.ts';
 import { manifest as swingRush } from './swing-rush/manifest.ts';
 import { manifest as balloonDrift } from './balloon-drift/manifest.ts';
@@ -53,6 +54,7 @@ export const games = createRegistry([
   { manifest: bounceBall, load: () => import('./bounce-ball/host.ts') },
   { manifest: spinTops, load: () => import('./spin-tops/host.ts') },
   { manifest: snowballFort, load: () => import('./snowball-fort/host.ts') },
+  { manifest: laneDash, load: () => import('./lane-dash/host.ts') },
   { manifest: rooftopRush, load: () => import('./rooftop-rush/host.ts') },
   { manifest: ropePals, load: () => import('./rope-pals/host.ts') },
   { manifest: swingRush, load: () => import('./swing-rush/host.ts') },
