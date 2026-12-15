@@ -71,48 +71,51 @@ export function drawBadge(g: G, t: ThemeTokens, role: Role, x: number, y: number
 // ---------------------------------------------------------------------------
 
 export function drawCard(g: G, width: number, height: number, t: ThemeTokens): void {
-  g.fillStyle = t['world-bg'];
+  // Laid out on the 776 by 184 card, everything that matters between x 120 and 656.
+  const k = height / 184;
+  g.fillStyle = t['world-ground'];
   g.fillRect(0, 0, width, height);
-  const k = height / 640;
   g.save();
+  g.translate((width - 776 * k) / 2, 0);
   g.scale(k, k);
-  const W = width / k;
-  const tile = 80;
-  const floor = 520;
+  const floor = 156;
   const block = (x: number, y: number, w: number, h: number): void => {
     g.fillStyle = t['world-wall'];
     g.fillRect(x, y, w, h);
-    g.lineWidth = t['outline-width'] * 2;
+    g.lineWidth = 3;
     g.strokeStyle = t['world-wall-edge'];
     g.strokeRect(x, y, w, h);
   };
-  block(-10, floor, W + 20, 200);
-  // A high ledge on the right, a gate in the middle.
-  block(W * 0.62, 250, tile * 3, tile * 0.7);
-  const gx = W * 0.47;
-  g.fillStyle = t['world-wall-edge'];
-  for (let i = 0; i < 3; i++) g.fillRect(gx + i * 22, floor - 230, 10, 230);
-  g.fillRect(gx - 6, floor - 240, 66, 14);
-  // A plate under the Heavy, a switch under the Light, and the wire between.
+  block(-400, floor, 1576, 60);
+  // A ledge on the right, with the Light's switch on it.
+  const ledge = 92;
+  block(470, ledge, 170, 20);
+  // The wire from the Heavy's plate to the switch, live.
+  g.lineCap = 'round';
+  g.lineJoin = 'round';
   g.strokeStyle = t.good;
-  g.lineWidth = 8;
+  g.globalAlpha = 0.35;
+  g.lineWidth = 12;
   g.beginPath();
-  g.moveTo(W * 0.24, floor - 6);
-  g.lineTo(W * 0.24, 150);
-  g.lineTo(W * 0.72, 150);
-  g.lineTo(W * 0.72, 250);
+  g.moveTo(306, floor - 4);
+  g.lineTo(306, 30);
+  g.lineTo(604, 30);
+  g.lineTo(604, ledge - 4);
   g.stroke();
-  // The plate under the Heavy and the switch under the Light, pressed.
+  g.globalAlpha = 1;
+  g.lineWidth = 5;
+  g.stroke();
+  // The plate under the Heavy and the switch under the Light, both held down.
   g.fillStyle = t.good;
-  g.fillRect(W * 0.24 - 80, floor - 14, 160, 14);
-  g.fillRect(W * 0.72 - 32, 250 - 10, 64, 10);
-  g.lineWidth = 4;
   g.strokeStyle = t.outline;
-  g.strokeRect(W * 0.24 - 80, floor - 14, 160, 14);
-  g.strokeRect(W * 0.72 - 32, 250 - 10, 64, 10);
-  drawAvatar(g, { color: 'cobalt', body: 'round', face: 'wide', extra: 'none' }, W * 0.24, floor - 120, 230, { expression: 'happy', scaleX: 1.08, scaleY: 0.95 });
-  drawAvatar(g, { color: 'honey', body: 'bean', face: 'cheeky', extra: 'cap' }, W * 0.72, 250 - 52, 100, { expression: 'happy' });
-  drawBadge(g, t, 'heavy', W * 0.24 - 100, floor - 220, 64);
-  drawBadge(g, t, 'light', W * 0.72 - 56, 250 - 100, 52);
+  g.lineWidth = 3;
+  g.fillRect(196, floor - 8, 108, 8);
+  g.strokeRect(196, floor - 8, 108, 8);
+  g.fillRect(522, ledge - 7, 40, 7);
+  g.strokeRect(522, ledge - 7, 40, 7);
+  drawAvatar(g, { color: 'cobalt', body: 'round', face: 'wide', extra: 'none' }, 250, floor - 62, 124, { expression: 'happy', scaleX: 1.1, scaleY: 0.95 });
+  drawAvatar(g, { color: 'honey', body: 'bean', face: 'cheeky', extra: 'cap' }, 542, ledge - 34, 66, { expression: 'happy' });
+  drawBadge(g, t, 'heavy', 186, 50, 36);
+  drawBadge(g, t, 'light', 506, 34, 28);
   g.restore();
 }
