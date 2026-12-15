@@ -9,6 +9,7 @@ import {
   GEM_REACH,
   LAVA_GRACE,
   LAVA_REACH,
+  LAVA_WAIT_MS,
   SLICK_SLIDE,
   STICK_MS,
   TAP_BUFFER_MS,
@@ -231,17 +232,18 @@ describe('Wall Hop climbing', () => {
     expect(body(c).active).toBe(false);
   });
 
-  it('surges after a leader who gets far ahead', () => {
+  it('waits out its 2 s even behind a leader far ahead, then surges after them', () => {
     const c = climbOf([plainPiece(), plainPiece(), plainPiece()], [{ id: 'a', copy: 0, slot: 0 }], true);
     run(c, 100);
-    const feet = body(c).y + body(c).h / 2;
+    const start = lavaTop(c);
     // Lift the leader far above the lava at once.
     body(c).y -= 3 * LAVA_REACH;
-    const events = run(c, 50);
-    expect(events).toContainEqual({ type: 'surge', on: true });
+    expect(run(c, LAVA_WAIT_MS - 200)).not.toContainEqual({ type: 'surge', on: true });
+    expect(lavaTop(c)).toBe(start);
+    expect(run(c, 200)).toContainEqual({ type: 'surge', on: true });
     expect(c.surging).toBe(true);
     run(c, 2500);
-    expect(lavaTop(c) - (feet - 3 * LAVA_REACH)).toBeLessThan(LAVA_REACH * 1.2);
+    expect(lavaTop(c) - (body(c).y + body(c).h / 2)).toBeLessThan(LAVA_REACH * 1.2);
   });
 
   it('removes a kicked climber from the world at once', () => {
