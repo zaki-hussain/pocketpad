@@ -296,8 +296,11 @@ describe.skipIf(!kitReady)(`Magnet Mates: nobody clears a level alone${DEEP ? ' 
     }
   });
 
-  // Deep only: a mate who hops twice on cue, on every level.
-  for (const c of DEEP ? ALONE : []) {
+  // Deep only: a mate who hops twice on cue, through every level that takes more than two hops each.
+  // (Step Up and Wide Gap are a boost or fling and a tow: two hops at the right moments are a mate's
+  // whole part there, as they are on the last wall from its foot. That is playing, not watching.)
+  const LONG = ['Monkey Bars', 'Crate Lift', 'Heavy Lift', 'Tower', 'Tower, on the first ledge'];
+  for (const c of DEEP ? ALONE.filter((a) => LONG.includes(a.name)) : []) {
     it(`${c.name}, with a mate who hops twice on cue: one player never gets the team home`, { timeout: TIMEOUT }, () => {
       for (const pole of [1, -1] as const) {
         for (const seed of MATE_SEEDS) expect(search(c.level, { from: c.from, seed, tries: MATE_TRIES, mates: [{ pole, asleep: false, hops: 2 }] })).toBe(false);
