@@ -5,17 +5,31 @@
 
 import { createRegistry } from '../sdk/game.ts';
 import { manifest as colourGates } from './colour-gates/manifest.ts';
+import { manifest as flipRun } from './flip-run/manifest.ts';
+import { manifest as boomToss } from './boom-toss/manifest.ts';
 import { manifest as flutterRush } from './flutter-rush/manifest.ts';
+import { manifest as heavyAndLight } from './heavy-and-light/manifest.ts';
 import { manifest as playground } from './playground/manifest.ts';
+import { manifest as rooftopRush } from './rooftop-rush/manifest.ts';
 import { manifest as tankTussle } from './tank-tussle/manifest.ts';
 import { manifest as timer } from './timer/manifest.ts';
+import { manifest as ropePals } from './rope-pals/manifest.ts';
+import { manifest as swingRush } from './swing-rush/manifest.ts';
+import { manifest as balloonDrift } from './balloon-drift/manifest.ts';
 
 export const games = createRegistry([
   { manifest: timer, load: () => import('./timer/host.ts') },
   { manifest: flutterRush, load: () => import('./flutter-rush/host.ts') },
   { manifest: tankTussle, load: () => import('./tank-tussle/host.ts') },
+  { manifest: heavyAndLight, load: () => import('./heavy-and-light/host.ts') },
+  { manifest: boomToss, load: () => import('./boom-toss/host.ts') },
   // The SDK's worked example (docs/game-builder-guide.md): kept for development,
   // left out of the library in a real build.
   ...(import.meta.env?.DEV ? [{ manifest: playground, load: () => import('./playground/host.ts') }] : []),
   { manifest: colourGates, load: () => import('./colour-gates/host.ts') },
+  { manifest: rooftopRush, load: () => import('./rooftop-rush/host.ts') },
+  { manifest: ropePals, load: () => import('./rope-pals/host.ts') },
+  { manifest: swingRush, load: () => import('./swing-rush/host.ts') },
+  { manifest: balloonDrift, load: () => import('./balloon-drift/host.ts') },
+  { manifest: flipRun, load: () => import('./flip-run/host.ts') },
 ]);

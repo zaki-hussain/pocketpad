@@ -395,9 +395,27 @@ describe('controller runtime', () => {
     pointer(button, 'pointerup', 1);
     expect(h.events.map(([, e, rev]) => [e.n, rev])).toEqual([
       ['down', 1],
+      ['down', 2],
       ['up', 2],
     ]);
+    // The new revision brought a reminder that the button is still held, not a new press.
+    expect(h.events[1]![1]).toEqual({ n: 'down', again: true });
     expect(h.runtime.rev).toBe(2);
+  });
+
+  it('says again what is held when the same screen comes as a new revision, and only then', () => {
+    const h = start();
+    h.host(['s', TANKS, 1]);
+    const button = q(h, '.ppk-btn');
+    h.host(['s', TANKS, 2]); // nothing held: nothing to say
+    expect(h.events).toEqual([]);
+    pointer(button, 'pointerdown', 1);
+    h.host(['s', TANKS, 2]); // the same revision again: the host has not lost anything
+    h.host(['s', TANKS, 3]);
+    expect(h.events.map(([, e, rev]) => [e, rev])).toEqual([
+      [{ n: 'down' }, 2],
+      [{ n: 'down', again: true }, 3],
+    ]);
   });
 
   it('rebuilds for a different layout and lets go of what was held', () => {
@@ -611,6 +629,45 @@ describe('big button', () => {
     expect(h.events[1]).toEqual(['b', { n: 'up', ms: 900 }, 1]);
     expect(el.classList.contains('is-cooling')).toBe(true);
     expect(fill.style.transform).toBe('scaleX(0.000)');
+  });
+
+  it('holds its cooldowns while the game is paused or the big screen is away', () => {
+    const h = start();
+    h.host(['s', screen({ cooldownMs: 1000 }), 1]);
+    const el = q(h, '.ppk-btn');
+    pointer(el, 'pointerdown', 1);
+    pointer(el, 'pointerup', 1);
+    vi.advanceTimersByTime(400);
+    h.room.set(snapshot({ paused: true }));
+    vi.advanceTimersByTime(5000);
+    h.room.set(snapshot({ paused: false }));
+    // 400 ms of the cooldown have run; the pause did not count.
+    expect(el.classList.contains('is-cooling')).toBe(true);
+    vi.advanceTimersByTime(500);
+    expect(el.classList.contains('is-cooling')).toBe(true);
+    h.room.set(snapshot({ hostConnected: false }));
+    vi.advanceTimersByTime(3000);
+    h.room.set(snapshot());
+    vi.advanceTimersByTime(150);
+    expect(el.classList.contains('is-cooling')).toBe(false);
+
+    // A cooldown the game set on the server clock stands still too.
+    h.host(['s', screen({ cooldownUntil: h.now.value + 2000 }), 2]);
+    const again = q(h, '.ppk-btn');
+    // The server's clock and the page's run together.
+    const run = (ms: number): void => {
+      for (let t = 0; t < ms; t += 50) {
+        h.now.value += 50;
+        vi.advanceTimersByTime(50);
+      }
+    };
+    h.room.set(snapshot({ paused: true }));
+    run(4000);
+    h.room.set(snapshot());
+    run(1500);
+    expect(again.classList.contains('is-cooling')).toBe(true);
+    run(600);
+    expect(again.classList.contains('is-cooling')).toBe(false);
   });
 
   it('honours a cooldown the game set on the server clock', () => {

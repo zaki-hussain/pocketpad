@@ -9,16 +9,27 @@ export interface AvatarSvgOptions {
   /** Width and height. A number is pixels; a string is any CSS length. Default `1em`. */
   size?: number | string;
   expression?: AvatarExpression;
-  /** Draw a paper-coloured sticker ring around the silhouette, for dark backgrounds. */
+  /** A sticker ring around the silhouette, for dark backgrounds: the theme's `--avatar-ring`, else the paper colour. */
   ring?: boolean;
   /** Accessible name. Without one the avatar is hidden from screen readers. */
   label?: string;
 }
 
-/** In the DOM the theme colours come straight from the CSS variables. */
-const CSS_INK: AvatarInk = { outline: 'var(--outline, #2b2140)', paper: 'var(--surface, #fff7e8)' };
+/**
+ * In the DOM the theme colours come straight from the CSS variables. A dark
+ * theme sets `--avatar-paper` so eye whites stay pale; otherwise it is the surface.
+ */
+const CSS_INK: AvatarInk = { outline: 'var(--outline, #2b2140)', paper: 'var(--avatar-paper, var(--surface, #fff7e8))' };
+/** The sticker ring: a theme's `--avatar-ring` (as on the canvas), else the paper. */
+const CSS_RING = `var(--avatar-ring, ${CSS_INK.paper})`;
 
-let clipSeq = 0;
+/**
+ * A clip id unique in the page. Random rather than counted, so the ids on a
+ * phone never tell how many avatars it has drawn (a held card shows partners).
+ */
+function clipId(): string {
+  return `ppav-${Math.random().toString(36).slice(2, 10)}`;
+}
 
 function layerMarkup(layer: AvatarLayer, spec: AvatarSpec, clips: string[]): string {
   const color = playerColor(spec.color);
@@ -30,7 +41,7 @@ function layerMarkup(layer: AvatarLayer, spec: AvatarSpec, clips: string[]): str
   if (layer.opacity !== undefined) attrs += ` opacity="${layer.opacity}"`;
   if (layer.evenodd) attrs += ' fill-rule="evenodd"';
   if (layer.clip) {
-    const id = `ppav${++clipSeq}`;
+    const id = clipId();
     clips.push(`<clipPath id="${id}"><path d="${layer.clip}"/></clipPath>`);
     attrs += ` clip-path="url(#${id})"`;
   }
@@ -45,7 +56,7 @@ function inner(spec: AvatarSpec, options: AvatarSvgOptions): string {
   if (options.ring) {
     for (const layer of layers) {
       if (!layer.sil) continue;
-      body += `<path d="${layer.d}" fill="none" stroke="${CSS_INK.paper}" stroke-width="${(layer.stroke ? (layer.width ?? 0) : 0) + 7}"/>`;
+      body += `<path d="${layer.d}" fill="none" stroke="${CSS_RING}" stroke-width="${(layer.stroke ? (layer.width ?? 0) : 0) + 7}"/>`;
     }
   }
   for (const layer of layers) body += layerMarkup(layer, spec, clips);
