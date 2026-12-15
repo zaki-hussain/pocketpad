@@ -64,7 +64,7 @@ boat rammed into them gets flung back towards the drain.
   Knocked out: the hit face and stars circling. Flung by the tyres: the boat hops,
   bigger and higher, drawn over the others, its shadow left on the water.
 - Sucked in: the boat spirals into the eye over 0.8 s, shrinking, avatar `hit`, splash,
-  banner "Sam dunks Jo" (or "Jo sunk").
+  banner "Sam dunks Jo" (or "Jo sunk"), one at a time: none while another still shows.
 - Score strip: points, out boats dimmed. Name tags under every boat, drawn last: scale
   0.95 up to 4 players, 0.82 up to 8, 0.72 (about 20 px) above.
 - Sounds: `boost`, `hit` or `bounce` for bumps and tyres (a pile-up makes one now and

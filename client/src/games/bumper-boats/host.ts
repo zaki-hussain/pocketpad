@@ -46,6 +46,8 @@ const HOP_RISE = 26;
 const BUZZ_GAP_MS = 400;
 /** A pile-up makes at most one bump sound this often, and one tyre sound. */
 const BUMP_SOUND_GAP_MS = 90;
+/** A banner for a boat going in shows this long, and no other comes meanwhile. */
+const BANNER_MS = 1500;
 /** While a boat stays inside the foam ring its phone buzzes again this often. */
 const PULL_BUZZ_MS = 900;
 /** Name tags: bigger while there is room. */
@@ -95,6 +97,7 @@ export default defineGame<Saved>({
     let warned = false;
     let dead = false;
     let bumpSoundAt = -1e9;
+    let bannerAt = -1e9;
     let tyreSoundAt = -1e9;
     /** The boats that went in on the latest step: if they were the last, they share a drawn round. */
     let lastSunk: Seat[] = [];
@@ -160,8 +163,11 @@ export default defineGame<Saved>({
           ctx.controller.buzz(rammer.player, 'hit');
           ctx.audio.sfx('score', { ...note(rammer), gain: 0.7 });
         }
-        if (left.length >= 2) {
-          ctx.hud.banner(rammer ? `${rammer.player.name} dunks ${seat.player.name}` : `${seat.player.name} sunk`, { player: seat.player, tone: 'bad', ms: 1500 });
+        // One banner at a time, so a busy pool isn't buried under them.
+        const now = ctx.time.now();
+        if (left.length >= 2 && now - bannerAt >= BANNER_MS) {
+          bannerAt = now;
+          ctx.hud.banner(rammer ? `${rammer.player.name} dunks ${seat.player.name}` : `${seat.player.name} sunk`, { player: seat.player, tone: 'bad', ms: BANNER_MS });
         }
       }
       showScores();
