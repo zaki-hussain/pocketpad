@@ -620,17 +620,25 @@ export default defineGame<Saved>({
       return width;
     };
 
+    /**
+     * Each tag off its head (away from its surface), where layTags has eased
+     * it, unless runners crossing each other faster than that would make it
+     * cover a tag nearer the front: then it moves to the nearest clear place.
+     */
     const drawTags = (g: CanvasRenderingContext2D, alpha: number, camera: Camera, viewport: Rect): void => {
-      for (const r of sorted()) {
-        const b = r.body;
-        if (r.out || !b) continue;
-        const x = lerp(b.px, b.x, alpha) + r.fan;
-        // Off the top of its head (away from its surface; see layTags).
-        const y = lerp(b.py, b.y, alpha) + r.lift + r.tagSide * r.tagReach;
-        const at = worldToStage(camera, viewport, { x, y });
-        if (r.tagAlpha > 0.05) ctx.hud.nameTag(g, r.player, at.x, at.y, { scale: TAG_SCALE, alpha: r.tagAlpha });
+      const live = sorted().filter((r) => !r.out && r.body);
+      const at = (r: Runner): { x: number; y: number } => ({ x: lerp(r.body!.px, r.body!.x, alpha) + r.fan, y: lerp(r.body!.py, r.body!.y, alpha) + r.lift });
+      const order = live.map((r) => ({ r, ...at(r) })).sort((a, b) => b.x - a.x || a.r.player.index - b.r.player.index);
+      const places = placeTags(
+        order.map((o) => ({ x: o.x, centre: o.y, side: o.r.tagSide, width: o.r.tagWidth, reach: o.r.tagReach })),
+        TAGS,
+      );
+      order.forEach(({ r, x, y }, i) => {
+        const place = places[i]!;
+        const spot = worldToStage(camera, viewport, { x, y: y + place.side * place.reach });
+        if (r.tagAlpha > 0.05) ctx.hud.nameTag(g, r.player, spot.x, spot.y, { scale: TAG_SCALE, alpha: r.tagAlpha });
         if (r.tagWidth === TAG_WIDTH_GUESS) r.tagWidth = measureTag(g, r.player.name);
-      }
+      });
     };
 
     return {

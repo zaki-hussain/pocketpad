@@ -13,6 +13,12 @@ export interface TagSpot {
   /** The side it wants: -1 above the avatar (a floor runner), 1 below (a ceiling runner). */
   side: number;
   width: number;
+  /**
+   * Where it is now, if it is easing towards its place: kept on its side at
+   * this reach while that covers no tag already placed, else moved to the
+   * nearest free place on that side.
+   */
+  reach?: number;
 }
 
 export interface TagLayout {
@@ -54,8 +60,12 @@ export function placeTags(spots: readonly TagSpot[], layout: TagLayout): TagPlac
   };
   return spots.map((s) => {
     const side = s.side < 0 ? -1 : 1;
-    // Its own side; else the other (a runner mid-flip); else its own side, wherever it falls.
-    const place = free(s, side, false) ?? free(s, -side, false) ?? free(s, side, true) ?? { side, reach: layout.reach };
+    const place =
+      s.reach !== undefined
+        ? // Where it is, if that is clear; else the nearest clear place on its side.
+          (!covers(s, s.centre + side * s.reach) ? { side, reach: s.reach } : null) ?? free(s, side, false) ?? free(s, side, true) ?? { side, reach: s.reach }
+        : // Its own side; else the other (a runner mid-flip); else its own side, wherever it falls.
+          free(s, side, false) ?? free(s, -side, false) ?? free(s, side, true) ?? { side, reach: layout.reach };
     placed.push({ x: s.x, y: s.centre + place.side * place.reach, w: s.width });
     return place;
   });

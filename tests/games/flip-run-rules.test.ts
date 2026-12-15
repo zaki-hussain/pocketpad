@@ -308,6 +308,19 @@ describe('Flip Run name tags', () => {
     }
   });
 
+  it('keeps an easing tag where it is while that is clear, and moves it to a clear place when not', () => {
+    // Clear: it stays at 90, between the steps.
+    expect(placeTags([spot(500, 600), { ...spot(700, 600), reach: 90 }], layout)).toEqual([
+      { side: -1, reach: 70 },
+      { side: -1, reach: 90 },
+    ]);
+    // Over the first tag: the nearest clear place, one step out.
+    expect(placeTags([spot(500, 600), { ...spot(520, 600), reach: 80 }], layout)).toEqual([
+      { side: -1, reach: 70 },
+      { side: -1, reach: 106 },
+    ]);
+  });
+
   it('fits eleven tags of one bunch on the floor inside the corridor', () => {
     const spots = Array.from({ length: 11 }, (_, i) => spot(500 - i * 4, 664));
     for (const p of placeTags(spots, layout)) {
