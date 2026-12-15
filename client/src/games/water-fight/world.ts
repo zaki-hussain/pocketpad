@@ -40,8 +40,10 @@ export const RANGE = (DROP_SPEED * DROP_LIFE_MS) / 1000;
 export const DROP_R = 7;
 /** Each drop wanders off the aim by up to this, either way. */
 export const SPREAD = (3 * Math.PI) / 180;
-/** A drop bends towards a rival this close to where the squirter points. */
+/** A drop bends to meet a rival this close to where the squirter points. */
 export const ASSIST = (15 * Math.PI) / 180;
+/** Nobody squirts for this long at the start of a round, so everyone can find themselves and move. */
+export const START_CALM_MS = 1500;
 /** A tap squirts at least this long, so a quick press is never nothing. */
 export const MIN_BURST_MS = 180;
 /** Drops a second back into the tank, standing on a fountain's paving. */
@@ -82,6 +84,12 @@ export interface Soaker {
   lastHitAt: number;
   /** How far the player has walked, for the bob of their step. */
   walked: number;
+  /** How fast they walked in the last step, for leading a drop to meet them. */
+  vx: number;
+  vy: number;
+  /** Where they stood after the last step. */
+  wasX: number;
+  wasY: number;
 }
 
 export interface Drop {
@@ -137,6 +145,21 @@ export function speedOf(soaker: Soaker): number {
   return WALK_SPEED * wet * (soaker.squirting ? SQUIRT_SLOW : 1);
 }
 
+/**
+ * Where a drop leaving (ox, oy) now meets `target` if they keep walking as they
+ * are: the point P + V t with |P + V t - O| = DROP_SPEED t. A walker is always
+ * slower than a drop, so there is always one such meeting.
+ */
+export function interceptOf(ox: number, oy: number, target: Pick<Soaker, 'x' | 'y' | 'vx' | 'vy'>): { x: number; y: number } {
+  const dx = target.x - ox;
+  const dy = target.y - oy;
+  const a = target.vx * target.vx + target.vy * target.vy - DROP_SPEED * DROP_SPEED;
+  const b = 2 * (dx * target.vx + dy * target.vy);
+  const c = dx * dx + dy * dy;
+  const t = a < 0 ? (-b - Math.sqrt(Math.max(0, b * b - 4 * a * c))) / (2 * a) : 0;
+  return { x: target.x + target.vx * t, y: target.y + target.vy * t };
+}
+
 export class World {
   readonly garden: Garden;
   readonly soakers = new Map<string, Soaker>();
@@ -145,6 +168,8 @@ export class World {
   splashes: Splash[] = [];
   /** Soak a second from the rain, for everyone still in. */
   rain = 0;
+  /** Nobody squirts before this time: the calm at the start of a round. */
+  calmUntil = 0;
   private readonly events: WorldEvents;
   private readonly random: Random;
 
@@ -173,6 +198,10 @@ export class World {
       refilling: false,
       lastHitAt: -1e9,
       walked: 0,
+      vx: 0,
+      vy: 0,
+      wasX: x,
+      wasY: y,
     };
     this.soakers.set(id, soaker);
     return soaker;
@@ -261,7 +290,7 @@ export class World {
 
   /** Squirt went down: squirt at once, and for at least a short burst. */
   press(soaker: Soaker, now: number): void {
-    if (soaker.out) return;
+    if (soaker.out || now < this.calmUntil) return;
     soaker.held = true;
     soaker.burstUntil = now + MIN_BURST_MS;
     soaker.sputtered = false;
@@ -278,24 +307,38 @@ export class World {
     return this.garden.fountains.some((f) => Math.hypot(f.x - soaker.x, f.y - soaker.y) <= PAVING_R);
   }
 
-  /** Which way a drop leaving now goes: where the squirter points, bent towards a rival close to that line. */
+  /**
+   * Which way a drop leaving now goes: where the squirter points, or bent to
+   * meet the rival closest to that line (within ASSIST of it, in range, no hedge
+   * in the way): aimed where they will be when it gets there, going the way
+   * they are going, so a rival running across the stream is met, not trailed.
+   * Worked from the player's middle, not the nozzle, so a rival pinned right at
+   * the nozzle is still squirted, not sprayed past.
+   */
   aimOf(soaker: Soaker): number {
+    const ox = soaker.x;
+    const oy = soaker.y;
     let best: { delta: number; d: number; angle: number } | null = null;
     for (const other of this.soakers.values()) {
       if (other === soaker || other.out) continue;
       const d = Math.hypot(other.x - soaker.x, other.y - soaker.y);
       if (d > RANGE + PLAYER_R) continue;
-      const angle = Math.atan2(other.y - soaker.y, other.x - soaker.x);
-      const delta = Math.abs(angleDelta(soaker.facing, angle));
+      const delta = Math.abs(angleDelta(soaker.facing, Math.atan2(other.y - soaker.y, other.x - soaker.x)));
       if (delta > ASSIST) continue;
-      if (!this.clearLine(soaker.x, soaker.y, other.x, other.y)) continue;
-      if (!best || delta < best.delta - 1e-6 || (Math.abs(delta - best.delta) <= 1e-6 && d < best.d)) best = { delta, d, angle };
+      const meet = interceptOf(ox, oy, other);
+      if (!this.clearLine(ox, oy, meet.x, meet.y)) continue;
+      if (!best || delta < best.delta - 1e-6 || (Math.abs(delta - best.delta) <= 1e-6 && d < best.d)) best = { delta, d, angle: Math.atan2(meet.y - oy, meet.x - ox) };
     }
     return best ? best.angle : soaker.facing;
   }
 
+  /** Wants water out: Squirt held, or a tap's short burst, and the start's calm over. */
+  private wants(soaker: Soaker, now: number): boolean {
+    return !soaker.out && now >= this.calmUntil && (soaker.held || now < soaker.burstUntil);
+  }
+
   private squirt(soaker: Soaker, now: number): void {
-    const wants = !soaker.out && (soaker.held || now < soaker.burstUntil);
+    const wants = this.wants(soaker, now);
     if (!wants || soaker.water < 1) {
       soaker.squirting = false;
       soaker.stream = 0;
@@ -333,15 +376,17 @@ export class World {
     if (pipsOf(soaker) !== before || soaker.water < 1) this.events.tank(soaker);
   }
 
-  private refill(soaker: Soaker, dt: number): void {
-    soaker.refilling = !soaker.out && soaker.water < TANK && this.onPaving(soaker);
+  /** Tops the tank up on a fountain's paving, but never while Squirt is held: let go to refill. */
+  private refill(soaker: Soaker, dt: number, now: number): void {
+    soaker.refilling = !soaker.out && soaker.water < TANK && !this.wants(soaker, now) && this.onPaving(soaker);
     if (!soaker.refilling) return;
     const before = pipsOf(soaker);
     const wasEmpty = soaker.water < 1;
     soaker.water = Math.min(TANK, soaker.water + REFILL_RATE * dt);
+    // The chime when the pips are back to full, as the phone buzzes: not for a drop or two topped up.
+    if (before < PIPS && pipsOf(soaker) === PIPS) this.events.sound('pickup', soaker);
     if (soaker.water >= TANK) {
       soaker.refilling = false;
-      this.events.sound('pickup', soaker);
       this.events.tank(soaker);
     } else if (pipsOf(soaker) !== before || (wasEmpty && soaker.water >= 1)) {
       this.events.tank(soaker);
@@ -404,10 +449,16 @@ export class World {
   step(dt: number, now: number, live = true): void {
     const players = [...this.soakers.values()].filter((s) => !s.out);
 
+    // How fast each walked since the last step: shoves and spawns are not walking.
+    for (const soaker of players) {
+      soaker.vx = (soaker.x - soaker.wasX) / dt;
+      soaker.vy = (soaker.y - soaker.wasY) / dt;
+    }
+
     for (const soaker of players) {
       if (live) this.squirt(soaker, now);
       else soaker.squirting = false;
-      this.refill(soaker, dt);
+      this.refill(soaker, dt, now);
     }
 
     // Players shove each other apart, then out of hedges again.
@@ -469,6 +520,10 @@ export class World {
     }
     this.towels = this.towels.filter((t) => now - t.born < TOWEL_LIFE_MS);
     this.splashes = this.splashes.filter((s) => now - s.at < 1500);
+    for (const soaker of this.soakers.values()) {
+      soaker.wasX = soaker.x;
+      soaker.wasY = soaker.y;
+    }
   }
 
   private land(drop: Drop, kind: 'drop' | 'basin', now: number): void {

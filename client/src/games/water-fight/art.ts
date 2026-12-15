@@ -231,7 +231,7 @@ export function drawDrips(g: G, t: ThemeTokens, x: number, y: number, wet: numbe
   const count = Math.ceil(wet * 4);
   g.fillStyle = t['world-item'];
   g.strokeStyle = t.outline;
-  g.lineWidth = 1.5;
+  g.lineWidth = t['outline-width'] * 0.5;
   for (let i = 0; i < count; i++) {
     const k = (now / 650 + i * 0.37 + seed * 0.11) % 1;
     const dx = ((i * 41 + seed * 17) % 44) - 22;
@@ -282,25 +282,29 @@ export function drawSquirter(g: G, t: ThemeTokens, x: number, y: number, facing:
   g.restore();
 }
 
-/** The tank as a row of small dots in the player's colour, like the pips on their phone. */
+/**
+ * The tank as a row of small dots in the player's colour, like the pips on
+ * their phone; an empty one is a ring. Drawn on the meters' pill (`surface`),
+ * so the rings are in its ink, which reads on it in every theme.
+ */
 export function drawTankDots(g: G, t: ThemeTokens, x: number, y: number, filled: number, total: number, color: Ramp): void {
   const r = 5;
   const gap = 13;
   const left = x - ((total - 1) * gap) / 2;
   g.save();
-  g.lineWidth = 2;
-  g.strokeStyle = t.outline;
+  g.lineWidth = t['outline-width'] * 0.7;
   g.fillStyle = color.base;
   for (let i = 0; i < total; i++) {
     g.beginPath();
     g.arc(left + i * gap, y, r, 0, TAU);
     if (i < filled) {
-      g.globalAlpha = 0.9;
       g.fill();
+      g.strokeStyle = t.ink;
       g.globalAlpha = 0.6;
       g.stroke();
+      g.globalAlpha = 1;
     } else {
-      g.globalAlpha = 0.3;
+      g.strokeStyle = t['ink-soft'];
       g.stroke();
     }
   }
@@ -326,14 +330,15 @@ export function drawHearts(g: G, t: ThemeTokens, x: number, y: number, dry: numb
   const left = x - ((total - 1) * gap) / 2;
   const last = dry <= 1 && dry > 0;
   g.save();
-  g.lineWidth = 2;
+  g.lineWidth = t['outline-width'] * 0.7;
   for (let i = 0; i < total; i++) {
     const cx = left + i * gap;
     const fill = Math.max(0, Math.min(1, dry - i));
     const pulse = last && i === 0 ? 1 + 0.15 * Math.sin(now / 110) : 1;
     heartPath(g, cx, y, s * pulse);
-    g.strokeStyle = t.outline;
-    g.globalAlpha = fill > 0 ? 0.7 : 0.3;
+    // On the pill: an empty heart in its soft ink, a full one edged in its ink.
+    g.strokeStyle = fill > 0 ? t.ink : t['ink-soft'];
+    g.globalAlpha = fill > 0 ? 0.6 : 1;
     g.stroke();
     if (fill <= 0) continue;
     g.save();
@@ -349,15 +354,16 @@ export function drawHearts(g: G, t: ThemeTokens, x: number, y: number, dry: numb
 }
 
 /**
- * Under (or over) a player: their tank as dots and how dry they are as hearts,
- * on a soft pill so both read over a hedge as well as the lawn. (x, y) is the
- * middle of the dots.
+ * Under a player: their tank as dots and how dry they are as hearts, on a pill
+ * of the theme's `surface`, so both read over a hedge, the lawn or the rain,
+ * and the empty ones (in its ink) in a dark theme too. (x, y) is the middle of
+ * the dots; the pill runs from 12 above it to 34 below.
  */
 export function drawMeters(g: G, t: ThemeTokens, x: number, y: number, pips: number, totalPips: number, dry: number, hearts: number, color: Ramp, now: number): void {
   g.beginPath();
   g.roundRect(x - 60, y - 12, 120, 46, 14);
-  g.fillStyle = t['world-ground'];
-  g.globalAlpha = 0.72;
+  g.fillStyle = t.surface;
+  g.globalAlpha = 0.85;
   g.fill();
   g.globalAlpha = 1;
   drawTankDots(g, t, x, y, pips, totalPips, color);
@@ -383,7 +389,7 @@ export function drawDrop(g: G, t: ThemeTokens, x: number, y: number, vx: number,
   g.beginPath();
   g.arc(x, y, 7, 0, TAU);
   g.fill();
-  g.lineWidth = 2;
+  g.lineWidth = t['outline-width'] * 0.7;
   g.strokeStyle = color.dark;
   g.stroke();
   g.beginPath();
@@ -399,13 +405,13 @@ export function drawSplash(g: G, t: ThemeTokens, s: Splash, now: number, color: 
     if (k >= 1) return;
     g.beginPath();
     g.arc(s.x, s.y + 10, 24 + 70 * k, 0, TAU);
-    g.lineWidth = 10 * (1 - k);
+    g.lineWidth = t['outline-width'] * 3.4 * (1 - k);
     g.strokeStyle = t['world-item'];
     g.globalAlpha = 1 - k;
     g.stroke();
     g.fillStyle = t['world-item'];
     g.strokeStyle = t.outline;
-    g.lineWidth = 2;
+    g.lineWidth = t['outline-width'] * 0.7;
     for (let i = 0; i < 10; i++) {
       const a = (i / 10) * TAU + 0.2;
       const d = 20 + 70 * k;
@@ -435,7 +441,7 @@ export function drawSplash(g: G, t: ThemeTokens, s: Splash, now: number, color: 
   g.globalAlpha = 0.85 * (1 - k);
   g.beginPath();
   g.arc(s.x, s.y, 4 + 12 * k, 0, TAU);
-  g.lineWidth = 3;
+  g.lineWidth = t['outline-width'];
   g.strokeStyle = ink;
   g.stroke();
   g.fillStyle = ink;
@@ -498,7 +504,7 @@ export function drawRain(g: G, t: ThemeTokens, w: number, h: number, now: number
     g.globalAlpha = 0.9 * k;
     g.fillRect(-18, -18, w + 36, h + 36);
     g.strokeStyle = t['world-item'];
-    g.lineWidth = 2;
+    g.lineWidth = t['outline-width'] * 0.7;
     for (let i = 0; i < 26; i++) {
       const cycle = now / 900 + i * 0.137;
       const phase = cycle % 1;
@@ -512,7 +518,7 @@ export function drawRain(g: G, t: ThemeTokens, w: number, h: number, now: number
     }
   } else {
     g.strokeStyle = t['world-item'];
-    g.lineWidth = 3;
+    g.lineWidth = t['outline-width'];
     g.lineCap = 'round';
     g.globalAlpha = 0.45 * k;
     g.beginPath();

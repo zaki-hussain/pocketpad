@@ -51,7 +51,7 @@ export interface Garden {
   cells: Uint8Array;
   /** Fountain centres. */
   fountains: Vec2[];
-  /** Where players start, in the order seats are filled: opposite corners first. */
+  /** Where players start, one each (one more for an odd count), in mirrored pairs: opposite corners first. */
   spawns: Vec2[];
 }
 
@@ -81,25 +81,68 @@ export function fountainSpots(size: GardenSize, count: number): Vec2[] {
   ];
 }
 
-/** The twelve start spots round the edge: opposite corners, the other corners, the middles of the sides, then between. */
-export function spawnSpots(size: GardenSize): Vec2[] {
+const spawnCache = new Map<string, Vec2[]>();
+
+/**
+ * Start spots for this many players, as far apart as the lawn allows: opposite
+ * corners first, then each further pair (mirrored through the middle, so every
+ * seat is as good as its twin) on the half-tile spot furthest from the rest,
+ * nudged until no pair can move further out. Off the paving, 1.5 tiles in from
+ * the edge. The same for every garden of a size, so it is worked out once.
+ */
+export function spawnSpots(size: GardenSize, players: number, fountains: readonly Vec2[]): Vec2[] {
+  const key = `${size.cols}x${size.rows}:${players}:${fountains.length}`;
+  const known = spawnCache.get(key);
+  if (known) return known.map((p) => ({ ...p }));
   const w = size.cols * TILE;
   const h = size.rows * TILE;
-  const i = TILE * 1.5;
-  return [
-    { x: i, y: i },
-    { x: w - i, y: h - i },
-    { x: w - i, y: i },
-    { x: i, y: h - i },
-    { x: i, y: h / 2 },
-    { x: w - i, y: h / 2 },
-    { x: w / 2, y: i },
-    { x: w / 2, y: h - i },
-    { x: w * 0.375, y: i },
-    { x: w * 0.625, y: h - i },
-    { x: w * 0.625, y: i },
-    { x: w * 0.375, y: h - i },
-  ];
+  const inset = TILE * 1.5;
+  const step = TILE / 2;
+  const spots: Vec2[] = [];
+  for (let x = inset; x <= w - inset + 1e-6; x += step) {
+    for (let y = inset; y <= h - inset + 1e-6; y += step) {
+      if (fountains.some((f) => Math.hypot(f.x - x, f.y - y) < PAVING_R + TILE * 0.75)) continue;
+      spots.push({ x, y });
+    }
+  }
+  const twin = (p: Vec2): Vec2 => ({ x: w - p.x, y: h - p.y });
+  const gap = (a: Vec2, b: Vec2): number => Math.hypot(a.x - b.x, a.y - b.y);
+  /** How close a pair at `p` would come to itself and to the other pairs. */
+  const room = (p: Vec2, others: Vec2[]): number => {
+    let least = gap(p, twin(p));
+    for (const o of others) least = Math.min(least, gap(p, o), gap(p, twin(o)));
+    return least;
+  };
+  /** The spot with the most room from `others`; `now` (where a pair stands) unless another has more. */
+  const furthest = (others: Vec2[], now: Vec2 | null): Vec2 => {
+    let best = now ?? spots[0]!;
+    let most = now ? room(now, others) : -1;
+    for (const p of spots) {
+      const r = room(p, others);
+      if (r > most + 1e-6) {
+        most = r;
+        best = p;
+      }
+    }
+    return best;
+  };
+  const pairs: Vec2[] = [{ x: inset, y: inset }];
+  while (pairs.length < Math.ceil(players / 2)) pairs.push(furthest(pairs, null));
+  for (let pass = 0; pass < 20; pass++) {
+    let moved = false;
+    for (let k = 1; k < pairs.length; k++) {
+      const next = furthest(
+        pairs.filter((_, j) => j !== k),
+        pairs[k]!,
+      );
+      if (next !== pairs[k]) moved = true;
+      pairs[k] = next;
+    }
+    if (!moved) break;
+  }
+  const out = pairs.flatMap((p) => [p, twin(p)]);
+  spawnCache.set(key, out);
+  return out.map((p) => ({ ...p }));
 }
 
 /** Shapes of hedge, as tile offsets: short runs, corners and a square bush. */
@@ -197,8 +240,9 @@ export function makeGarden(random: Random, players: number): Garden {
     h: rows * TILE,
     cells: new Uint8Array(cols * rows),
     fountains: fountainSpots(size, fountainCount(players)),
-    spawns: spawnSpots(size),
+    spawns: [],
   };
+  garden.spawns = spawnSpots(size, players, garden.fountains);
 
   // Lawn kept clear: round every fountain (the paving, and room to walk round it) and every start spot.
   const keep = new Uint8Array(cols * rows);

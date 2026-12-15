@@ -5,6 +5,7 @@ import type { Garden } from '../../client/src/games/water-fight/garden.ts';
 import {
   ASSIST,
   DROP_RATE,
+  DROP_SPEED,
   HEARTS,
   PIPS,
   PLAYER_R,
@@ -12,11 +13,13 @@ import {
   REFILL_RATE,
   SOAK_OUT,
   SQUIRT_SLOW,
+  START_CALM_MS,
   TANK,
   TOWEL_LIFE_MS,
   WALK_SPEED,
   World,
   heartsOf,
+  interceptOf,
   pipsOf,
   speedOf,
 } from '../../client/src/games/water-fight/world.ts';
@@ -327,6 +330,53 @@ describe('Water Fight world', () => {
     world.removeSoaker('b');
     const c = world.addSoaker('c', 11 * TILE, 7.2 * TILE, 0);
     expect(world.aimOf(a)).toBeCloseTo(Math.atan2(c.y - a.y, c.x - a.x));
+  });
+
+  it('bends a drop to meet a rival where they will be, going the way they are going', () => {
+    const { world, clock } = makeWorld();
+    const a = world.addSoaker('a', 800, 10 * TILE, -Math.PI / 2);
+    const b = world.addSoaker('b', 800 - 30, 10 * TILE - 300, 0);
+    // b runs right across a's aim: the drop is sent ahead of them, to the right.
+    clock.run(100, () => world.walk(b, 1, 0, DT));
+    const now = Math.atan2(b.y - a.y, b.x - a.x);
+    const meet = interceptOf(a.x, a.y, b);
+    expect(b.vx).toBeCloseTo(WALK_SPEED, -1);
+    expect(world.aimOf(a)).toBeCloseTo(Math.atan2(meet.y - a.y, meet.x - a.x));
+    expect(world.aimOf(a)).toBeGreaterThan(now + 0.2);
+    // The drop and b get to the meeting point together.
+    const t = Math.hypot(meet.x - a.x, meet.y - a.y) / DROP_SPEED;
+    expect(Math.hypot(meet.x - (b.x + b.vx * t), meet.y - (b.y + b.vy * t))).toBeLessThan(1);
+    // Standing, they are aimed at where they stand; a shove is not walking.
+    clock.run(100);
+    expect(b.vx).toBe(0);
+    expect(world.aimOf(a)).toBeCloseTo(Math.atan2(b.y - a.y, b.x - a.x));
+  });
+
+  it('refills only once Squirt is let go, and chimes when the pips are full again', () => {
+    const { world, sounds, clock } = makeWorld(openGarden([{ x: 800, y: Y }]));
+    const a = world.addSoaker('a', 800 + PAVING_R - 10, Y, 0);
+    world.press(a, clock.now);
+    clock.run(4000);
+    expect(a.water).toBe(0);
+    expect(a.refilling).toBe(false);
+    expect(sounds).not.toContain('pickup');
+    world.hold(a, false);
+    clock.run(1500);
+    expect(a.water).toBe(TANK);
+    expect(sounds.filter((s) => s === 'pickup')).toHaveLength(1);
+  });
+
+  it('squirts nothing during the calm at the start of a round', () => {
+    const { world, clock } = makeWorld();
+    const a = world.addSoaker('a', 400, Y, 0);
+    world.calmUntil = clock.now + START_CALM_MS;
+    world.press(a, clock.now);
+    clock.run(START_CALM_MS - 50);
+    expect(a.water).toBe(TANK);
+    expect(world.drops).toHaveLength(0);
+    world.hold(a, true);
+    clock.run(200);
+    expect(a.water).toBeLessThan(TANK);
   });
 
   it('refills on the paving round a fountain, empty to full in about 1.3 s, and not off it', () => {

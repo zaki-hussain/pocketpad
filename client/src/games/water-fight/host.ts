@@ -8,7 +8,9 @@
 // The rules live in world.ts and the gardens in garden.ts; this file deals with
 // the platform: phones, the score strip, rounds, checkpoints and drawing. Each
 // round is a checkpoint with the garden's seed, so a host refresh replays the
-// round in the same garden.
+// round in the same garden; a round just finished is saved at once with the next
+// round's seed and the win, so a refresh in the break goes on to the next round
+// (or the results) rather than replaying it.
 
 import { colorIndex } from '../../../../shared/palette.ts';
 import type { ControllerScreen, MessageScreen, Tone } from '../../../../shared/controller.ts';
@@ -19,11 +21,11 @@ import type { Player } from '../../sdk/types.ts';
 import { drawDrips, drawDrop, drawGarden, drawMeters, drawPuddle, drawRain, drawSplash, drawSquirter, drawTowel } from './art.ts';
 import { makeGarden } from './garden.ts';
 import { manifest } from './manifest.ts';
-import { HEARTS, PIPS, SOAK_OUT, SOAK_PER_HEART, TANK, TOWEL_LIFE_MS, World, heartsOf, pipsOf } from './world.ts';
+import { HEARTS, PIPS, PLAYER_R, SOAK_OUT, SOAK_PER_HEART, START_CALM_MS, TANK, TOWEL_LIFE_MS, World, heartsOf, pipsOf } from './world.ts';
 import type { SoakedBy, Soaker, WorldEvents } from './world.ts';
 
 export interface Saved {
-  /** The round to play, from 1. */
+  /** The round to play, from 1. Past MAX_ROUNDS, or once someone has WIN_ROUNDS, the results are next. */
   round: number;
   /** The round's garden: the same seed gives the same garden. */
   seed: number;
@@ -57,8 +59,17 @@ const BREAK_MS = 2600;
 const AVATAR = 52;
 /** Half the width of the meters under a player. */
 const METERS_HALF = 60;
-/** Space at the top of the stage for the score strip and the clock. */
+/** From a player's feet down to the middle of their tank dots, and down to the bottom of the meters' pill (garden units). */
+const METERS_AT = 42;
+const METERS_BOTTOM = METERS_AT + 34;
+/** From a player's feet up to the top of their avatar, where the name tag sits (garden units). */
+const HEAD = 34;
+/** Space at the top of the stage for the score strip and the clock: nothing of the game goes above it. */
 const TOP = 204;
+/** The garden's margin at the sides (garden units). */
+const SIDE = 22;
+/** Name tags on the TV, by player count: never under 0.72 (about 20 px type), bigger when there is room. */
+const tagScale = (players: number): number => (players <= 4 ? 1 : players <= 8 ? 0.85 : 0.75);
 
 interface Seat {
   player: Player;
@@ -103,6 +114,8 @@ export default defineGame<Saved>({
     let rainSince = -1;
     /** Players soaked in the same moment share the best of their places. */
     let together: { at: number; seats: Seat[] } = { at: -1, seats: [] };
+    /** The phones' Squirt is on again after the start's calm. */
+    let calmOver = false;
     /** Who was soaked this step: named once the step is over, unless the round ended with it. */
     let soakedNote: Seat | null = null;
     let dead = false;
@@ -116,10 +129,11 @@ export default defineGame<Saved>({
     const winsMeter = (seat: Seat) => ({ filled: Math.min(seat.wins, WIN_ROUNDS), total: WIN_ROUNDS });
     const toneOf = (hearts: number): Tone => (hearts <= 1 ? 'warn' : 'neutral');
 
+    /** Squirt starts disabled: the calm at the start of a round. */
     const playScreen = (seat: Seat): ControllerScreen => ({
       template: 'gamepad',
       left: { type: 'joystick', id: 'move' },
-      right: [{ type: 'button', id: 'squirt', label: 'Squirt', pips: { filled: PIPS, total: PIPS } }],
+      right: [{ type: 'button', id: 'squirt', label: 'Squirt', pips: { filled: PIPS, total: PIPS }, disabled: true }],
       status: { type: 'status', id: 'state', hearts: { filled: HEARTS, total: HEARTS }, pips: winsMeter(seat), tone: 'neutral' },
     });
     const outScreen = (seat: Seat, text: string | undefined): MessageScreen => ({
@@ -131,6 +145,11 @@ export default defineGame<Saved>({
       status: won
         ? { type: 'status', id: 'state', icon: 'crown', title: 'Round win', pips: winsMeter(seat), tone: 'good' }
         : { type: 'status', id: 'state', title: 'Draw', pips: winsMeter(seat) },
+    });
+    /** Every round played (a refresh in the last break): the place, until the results. */
+    const doneScreen = (seat: Seat, place: number): MessageScreen => ({
+      template: 'message',
+      status: { type: 'status', id: 'state', place, ...(place === 1 ? { icon: 'crown' as const } : {}), pips: winsMeter(seat) },
     });
 
     const showTank = (seat: Seat): void => {
@@ -233,9 +252,24 @@ export default defineGame<Saved>({
       together = { at: -1, seats: [] };
       soakedNote = null;
       rainSince = -1;
+      calmOver = false;
       stage = 'ready';
       for (const seat of seats.values()) ctx.controller.set(seat.player, playScreen(seat));
     };
+
+    /** The round to play next (or being played), its garden, and the wins and stats so far. */
+    const save = (): void => {
+      ctx.checkpoint({
+        round,
+        seed,
+        wins: Object.fromEntries(sorted().map((s) => [s.player.id, s.wins])),
+        outs: Object.fromEntries(sorted().map((s) => [s.player.id, s.outs])),
+        landed: Object.fromEntries(sorted().map((s) => [s.player.id, s.landed])),
+      });
+    };
+
+    /** The game is won, or every round is played. */
+    const decided = (): boolean => round > MAX_ROUNDS || Math.max(0, ...[...seats.values()].map((s) => s.wins)) >= WIN_ROUNDS;
 
     const beginRound = (): void => {
       if (seats.size < 2) {
@@ -246,13 +280,8 @@ export default defineGame<Saved>({
       roundStart = ctx.time.now();
       roundSize = seats.size;
       nextTowelAt = roundStart + TOWEL_FIRST_MS;
-      ctx.checkpoint({
-        round,
-        seed,
-        wins: Object.fromEntries(sorted().map((s) => [s.player.id, s.wins])),
-        outs: Object.fromEntries(sorted().map((s) => [s.player.id, s.outs])),
-        landed: Object.fromEntries(sorted().map((s) => [s.player.id, s.landed])),
-      });
+      world!.calmUntil = roundStart + START_CALM_MS;
+      save();
       ctx.hud.timer({ endsAt: roundStart + RAIN_AT_S * 1000, totalMs: RAIN_AT_S * 1000 });
       ctx.audio.music('action');
       showScores();
@@ -277,15 +306,16 @@ export default defineGame<Saved>({
       }
       ctx.audio.sfx('round-end');
       showScores();
+      // Saved before the break: a refresh now goes on to the next round, or to the results.
+      round += 1;
+      seed = ctx.random.int(1, 2 ** 31 - 1);
+      save();
       ctx.time.after(BREAK_MS, () => {
         if (dead) return;
-        const top = Math.max(0, ...[...seats.values()].map((s) => s.wins));
-        if (seats.size < 2 || top >= WIN_ROUNDS || round >= MAX_ROUNDS) {
+        if (seats.size < 2 || decided()) {
           finishGame();
           return;
         }
-        round += 1;
-        seed = ctx.random.int(1, 2 ** 31 - 1);
         // The card runs on real time, so the game may have been quit meanwhile.
         void ctx.hud.interstitial(`Round ${round}`).then(() => {
           if (dead || stage !== 'break') return;
@@ -306,18 +336,26 @@ export default defineGame<Saved>({
       if (named && stage === 'playing') ctx.hud.banner(`${named.player.name} is soaked`, { player: named.player, tone: 'bad', ms: 1500 });
     };
 
+    /** Best first: by round wins, then soak-outs; still equal shares the place. */
+    const ranking = (): Seat[][] => {
+      const ranked = sorted().sort((a, b) => b.wins - a.wins || b.outs - a.outs);
+      const tiers: Seat[][] = [];
+      let last: Seat | null = null;
+      for (const s of ranked) {
+        if (last && last.wins === s.wins && last.outs === s.outs) tiers[tiers.length - 1]!.push(s);
+        else tiers.push([s]);
+        last = s;
+      }
+      return tiers;
+    };
+
     const finishGame = (): void => {
       if (stage === 'over') return;
       stage = 'over';
       ctx.hud.timer(null);
-      const ranked = sorted().sort((a, b) => b.wins - a.wins || b.outs - a.outs);
-      const placements: PlayerId[][] = [];
-      let last: Seat | null = null;
-      for (const s of ranked) {
-        if (last && last.wins === s.wins && last.outs === s.outs) placements[placements.length - 1]!.push(s.player.id);
-        else placements.push([s.player.id]);
-        last = s;
-      }
+      const tiers = ranking();
+      const ranked = tiers.flat();
+      const placements: PlayerId[][] = tiers.map((tier) => tier.map((s) => s.player.id));
       const best = (key: 'outs' | 'landed'): Seat | undefined => ranked.slice().sort((a, b) => b[key] - a[key])[0];
       const outs = best('outs');
       const landed = best('landed');
@@ -343,22 +381,42 @@ export default defineGame<Saved>({
     });
 
     prepareRound();
+    /** A refresh in the last break: the game is played. The phones show their places until the results. */
+    const resumedDone = decided();
+    if (resumedDone) {
+      let ahead = 0;
+      for (const tier of ranking()) {
+        for (const s of tier) ctx.controller.set(s.player, doneScreen(s, ahead + 1));
+        ahead += tier.length;
+      }
+    }
 
     // --- The frame ---
 
-    /** Where the garden sits on the stage: scaled to fill the space under the score strip. */
+    const tag = tagScale(seats.size);
+    /** A name tag's height on the stage (the shared tag is 1.5 times its 28 px type). */
+    const tagH = 28 * tag * 1.5;
+
+    /**
+     * Where the garden sits on the stage: scaled to fill the space under the
+     * score strip, with room above for the name tag of a player at the top hedge
+     * and below for the meters of one at the bottom, all inside the safe area.
+     */
     const view = (): { k: number; x: number; y: number } => {
       const garden = world!.garden;
       const safe = ctx.stage.safe;
       const area = { x: safe.x, y: TOP, w: safe.w, h: safe.y + safe.h - TOP };
-      const margin = 22;
-      const k = Math.min(area.w / (garden.w + margin * 2), area.h / (garden.h + margin * 2));
-      return { k, x: area.x + (area.w - garden.w * k) / 2, y: area.y + (area.h - garden.h * k) / 2 };
+      const above = HEAD - PLAYER_R;
+      const below = METERS_BOTTOM - PLAYER_R;
+      const k = Math.min(area.w / (garden.w + SIDE * 2), (area.h - tagH - 2) / (garden.h + above + below));
+      const tall = garden.h * k + (above + below) * k + tagH + 2;
+      return { k, x: area.x + (area.w - garden.w * k) / 2, y: area.y + (area.h - tall) / 2 + tagH + 2 + above * k };
     };
 
     return {
       start() {
-        beginRound();
+        if (resumedDone) finishGame();
+        else beginRound();
       },
 
       update(dt) {
@@ -376,6 +434,10 @@ export default defineGame<Saved>({
         }
         world.step(dt, now, live);
         if (!live) return;
+        if (!calmOver && now >= world.calmUntil) {
+          calmOver = true;
+          for (const seat of seats.values()) if (seat.soaker && !seat.soaker.out) ctx.controller.patch(seat.player, 'squirt', { disabled: false });
+        }
 
         const t = (now - roundStart) / 1000;
         if (t >= RAIN_AT_S) {
@@ -448,16 +510,16 @@ export default defineGame<Saved>({
           if (!behind) drawSquirter(g, t, hands.x, hands.y, soaker.facing, color, full, soaker.squirting, now);
           if (wet > 0) drawDrips(g, t, soaker.x, soaker.y - bob, wet, now, s.player.index);
           // Under each player: their tank as dots, and how dry they still are as hearts.
-          // Kept inside the garden: near the bottom edge they go above the name tag.
+          // Always just under them (the view leaves room below the bottom hedge), kept inside the garden's width.
           const mx = Math.max(METERS_HALF, Math.min(garden.w - METERS_HALF, soaker.x));
-          const my = soaker.y > garden.h - 76 ? soaker.y - 112 : soaker.y + 42;
-          drawMeters(g, t, mx, my, pipsOf(soaker), PIPS, (SOAK_OUT - soaker.soak) / SOAK_PER_HEART, HEARTS, color, now);
+          drawMeters(g, t, mx, soaker.y + METERS_AT, pipsOf(soaker), PIPS, (SOAK_OUT - soaker.soak) / SOAK_PER_HEART, HEARTS, color, now);
         }
 
         for (const splash of world.splashes) drawSplash(g, t, splash, now, splash.owner ? (seats.get(splash.owner)?.player.color ?? null) : null);
         drawRain(g, t, garden.w, garden.h, now, rain, 'sky');
-        for (const s of alive) ctx.hud.nameTag(g, s.player, s.soaker!.x, s.soaker!.y - 50, { scale: 0.75 });
         g.restore();
+        // Name tags last, on the stage itself, so their size does not shrink with a big garden.
+        for (const s of alive) ctx.hud.nameTag(g, s.player, v.x + s.soaker!.x * v.k, v.y + (s.soaker!.y - HEAD) * v.k - tagH / 2 - 2, { scale: tag });
       },
 
       destroy() {
