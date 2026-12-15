@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { AvatarSpec } from '../../shared/avatar.ts';
 import { playerColor } from '../../shared/palette.ts';
 import { avatarLayers, drawAvatar } from '../../client/src/avatar/index.ts';
@@ -13,6 +13,9 @@ interface Call {
   shadowColor?: string;
   shadowOffsetX?: number;
   lineWidth?: number;
+  globalAlpha?: number;
+  image?: unknown;
+  box?: number[];
 }
 
 function recorder(scale = 1): { ctx: CanvasRenderingContext2D; calls: Call[] } {
@@ -43,6 +46,7 @@ function recorder(scale = 1): { ctx: CanvasRenderingContext2D; calls: Call[] } {
     beginPath: () => {},
     ellipse: () => {},
     clip: () => {},
+    drawImage: (image: unknown, ...box: number[]) => calls.push({ op: 'image', image, box, globalAlpha: state.globalAlpha }),
     fill: () => calls.push({ op: 'fill', fillStyle: state.fillStyle, shadowBlur: state.shadowBlur, shadowColor: state.shadowColor, shadowOffsetX: state.shadowOffsetX }),
     stroke: () =>
       calls.push({
@@ -159,5 +163,60 @@ describe('canvas avatar: theme ring and glow', () => {
     const fills = calls.map((c) => c.fillStyle ?? c.strokeStyle);
     expect(fills).toContain('#f3f1ff');
     expect(fills).not.toContain('#0f0d21');
+  });
+
+  it('blurs a glow once per silhouette, colour and size step, and stamps it after', () => {
+    theme('glowing', { '--outline': '#07060f', '--surface': '#0f0d21', '--avatar-ring': '#f3f1ff', '--glow': '10px' });
+    const pictures: { width: number; calls: Call[] }[] = [];
+    class FakeOffscreen {
+      width: number;
+      calls: Call[];
+      ctx: CanvasRenderingContext2D;
+      constructor(width: number) {
+        this.width = width;
+        const r = recorder();
+        this.calls = r.calls;
+        this.ctx = r.ctx;
+        pictures.push(this);
+      }
+      getContext() {
+        return this.ctx;
+      }
+    }
+    vi.stubGlobal('OffscreenCanvas', FakeOffscreen);
+    try {
+      const sky: AvatarSpec = { ...spec, color: 'sky' };
+      const { ctx, calls } = recorder(2);
+      drawAvatar(ctx, sky, 100, 100, 96, { alpha: 0.5 });
+      // Drawn once, off screen: the halo at 1px per avatar unit, padded for the blur.
+      expect(pictures).toHaveLength(1);
+      const glow = pictures[0]!.calls.filter((c) => c.shadowBlur);
+      expect(glow.length).toBeGreaterThanOrEqual(sil.length);
+      for (const c of glow) {
+        expect(c.shadowColor).toBe(playerColor('sky').base);
+        expect(c.shadowBlur).toBeCloseTo(10, 5);
+      }
+      expect(glow.filter((c) => c.op === 'stroke').map((c) => c.lineWidth)).toEqual(ringWidths);
+      // On the stage: the picture first, faded with the avatar, then the ring and the avatar, none blurred.
+      expect(calls[0]).toMatchObject({ op: 'image', image: pictures[0], globalAlpha: 0.5 });
+      const [x, y, w, h] = calls[0]!.box!;
+      expect(x).toBe(y);
+      expect(w).toBe(h);
+      expect(x).toBeLessThan(-15);
+      expect(x! + w!).toBeGreaterThan(115);
+      expect(calls.slice(1).every((c) => !c.shadowBlur)).toBe(true);
+      expect(calls.slice(1)).toHaveLength(sil.length + bare);
+
+      // Again, another mood, a slightly different size: the same picture.
+      drawAvatar(ctx, sky, 300, 100, 92, { expression: 'happy' });
+      expect(pictures).toHaveLength(1);
+      // Another colour, or a much smaller avatar: a new one.
+      drawAvatar(ctx, { ...sky, color: 'lime' }, 100, 300, 96);
+      drawAvatar(ctx, sky, 100, 100, 20);
+      expect(pictures).toHaveLength(3);
+      expect(pictures[2]!.width).toBeLessThan(pictures[0]!.width);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

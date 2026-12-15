@@ -1,15 +1,36 @@
-@import '@fontsource/pixelify-sans/latin-500.css';
-@import '@fontsource/pixelify-sans/latin-600.css';
-@import '@fontsource/pixelify-sans/latin-700.css';
 @import '@fontsource/chakra-petch/latin-500.css';
 @import '@fontsource/chakra-petch/latin-600.css';
 @import '@fontsource/chakra-petch/latin-700.css';
 
 /*
- * Pixelify Sans draws 5 like an S, 2 like a mirrored S, Z like a 2, and a capital B so
- * round it reads as G ("Bot it" as "Got it", "Back" as "Gack"): too close to
- * read on a score, a join code or a button across a room. Digits, the colon of
- * a time, B and Z come from Chakra Petch instead, wherever the display font is
+ * The pixel face is Arcade Pixel: Pixelify Sans (OFL) with C, c and f redrawn
+ * and its ligatures taken out (arcade-pixel/build.py makes it). Pixelify draws
+ * C and c as an O and o with a one-pixel notch ("Chloe" read "Ohloe"), f as a
+ * copy of F ("Office" read "OFFice"), and joins fi, fl and ffi into shapes
+ * that read as other letters ("Mafia" as "MaRa"), on canvas too, where CSS
+ * cannot turn ligatures off.
+ */
+@font-face {
+  font-family: 'Arcade Pixel';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 600;
+  src: url('./arcade-pixel/arcade-pixel-600.woff2') format('woff2');
+}
+
+@font-face {
+  font-family: 'Arcade Pixel';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 700 900;
+  src: url('./arcade-pixel/arcade-pixel-700.woff2') format('woff2');
+}
+
+/*
+ * Pixelify Sans also draws 5 like an S, 2 like a mirrored S, Z like a 2, and a
+ * capital B so round it reads as G ("Got it" as "Bot it"): too close to read
+ * on a score, a join code or a button across a room. Digits, the colon of a
+ * time, B and Z come from Chakra Petch instead, wherever the display font is
  * used (canvas included), by putting this face first in --font-display.
  */
 @font-face {
@@ -23,40 +44,6 @@
 }
 
 /*
- * Pixelify Sans joins "fi", "fl" and "ffi" into ligatures that read as other
- * letters ("Mafia" as "MaRa"). The CSS rule below turns ligatures off in the
- * page, but canvas text (name tags, game worlds) ignores it. So the letter f
- * comes from its own face, the same file: a ligature never forms across two
- * faces, in the page or on a canvas.
- */
-@font-face {
-  font-family: 'Arcade F';
-  font-style: normal;
-  font-display: swap;
-  font-weight: 500;
-  src: url('../../../../node_modules/@fontsource/pixelify-sans/files/pixelify-sans-latin-500-normal.woff2') format('woff2');
-  unicode-range: U+0066;
-}
-
-@font-face {
-  font-family: 'Arcade F';
-  font-style: normal;
-  font-display: swap;
-  font-weight: 600;
-  src: url('../../../../node_modules/@fontsource/pixelify-sans/files/pixelify-sans-latin-600-normal.woff2') format('woff2');
-  unicode-range: U+0066;
-}
-
-@font-face {
-  font-family: 'Arcade F';
-  font-style: normal;
-  font-display: swap;
-  font-weight: 700;
-  src: url('../../../../node_modules/@fontsource/pixelify-sans/files/pixelify-sans-latin-700-normal.woff2') format('woff2');
-  unicode-range: U+0066;
-}
-
-/*
  * Arcade theme (PLAN 7.6). Loud and retro: black background, neon outlines with glow, a pixel display font.
  *
  * Every token in shared/theme.ts gets a value in the block below
@@ -65,15 +52,18 @@
  * [data-theme='arcade'] and using tokens only. No art made for one game.
  *
  * How the colours split:
- *   - One neon, cyan, belongs to the platform: card and part edges
- *     (`surface-edge`), the call to action (`accent`), the walls' edges and the
- *     glow. Everything else the platform draws is black, near-black or white.
+ *   - The platform's neon is white: the call to action (`accent`), the
+ *     countdown ring, the timer and the glow round buttons and titles. Card
+ *     edges, floor lines and walls are greyed violets. No platform colour is
+ *     vivid, so none reads as a player's (PLAN 1.2): a cyan accent read as Sky.
  *   - `outline` stays a near-black ink, as in Cute: it is the line round
  *     avatars and game objects and the icon colour on pickups, all of which sit
  *     on colour or on white. The neon edges come from the rules further down.
- *   - Player colours are the only other vivid colours. On the black floor each
- *     avatar gets a pale rim and a glow in its own colour (avatar/canvas.ts,
- *     driven by the `glow` token), so even the darkest colour stands out.
+ *   - Player colours are the only vivid colours. On the dark floor each avatar
+ *     gets a pale ring and a glow in its own colour (avatar/canvas.ts, driven
+ *     by the `glow` token), so even the darkest colour stands out.
+ *   - Team colours are a light peach and a mid blue: apart in lightness as well
+ *     as hue, so they part in greyscale and for every colour vision.
  */
 
 [data-theme='arcade'] {
@@ -84,28 +74,28 @@
   --on-bg-soft: #a9a3d6;
   --surface: #0f0d21;
   --surface-2: #1b1838;
-  --surface-edge: #2d93b8;
+  --surface-edge: #645f9e;
   --ink: #eef0ff;
   --ink-soft: #a3a1cf;
   --outline: #07060f;
-  --accent: #22e0ff;
-  --accent-edge: #0c87ad;
-  --on-accent: #04121c;
+  --accent: #ece9ff;
+  --accent-edge: #8c86c4;
+  --on-accent: #0b0918;
   --good: #54d394;
   --bad: #f2687e;
-  --warn: #f0bb4c;
-  --team-1: #e07c63;
-  --team-2: #5f93e3;
+  --warn: #dcae62;
+  --team-1: #f4b08e;
+  --team-2: #5b84dc;
   --overlay: rgba(3, 2, 10, 0.84);
 
-  /* Game worlds: a dark floor over a black void, walls edged in neon */
+  /* Game worlds: an indigo floor over a black void, walls edged in periwinkle */
   --world-bg: #07060f;
-  --world-ground: #1b1840;
-  --world-ground-2: #252152;
-  --world-wall: #2a3488;
+  --world-ground: #2a2662;
+  --world-ground-2: #322e6e;
+  --world-wall: #4b4a8a;
   --world-wall-edge: #8f9bff;
   --world-void: #000000;
-  --world-line: #6b4cc4;
+  --world-line: #57528c;
   --world-item: #f4f1ff;
   --world-shadow: rgba(0, 0, 0, 0.5);
 
@@ -127,10 +117,10 @@
    */
   --avatar-paper: var(--on-bg);
   --avatar-ring: var(--on-bg);
-  --shadow-soft: 0 0 22px rgba(34, 224, 255, 0.28);
+  --shadow-soft: 0 0 22px rgba(180, 170, 255, 0.16);
 
   /* Type */
-  --font-display: 'Arcade Digits', 'Arcade F', 'Pixelify Sans', 'Chakra Petch', ui-monospace, monospace;
+  --font-display: 'Arcade Digits', 'Arcade Pixel', 'Chakra Petch', ui-monospace, monospace;
   --font-body: 'Chakra Petch', system-ui, sans-serif;
   --weight-display: 600;
   --weight-body: 500;
@@ -156,12 +146,6 @@
 :root[data-theme='arcade'],
 [data-theme='arcade'] .pp-tv {
   --gw: calc(var(--glow) * var(--scale));
-}
-
-/* No ligatures anywhere in the page, TV and phone (see 'Arcade F' above for canvas). */
-:root[data-theme='arcade'],
-[data-theme='arcade'] * {
-  font-variant-ligatures: none;
 }
 
 /* The call to action is the neon accent everywhere, the backdrop included, and
@@ -202,7 +186,13 @@
   -webkit-mask-image: linear-gradient(to top, #000 0%, transparent 92%);
   mask-image: linear-gradient(to top, #000 0%, transparent 92%);
   opacity: 0.5;
-  animation: arcade-grid 2.4s linear infinite;
+  /* Ten steps a second, not sixty: retro, and the TV repaints the grid a sixth as often. */
+  animation: arcade-grid 2.4s steps(24) infinite;
+}
+
+/* The grid repaints as it moves: keep those repaints inside the backdrop. */
+[data-theme='arcade'] .pp-drift {
+  contain: strict;
 }
 
 @keyframes arcade-grid {
@@ -337,14 +327,20 @@
   box-shadow: none;
 }
 
-/* ---- Countdown: white pixel digits in a neon tube ---- */
+/* Lost hearts in the score strip: a ring in the cell's own text colour, which shows on every player colour. */
+[data-theme='arcade'] .run-hud__cell .pp-meter .pp-icon.is-empty {
+  color: color-mix(in srgb, var(--on-player) 12%, transparent);
+  stroke: color-mix(in srgb, var(--on-player) 62%, transparent);
+}
+
+/* ---- Countdown: white digits with a violet rim, glowing ---- */
 
 [data-theme='arcade'] .run-count__n {
   color: var(--on-bg);
-  -webkit-text-stroke: 24px var(--accent);
+  -webkit-text-stroke: 24px var(--accent-edge);
   text-shadow:
-    0 18px 0 var(--accent-edge),
-    0 0 70px color-mix(in srgb, var(--accent) 70%, transparent);
+    0 18px 0 var(--bg-2),
+    0 0 70px color-mix(in srgb, var(--accent) 60%, transparent);
 }
 
 [data-theme='arcade'] .run-count__ring {
@@ -356,10 +352,10 @@
 
 [data-theme='arcade'] .ph-count__num {
   color: var(--on-bg);
-  -webkit-text-stroke: calc(var(--ow) * 3) var(--accent);
+  -webkit-text-stroke: calc(var(--ow) * 3) var(--accent-edge);
   text-shadow:
-    0 0.05em 0 var(--accent-edge),
-    0 0 0.25em color-mix(in srgb, var(--accent) 70%, transparent);
+    0 0.05em 0 var(--bg-2),
+    0 0 0.25em color-mix(in srgb, var(--accent) 60%, transparent);
 }
 
 /* ---- Controller kit ---- */
@@ -392,12 +388,17 @@
     0 0 var(--gw) var(--player);
 }
 
-/* The tap face is a dark disc in a neon ring of the player's (or team's) colour. */
+/* The tap face is a dark disc in a neon ring of the player's colour. */
 [data-theme='arcade'] .ppk-tap__face {
   background: color-mix(in srgb, var(--player) 24%, var(--surface));
   box-shadow:
     0 0 calc(var(--gw) * 1.6) var(--player),
     inset 0 0 var(--gw) color-mix(in srgb, var(--player) 60%, transparent);
+}
+
+/* For a team the disc itself takes the team's colour, as in Cute, so the side shows at a glance. */
+[data-theme='arcade'] .ppk-tap[data-team] .ppk-tap__face {
+  background: color-mix(in srgb, var(--player) 58%, var(--surface));
 }
 
 /* Big avatars straight on black get a pale ring, as on the canvas, and a glow in their colour. */

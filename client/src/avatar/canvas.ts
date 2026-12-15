@@ -77,23 +77,46 @@ export function avatarInk(): AvatarInk {
 const RING = 7;
 /** How far off to the side the glow's shape is drawn, in canvas pixels, so only its shadow shows. */
 const AWAY = 100000;
-
 /**
- * The theme's glow: a soft halo in the player's colour behind the avatar and
- * its ring, so every colour stands out on a dark floor. Only the shadow is
- * drawn: the silhouette that casts it sits far off to the side, so a faded
- * avatar is not filled in from behind.
+ * Most pixels per avatar unit a glow picture is drawn at. A blur this soft has
+ * no finer detail, so a big avatar's glow is the same picture scaled up.
  */
-function drawGlow(ctx: Ctx, layers: AvatarLayer[], spec: AvatarSpec, glow: number, alpha: number, ringed: boolean): void {
-  const m = ctx.getTransform();
-  ctx.save();
-  // Shadows ignore the transform: offsets and blur are in canvas pixels, `glow` per 100 avatar units.
-  ctx.setTransform(m.a, m.b, m.c, m.d, m.e + AWAY, m.f);
-  ctx.globalAlpha = alpha;
+const GLOW_RES = 1;
+/** Glow pictures kept (one per silhouette, colour and size step); past this the cache starts over. */
+const GLOW_KEEP = 160;
+
+interface GlowPicture {
+  image: CanvasImageSource;
+  /** Where the picture starts and how wide it is, in avatar units. */
+  from: number;
+  side: number;
+}
+
+const glowPictures = new Map<string, GlowPicture | null>();
+const silhouetteIds = new WeakMap<AvatarLayer[], number>();
+const silhouetteKeys = new Map<string, number>();
+
+/** One number per distinct silhouette, so faces and moods that share a shape share a glow. */
+function silhouetteId(layers: AvatarLayer[]): number {
+  let id = silhouetteIds.get(layers);
+  if (id === undefined) {
+    const key = layers
+      .filter((l) => l.sil)
+      .map((l) => `${l.d}~${l.stroke ? (l.width ?? 0) : 0}`)
+      .join('|');
+    id = silhouetteKeys.get(key);
+    if (id === undefined) silhouetteKeys.set(key, (id = silhouetteKeys.size));
+    silhouetteIds.set(layers, id);
+  }
+  return id;
+}
+
+/** Casts the halo: every silhouette layer, as wide as the ring reaches, drawn far off so only its shadow lands. */
+function castGlow(ctx: Ctx, layers: AvatarLayer[], color: string, blur: number, ringed: boolean): void {
   ctx.fillStyle = '#000';
   ctx.strokeStyle = '#000';
-  ctx.shadowColor = playerColor(spec.color).base;
-  ctx.shadowBlur = glow * Math.hypot(m.a, m.b) * (AVATAR_BOX / 100);
+  ctx.shadowColor = color;
+  ctx.shadowBlur = blur;
   ctx.shadowOffsetX = -AWAY;
   for (const layer of layers) {
     if (!layer.sil) continue;
@@ -104,6 +127,68 @@ function drawGlow(ctx: Ctx, layers: AvatarLayer[], spec: AvatarSpec, glow: numbe
       ctx.lineWidth = width;
       ctx.stroke(p);
     }
+  }
+}
+
+function blankCanvas(side: number): HTMLCanvasElement | OffscreenCanvas | null {
+  if (typeof OffscreenCanvas !== 'undefined') return new OffscreenCanvas(side, side);
+  if (typeof document === 'undefined') return null;
+  const canvas = document.createElement('canvas');
+  canvas.width = side;
+  canvas.height = side;
+  return canvas;
+}
+
+/**
+ * The halo blurred once, at `res` pixels per avatar unit, to be stamped every
+ * frame after: a canvas shadow blur is the costly part of drawing an avatar.
+ * Null where no canvas can be made (then the caller blurs as it draws).
+ */
+function glowPicture(layers: AvatarLayer[], color: string, glow: number, ringed: boolean, res: number): GlowPicture | null {
+  const key = `${silhouetteId(layers)}|${color}|${glow}|${ringed ? 1 : 0}|${res}`;
+  const kept = glowPictures.get(key);
+  if (kept !== undefined) return kept;
+  if (glowPictures.size >= GLOW_KEEP) glowPictures.clear();
+  // `glow` px per 100 avatar units; a blur fades out about 1.5 blurs from the shape.
+  const blur = glow * (AVATAR_BOX / 100);
+  const pad = Math.ceil(blur * 1.5 + RING);
+  const pixels = Math.max(1, Math.ceil((AVATAR_BOX + pad * 2) * res));
+  const canvas = blankCanvas(pixels);
+  const g = (canvas?.getContext('2d') ?? null) as Ctx | null;
+  let picture: GlowPicture | null = null;
+  if (canvas && g) {
+    g.setTransform(res, 0, 0, res, pad * res + AWAY, pad * res);
+    g.lineCap = 'round';
+    g.lineJoin = 'round';
+    castGlow(g, layers, color, blur * res, ringed);
+    picture = { image: canvas, from: -pad, side: pixels / res };
+  }
+  glowPictures.set(key, picture);
+  return picture;
+}
+
+/**
+ * The theme's glow: a soft halo in the player's colour behind the avatar and
+ * its ring, so every colour stands out on a dark floor. Drawn once per
+ * silhouette, colour and size step and stamped after; only the shadow of the
+ * shape is used, so a faded avatar is not filled in from behind.
+ */
+function drawGlow(ctx: Ctx, layers: AvatarLayer[], spec: AvatarSpec, glow: number, alpha: number, ringed: boolean): void {
+  const m = ctx.getTransform();
+  const px = Math.hypot(m.a, m.b);
+  if (!(px > 0)) return;
+  const color = playerColor(spec.color).base;
+  // Size steps of about 40%, so a growing or bobbing avatar reuses its picture.
+  const res = Math.min(GLOW_RES, 2 ** (Math.ceil(Math.log2(px) * 2) / 2));
+  const picture = glowPicture(layers, color, glow, ringed, res);
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  if (picture) {
+    ctx.drawImage(picture.image, picture.from, picture.from, picture.side, picture.side);
+  } else {
+    // Shadows ignore the transform: the blur is in canvas pixels.
+    ctx.setTransform(m.a, m.b, m.c, m.d, m.e + AWAY, m.f);
+    castGlow(ctx, layers, color, glow * px * (AVATAR_BOX / 100), ringed);
   }
   ctx.restore();
 }
