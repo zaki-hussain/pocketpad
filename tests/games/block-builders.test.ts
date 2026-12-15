@@ -4,7 +4,7 @@
 // kicks and dropped phones.
 
 import { afterEach, describe, expect, it } from 'vitest';
-import { PLAY_AREA, getBody, playArea, teleport } from '../../client/src/games/_platform-kit/index.ts';
+import { AVATAR_MIN_PX, AVATAR_SCALE, BODY_SIZE, PLAY_AREA, createCamera, getBody, playArea, teleport } from '../../client/src/games/_platform-kit/index.ts';
 import type { Rect } from '../../client/src/sdk/helpers.ts';
 import { BADGE_PX, chipHeight, layoutLabels } from '../../client/src/games/block-builders/art.ts';
 import { KINDS, landing } from '../../client/src/games/block-builders/blocks.ts';
@@ -13,12 +13,12 @@ import { dealHands, heirOf, receive, votesNeeded } from '../../client/src/games/
 import type { Hand } from '../../client/src/games/block-builders/crew.ts';
 import { createCopy, member, sleep, standingInDoor, startTry, stepCopy, wake } from '../../client/src/games/block-builders/copy.ts';
 import type { CopyEvent } from '../../client/src/games/block-builders/copy.ts';
-import game, { CLOCK_SAVE_MS, GAME_MS, crewViews } from '../../client/src/games/block-builders/host.ts';
+import game, { BUBBLE_R, CLOCK_SAVE_MS, GAME_MS, crewViews } from '../../client/src/games/block-builders/host.ts';
 import type { Saved } from '../../client/src/games/block-builders/host.ts';
 import { LEVELS, floodSeconds } from '../../client/src/games/block-builders/levels.ts';
 import { RESET_HOLD_MS } from '../../client/src/games/block-builders/phone.ts';
 import { awardsOf, placementsOf } from '../../client/src/games/block-builders/score.ts';
-import { STEP_MS } from '../../client/src/sdk/helpers.ts';
+import { STEP_MS, worldToStage } from '../../client/src/sdk/helpers.ts';
 import type { ButtonPart, GamepadScreen, MessageScreen, StatusPanelPart } from '../../shared/controller.ts';
 import { playGame, settle } from './harness.ts';
 
@@ -222,6 +222,30 @@ describe('the TV', () => {
         expect(v.x + v.w <= c.clockLeft + 0.5 || v.y >= c.under - 0.5).toBe(true);
       }
       for (let a = 0; a < all.length; a += 1) for (let b = a + 1; b < all.length; b += 1) expect(overlap(all[a]!, all[b]!)).toBe(false);
+    }
+  });
+
+  it('each view shows its whole level, with an avatar or a bubble against either side wall whole inside it', () => {
+    for (let players = 2; players <= 12; players += 1) {
+      const copies = Math.ceil(players / 4);
+      const { views } = crewViews(players, copies);
+      for (const v of views) {
+        for (let level = 0; level < LEVELS.length; level += 1) {
+          const copy = createCopy(0, ['p1'], () => true, level, 0);
+          const { width, height } = copy.world.level;
+          const cam = createCamera(copy.world, { mode: 'fit', viewport: v });
+          const at = (x: number, y: number) => worldToStage(cam, v, { x, y });
+          // The whole level, top to bottom.
+          expect(at(0, 0).y).toBeGreaterThanOrEqual(v.y - 0.5);
+          expect(at(width, height).y).toBeLessThanOrEqual(v.y + v.h + 0.5);
+          // A body against each wall: its avatar (never under the kit's floor) and its bubble.
+          const avatar = Math.max(BODY_SIZE * AVATAR_SCALE * cam.zoom, AVATAR_MIN_PX) / 2;
+          const bubble = BODY_SIZE * BUBBLE_R * 1.04 * cam.zoom;
+          const half = Math.max(avatar, bubble);
+          expect(at(BODY_SIZE / 2, 0).x - half).toBeGreaterThanOrEqual(v.x);
+          expect(at(width - BODY_SIZE / 2, 0).x + half).toBeLessThanOrEqual(v.x + v.w);
+        }
+      }
     }
   });
 

@@ -61,15 +61,43 @@ export const CREW_MAX = 4;
 /**
  * Where each crew's copy is drawn on the TV, for `players` in `copies` crews:
  * clear of the score strip, however many rows it wraps to, and of the clock.
- * With three crews, a 2x2 grid with the race board in the fourth cell.
+ * With three crews, a 2x2 grid with the race board in the fourth cell. Each view
+ * is a little wider than its level, so an avatar against a side wall stays whole.
  */
 export function crewViews(players: number, copies: number): { views: Rect[]; board: Rect | null } {
-  const level0 = levelOf(0);
-  const aspect = level0.width / level0.height;
-  // The shape that is fitted: two copies side by side are twice as wide.
-  const area = playArea({ players, clock: true, aspect: copies === 2 ? aspect * 2 : aspect });
-  const rects = splitViews(copies === 3 ? 4 : copies, aspect, area);
-  return { views: rects.slice(0, copies), board: copies === 3 ? rects[3]! : null };
+  const { width, height } = levelOf(0);
+  const layout = (margin: number): { views: Rect[]; board: Rect | null } => {
+    // Each view shows the level and `margin` beyond each side wall.
+    const aspect = (width + margin * 2) / height;
+    // The shape that is fitted: two copies side by side are twice as wide.
+    const area = playArea({ players, clock: true, aspect: copies === 2 ? aspect * 2 : aspect });
+    const rects = splitViews(copies === 3 ? 4 : copies, aspect, area);
+    return { views: rects.slice(0, copies), board: copies === 3 ? rects[3]! : null };
+  };
+  // The margin depends on the zoom and the zoom on the margin: widen until it is enough.
+  let margin = 0;
+  let out = layout(margin);
+  for (let i = 0; i < 8; i += 1) {
+    const need = sideMargin(out.views[0]!.h / height);
+    if (need <= margin) break;
+    margin = need;
+    out = layout(margin);
+  }
+  return out;
+}
+
+/** A sleeper's bubble, as a multiple of the body's height (its radius). */
+export const BUBBLE_R = 0.95;
+
+/**
+ * World units a copy shows beyond each side wall at this zoom, so that an avatar
+ * against the wall (drawn larger than its body, and never under AVATAR_MIN_PX)
+ * or a sleeper's bubble there stays whole, with 4 px to spare.
+ */
+export function sideMargin(zoom: number): number {
+  const avatar = Math.max(BODY_SIZE * AVATAR_SCALE, AVATAR_MIN_PX / zoom) / 2;
+  const bubble = BODY_SIZE * BUBBLE_R * 1.05;
+  return Math.max(avatar, bubble) - BODY_SIZE / 2 + 4 / zoom;
 }
 /** Sticks inside this read as still. */
 const DEADZONE = 0.18;
@@ -390,7 +418,7 @@ export default defineGame<Saved>({
         over: (gg) => {
           for (const m of copy.members) {
             const body = m.bubble ? getBody(world, m.id) : undefined;
-            if (body) drawBubble(gg, t, body.x, body.y, body.h * 0.95, now);
+            if (body) drawBubble(gg, t, body.x, body.y, body.h * BUBBLE_R, now);
           }
         },
         bodies: {
