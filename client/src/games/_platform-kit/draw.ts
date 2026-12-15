@@ -207,6 +207,32 @@ export function drawTiles(
       if (shake !== undefined) g.restore();
     }
   }
+  // A soft shine along the open tops of ground and brick, one strip per run, so walkable surfaces read at once.
+  const rad = Math.min(theme['radius-s'] * 1.2, t * 0.3);
+  const inset = line * 1.2 + rad * 0.3;
+  g.save();
+  g.globalAlpha = 0.35;
+  g.fillStyle = theme['world-ground-2'];
+  for (let row = r0; row <= r1; row += 1) {
+    let start = -1;
+    for (let col = c0; col <= c1 + 1; col += 1) {
+      const type = col <= c1 ? world.tiles.types[state.cells[row * level.cols + col]!] : undefined;
+      const lit = !!type && massLook(type) && openSide(world, type, col, row - 1);
+      if (lit && start < 0) start = col;
+      if (lit || start < 0) continue;
+      const first = world.tiles.types[state.cells[row * level.cols + start]!]!;
+      const last = world.tiles.types[state.cells[row * level.cols + col - 1]!]!;
+      const x0 = start * t + (openSide(world, first, start - 1, row) ? inset : 0);
+      const x1 = col * t - (openSide(world, last, col, row) ? inset : 0);
+      if (x1 > x0) {
+        g.beginPath();
+        g.roundRect(x0, row * t + line * 1.2, x1 - x0, Math.min(14, t * 0.2), 4);
+        g.fill();
+      }
+      start = -1;
+    }
+  }
+  g.restore();
 }
 
 /** Movers the view shows (look 'none' is skipped). World coordinates. */
@@ -221,6 +247,16 @@ export function drawPlatforms(g: CanvasRenderingContext2D, theme: ThemeTokens, w
       continue;
     }
     const h = Math.min(p.h, Math.max(18, world.level.tile * 0.3));
+    if (p.kind === 'solid' && p.h > h + 2) {
+      // A solid mover deeper than a plank: drawn whole, so nobody expects to walk under it.
+      g.beginPath();
+      g.roundRect(x + line / 2, y + line / 2, p.w - line, p.h - line, theme['radius-s']);
+      g.fillStyle = theme['world-wall'];
+      g.fill();
+      g.lineWidth = line;
+      g.strokeStyle = theme['world-wall-edge'];
+      g.stroke();
+    }
     g.beginPath();
     g.roundRect(x + line / 2, y + line / 2, p.w - line, h - line, Math.min(theme['radius-s'], h / 2));
     g.fillStyle = theme['world-line'];
@@ -228,14 +264,6 @@ export function drawPlatforms(g: CanvasRenderingContext2D, theme: ThemeTokens, w
     g.lineWidth = line;
     g.strokeStyle = theme['world-wall-edge'];
     g.stroke();
-    if (p.h > h + 2) {
-      // A deeper mover: a struts below the deck.
-      g.fillStyle = theme['world-wall-edge'];
-      g.globalAlpha = 0.5;
-      g.fillRect(x + p.w * 0.25 - line / 2, y + h, line, p.h - h);
-      g.fillRect(x + p.w * 0.75 - line / 2, y + h, line, p.h - h);
-      g.globalAlpha = 1;
-    }
   }
 }
 
@@ -277,20 +305,26 @@ export function drawZones(g: CanvasRenderingContext2D, theme: ThemeTokens, world
       }
     } else {
       const lava = z.look === 'lava';
-      g.globalAlpha = lava ? 0.92 : 0.38;
+      g.globalAlpha = lava ? 0.92 : 0.3;
       g.fillStyle = theme['world-void'];
       g.fillRect(z.x, z.y, z.w, z.h);
       g.globalAlpha = 1;
-      // The surface: a gentle wave along the top.
+      // The surface: a gentle wave along the top, dark under light so it reads on any ground.
       g.beginPath();
       for (let x = z.x; x <= z.x + z.w + 8; x += 8) {
         const y = z.y + Math.sin(x * 0.03 + time * 0.004) * 4;
         if (x === z.x) g.moveTo(x, y);
         else g.lineTo(x, y);
       }
+      if (!lava) {
+        g.lineWidth = line * 1.6;
+        g.strokeStyle = theme['world-wall-edge'];
+        g.globalAlpha = 0.55;
+        g.stroke();
+      }
       g.lineWidth = line;
       g.strokeStyle = lava ? theme.bad : theme['world-item'];
-      g.globalAlpha = lava ? 1 : 0.7;
+      g.globalAlpha = lava ? 1 : 0.8;
       g.stroke();
       if (lava) {
         g.fillStyle = theme.warn;
@@ -313,13 +347,14 @@ export function drawLinks(g: CanvasRenderingContext2D, theme: ThemeTokens, world
   for (const l of world.state.links) {
     const a = world.state.bodies.find((b) => b.id === l.a);
     const end = linkEnd(world, l);
-    if (!a || !end) continue;
+    if (!a || !end || !a.active) continue;
     const ax = lerp(a.px, a.x, alpha);
     const ay = lerp(a.py, a.y, alpha);
     let bx = end.x;
     let by = end.y;
     if (l.b !== null) {
       const b = world.state.bodies.find((o) => o.id === l.b);
+      if (b && !b.active) continue;
       if (b) {
         bx = lerp(b.px, b.x, alpha);
         by = lerp(b.py, b.y, alpha);
@@ -551,6 +586,23 @@ export function drawMarker(
     g.closePath();
     g.fillStyle = options.color ?? theme['world-item'];
     g.fill();
+    // The lower facet in shade, so a light gem still reads on light ground.
+    g.save();
+    g.globalAlpha *= 0.45;
+    g.fillStyle = theme['world-wall-edge'];
+    g.beginPath();
+    g.moveTo(x - r * 0.7, y - r * 0.2);
+    g.lineTo(x + r * 0.7, y - r * 0.2);
+    g.lineTo(x, y + r * 0.9);
+    g.closePath();
+    g.fill();
+    g.restore();
+    g.beginPath();
+    g.moveTo(x, y - r * 0.9);
+    g.lineTo(x + r * 0.7, y - r * 0.2);
+    g.lineTo(x, y + r * 0.9);
+    g.lineTo(x - r * 0.7, y - r * 0.2);
+    g.closePath();
     g.stroke();
     g.beginPath();
     g.moveTo(x - r * 0.7, y - r * 0.2);
@@ -760,16 +812,6 @@ function drawTile(
         g.moveTo(x + (shift === 0 ? 0 : t / 2) + t / 4, y + t / 2);
         g.lineTo(x + (shift === 0 ? 0 : t / 2) + t / 4, y + t);
         g.stroke();
-        g.restore();
-      }
-      if (top) {
-        // A soft shine along an open top, so walkable surfaces read at once.
-        g.save();
-        g.globalAlpha = 0.35;
-        g.fillStyle = theme['world-ground-2'];
-        g.beginPath();
-        g.roundRect(x + line * 1.2 + (left ? rad * 0.3 : 0), y + line * 1.2, t - line * 2.4 - (left ? rad * 0.3 : 0) - (right ? rad * 0.3 : 0), Math.min(14, t * 0.2), 4);
-        g.fill();
         g.restore();
       }
       // Outline the open sides only.
