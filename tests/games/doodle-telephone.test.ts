@@ -10,6 +10,7 @@ import type { Saved } from '../../client/src/games/doodle-telephone/host.ts';
 import { LIKE_MS, MAX_STEPS, WRITE_MS, stepCount } from '../../client/src/games/doodle-telephone/rules.ts';
 import type { ControllerScreen, Drawing, FormScreen } from '../../shared/controller.ts';
 import type { PlayerId } from '../../shared/protocol.ts';
+import { player } from '../sdk/fakes.ts';
 import { playGame, settle } from './harness.ts';
 
 type Play = ReturnType<typeof playGame<Saved>>;
@@ -337,21 +338,94 @@ describe('Doodle Telephone', () => {
     expect(after.chains.every((c) => c.entries.length === 2)).toBe(true);
   }, 30_000);
 
-  it('keeps a picture so far through a host refresh', async () => {
-    const t = start({ players: 4 });
+  // Points on a straight run: a thinned copy (compactDrawing) drops the middle ones,
+  // so a pad handed one would take it for a new picture and lose its newer strokes.
+  const straight = [200, 200, 260, 200, 320, 200, 380, 200, 440, 200];
+
+  /** p2 draws one straight stroke, streamed live, then the step is saved. */
+  async function sketchThenSave(t: Play): Promise<Saved> {
     await playSteps(t, ids(4), 1);
     await t.runUntil(() => ids(4).every((id) => asked(t.screen(id)) === 'draw'));
-    t.link.event('p2', PAD_ID, { n: 'stroke-start', c: INKS.p2!, w: 12, x: 100, y: 100 });
-    t.link.event('p2', PAD_ID, { n: 'stroke-add', p: [200, 200, 300, 260] });
+    t.link.event('p2', PAD_ID, { n: 'stroke-start', c: INKS.p2!, w: 12, x: straight[0]!, y: straight[1]! });
+    t.link.event('p2', PAD_ID, { n: 'stroke-add', p: straight.slice(2) });
     t.link.event('p2', PAD_ID, { n: 'stroke-end' });
     t.run(6_000);
-    const saved = t.saved()!;
-    expect(saved.sketches.p2?.strokes.length).toBe(1);
-    const again = start({ players: 4, resume: JSON.parse(JSON.stringify(saved)) as Saved });
+    return JSON.parse(JSON.stringify(t.saved())) as Saved;
+  }
+
+  it('saves a picture so far unthinned, and after a host refresh sends the draw screen again with no value', async () => {
+    const t = start({ players: 4 });
+    const saved = await sketchThenSave(t);
+    expect(saved.sketches.p2?.strokes).toEqual([{ c: INKS.p2!, w: 12, p: straight }]);
+
+    const again = playGame(game, { players: 4, resume: saved });
+    active.push(again);
+    // Before GO nothing replaces what the phones show: the pad keeps its picture.
+    for (const id of ids(4)) expect(again.screen(id)).toBeNull();
+    again.go();
     again.run(100);
-    const pad = (again.screen('p2') as FormScreen).content as { value?: Drawing };
-    expect(pad.value?.strokes[0]?.c.toLowerCase()).toBe(INKS.p2!.toLowerCase());
+    for (const id of ids(4)) {
+      const screen = again.screen(id) as FormScreen;
+      expect(asked(screen)).toBe('draw');
+      expect((screen.content as { value?: Drawing }).value).toBeUndefined();
+    }
+    for (const { screen } of again.link.screensTo('p2')) {
+      if (screen?.template === 'form' && screen.content.type === 'draw') expect(screen.content.value).toBeUndefined();
+    }
   });
+
+  it('keeps the saved picture of a phone that never sends it again, and takes the newer one from a phone that does', async () => {
+    const t = start({ players: 4 });
+    const saved = await sketchThenSave(t);
+    const again = start({ players: 4, resume: saved });
+    again.run(100);
+    // p3's pad sends its picture again at GO, with a stroke drawn after the save; p2's never does.
+    const p3 = { c: INKS.p3!, w: 12 };
+    again.link.event('p3', PAD_ID, { n: 'clear' });
+    again.link.event('p3', PAD_ID, { n: 'stroke-start', ...p3, x: 100, y: 100 });
+    again.link.event('p3', PAD_ID, { n: 'stroke-add', p: [500, 500, 600, 520] });
+    again.link.event('p3', PAD_ID, { n: 'stroke-end' });
+    for (const id of ['p1', 'p4']) again.link.event(id, PAD_ID, { n: 'drawing', drawing: picture(INKS[id]!) });
+    await again.runUntil(() => (again.saved()?.step ?? 0) >= 2, 120_000);
+    const entries = again.saved()!.chains.flatMap((c) => c.entries);
+    const byP2 = entries.find((e) => e.author === 'p2' && e.kind === 'drawing');
+    const byP3 = entries.find((e) => e.author === 'p3' && e.kind === 'drawing');
+    expect(byP2).toMatchObject({ drawing: { strokes: [{ c: INKS.p2!, w: 12 }] } });
+    expect(byP3).toMatchObject({ drawing: { strokes: [{ c: INKS.p3!, w: 12, p: [100, 100, 500, 500, 600, 520] }] } });
+  }, 30_000);
+
+  it('puts the unthinned picture back on a phone that comes back after a host refresh', async () => {
+    const t = start({ players: 4 });
+    const saved = await sketchThenSave(t);
+    const again = start({ players: 4, resume: saved });
+    again.run(100);
+    // p2's phone was away while the host came back, so it never sent its picture again.
+    again.link.disconnect('p2');
+    again.run(200);
+    again.link.reconnect('p2');
+    again.run(200);
+    const screen = again.screen('p2') as FormScreen;
+    expect(asked(screen)).toBe('draw');
+    expect((screen.content as { value?: Drawing }).value?.strokes).toEqual([{ c: INKS.p2!, w: 12, p: straight }]);
+  });
+
+  it('still names a player who left before a host refresh in the album', async () => {
+    const t = start({ players: 5 });
+    await playSteps(t, ids(5), 2);
+    t.link.remove('p3');
+    t.run(500);
+    const saved = JSON.parse(JSON.stringify(t.saved())) as Saved;
+    expect(saved.cast.map((m) => m.id)).toEqual(ids(5));
+    // The host comes back without p3 in the room.
+    const rest = ['p1', 'p2', 'p4', 'p5'];
+    const again = start({ players: rest.map((id) => player(id)), resume: saved });
+    await playSteps(again, rest, stepCount(5) - 2);
+    expect(again.saved()!.cast.map((m) => m.id).sort()).toEqual(ids(5));
+    // The album shows p3's prompt with their face, asleep.
+    const p3 = player('p3').avatar.color;
+    await again.runUntil(() => again.drawn().some((d) => d.color === p3), 120_000);
+    expect(again.drawn().find((d) => d.color === p3)!.options.expression).toBe('asleep');
+  }, 60_000);
 
   it('carries on after a host refresh in the album, at the same chain, with the likes so far', async () => {
     const t = start({ players: 4 });

@@ -13,11 +13,24 @@
 // Checkpoints: at the start and end of every step, as each answer comes in,
 // every few seconds through a step, and through the album. A host refresh
 // carries on in the same step with the answers and pictures so far, or at the
-// same chain of the album with the likes so far.
+// same chain of the album with the likes so far. Everyone who started is saved
+// too (the cast), so the album still shows the face and name of someone who
+// left before the refresh.
+//
+// A drawing in progress over a host refresh: the phones are left as they are
+// until GO, then get the same draw screen again with no `value`, so the pad
+// keeps its picture and sends it all again (its resend), which the live board
+// takes without blinking. The picture saved for each drawer (unthinned) goes
+// back on the live board only, so a phone that never comes back still gives
+// it at the time-out, and a phone that comes back after a drop gets it as its
+// pad's `value` (the kit's `onReturn` restore). A thinned copy is never sent
+// back to a pad: its points differ, so the pad would take it as a new picture
+// and drop the newer strokes.
 
+import type { AvatarSpec } from '../../../../shared/avatar.ts';
 import { DRAW_PAD_PAPER } from '../../../../shared/controller.ts';
 import type { ControllerScreen, Drawing, TimerBarPart } from '../../../../shared/controller.ts';
-import { colorIndex } from '../../../../shared/palette.ts';
+import { colorIndex, playerColor } from '../../../../shared/palette.ts';
 import type { PlayerId } from '../../../../shared/protocol.ts';
 import type { Award } from '../../../../shared/scoring.ts';
 import { defineGame } from '../../sdk/game.ts';
@@ -33,6 +46,7 @@ import {
   PassingOrder,
   TELEPHONE_PROMPTS,
   TIMER_ID,
+  cloneDrawing,
   compactDrawing,
   dealFrom,
   describeScreen,
@@ -74,6 +88,14 @@ import {
 } from './rules.ts';
 import type { Job, Likes, Task } from './rules.ts';
 
+/** Who started the game, so the album can still show the name and face of someone who left. */
+export interface CastMember {
+  id: PlayerId;
+  index: number;
+  name: string;
+  avatar: AvatarSpec;
+}
+
 /** The checkpoint: everything needed to carry on after a host refresh. Plain JSON. */
 export interface Saved {
   order: PassingState;
@@ -84,11 +106,13 @@ export interface Saved {
   /** Answers already in for the step being played. */
   draw: PhaseSnapshot<Drawing> | null;
   text: PhaseSnapshot<string> | null;
-  /** Pictures so far of those still drawing. */
+  /** Pictures so far of those still drawing, unthinned (they may go back to a pad as its `value`). */
   sketches: Record<PlayerId, Drawing>;
   /** The album's chain on show (index into the chains it shows); null before the album. */
   album: number | null;
   likes: Likes;
+  /** Everyone who started, in seat order. */
+  cast: CastMember[];
 }
 
 /** How often a step is saved while it runs (its clock, the pictures so far), ms. */
@@ -139,8 +163,14 @@ export default defineGame<Saved>({
   manifest,
   create(ctx, resume) {
     const times = taskTimes(Number(ctx.options.draw));
-    // Players who leave stay known here, so the album still shows their name and face.
+    // Players who leave stay known here (and over a host refresh), so the album still shows their name and face.
     const everyone = new Map<PlayerId, Player>(ctx.players.map((p) => [p.id, p]));
+    for (const m of resume?.cast ?? []) {
+      if (!everyone.has(m.id)) everyone.set(m.id, { id: m.id, index: m.index, name: m.name, avatar: m.avatar, color: playerColor(m.avatar.color), connected: false });
+    }
+    const cast: CastMember[] = [...everyone.values()]
+      .sort((a, b) => a.index - b.index)
+      .map(({ id, index, name, avatar }) => ({ id, index, name, avatar }));
 
     let order: PassingOrder;
     let chains: Chain[];
@@ -181,8 +211,9 @@ export default defineGame<Saved>({
       if (!r.live || !r.draw) return out;
       for (const [id, job] of r.jobs) {
         if (job.task !== 'draw' || r.draw.has(id)) continue;
+        // A copy at once: the board's picture may change in place with the next event.
         const drawing = r.live.drawing(id);
-        if (!isBlankDrawing(drawing)) out[id] = compactDrawing(drawing);
+        if (!isBlankDrawing(drawing)) out[id] = cloneDrawing(drawing);
       }
       return out;
     };
@@ -203,17 +234,22 @@ export default defineGame<Saved>({
         sketches: current ? sketches(current) : {},
         album: mode === 'album' ? albumAt : null,
         likes,
+        cast,
       });
     };
 
     // --- Phones ---
 
-    /** The form for one job: only the one entry it works from goes to the phone. */
-    const formFor = (job: Job, timer: TimerBarPart, sketch?: Drawing): ControllerScreen => {
+    /**
+     * The form for one job: only the one entry it works from goes to the phone.
+     * The draw pad never gets a `value` here: after a host refresh it keeps its
+     * own picture and sends it again (see the header).
+     */
+    const formFor = (job: Job, timer: TimerBarPart): ControllerScreen => {
       const handed = handedEntry(chains, job);
       if (job.task === 'draw') {
         const prompt = handed?.kind === 'text' ? handed.text : '';
-        return drawScreen({ prompt, timer, pad: sketch ? { aspect: PAD_ASPECT, value: sketch } : { aspect: PAD_ASPECT } });
+        return drawScreen({ prompt, timer, pad: { aspect: PAD_ASPECT } });
       }
       if (job.task === 'describe' && handed?.kind === 'drawing') return describeScreen({ drawing: handed.drawing, timer, maxLength: PROMPT_LENGTH });
       return writeScreen({ timer, maxLength: PROMPT_LENGTH });
@@ -236,7 +272,8 @@ export default defineGame<Saved>({
       const writers = seatOrder(jobs.filter((j) => j.task !== 'draw').map((j) => j.player));
       const drawSaved = saved?.step === s ? (saved.draw ?? undefined) : undefined;
       const textSaved = saved?.step === s ? (saved.text ?? undefined) : undefined;
-      const leftMs = Math.min(drawSaved?.leftMs ?? durationMs, textSaved?.leftMs ?? durationMs);
+      // One clock: a part that ended early (everyone in) saved 0 left, so the other's time is the step's.
+      const leftMs = drawSaved && textSaved ? Math.max(drawSaved.leftMs, textSaved.leftMs) : (drawSaved?.leftMs ?? textSaved?.leftMs ?? durationMs);
       panel.timer({ endsAt: ctx.time.now() + leftMs, totalMs: durationMs });
 
       // When some draw and some write in one step, two phases run on one clock: only
@@ -253,13 +290,10 @@ export default defineGame<Saved>({
         endStep(r);
       };
 
+      /** Pictures so far saved before a host refresh, for those who have not finished. */
+      const kept: Record<PlayerId, Drawing> = saved?.step === s ? (saved.sketches ?? {}) : {};
       if (drawers.length > 0) {
-        const live = new LiveDrawings({ aspect: PAD_ASPECT, bg: DRAW_PAD_PAPER });
-        const kept: Record<PlayerId, Drawing> = saved?.step === s ? saved.sketches : {};
-        for (const p of drawers) {
-          const sketch = kept[p.id];
-          if (sketch && !drawSaved?.answers[p.id]) live.set(p.id, sketch);
-        }
+        const live = new LiveDrawings({ aspect: PAD_ASPECT, bg: DRAW_PAD_PAPER, time: ctx.time });
         r.live = live;
         r.draw = drawingPhase(ctx, {
           players: drawers,
@@ -269,7 +303,7 @@ export default defineGame<Saved>({
           aspect: PAD_ASPECT,
           bg: DRAW_PAD_PAPER,
           resume: drawSaved,
-          screen: (player, timer) => formFor(byPlayer.get(player.id)!, timer, kept[player.id]),
+          screen: (player, timer) => formFor(byPlayer.get(player.id)!, timer),
           onAnswer: (player) => answered(player),
           onEnd: (answers) => {
             r.drawn = answers;
@@ -297,6 +331,14 @@ export default defineGame<Saved>({
 
       r.draw?.start();
       r.text?.start();
+      // The phase gave each drawer a fresh page as it handed out the screens: put back
+      // the pictures saved before a refresh, on the board only (never as a pad's value).
+      if (r.live && r.draw) {
+        for (const p of drawers) {
+          const sketch = kept[p.id];
+          if (sketch && !r.draw.has(p.id) && !isBlankDrawing(sketch)) r.live.set(p.id, sketch);
+        }
+      }
       if (jobs.length === 0) endStep(r);
       // Saved once the clocks run, so the time left is the phase's own.
       save();
@@ -514,7 +556,10 @@ export default defineGame<Saved>({
     });
 
     // Something to doodle on while the rules are read; nothing drawn here is kept.
-    ctx.controller.set('all', resume ? watchScreen() : drawScreen({ prompt: 'Warm up', pad: { live: false, aspect: PAD_ASPECT } }));
+    // After a host refresh mid-step the phones keep what they had until GO, when
+    // the step carries on with the same screens: a picture or words in progress stay put.
+    if (!resume) ctx.controller.set('all', drawScreen({ prompt: 'Warm up', pad: { live: false, aspect: PAD_ASPECT } }));
+    else if (step >= order.steps) ctx.controller.set('all', watchScreen());
 
     /** Where the panel of who has finished goes: above the row of steps. */
     const panelArea = (): Rect => {
