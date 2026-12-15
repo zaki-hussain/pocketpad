@@ -117,8 +117,11 @@ export function drawSlab(g: CanvasRenderingContext2D, t: ThemeTokens, x: number,
   g.globalAlpha = 1;
   // The slab: brick, like the pillars, outlined all round.
   const rad = Math.min(t['radius-s'] * 1.2, h * 0.3);
-  g.beginPath();
-  g.roundRect(x + line / 2, y + line / 2, w - line, h - line, rad);
+  const outline = (): void => {
+    g.beginPath();
+    g.roundRect(x + line / 2, y + line / 2, w - line, h - line, rad);
+  };
+  outline();
   g.fillStyle = t['world-wall'];
   g.fill();
   g.save();
@@ -141,13 +144,18 @@ export function drawSlab(g: CanvasRenderingContext2D, t: ThemeTokens, x: number,
   }
   g.stroke();
   g.restore();
+  outline();
   g.lineWidth = line;
   g.strokeStyle = t['world-wall-edge'];
   g.stroke();
-  // Chevrons: it goes up and down.
+  // Chevrons on a plain plate in the middle: it goes up and down.
+  const size = Math.min(w, h) * 0.16;
+  g.beginPath();
+  g.roundRect(cx - size * 1.7, y + h * 0.1, size * 3.4, h * 0.8, size * 0.6);
+  g.fillStyle = t['world-wall'];
+  g.fill();
   g.lineWidth = line * 0.9;
   g.lineJoin = 'round';
-  const size = Math.min(w, h) * 0.16;
   for (const dir of [-1, 1]) {
     const tipY = y + h / 2 + dir * h * 0.32;
     g.beginPath();
