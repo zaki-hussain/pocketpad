@@ -10,7 +10,10 @@
 // or let go mid-air, and jumps that go up first and across after. Each body
 // then settles as the game would (lifted, sent home, or falling) once the
 // lamps change. The search is breadth-first over every state it reaches, and
-// a level passes when neither barred side reaches both doors.
+// a level passes when neither barred side reaches both doors. A barred
+// player standing on a plate does not hold it down. About a minute in all:
+// the scripts share their common starts, and a level's two searches share
+// the moves they find.
 //
 // It is shown to be strong enough to trust: on the old Hold On, it finds the
 // route a checker found by hand (Shadow jumps late off the wall's top, in the
