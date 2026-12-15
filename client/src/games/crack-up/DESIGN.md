@@ -85,7 +85,7 @@ Joystick, button, status. Sounds: `tap` (quiet, in the player's note) per crack,
 - Late joiners wait on the platform's waiting screen and play from the next game.
 - Kicked: gone at once, avatar and all; the tiles stay as they are; the round end is checked.
 - Disconnected: stands still, drawn asleep, can still be shoved, bumped or caught by a quake. Back: the same controller, play on.
-- Host refresh: a checkpoint at every round start (round, seed, points, knock-outs, tiles cracked); the round replays from the same seed with scores kept (on a floor sized for who is still there).
+- Host refresh: a checkpoint at every round start (round, seed, points, knock-outs, tiles cracked); the round replays from the same seed with scores kept (on a floor sized for who is still there). Another at every round end saves the next round and its seed, so a refresh in the break goes on to the next round, and one after the last round goes straight to the results.
 
 ## Secrets
 

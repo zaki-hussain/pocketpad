@@ -666,7 +666,8 @@ describe('Crack Up', () => {
       const third = QUAKE_FIRST_MS + (QUAKE_UNDER_FROM - 1) * QUAKE_EVERY_MS;
       const lengths: number[] = [];
       for (let round = 1; round <= 3; round++) {
-        if (round > 1) await t.runUntil(() => t.saved()?.round === round, 10_000);
+        // Round end saves the next round; wait for that round's clock to start.
+        if (round > 1) await t.runUntil(() => t.hud.interstitials.length === round - 1 && t.hud.timers.at(-1) != null, 10_000);
         const spent = await t.runUntil(() => t.hud.banners.filter((b) => b === 'Draw').length === round, ROUND_LIMIT_MS);
         lengths.push(spent);
         for (let i = 1; i <= players; i++) expect(status(t, `p${i}`)).toMatchObject({ title: 'Draw', place: 1 });
@@ -718,6 +719,27 @@ describe('Crack Up', () => {
       { playerId: 'p1', value: 0, out: false },
       { playerId: 'p2', value: 1 + WIN_POINTS, out: false },
     ]);
+  });
+
+  it('saves the next round at round end, and a refresh after the last round goes straight to the results', async () => {
+    const t = start({ players: 2, options: { rounds: 2 } });
+    await stopOnOwnCrack(t, 'p1', 2);
+    await t.runUntil(() => t.saved()?.round === 2, 30_000);
+    const between = t.saved()!;
+    expect(between.points.p2).toBe(1 + WIN_POINTS);
+
+    // A refresh in the break plays round 2 with round 1's points kept.
+    const next = start({ players: 2, options: { rounds: 2 }, resume: between });
+    expect(next.saved()).toMatchObject({ round: 2, seed: between.seed, points: between.points });
+    expect(next.session.state).toBe('running');
+
+    // A refresh after the last round has nothing left to play.
+    const done = playGame(game, { players: 2, options: { rounds: 2 }, resume: { ...between, round: 3 } });
+    expect(done.session.state).toBe('ended');
+    await settle();
+    const outcome = done.ended[0]!;
+    if (outcome.type !== 'finished') throw new Error('not finished');
+    expect(outcome.result.placements).toEqual([['p2'], ['p1']]);
   });
 
   it('plays the number of rounds the host chose', async () => {
