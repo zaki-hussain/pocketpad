@@ -205,12 +205,22 @@ export function drawBeam(g: G, t: ThemeTokens, c: LightColors, lamp: Lamp, cols:
         : lamp.dir === 'right'
           ? Math.max(...ends.map((p) => p.x)) + tile
           : Math.min(...ends.map((p) => p.x));
-  const [r, gr, b] = parseColor(c.light) ?? [255, 255, 255, 1];
-  const fade = vertical ? g.createLinearGradient(0, ly + half, 0, reach) : g.createLinearGradient(lx + half, 0, reach, 0);
-  const rgba = (a: number): string => `rgba(${r}, ${gr}, ${b}, ${Math.min(1, a)})`;
-  fade.addColorStop(0, rgba(0.42 + 0.3 * flash));
-  fade.addColorStop(1, rgba(0.1 + 0.2 * flash));
-  g.fillStyle = fade;
+  // On a pale backdrop (Sketchbook's paper) the light barely shows: the beam is denser there, and edged.
+  const pale = contrast(c.light, t['world-bg']) < MIN_CONTRAST;
+  const near = (pale ? 0.62 : 0.42) + 0.3 * flash;
+  const far = (pale ? 0.3 : 0.1) + 0.2 * flash;
+  const rgb = parseColor(c.light);
+  if (rgb) {
+    const fade = vertical ? g.createLinearGradient(0, ly + half, 0, reach) : g.createLinearGradient(lx + half, 0, reach, 0);
+    const rgba = (a: number): string => `rgba(${rgb[0]}, ${rgb[1]}, ${rgb[2]}, ${Math.min(1, a)})`;
+    fade.addColorStop(0, rgba(near));
+    fade.addColorStop(1, rgba(far));
+    g.fillStyle = fade;
+  } else {
+    // A colour it cannot take apart: the token itself, see-through, without the fade.
+    g.fillStyle = c.light;
+    g.globalAlpha = (near + far) / 2;
+  }
   if (t.glow > 0) {
     g.shadowColor = c.light;
     g.shadowBlur = t.glow * 2;
@@ -256,6 +266,61 @@ export function drawBeam(g: G, t: ThemeTokens, c: LightColors, lamp: Lamp, cols:
     g.closePath();
   }
   g.fill();
+  if (pale) {
+    // Pencil hatching in the dark colour, so the beam reads on paper.
+    const xs = [lx, lx + tile, ...ends.map((p) => p.x), ...ends.map((p) => p.x + tile)];
+    const ys = [ly, ly + tile, ...ends.map((p) => p.y), ...ends.map((p) => p.y + tile)];
+    const x0 = Math.min(...xs);
+    const x1 = Math.max(...xs);
+    const y0 = Math.min(...ys);
+    const y1 = Math.max(...ys);
+    g.clip();
+    g.shadowBlur = 0;
+    g.globalAlpha = 0.2 + 0.2 * flash;
+    g.strokeStyle = c.dark;
+    g.lineWidth = Math.max(1.5, t['outline-width'] * 0.75);
+    const step = tile * 0.24;
+    g.beginPath();
+    for (let d = x0 - (y1 - y0); d < x1; d += step) {
+      g.moveTo(d, y1);
+      g.lineTo(d + (y1 - y0), y0);
+    }
+    g.stroke();
+  }
+  g.restore();
+}
+
+/**
+ * The burst over a door when its team clears: rays and a ring flying out from
+ * (x, y), `k` from 0 (the clear) to 1 (gone). Dark under light, so it reads
+ * on any backdrop.
+ */
+export function drawBurst(g: G, t: ThemeTokens, c: LightColors, x: number, y: number, tile: number, k: number): void {
+  const fade = 1 - k;
+  const r0 = tile * (0.45 + 0.8 * k);
+  const r1 = r0 + tile * 0.5 * fade;
+  g.save();
+  g.lineCap = 'round';
+  g.globalAlpha = fade;
+  for (const [color, width] of [
+    [c.dark, tile * 0.16],
+    [c.light, tile * 0.08],
+  ] as const) {
+    g.strokeStyle = color;
+    g.lineWidth = width;
+    for (let i = 0; i < 10; i += 1) {
+      const a = (i / 10) * TAU + 0.3;
+      g.beginPath();
+      g.moveTo(x + Math.cos(a) * r0, y + Math.sin(a) * r0);
+      g.lineTo(x + Math.cos(a) * r1, y + Math.sin(a) * r1);
+      g.stroke();
+    }
+  }
+  g.beginPath();
+  g.arc(x, y, tile * (0.3 + 1.3 * k), 0, TAU);
+  g.strokeStyle = t.good;
+  g.lineWidth = tile * 0.07 * fade + 1;
+  g.stroke();
   g.restore();
 }
 

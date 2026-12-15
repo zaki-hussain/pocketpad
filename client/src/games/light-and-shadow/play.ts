@@ -34,8 +34,10 @@ export interface Member {
   role: Role;
   /** World time to come back at, after a fall or a squish; null while in play. */
   respawnAt: number | null;
-  /** See-through until then, after coming back. */
+  /** See-through and safe from a squish until then, after coming back. */
   ghostUntil: number;
+  /** Caught in a block that turned solid while see-through: checked again once that wears off. */
+  caught: boolean;
   /** World time they reached their door; null while away from it. */
   homeSince: number | null;
 }
@@ -133,11 +135,12 @@ export function placeAtStart(play: Play, id: string): Body | undefined {
   body.active = true;
   m.respawnAt = null;
   m.homeSince = null;
+  m.caught = false;
   return body;
 }
 
 export function addMember(play: Play, id: string, role: Role): Member {
-  const m: Member = { id, role, respawnAt: null, ghostUntil: now(play) + GHOST_MS, homeSince: null };
+  const m: Member = { id, role, respawnAt: null, ghostUntil: now(play) + GHOST_MS, caught: false, homeSince: null };
   play.members.push(m);
   placeAtStart(play, id);
   return m;
@@ -222,11 +225,20 @@ function knock(play: Play, m: Member, events: PlayEvent[], squish: boolean): voi
   events.push({ type: 'fall', id: m.id, x: body.x, y: Math.min(body.y, play.level.height - play.level.tile / 2), squish });
 }
 
-/** After the lights change: lift anyone caught a little way into a block, send home anyone caught deeper. */
-function squish(play: Play, events: PlayEvent[]): void {
-  for (const m of play.members) {
+/**
+ * After the lights change: lift anyone caught a little way into a block, send
+ * home anyone caught deeper. Someone still see-through after coming back is
+ * spared until it wears off (`only`: just them, then).
+ */
+function squish(play: Play, events: PlayEvent[], only?: Member): void {
+  const t = now(play);
+  for (const m of only ? [only] : play.members) {
     const body = getBody(play.world, m.id);
     if (!body || !body.active || !overlapsSolid(play.world, body)) continue;
+    if (t < m.ghostUntil) {
+      m.caught = true;
+      continue;
+    }
     let lifted = false;
     for (let d = 4; d <= NUDGE; d += 4) {
       const r = bodyRect(body);
@@ -268,6 +280,11 @@ export function stepPlay(play: Play, flips: readonly string[], dtMs: number): Pl
   }
   play.pressed = play.rig.plates.map((plate) => bodiesIn(play.world, thingRect(plate.thing)).some((b) => b.kind === 'player' && b.ground));
   if (relight(play, events)) squish(play, events);
+  for (const m of play.members) {
+    if (!m.caught || t < m.ghostUntil) continue;
+    m.caught = false;
+    squish(play, events, m);
+  }
 
   for (const e of stepWorld(play.world, dtMs)) {
     if (e.type === 'out' && e.side === 'bottom') {

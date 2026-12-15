@@ -7,27 +7,30 @@
 //
 // Built on the platform kit: one kit world per team copy (play.ts), the kit's
 // bodies, jumping, tile collision, fit cameras, split views and avatars. This
-// file runs the levels, the phones, the sounds and the TV picture. Each level
-// starts from a checkpoint; a host refresh replays the level with the stars kept.
+// file runs the levels, the phones, the sounds and the TV picture. A level
+// saves when it starts and when it ends (the next level, the stars won); a
+// host refresh replays the level it was in with the stars kept, and a refresh
+// after the last level goes to the results.
 
 import { colorIndex } from '../../../../shared/palette.ts';
 import type { ControllerScreen } from '../../../../shared/controller.ts';
 import type { PlayerId } from '../../../../shared/protocol.ts';
 import { defineGame } from '../../sdk/game.ts';
 import type { Rect } from '../../sdk/helpers.ts';
-import { STEP_MS, clamp, ease, withCamera } from '../../sdk/helpers.ts';
+import { STEP_MS, clamp, ease, withCamera, worldToStage } from '../../sdk/helpers.ts';
 import type { Player } from '../../sdk/types.ts';
 import { BODY_SIZE } from '../_platform-kit/tuning.ts';
 import { makeTileset } from '../_platform-kit/tiles.ts';
 import type { Level } from '../_platform-kit/level.ts';
 import { parseLevel } from '../_platform-kit/level.ts';
 import type { Body } from '../_platform-kit/bodies.ts';
-import type { CameraState } from '../_platform-kit/camera.ts';
-import { PLAY_AREA, createCamera, splitViews, viewOf } from '../_platform-kit/camera.ts';
-import { AVATAR_MIN_PX, AVATAR_SCALE, drawBodies, drawNameTags, drawTiles } from '../_platform-kit/draw.ts';
+import type { CameraState, View } from '../_platform-kit/camera.ts';
+import { createCamera, viewOf } from '../_platform-kit/camera.ts';
+import { AVATAR_MIN_PX, AVATAR_SCALE, TAG_MIN_SCALE, drawBodies, drawTiles } from '../_platform-kit/draw.ts';
 import { readPad } from '../_platform-kit/pad.ts';
 import { formTeams } from '../_platform-kit/teams.ts';
-import { drawAura, drawBadge, drawBeam, drawDoor, drawGlowBlock, drawLamp, drawLever, drawPlate, drawWire, lightColors } from './art.ts';
+import { drawAura, drawBadge, drawBeam, drawBurst, drawDoor, drawGlowBlock, drawLamp, drawLever, drawPlate, drawWire, lightColors } from './art.ts';
+import { placeCopies } from './layout.ts';
 import { LEVELS, LIGHT_TILES } from './levels.ts';
 import type { Role } from './light.ts';
 import { ROLES, isGlow, stopsLight } from './light.ts';
@@ -55,7 +58,7 @@ import {
 } from './rules.ts';
 
 export interface Saved {
-  /** The level to play, an index into LEVELS. */
+  /** The level to play, an index into LEVELS; LEVELS.length once the last has been played. */
   level: number;
   /** Who plays together, in team order. */
   teams: PlayerId[][];
@@ -87,8 +90,12 @@ interface Copy {
   name: string;
   play: Play;
   camera: CameraState;
+  /** The band over the view for the team tag; null with one copy. */
+  tag: Rect | null;
   votes: Map<PlayerId, number>;
   cleared: boolean;
+  /** Game time it cleared, for the doors' burst. */
+  clearedAt: number;
   /** Flips waiting for the next step, by player. */
   flips: PlayerId[];
 }
@@ -110,9 +117,17 @@ interface Puff {
 
 type Phase = 'ready' | 'playing' | 'break' | 'over';
 
+/** The doors' burst on a clear, in ms. */
+const BURST_MS = 900;
+/** Name tags: the kit's scale at zoom 1, and the room kept between two side by side. */
+const TAG_SCALE = 0.8;
+const TAG_GAP = 4;
+
 export default defineGame<Saved>({
   manifest,
   create(ctx, resume) {
+    // A checkpoint past the last level: the game was over, bar the results.
+    const finished = (resume?.level ?? 0) >= LEVELS.length;
     let levelIndex = clamp(Math.floor(resume?.level ?? 0), 0, LEVELS.length - 1);
     const tallies = new Map<PlayerId, Tally>();
     for (const p of ctx.players) tallies.set(p.id, { ...emptyTally(), ...(resume?.tallies?.[p.id] ?? {}) });
@@ -146,7 +161,7 @@ export default defineGame<Saved>({
     /** Builds every team's copy of the level, everyone at their start. */
     const setUpLevel = (): void => {
       const level = levelOf();
-      const views = splitViews(teams.length, level.width / level.height, PLAY_AREA);
+      const places = placeCopies(teams.length, level.width / level.height, ctx.players.length);
       seats.clear();
       copies = teams.map((members, i) => {
         const roles = rolesFor(members, levelIndex);
@@ -159,9 +174,11 @@ export default defineGame<Saved>({
           index: i,
           name: TEAM_NAMES[i] ?? `Team ${i + 1}`,
           play,
-          camera: createCamera(play.world, { mode: 'fit', viewport: views[i] ?? PLAY_AREA }),
+          camera: createCamera(play.world, { mode: 'fit', viewport: places[i]!.view }),
+          tag: places[i]!.tag,
           votes: new Map(),
           cleared: false,
+          clearedAt: -1,
           flips: [],
         };
         for (const id of members) {
@@ -237,19 +254,18 @@ export default defineGame<Saved>({
 
     // --- Levels ---
 
-    const save = (): void => {
-      ctx.checkpoint({
-        level: levelIndex,
-        teams: live().map((c) => c.play.members.map((m) => m.id)),
-        tallies: Object.fromEntries(tallies),
-      });
+    /** Who plays together now: the copies' members, minus anyone kicked, with nobody left alone. */
+    const teamsNow = (): PlayerId[][] => mergeLoners(live().map((c) => c.play.members.map((m) => m.id)));
+
+    const save = (level: number): void => {
+      ctx.checkpoint({ level, teams: teamsNow(), tallies: Object.fromEntries(tallies) });
     };
 
     const beginLevel = (): void => {
       phase = 'playing';
       levelStart = ctx.time.now();
       endsAt = levelStart + LEVEL_MS;
-      save();
+      save(levelIndex);
       ctx.hud.timer({ endsAt, totalMs: LEVEL_MS });
       ctx.audio.music('chill');
       showScores();
@@ -260,6 +276,7 @@ export default defineGame<Saved>({
       if (copy.cleared || phase !== 'playing') return;
       copy.cleared = true;
       const t = ctx.time.now();
+      copy.clearedAt = t;
       const racing = live();
       const stars = clearStars(racing.length, !anyCleared);
       anyCleared = true;
@@ -280,7 +297,8 @@ export default defineGame<Saved>({
       }
       ctx.audio.sfx('goal');
       showScores();
-      ctx.hud.banner(racing.length > 1 ? `${copy.name} clears` : 'Cleared', { tone: 'good' });
+      // A lone team has the seal on its copy; a race names who cleared.
+      if (racing.length > 1) ctx.hud.banner(`${copy.name} clears`, { tone: 'good' });
       if (racing.every((c) => c.cleared)) {
         endLevel();
         return;
@@ -314,18 +332,21 @@ export default defineGame<Saved>({
       } else {
         ctx.audio.sfx('round-end');
       }
+      // The stars are banked: a refresh in the break goes on to the next level (or the results).
+      save(levelIndex + 1);
       ctx.time.after(BREAK_MS, () => {
         if (dead) return;
         if (levelIndex >= LEVELS.length - 1) {
           finishGame();
           return;
         }
+        const before = new Map([...seats.values()].map((seat) => [seat.player.id, roleOf(seat)]));
         levelIndex += 1;
-        teams = mergeLoners(live().map((c) => c.play.members.map((m) => m.id)));
+        teams = teamsNow();
         setUpLevel();
         for (const seat of seats.values()) {
           ctx.controller.set(seat.player, padScreen(seat));
-          ctx.controller.buzz(seat.player, 'turn');
+          if (before.get(seat.player.id) !== roleOf(seat)) ctx.controller.buzz(seat.player, 'turn');
         }
         // The card runs on real time: the game may have been quit while it showed.
         void ctx.hud.interstitial(`Level ${levelIndex + 1}`, { subtitle: LEVELS[levelIndex]!.name }).then(() => {
@@ -381,21 +402,30 @@ export default defineGame<Saved>({
         removeMember(copy.play, player.id);
         copy.votes.delete(player.id);
         const members = copy.play.members;
-        const others = live().filter((c) => c !== copy);
-        if (members.length === 1 && others.length > 0) {
+        const playing = phase === 'playing';
+        // Mid-level, only a team still playing takes a newcomer: one that has cleared is done with it.
+        const open = live().filter((c) => c !== copy && !(playing && c.cleared));
+        if (members.length === 1 && playing && copy.cleared) {
+          // Alone on a copy that has cleared: done for this level, and with a team again at the next.
+        } else if (members.length === 1 && open.length > 0) {
           // Alone on a copy: join the smallest other team, on the side it has fewer of.
           const loneId = members[0]!.id;
           const lone = seats.get(loneId);
-          const to = others.reduce((best, c) => (c.play.members.length < best.play.members.length ? c : best), others[0]!);
+          const was = members[0]!.role;
+          const to = open.reduce((best, c) => (c.play.members.length < best.play.members.length ? c : best), open[0]!);
           removeMember(copy.play, loneId);
           const roles = new Map(to.play.members.map((m) => [m.id, m.role]));
-          addMember(to.play, loneId, sideToJoin([...roles.keys()], roles));
+          const side = sideToJoin([...roles.keys()], roles);
+          addMember(to.play, loneId, side);
           if (lone) {
             lone.copy = to;
             lone.canFlip = false;
-            if (phase === 'playing') ctx.controller.set(lone.player, screenFor(lone));
-            ctx.controller.buzz(lone.player, 'turn');
+            if (playing) ctx.controller.set(lone.player, screenFor(lone));
+            if (side !== was) ctx.controller.buzz(lone.player, 'turn');
           }
+        } else if (members.length === 1 && playing && live().length > 1) {
+          // Alone, and every other team has cleared: nobody finishes alone, so the level ends now.
+          endLevel();
         } else {
           // Nobody left on one side: a teammate switches.
           const roles = new Map(members.map((m) => [m.id, m.role]));
@@ -411,6 +441,9 @@ export default defineGame<Saved>({
           }
         }
         for (const c of copies) syncPips(c);
+        // The last team still playing may have just lost its last member.
+        const racing = live();
+        if (phase === 'playing' && racing.length > 0 && racing.every((c) => c.cleared)) endLevel();
       }
       showScores();
     });
@@ -499,9 +532,16 @@ export default defineGame<Saved>({
       if (playing && everyoneHome(play, (id) => ctx.player(id)?.connected ?? false)) clearCopy(copy);
     };
 
-    setUpLevel();
-    // Phones are ready before the countdown (later levels get theirs before their card).
-    for (const seat of seats.values()) ctx.controller.set(seat.player, padScreen(seat));
+    if (finished) {
+      // Every level was played: the results come straight after the countdown.
+      for (const p of ctx.players) {
+        ctx.controller.set(p, { template: 'message', status: { type: 'status', id: 'state', icon: 'star', title: 'Done', score: starsOf(p.id) } });
+      }
+    } else {
+      setUpLevel();
+      // Phones are ready before the countdown (later levels get theirs before their card).
+      for (const seat of seats.values()) ctx.controller.set(seat.player, padScreen(seat));
+    }
 
     // --- Drawing ---
 
@@ -559,17 +599,6 @@ export default defineGame<Saved>({
           const held = !inside || stopsLight(level.tiles.types[level.cells[br * rig.cols + bc]!]!);
           drawLamp(g, t, colors, lamp, tile, play.on[i]!, held ? (lamp.dir === 'down' || lamp.dir === 'up' ? 'ceiling' : 'wall') : 'none');
         });
-        const ready = new Set<number>();
-        for (const m of play.members) {
-          const body = bodyOf(play, m.id);
-          const i = body ? leverInReach(play, body) : -1;
-          if (i >= 0) ready.add(i);
-        }
-        rig.levers.forEach((lever, i) => {
-          const k = clamp((wt - play.leverAt[i]!) / 160, 0, 1);
-          const swing = play.levers[i] ? ease.outBack(k) : 1 - ease.outBack(k);
-          drawLever(g, t, colors, lever.thing.x, lever.thing.y + tile / 2, tile, swing, ready.has(i));
-        });
         rig.plates.forEach((plate, i) => drawPlate(g, t, colors, plate.thing.x, plate.thing.y + tile / 2, tile, play.pressed[i] ? 1 : 0));
         for (const role of ROLES) {
           const door = rig.doors[role];
@@ -595,6 +624,18 @@ export default defineGame<Saved>({
             return (memberOf(play, b.id)?.homeSince ?? null) !== null ? 'happy' : undefined;
           },
         });
+        // Levers over the avatars: one standing at a lever never hides it.
+        const ready = new Set<number>();
+        for (const m of play.members) {
+          const body = bodyOf(play, m.id);
+          const i = body ? leverInReach(play, body) : -1;
+          if (i >= 0) ready.add(i);
+        }
+        rig.levers.forEach((lever, i) => {
+          const k = clamp((wt - play.leverAt[i]!) / 160, 0, 1);
+          const swing = play.levers[i] ? ease.outBack(k) : 1 - ease.outBack(k);
+          drawLever(g, t, colors, lever.thing.x, lever.thing.y + tile / 2, tile, swing, ready.has(i));
+        });
         const badge = Math.max(MIN_BADGE_PX / zoom, size * 0.4);
         for (const m of play.members) {
           const body = bodyOf(play, m.id);
@@ -602,10 +643,18 @@ export default defineGame<Saved>({
           const p = centre(body);
           drawBadge(g, t, colors, m.role, p.x + size * 0.36, p.y - size * 0.36, badge);
         }
+        // A clear bursts both doors.
+        const gameNow = ctx.time.now();
+        const burst = copy.cleared ? (gameNow - copy.clearedAt) / BURST_MS : 2;
+        if (burst >= 0 && burst < 1) {
+          for (const role of ROLES) {
+            const door = rig.doors[role];
+            drawBurst(g, t, colors, door.x, door.y + tile / 2 - tile * 0.65, tile, burst);
+          }
+        }
         // Puffs where someone fell or came back.
         g.save();
         g.fillStyle = t['world-line'];
-        const gameNow = ctx.time.now();
         for (const puff of puffs) {
           if (puff.copy !== copy) continue;
           const k = (gameNow - puff.at) / 450;
@@ -620,29 +669,75 @@ export default defineGame<Saved>({
         }
         g.restore();
       });
-      drawNameTags(g, ctx, world, view, alpha);
-      if (copies.length > 1) drawTeamTag(g, copy, view.viewport);
+      drawTags(g, copy, view, alpha, size);
+      if (copy.tag) drawTeamTag(g, copy, copy.tag);
       if (copy.cleared) drawClearedSeal(g, view.viewport);
+    };
+
+    /**
+     * Name tags over the heads, sized as the kit's, but tags that would
+     * overlap (two players at their doors side by side) spread apart sideways.
+     */
+    const drawTags = (g: CanvasRenderingContext2D, copy: Copy, view: View, alpha: number, size: number): void => {
+      const vp = view.viewport;
+      const scale = clamp(TAG_SCALE * view.camera.zoom, TAG_MIN_SCALE, TAG_SCALE);
+      // The SDK's tag: 28 px text in a pill 1.5 times as tall.
+      const px = 28 * scale;
+      const h = px * 1.5;
+      g.save();
+      g.font = font(px);
+      const tags: { player: Player; x: number; y: number; w: number }[] = [];
+      for (const m of copy.play.members) {
+        const b = bodyOf(copy.play, m.id);
+        const player = ctx.player(m.id);
+        if (!b || !b.active || !player) continue;
+        const x = b.px + (b.x - b.px) * alpha;
+        const y = b.py + (b.y - b.py) * alpha;
+        const head = worldToStage(view.camera, vp, { x, y: y + b.h / 2 - size });
+        tags.push({ player, x: head.x, y: head.y - 22 * scale, w: g.measureText(player.name).width + px * 1.1 });
+      }
+      g.restore();
+      tags.sort((a, b) => a.x - b.x);
+      for (let pass = 0; pass < 8; pass += 1) {
+        for (let i = 0; i < tags.length; i += 1) {
+          for (let j = i + 1; j < tags.length; j += 1) {
+            const a = tags[i]!;
+            const b = tags[j]!;
+            const need = (a.w + b.w) / 2 + TAG_GAP - (b.x - a.x);
+            if (Math.abs(a.y - b.y) >= h || need <= 0) continue;
+            a.x -= need / 2;
+            b.x += need / 2;
+          }
+        }
+      }
+      g.save();
+      g.beginPath();
+      g.rect(vp.x, vp.y, vp.w, vp.h);
+      g.clip();
+      for (const tag of tags) ctx.hud.nameTag(g, tag.player, clamp(tag.x, vp.x + tag.w / 2, vp.x + vp.w - tag.w / 2), tag.y, { scale });
+      g.restore();
     };
 
     const font = (px: number): string => `${ctx.theme['weight-display']} ${px}px ${ctx.theme['font-display']}`;
 
-    const drawTeamTag = (g: CanvasRenderingContext2D, copy: Copy, vp: Rect): void => {
+    /** The team's name and stars, in the band over its copy. */
+    const drawTeamTag = (g: CanvasRenderingContext2D, copy: Copy, band: Rect): void => {
       const t = ctx.theme;
       const stars = Math.max(0, ...copy.play.members.map((m) => starsOf(m.id)));
       const text = `${copy.name}  ★ ${stars}`;
+      const h = band.h - 6;
       g.save();
-      g.font = font(30);
+      g.font = font(26);
       const w = g.measureText(text).width + 36;
       g.beginPath();
-      g.roundRect(vp.x + 10, vp.y + 8, w, 46, t['radius-pill']);
+      g.roundRect(band.x, band.y, w, h, t['radius-pill']);
       g.fillStyle = t.surface;
       g.globalAlpha = 0.92;
       g.fill();
       g.globalAlpha = 1;
       g.fillStyle = t.ink;
       g.textBaseline = 'middle';
-      g.fillText(text, vp.x + 28, vp.y + 32);
+      g.fillText(text, band.x + 18, band.y + h / 2 + 1);
       g.restore();
     };
 
@@ -674,7 +769,8 @@ export default defineGame<Saved>({
 
     return {
       start() {
-        beginLevel();
+        if (finished) finishGame();
+        else beginLevel();
       },
 
       update() {
@@ -693,7 +789,8 @@ export default defineGame<Saved>({
       },
 
       render(g, alpha) {
-        for (const copy of copies) drawCopy(g, copy, alpha);
+        // A copy whose whole team has gone is not drawn.
+        for (const copy of live()) drawCopy(g, copy, alpha);
       },
 
       destroy() {
