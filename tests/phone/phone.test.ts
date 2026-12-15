@@ -528,7 +528,7 @@ describe('room screens', () => {
 
   it('tells a late joiner they are in the next round', async () => {
     const rig = await inRoom(room({ phase: 'playing', game: { id: 'g', name: 'Flutter Rush' }, players: [player('p0', 'Sam', 'cherry', { spectating: true })] }));
-    expect($(rig, '.ph-room--next .ph-room__title')?.textContent).toBe('Next round');
+    expect($(rig, '.ph-room--next .ph-room__title')?.textContent).toBe('Next game');
   });
 
   it('shows the place and score on results', async () => {

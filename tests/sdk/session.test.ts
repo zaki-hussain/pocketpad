@@ -619,6 +619,14 @@ describe('beats', () => {
     expect(probe.ctx.time.beat(500)).toEqual({ at: link.now, everyMs: 500 });
     expect(probe.ctx.time.beat(400, 120)).toEqual({ at: link.now + 120, everyMs: 400 });
   });
+
+  it('gives the server clock for props set on it, such as a cooldown', () => {
+    const { probe, link, go } = setup();
+    go();
+    expect(probe.ctx.time.serverNow()).toBe(link.now);
+    link.now += 2_500;
+    expect(probe.ctx.time.serverNow()).toBe(link.now);
+  });
 });
 
 describe('timer bars', () => {
