@@ -48,7 +48,12 @@ export function dealFrom<T>(random: Random, list: readonly T[], count: number, e
   return out;
 }
 
-/** Deals Sketch & Guess its three words a turn, never the same word twice in a game while the lists last. */
+/**
+ * Deals Sketch & Guess its three words a turn, never the same word twice in a
+ * game while the lists last, nor one inside another ("pillow" and "pillow
+ * fort", "snow" and "snowman"), in the same deal or this game, while there are
+ * others.
+ */
 export class WordDealer {
   private readonly random: Random;
   private readonly words: WordLists;
@@ -67,11 +72,24 @@ export class WordDealer {
    */
   deal(): [easy: string, medium: string, hard: string] {
     const recent = new Set(this.dealt.slice(-3));
+    const dealing: string[] = [];
     const pick = (list: readonly string[]): string => {
       const used = new Set(this.dealt);
-      // Fresh words first; when the level has run out, anything but the last deal.
-      const [word] = dealFrom(this.random, list.filter((w) => !used.has(w)), 1);
-      return word ?? dealFrom(this.random, list, 1, recent)[0] ?? '';
+      const fresh = list.filter((w) => !used.has(w));
+      const near = [...this.dealt.slice(-RELATED_RECENT), ...dealing].map(normalizeGuess);
+      const far = [...this.dealt, ...dealing].map(normalizeGuess);
+      // Fresh words that share nothing with any dealt this game, then with the
+      // last few turns, then any fresh word; when the level has run out,
+      // anything but the last deal.
+      const word =
+        dealFrom(this.random, fresh.filter((w) => !related(w, far)), 1)[0] ??
+        dealFrom(this.random, fresh.filter((w) => !related(w, near)), 1)[0] ??
+        dealFrom(this.random, fresh, 1)[0] ??
+        dealFrom(this.random, list.filter((w) => !related(w, dealing.map(normalizeGuess))), 1, recent)[0] ??
+        dealFrom(this.random, list, 1, recent)[0] ??
+        '';
+      if (word !== '') dealing.push(word);
+      return word;
     };
     const words: [string, string, string] = [pick(this.words.easy), pick(this.words.medium), pick(this.words.hard)];
     for (const word of words) if (word !== '') this.dealt.push(word);
@@ -82,6 +100,15 @@ export class WordDealer {
   used(): string[] {
     return [...this.dealt];
   }
+}
+
+/** The last this many words dealt are the ones a related word must not follow, once the game's lists are thin. */
+const RELATED_RECENT = 12;
+
+/** `word` contains, or is contained in, one of `others` (all compared with `normalizeGuess`). */
+function related(word: string, others: readonly string[]): boolean {
+  const w = normalizeGuess(word);
+  return w !== '' && others.some((o) => o !== '' && (o.includes(w) || w.includes(o)));
 }
 
 /** A guess or word reduced for comparing: lower case, no accents, letters and digits only. */
@@ -153,10 +180,14 @@ export function hintSlots(word: string, shown: Iterable<number>): (string | null
   return [...word].map((ch, i) => (GAP.test(ch) ? ' ' : LETTER.test(ch) ? (open.has(i) ? ch : null) : ch));
 }
 
+/** Between the slots of one word in `hintText`: a no-break space, so a word never wraps across lines. */
+export const HINT_SLOT_GAP = '\u00a0';
+
 /**
- * The hint as one line of text, for the guess box on a phone (guessScreen,
- * then guessPatch as letters show): hidden letters are `_`, slots are
- * separated by a space and words by three.
+ * The hint as text, for the guess box on a phone (guessScreen, then guessPatch
+ * as letters show): hidden letters are `_`, the slots of a word are separated
+ * by a no-break space (HINT_SLOT_GAP) and words by three plain spaces, so a
+ * narrow box wraps it between words only.
  */
 export function hintText(word: string, shown: Iterable<number>): string {
   const words: string[][] = [[]];
@@ -169,6 +200,6 @@ export function hintText(word: string, shown: Iterable<number>): string {
   }
   return words
     .filter((w) => w.length > 0)
-    .map((w) => w.join(' '))
+    .map((w) => w.join(HINT_SLOT_GAP))
     .join('   ');
 }

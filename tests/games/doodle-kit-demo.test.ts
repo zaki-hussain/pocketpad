@@ -3,9 +3,12 @@
 // player leaving, a host refresh, and no drawing on the TV while people draw.
 
 import { describe, expect, it } from 'vitest';
-import type { ControllerScreen, Drawing } from '../../shared/controller.ts';
+import type { ChoiceOption, ControllerScreen, Drawing } from '../../shared/controller.ts';
 import game from '../../client/src/games/doodle-demo/host.ts';
-import { PAD_ID, PICK_ID, TEXT_ID } from '../../client/src/games/_doodle-kit/index.ts';
+import { GONE_ICON, PICK_ID, TEXT_ID, stepPadId } from '../../client/src/games/_doodle-kit/index.ts';
+
+/** The first step's pad: each drawing step has its own. */
+const PAD0 = stepPadId(0);
 import type { Chain } from '../../client/src/games/_doodle-kit/index.ts';
 import { player } from '../sdk/fakes.ts';
 import { playGame } from './harness.ts';
@@ -29,10 +32,10 @@ function phones(t: Run, streamOnly: string[] = []) {
       seen.set(p.id, rev);
       const c = screen.content;
       if (c.type === 'draw') {
-        t.link.event(p.id, PAD_ID, { n: 'stroke-start', c: INK, w: 12, x: 100, y: 100 });
-        t.link.event(p.id, PAD_ID, { n: 'stroke-add', p: [900, 900] });
-        t.link.event(p.id, PAD_ID, { n: 'stroke-end' });
-        if (!streamOnly.includes(p.id)) t.link.event(p.id, PAD_ID, { n: 'drawing', drawing: picture });
+        t.link.event(p.id, c.id, { n: 'stroke-start', c: INK, w: 12, x: 100, y: 100 });
+        t.link.event(p.id, c.id, { n: 'stroke-add', p: [900, 900] });
+        t.link.event(p.id, c.id, { n: 'stroke-end' });
+        if (!streamOnly.includes(p.id)) t.link.event(p.id, c.id, { n: 'drawing', drawing: picture });
       } else if (c.type === 'text') {
         t.link.event(p.id, TEXT_ID, { n: 'text', text: `words from ${p.id}` });
       } else if (c.type === 'choice' && c.options.length > 0) {
@@ -139,9 +142,9 @@ describe('the doodle demo', () => {
   it('leaves the phones alone on a refresh mid-step, and keeps the answers in and the time left', async () => {
     const t = playGame(game, { players: 4, options: { seconds: 20 }, seed: 3 }) as Run;
     t.go();
-    t.link.event('p1', PAD_ID, { n: 'drawing', drawing: picture });
-    t.link.event('p2', PAD_ID, { n: 'stroke-start', c: INK, w: 12, x: 300, y: 300 });
-    t.link.event('p2', PAD_ID, { n: 'stroke-add', p: [400, 400] });
+    t.link.event('p1', PAD0, { n: 'drawing', drawing: picture });
+    t.link.event('p2', PAD0, { n: 'stroke-start', c: INK, w: 12, x: 300, y: 300 });
+    t.link.event('p2', PAD0, { n: 'stroke-add', p: [400, 400] });
     t.run(6000);
     const saved = JSON.parse(JSON.stringify(t.saved()));
     expect(saved.stage).toBe('steps');
@@ -159,10 +162,10 @@ describe('the doodle demo', () => {
     if (form?.template !== 'form') return;
     expect(form.timer!.endsAt - again.link.now).toBeCloseTo(saved.phase.leftMs, -2);
     // At GO p2's pad sends its picture again; nobody presses Done this time.
-    again.link.event('p2', PAD_ID, { n: 'clear' });
-    again.link.event('p2', PAD_ID, { n: 'stroke-start', c: INK, w: 12, x: 300, y: 300 });
-    again.link.event('p2', PAD_ID, { n: 'stroke-add', p: [400, 400, 500, 450] });
-    again.link.event('p2', PAD_ID, { n: 'stroke-end' });
+    again.link.event('p2', PAD0, { n: 'clear' });
+    again.link.event('p2', PAD0, { n: 'stroke-start', c: INK, w: 12, x: 300, y: 300 });
+    again.link.event('p2', PAD0, { n: 'stroke-add', p: [400, 400, 500, 450] });
+    again.link.event('p2', PAD0, { n: 'stroke-end' });
     await again.runUntil(() => (again.saved()?.step ?? 0) >= 1, 60_000);
     const chains = again.saved()!.chains;
     const drawingBy = (id: string) => chains.flatMap((c) => c.entries).find((e) => e.author === id && e.kind === 'drawing');
@@ -170,7 +173,7 @@ describe('the doodle demo', () => {
     expect(drawingBy('p2')).toMatchObject({ drawing: { strokes: [{ c: INK, w: 12, p: [300, 300, 400, 400, 500, 450] }] } });
   }, 60_000);
 
-  it('still names a player who left before a host refresh in the replay and album', async () => {
+  it('still names a player who left before a host refresh in the replay, the album and the phones', async () => {
     const t = playGame(game, { players: 4, options: { seconds: 20 }, seed: 5 }) as Run;
     t.go();
     const answer = phones(t);
@@ -178,22 +181,38 @@ describe('the doodle demo', () => {
       answer();
       return (t.saved()?.step ?? 0) >= 1;
     }, 120_000);
-    t.link.remove('p3');
+    // The owner of the first chain leaves: it is the first one the album reveals.
+    const gone = (t.saved()!.chains as Chain[])[0]!.owner!;
+    const stay = ['p1', 'p2', 'p3', 'p4'].filter((id) => id !== gone);
+    t.link.remove(gone);
     t.run(500);
     const saved = JSON.parse(JSON.stringify(t.saved()));
-    // The host comes back without p3 in the room.
-    const again = playGame(game, { players: [player('p1'), player('p2'), player('p4')], options: { seconds: 20 }, seed: 9, resume: saved }) as Run;
+    // The host comes back without them in the room.
+    const again = playGame(game, { players: stay.map((id) => player(id)), options: { seconds: 20 }, seed: 9, resume: saved }) as Run;
     again.go();
     const answerAgain = phones(again);
     await again.runUntil(() => {
       answerAgain();
       return again.saved()?.stage === 'replay';
     }, 120_000);
-    // The replay draws every first drawing with its author, p3's too (asleep).
+    // The replay draws every first drawing with its author, theirs too (asleep).
     again.run(6000);
     const faces = again.drawn();
-    expect(faces.map((f) => f.color)).toContain(player('p3').avatar.color);
-    expect(faces.find((f) => f.color === player('p3').avatar.color)!.options.expression).toBe('asleep');
+    expect(faces.map((f) => f.color)).toContain(player(gone).avatar.color);
+    expect(faces.find((f) => f.color === player(gone).avatar.color)!.options.expression).toBe('asleep');
+    // On the phones' like lists they are a name, never a blank row the phone has no face for.
+    const options: ChoiceOption[] = [];
+    await again.runUntil(() => {
+      for (const id of stay) {
+        const s = again.screen(id);
+        if (s?.template === 'form' && s.content.type === 'choice') options.push(...s.content.options);
+      }
+      answerAgain();
+      return again.ended.length > 0;
+    }, 300_000);
+    expect(options.some((o) => o.playerId === gone)).toBe(false);
+    expect(options.some((o) => o.label === player(gone).name && o.icon === GONE_ICON)).toBe(true);
+    for (const o of options) expect(o.playerId !== undefined || !!o.label).toBe(true);
   }, 60_000);
 
   it('picks up from a checkpoint after a host refresh', async () => {

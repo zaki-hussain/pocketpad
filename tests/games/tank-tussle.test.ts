@@ -464,6 +464,47 @@ describe('Tank Tussle', () => {
     expect(status(back, 'p1').pips).toEqual({ filled: 1, total: WIN_ROUNDS });
   });
 
+  it('saves the win and the next arena when a round ends, so a refresh in the break plays on from the next round', async () => {
+    const t = start({ players: 2 });
+    await t.runUntil(() => {
+      headForMiddle(t, 'p1');
+      return t.saved()?.round === 2;
+    }, 100_000);
+    // In the break: the round is won and saved, and no card has shown yet.
+    const inBreak = t.saved()!;
+    expect(inBreak.wins).toEqual({ p1: 1, p2: 0 });
+    expect(t.hud.interstitials).toEqual([]);
+
+    const back = start({ players: 2, resume: inBreak });
+    expect(back.saved()).toEqual(inBreak);
+    expect(status(back, 'p1').pips).toEqual({ filled: 1, total: WIN_ROUNDS });
+    expect(back.session.state).toBe('running');
+
+    // Played on without the refresh, round 2 is in the same arena.
+    await t.runUntil(() => t.hud.interstitials.length === 1 && t.saved()?.round === 2 && t.screen('p1')!.template === 'gamepad', 20_000);
+    expect(t.saved()).toEqual(inBreak);
+  });
+
+  it('goes straight to the results after a refresh in the break that follows the deciding round', async () => {
+    const t = start({ players: 3 });
+    let last: Saved | null = null;
+    await t.runUntil(() => {
+      headForMiddle(t, 'p1');
+      const saved = t.saved();
+      if (saved && saved.wins.p1 === WIN_ROUNDS) last = saved;
+      return last !== null;
+    }, 400_000);
+    const deciding = last as unknown as Saved;
+
+    const back = start({ players: 3, resume: deciding });
+    await settle();
+    const outcome = back.ended[0]!;
+    expect(outcome.type).toBe('finished');
+    if (outcome.type !== 'finished') return;
+    expect(outcome.result.placements).toEqual([['p1'], ['p2', 'p3']]);
+    expect(back.hud.interstitials).toEqual([]);
+  });
+
   it('plays to three round wins, then ranks by wins', async () => {
     const t = start({ players: 3 });
     await t.runUntil(() => {

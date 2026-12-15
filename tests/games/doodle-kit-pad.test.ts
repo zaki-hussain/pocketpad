@@ -13,7 +13,7 @@ import { CLEAR_HOLD_MS, REPAIR_BURST } from '../../client/src/controller-kit/dra
 import { createControllerRuntime } from '../../client/src/controller-kit/index.ts';
 import type { ControllerClient, ControllerRuntime } from '../../client/src/controller-kit/index.ts';
 import { Store } from '../../client/src/net/clients.ts';
-import { LiveDrawings, RESEND_QUIET_MS } from '../../client/src/games/_doodle-kit/index.ts';
+import { CLEAR_WAIT_MS, LiveDrawings, RESEND_GAP_MS } from '../../client/src/games/_doodle-kit/index.ts';
 
 // ---------------------------------------------------------------------------
 // A phone with one draw pad, whose events go to a live board
@@ -227,7 +227,7 @@ describe('the live board and the real draw pad', () => {
     expect(look(p).strokes).toEqual(done(p).strokes);
   });
 
-  it('blanks at once when the player clears, and an undo made offline does not come back', () => {
+  it('blanks soon after the player clears, and an undo made offline does not come back', () => {
     const p = phone();
     p.host(['s', form(), 1]);
     stroke(p, 100, 100, 800, 100);
@@ -240,13 +240,14 @@ describe('the live board and the real draw pad', () => {
     wait(p, 100);
     // Held while more might be coming, then what came in.
     expect(look(p).strokes).toHaveLength(3);
-    wait(p, RESEND_QUIET_MS + 100);
+    wait(p, RESEND_GAP_MS + 100);
     expect(look(p).strokes).toHaveLength(2);
-    // The player holds the bin: blank on the TV at once.
+    // The player holds the bin: blank on the TV as soon as no stroke follows the clear.
     const bin = q(p, '[data-tool="clear"]');
     pointer(bin, 'pointerdown', 9);
     vi.advanceTimersByTime(CLEAR_HOLD_MS);
     pointer(bin, 'pointerup', 9);
+    vi.advanceTimersByTime(CLEAR_WAIT_MS);
     expect(look(p).strokes).toEqual([]);
     stroke(p, 200, 200, 600, 600);
     expect(look(p).strokes).toEqual(done(p).strokes);

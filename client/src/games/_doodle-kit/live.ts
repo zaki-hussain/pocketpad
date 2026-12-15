@@ -23,15 +23,23 @@
 // picture takes a second or two. It never sends `drawing` for this: that is
 // Done, and only Done marks a player finished.
 //
-// Given the game clock (`time`, as `drawingPhase` does), the board keeps
-// showing the picture it had through a resend, rather than blinking to a blank
-// page and filling in again, and a time-out in the middle of one keeps the whole
-// picture: after a `clear`, while the strokes coming in are the ones it had, in
-// order, `drawing()` is what it had, with whatever has come in since. It lets go
-// as soon as the resend has caught up, when a stroke comes in that it did not
-// have (a new picture), on an undo or Done, or when the player has sent nothing
-// for RESEND_QUIET_MS (the resend stopped short: strokes undone offline). A
-// `clear` with no strokes after it is the player clearing: the page is blank at once.
+// The board keeps showing the picture it had through a resend, rather than
+// blinking to a blank page and filling in again, and a time-out in the middle
+// of one keeps the whole picture: after a `clear`, while the strokes coming in
+// are the ones it had, in order, `drawing()` is what it had, with whatever has
+// come in since. It lets go:
+//   - as soon as the resend has caught up, or a stroke comes in that it did not
+//     have (a new picture), or on an undo or Done;
+//   - CLEAR_WAIT_MS after a `clear` with no stroke after it: the player cleared
+//     the page, and it goes blank;
+//   - RESEND_GAP_MS after a resend's last stroke ended with nothing more: the
+//     resend stopped short of what it had (strokes undone offline), and what
+//     came in is the picture;
+//   - RESEND_QUIET_MS after the last event, with a stroke still open: the link
+//     went again mid-resend.
+// The waits run on `time`: pass the game clock, `ctx.time` (as `drawingPhase`
+// does), so they stand still while the game is paused. Without it they run on
+// the wall clock.
 //
 // How it copes when the stream is not perfect:
 //   - a stroke-add with no open stroke (its start was lost, say to a screen
@@ -71,22 +79,35 @@ import { clampAspect, clampWidth, cleanPoints, isHexColor, sanitizeDrawing } fro
 
 /**
  * A resend that has gone this long (ms of game time) without an event from the
- * player is over: the picture is what has come in. The pad sends a resend's
- * events 10 ms apart, so this only has to outlast a slow link.
+ * player, a stroke still open, is over: the picture is what has come in. The
+ * pad sends a resend's events 10 ms apart, so this only has to outlast a slow link.
  */
 export const RESEND_QUIET_MS = 1000;
+/** A resend whose last stroke ended this long ago (ms) with nothing after it has sent all it had. */
+export const RESEND_GAP_MS = 300;
+/** A `clear` with no stroke this long (ms) after it is the player clearing the page: it goes blank. */
+export const CLEAR_WAIT_MS = 150;
+
+/** The wall clock, for a board given no `time`. */
+const WALL_CLOCK: Pick<GameTime, 'now'> = { now: () => Date.now() };
+
+/** A player's page: the aspect and paper of the pad they draw on. */
+export interface LivePage {
+  aspect?: number;
+  bg?: string;
+}
 
 export interface LiveOptions {
-  /** The pad's aspect, as given to the draw pad. Default 1. */
+  /** The pad's aspect, as given to the draw pad. Default 1. A player's own page (`reset`) wins. */
   aspect?: number;
-  /** The pad's paper, as given to the draw pad. Default DRAW_PAD_PAPER. */
+  /** The pad's paper, as given to the draw pad. Default DRAW_PAD_PAPER. A player's own page (`reset`) wins. */
   bg?: string;
   /** Ink for a stroke whose start was lost before any ink was seen. Default the pad's first, DRAW_PAD_INKS[0]. */
   ink?: string;
   /**
-   * The game clock, `ctx.time`. With it the board holds a picture through a
-   * resend (see the header); without it a resend blanks the page and fills it
-   * in again.
+   * The game clock, `ctx.time`: how long the board holds a picture through a
+   * resend is measured on it (see the header). Default the wall clock, which
+   * runs on while the game is paused.
    */
   time?: Pick<GameTime, 'now'>;
 }
@@ -116,7 +137,7 @@ interface Pad {
   version: number;
   /** The picture before a `clear` that may start a resend (see the header); null when not holding. */
   held: Stroke[] | null;
-  /** A stroke has come in that `held` has, in its place: a resend is under way and `held` is on show. */
+  /** `held` is on show: just after the `clear`, or while the strokes coming in are the held ones. */
   resending: boolean;
   /** Game time of the player's last event. */
   heardAt: number;
@@ -130,6 +151,8 @@ export class LiveDrawings {
   private readonly pads = new Map<PlayerId, Pad>();
   /** Versions outlive `remove` and `reset`, so a cache keyed on them never sees one go back. */
   private readonly versions = new Map<PlayerId, number>();
+  /** Players whose pad is not the options' aspect and paper (`reset` with a page). */
+  private readonly pages = new Map<PlayerId, LivePage>();
 
   constructor(options: LiveOptions = {}) {
     this.options = options;
@@ -144,7 +167,7 @@ export class LiveDrawings {
     const quiet = this.settle(playerId, pad);
     pad.heardAt = this.now();
     if (event.n === 'drawing') {
-      const drawing = sanitizeDrawing(event.drawing, { bg: this.paper() });
+      const drawing = sanitizeDrawing(event.drawing, { bg: this.paper(playerId) });
       if (!drawing) return quiet;
       this.letGo(pad);
       pad.drawing = drawing;
@@ -184,15 +207,20 @@ export class LiveDrawings {
       case 'clear': {
         pad.open = null;
         pad.lastAdd = null;
-        // What is on show may be what a resend is about to send again: hold it.
-        const before = pad.held !== null && !pad.resending ? pad.held : pad.shown.strokes;
+        // What is on show may be what a resend is about to send again: hold it,
+        // on show, until the strokes coming in say otherwise (see `settle`).
+        const before = pad.shown.strokes;
+        const had = pad.drawing.strokes.length > 0;
         this.letGo(pad);
-        if (before.length > 0 && this.options.time) pad.held = [...before];
-        // Resending always has strokes in, so an empty page here was already on show.
-        if (pad.drawing.strokes.length === 0) return quiet;
         pad.drawing.strokes = [];
         pad.points = 0;
-        return this.changed(playerId, pad);
+        if (before.length > 0) {
+          pad.held = [...before];
+          pad.resending = true;
+          pad.shown = { v: 1, aspect: pad.drawing.aspect, bg: pad.drawing.bg, strokes: pad.held };
+        }
+        // What has come in changed (a listener may save it), though the page on show has not yet.
+        return had ? this.changed(playerId, pad) : quiet;
       }
       default:
         return quiet;
@@ -247,7 +275,7 @@ export class LiveDrawings {
   set(playerId: PlayerId, drawing: Drawing): void {
     const pad = this.pad(playerId);
     this.letGo(pad);
-    pad.drawing = sanitizeDrawing(drawing, { bg: this.paper() }) ?? this.blank();
+    pad.drawing = sanitizeDrawing(drawing, { bg: this.paper(playerId) }) ?? this.blank(playerId);
     pad.shown = pad.drawing;
     pad.open = null;
     pad.lastAdd = null;
@@ -256,10 +284,15 @@ export class LiveDrawings {
     this.changed(playerId, pad);
   }
 
-  /** A blank page for one player, or for everyone: the next drawing starts. */
-  reset(playerId?: PlayerId): void {
+  /**
+   * A blank page for one player, or for everyone: the next drawing starts.
+   * `page`: the aspect and paper of the pad they now draw on, when it is not
+   * the options' (`drawingPhase` passes the screen's).
+   */
+  reset(playerId?: PlayerId, page?: LivePage): void {
     const ids = playerId === undefined ? [...this.pads.keys()] : [playerId];
     for (const id of ids) {
+      if (page) this.pages.set(id, page);
       this.pads.delete(id);
       this.changed(id, this.pad(id));
     }
@@ -268,26 +301,28 @@ export class LiveDrawings {
   /** Forgets a player who left the game. */
   remove(playerId: PlayerId): void {
     this.pads.delete(playerId);
+    this.pages.delete(playerId);
   }
 
   // -------------------------------------------------------------------------
 
   private now(): number {
-    return this.options.time?.now() ?? 0;
+    return (this.options.time ?? WALL_CLOCK).now();
   }
 
-  private paper(): string {
-    return isHexColor(this.options.bg) ? this.options.bg : DRAW_PAD_PAPER;
+  private paper(playerId: PlayerId): string {
+    const bg = this.pages.get(playerId)?.bg ?? this.options.bg;
+    return isHexColor(bg) ? bg : DRAW_PAD_PAPER;
   }
 
-  private blank(): Drawing {
-    return blankDrawing(clampAspect(this.options.aspect ?? 1), this.paper());
+  private blank(playerId: PlayerId): Drawing {
+    return blankDrawing(clampAspect(this.pages.get(playerId)?.aspect ?? this.options.aspect ?? 1), this.paper(playerId));
   }
 
   private pad(playerId: PlayerId): Pad {
     let pad = this.pads.get(playerId);
     if (!pad) {
-      const drawing = this.blank();
+      const drawing = this.blank(playerId);
       pad = {
         drawing,
         open: null,
@@ -321,9 +356,11 @@ export class LiveDrawings {
     pad.shown = pad.drawing;
   }
 
-  /** A hold the player has gone quiet on is over. True when that changed the picture. */
+  /** A hold the player has gone quiet on is over (see the header). True when that changed the picture. */
   private settle(playerId: PlayerId, pad: Pad): boolean {
-    if (pad.held === null || this.now() - pad.heardAt < RESEND_QUIET_MS) return false;
+    if (pad.held === null) return false;
+    const wait = pad.drawing.strokes.length === 0 ? CLEAR_WAIT_MS : pad.open === null ? RESEND_GAP_MS : RESEND_QUIET_MS;
+    if (this.now() - pad.heardAt < wait) return false;
     const was = pad.resending;
     this.letGo(pad);
     return was ? this.changed(playerId, pad) : false;

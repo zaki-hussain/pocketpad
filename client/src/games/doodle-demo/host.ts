@@ -33,8 +33,8 @@ import {
   PassingOrder,
   Replay,
   TIMER_ID,
-  belowHud,
   blankDrawing,
+  boardArea,
   chainOptions,
   choicePhase,
   compactDrawing,
@@ -49,6 +49,7 @@ import {
   likeScreen,
   placementsFromPoints,
   replayDuration,
+  stepPadId,
   tally,
   textPhase,
   voteScreen,
@@ -89,6 +90,8 @@ export default defineGame<Saved>({
       if (!everyone.has(m.id)) everyone.set(m.id, { ...m, color: playerColor(m.avatar.color), connected: false });
     }
     const cast = [...everyone.values()].map(({ id, index, name, avatar }) => ({ id, index, name, avatar }));
+    // On the phones, a player who has left is shown by the name kept here.
+    const faces = { ctx, known: (id: PlayerId) => everyone.get(id) };
     const ids = ctx.players.map((p) => p.id);
     const order = resume ? PassingOrder.load(resume.order) : new PassingOrder(ids, Math.min(ids.length, 3), ctx.random);
     // Anyone who left while the host was away is given nothing more.
@@ -160,14 +163,17 @@ export default defineGame<Saved>({
         if (chain !== null) chainAt(chain).entries.push(entry);
       };
       if (kind === 'draw') {
+        // A pad of its own for each step: a phone that drops across the change cannot send the last one's picture.
+        const pad = { id: stepPadId(step) };
         phase = drawingPhase(ctx, {
+          partId: pad.id,
           players: workers,
           durationMs: ms,
           title: step === 0 ? 'Draw!' : 'Copy!',
           resume: snapshot as PhaseSnapshot<Drawing> | undefined,
           screen: (player, timer) => {
             const last = lastOf(player);
-            return last.kind === 'drawing' ? copyScreen({ drawing: last.drawing, timer }) : drawScreen({ prompt: last.text, timer });
+            return last.kind === 'drawing' ? copyScreen({ drawing: last.drawing, timer, pad }) : drawScreen({ prompt: last.text, timer, pad });
           },
           onAnswer: (player, drawing) => {
             answers[player.id] = compactDrawing(drawing);
@@ -250,7 +256,7 @@ export default defineGame<Saved>({
           },
           onChainShown: (i) => {
             const timer = ctx.time.timerBar(TIMER_ID, LIKE_MS);
-            for (const p of ctx.players) ctx.controller.set(p, likeScreen({ options: entryOptions(revealed[i]!, p.id), timer }));
+            for (const p of ctx.players) ctx.controller.set(p, likeScreen({ options: entryOptions(revealed[i]!, p.id, faces), timer }));
             ctx.time.after(LIKE_MS, () => {
               if (!dead && album === reveal) reveal.next();
             });
@@ -291,7 +297,7 @@ export default defineGame<Saved>({
         durationMs: VOTE_MS,
         title: 'Vote!',
         resume: snapshot,
-        screen: (player, timer) => voteScreen({ options: chainOptions(chains, player.id), timer }),
+        screen: (player, timer) => voteScreen({ options: chainOptions(chains, player.id, faces), timer }),
         onAnswer: (player, ids) => {
           answers[player.id] = ids;
           save();
@@ -355,6 +361,7 @@ export default defineGame<Saved>({
         const e = chainAt(chain).entries[entry]!;
         drawEntry(ctx, g, e, { x: x + 14, y: y + 14, w: size - 28, h: size - 28 }, {
           author: e.author ? (everyone.get(e.author) ?? null) : null,
+          row: e.author !== null,
           progress: replay.progress(),
           seed: i,
         });
@@ -376,7 +383,7 @@ export default defineGame<Saved>({
         const t = ctx.theme;
         g.fillStyle = t['world-bg'];
         g.fillRect(0, 0, ctx.stage.width, ctx.stage.height);
-        const box = belowHud(ctx.stage);
+        const box = boardArea(ctx);
         if (stage === 'steps') phase?.render(g);
         else if (stage === 'replay') drawReplays(g, box);
         else if (stage === 'album') album?.render(g, box);
