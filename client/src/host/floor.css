@@ -1,0 +1,59 @@
+/*
+ * The lobby playground (PLAN 5.4): the floor beside the join card, and the
+ * switch between it and the library. Lengths are stage pixels, as in host.css.
+ */
+
+/* The floor takes the players' and the library's place, so the join card is never covered. */
+.host-floor {
+  grid-column: 2;
+  grid-row: 2 / 4;
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+}
+
+.host-floor__canvas {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.host-lobby[data-view='floor'] .host-players,
+.host-lobby[data-view='floor'] .host-library,
+.host-lobby[data-view='library'] .host-floor {
+  display: none;
+}
+
+.host-lobby[data-view='floor'] .host-floor {
+  animation: host-floor-in var(--dur-slow) var(--ease-out) both;
+}
+
+.host-lobby[data-view='library'] .host-players,
+.host-lobby[data-view='library'] .host-library {
+  animation: host-floor-in var(--dur) var(--ease-out) both;
+}
+
+@keyframes host-floor-in {
+  from {
+    opacity: 0;
+    transform: translateY(18px);
+  }
+}
+
+/* Games opens the library; Back closes it. Only one of them shows. */
+.host-lobby[data-view='floor'] .host-back,
+.host-lobby[data-view='library'] .host-games,
+.host-lobby[data-library='no'] .host-games,
+.host-lobby[data-library='no'] .host-back {
+  display: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .host-lobby[data-view] .host-floor,
+  .host-lobby[data-view] .host-players,
+  .host-lobby[data-view] .host-library {
+    animation: none;
+  }
+}

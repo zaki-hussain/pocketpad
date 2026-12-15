@@ -10,7 +10,7 @@ import type { AvatarSpec } from '../../../shared/avatar.ts';
 import type { ControllerScreen } from '../../../shared/controller.ts';
 import { colorIndex } from '../../../shared/palette.ts';
 import type { ColorId } from '../../../shared/palette.ts';
-import { isRoomCode } from '../../../shared/protocol.ts';
+import { LOBBY_STICK_ID, isRoomCode } from '../../../shared/protocol.ts';
 import type { ErrorCode, ErrorMessage, PlayerPublic, RoomSnapshot } from '../../../shared/protocol.ts';
 import type { ThemeId } from '../../../shared/theme.ts';
 import type { PhoneAudio } from '../audio/phone.ts';
@@ -21,9 +21,25 @@ import type { ModalHandle } from '../ui/index.ts';
 import { isSideways } from './device.ts';
 import type { Device } from './device.ts';
 import { codeView, countdownView, customiserView, nameView, overlayView, readyBar, roomView, splashView } from './views.ts';
-import type { CodeView, CountdownView, CustomiserView, NameView, OverlayOptions, ReadyBar, RoomInfo, RoomKind, RoomView, View } from './views.ts';
+import type {
+  CodeView,
+  CountdownView,
+  CustomiserView,
+  LobbyStick,
+  NameView,
+  OverlayOptions,
+  ReadyBar,
+  RoomInfo,
+  RoomKind,
+  RoomView,
+  View,
+} from './views.ts';
 
-/** The part of the network client the phone app uses. */
+/**
+ * The part of the network client the phone app uses. `inputs` sends the lobby
+ * screen's stick to the lobby playground (PLAN 5.4); without it the lobby
+ * screen has no stick.
+ */
 export type PhoneClientLike = Pick<
   PhoneClient,
   | 'room'
@@ -39,7 +55,8 @@ export type PhoneClientLike = Pick<
   | 'claimColor'
   | 'setReady'
   | 'leave'
->;
+> &
+  Partial<Pick<PhoneClient, 'inputs'>>;
 
 export type PhoneAudioLike = Pick<PhoneAudio, 'unlock' | 'unlockOnGesture' | 'sfx' | 'setTheme' | 'setMuted'>;
 
@@ -160,7 +177,11 @@ export class PhoneApp {
     this.cleanups.push(this.device.lock());
     this.audio.setMuted(this.muted);
     this.cleanups.push(this.audio.unlockOnGesture());
-    setUiSound((sound) => this.audio.sfx(sound === 'tap' ? 'tap' : sound === 'toggle' ? 'select' : 'toast'));
+    setUiSound((sound) => {
+      // A quiet controller screen (Mafia's night) silences the buttons on it too.
+      if (this.runtime?.screen.get()?.quiet) return;
+      this.audio.sfx(sound === 'tap' ? 'tap' : sound === 'toggle' ? 'select' : 'toast');
+    });
     this.cleanups.push(() => setUiSound(() => {}));
 
     this.cleanups.push(this.client.connection.subscribe((state) => this.onConnection(state)));
@@ -415,6 +436,8 @@ export class PhoneApp {
 
     this.ownEl.hidden = has;
     if (!has) this.renderOwn(room, me);
+    // A game's controller takes the thumb: the lobby's stick lets go and goes.
+    else if (this.ownKey === 'lobby') this.dropOwn();
     this.tickCountdown();
     this.renderOverlay();
   }
@@ -477,8 +500,25 @@ export class PhoneApp {
         this.renderRoom();
       },
       onReady: (ready) => this.setReady(ready),
+      ...(kind === 'lobby' && this.client.inputs ? { stick: this.lobbyStick(this.client.inputs) } : {}),
     });
     this.setOwn(kind, view);
+  }
+
+  /** The lobby screen's stick: ordinary continuous input under the lobby's own part id. */
+  private lobbyStick(inputs: NonNullable<PhoneClientLike['inputs']>): LobbyStick {
+    return {
+      axis: (x, y) => inputs.set(LOBBY_STICK_ID, x, y),
+      release: () => inputs.release(LOBBY_STICK_ID),
+      now: () => this.client.serverNow(),
+    };
+  }
+
+  private dropOwn(): void {
+    this.own?.dispose?.();
+    this.own = null;
+    this.ownKey = '';
+    this.ownEl?.replaceChildren();
   }
 
   private setOwn(key: string, view: RoomView | CustomiserView): void {

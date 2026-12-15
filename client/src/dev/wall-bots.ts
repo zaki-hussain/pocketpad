@@ -14,6 +14,7 @@ import type {
   PartId,
   TextInputPart,
 } from '../../../shared/controller.ts';
+import { LOBBY_STICK_ID } from '../../../shared/protocol.ts';
 import type { HostToPhone, PlayerPublic, RoomSnapshot } from '../../../shared/protocol.ts';
 
 // ---------------------------------------------------------------------------
@@ -132,6 +133,9 @@ export interface BotOptions {
 /** How often the wall calls `tick`. */
 export const BOT_TICK_MS = 80;
 
+/** The lobby stick a bot wanders the lobby floor with (PLAN 5.4). */
+const LOBBY_STICK = { id: LOBBY_STICK_ID } as const;
+
 const WORDS = ['banana', 'robot', 'castle', 'sock', 'volcano', 'penguin', 'pizza', 'ghost', 'rocket', 'cactus', 'whale', 'umbrella'];
 const INKS = ['#2b2140', '#ff4d5e', '#3d5bf5', '#2fbf5b'];
 
@@ -164,6 +168,11 @@ export class Bot {
   private answerAt: number | null = null;
   private answered = false;
   private moving = false;
+  /** In the lobby: when the current stroll, or the current pause, ends. */
+  private strollUntil = 0;
+  private strolling = false;
+  /** The way the last stroll went: the next one mostly turns back, so a bot meanders instead of drifting to a wall. */
+  private heading = Number.NaN;
 
   constructor(client: BotClient, options: BotOptions = {}) {
     this.client = client;
@@ -227,6 +236,12 @@ export class Bot {
       }
     }
 
+    // The lobby has no controller screen, only the little stick on the waiting screen.
+    if (room.phase === 'lobby' && room.hostConnected && !this.screen) {
+      this.wander(now);
+      return;
+    }
+
     const active = (room.phase === 'playing' || room.phase === 'intro') && room.hostConnected && !room.paused;
     const screen = this.screen;
     if (!active || !screen) {
@@ -251,6 +266,36 @@ export class Bot {
       case 'message':
         if (room.phase === 'playing' && screen.action) this.press(screen.action, now, 1500, 4000);
         break;
+    }
+  }
+
+  /**
+   * The lobby floor: a stroll in some direction, then a pause, and again. Some
+   * pauses are long, so the floor is never a swarm.
+   */
+  private wander(now: number): void {
+    if (now >= this.strollUntil) {
+      this.strolling = !this.strolling && this.random() < 0.75;
+      this.strollUntil = now + (this.strolling ? this.between(700, 2000) : this.between(600, 4200));
+      if (this.strolling) {
+        this.heading = Number.isNaN(this.heading) ? this.random() * Math.PI * 2 : this.heading + Math.PI + this.between(-1.3, 1.3);
+        const strength = this.between(0.55, 1);
+        this.stick.targetX = Math.cos(this.heading) * strength;
+        this.stick.targetY = Math.sin(this.heading) * strength;
+      }
+    }
+    if (this.strolling) {
+      this.stick.x += (this.stick.targetX - this.stick.x) * 0.3;
+      this.stick.y += (this.stick.targetY - this.stick.y) * 0.3;
+      this.client.inputs.set(LOBBY_STICK.id, this.stick.x, this.stick.y);
+      this.moving = true;
+      return;
+    }
+    if (this.moving) {
+      this.client.inputs.releaseAll();
+      this.moving = false;
+      this.stick.x = 0;
+      this.stick.y = 0;
     }
   }
 
