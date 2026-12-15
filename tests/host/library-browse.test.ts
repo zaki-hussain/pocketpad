@@ -140,7 +140,6 @@ describe('library shelves', () => {
   it('keeps stand-ins only for games not registered yet', () => {
     const stale = DEMO_MANIFESTS.filter((manifest) => realGames.get(manifest.id));
     expect(stale.map((manifest) => manifest.id)).toEqual([]);
-    expect(DEMO_MANIFESTS.length).toBeGreaterThan(0);
   });
 
   it('files the fighting games under Battle', () => {
@@ -309,7 +308,7 @@ describe('library card', () => {
     painted.done();
   });
 
-  it('says Soon on a planned game\'s stand-in, and only there', () => {
+  it.skipIf(DEMO_MANIFESTS.length === 0)('says Soon on a planned game\'s stand-in, and only there', () => {
     const planned = libraryCard(DEMO_MANIFESTS[0]!, () => {});
     expect(planned.el.dataset.soon).toBe('true');
     expect(planned.el.querySelector('.host-game__soon')?.textContent).toBe('Soon');

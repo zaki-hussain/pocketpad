@@ -16,6 +16,7 @@ import { manifest as kickabout } from './kickabout/manifest.ts';
 import { manifest as plankPanic } from './plank-panic/manifest.ts';
 import { manifest as paintGrab } from './paint-grab/manifest.ts';
 import { manifest as heavyAndLight } from './heavy-and-light/manifest.ts';
+import { manifest as magnetMates } from './magnet-mates/manifest.ts';
 import { manifest as playground } from './playground/manifest.ts';
 import { manifest as snowballFort } from './snowball-fort/manifest.ts';
 import { manifest as rooftopRush } from './rooftop-rush/manifest.ts';
@@ -81,4 +82,5 @@ export const games = createRegistry([
   { manifest: swingRush, load: () => import('./swing-rush/host.ts') },
   { manifest: balloonDrift, load: () => import('./balloon-drift/host.ts') },
   { manifest: flipRun, load: () => import('./flip-run/host.ts') },
+  { manifest: magnetMates, load: () => import('./magnet-mates/host.ts') },
 ]);
