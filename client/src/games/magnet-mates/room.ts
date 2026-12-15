@@ -143,8 +143,10 @@ export class Room {
   private gateOpen = new Map<string, boolean>();
   private padDown = new Map<string, boolean>();
   private hopHeld = new Map<PlayerId, boolean>();
-  /** When each member last touched their stick or a button, in world ms. */
+  /** When each member last touched the phone (steered, hopped, flipped, woke), in world ms. */
   private touchedAt = new Map<PlayerId, number>();
+  /** When each member last pushed the stick up (a hop's up edge), in world ms. */
+  private hoppedAt = new Map<PlayerId, number>();
   private respawnAt = new Map<string, number>();
   private crateStart = new Map<string, { x: number; y: number }>();
   private flights = new Map<PlayerId, Flight>();
@@ -223,7 +225,6 @@ export class Room {
   vote(id: PlayerId, reader: StickReader): RoomEvent[] {
     if (!this.members.includes(id) || this.cleared) return [];
     this.votes.set(id, this.now + VOTE_MS);
-    this.touchedAt.set(id, this.now);
     return this.countVotes(reader);
   }
 
@@ -264,6 +265,7 @@ export class Room {
     copy.padDown = new Map(this.padDown);
     copy.hopHeld = new Map(this.hopHeld);
     copy.touchedAt = new Map(this.touchedAt);
+    copy.hoppedAt = new Map(this.hoppedAt);
     copy.respawnAt = new Map(this.respawnAt);
     copy.crateStart = new Map(this.crateStart);
     const sums = (m: Map<string, { x: number; y: number }>) => new Map([...m].map(([k, v]) => [k, { ...v }]));
@@ -283,6 +285,7 @@ export class Room {
     this.flights.clear();
     this.hopHeld.clear();
     this.touchedAt.clear();
+    this.hoppedAt.clear();
     // The new world has everyone awake at the start: sleepers drop off again on the next step.
     this.asleep.clear();
     this.homeSince = null;
@@ -325,7 +328,9 @@ export class Room {
       const stick = reader.awake(id) ? reader.stick(id) : { x: 0, y: 0 };
       const up = stick.y < -HOP_STICK;
       body.move = Math.abs(stick.x) > STICK_DEAD_ZONE ? stick.x : 0;
-      if (body.move !== 0 || up) this.touchedAt.set(id, this.now);
+      // A touch is real steering or a hop's up edge (and a flip, or waking): not a held stick or a vote.
+      if (up && !this.hopHeld.get(id)) this.hoppedAt.set(id, this.now);
+      if (body.move !== 0 || this.hoppedAt.get(id) === this.now) this.touchedAt.set(id, this.now);
       body.jumpHeld = up;
       if (up && !this.hopHeld.get(id)) requestJump(body);
       this.hopHeld.set(id, up);
@@ -360,7 +365,7 @@ export class Room {
       const body = getBody(this.world, id);
       if (!awake) {
         this.asleep.add(id);
-        this.flights.delete(id);
+        // The flight is kept: one who drops mid-hang and comes back is still in it.
         this.standing.delete(id);
         this.hopHeld.delete(id);
         if (body) {
@@ -373,15 +378,21 @@ export class Room {
         if (this.inside.delete(id)) out.push({ type: 'home', id, inside: false });
       } else {
         this.asleep.delete(id);
+        this.touchedAt.set(id, this.now);
         // Back where they dropped (or still waiting to pop back after a fall).
         if (body && !this.respawnAt.has(id)) body.active = true;
       }
     }
   }
 
-  /** In a flight they took off on their own stick, or touched their stick or a button a moment ago. */
-  private playing(id: PlayerId): boolean {
-    if (this.flights.get(id)?.own === true) return true;
+  /** Left their feet on their own stick: walking off, or a hop pressed just now (the kit buffers a hop a moment). */
+  private ownTakeOff(id: PlayerId, body: Body): boolean {
+    const hop = this.hoppedAt.get(id);
+    return body.move !== 0 || (hop !== undefined && this.now - hop <= this.world.state.tuning.jumpBufferMs + STEP_MS);
+  }
+
+  /** Steered, hopped, flipped or woke a moment ago. */
+  private touched(id: PlayerId): boolean {
     const at = this.touchedAt.get(id);
     return at !== undefined && this.now - at < PLAYING_MS;
   }
@@ -409,10 +420,16 @@ export class Room {
         if (!pole) continue;
         const standing = b.ground || this.landing.has(b.id);
         if (standing) this.standing.add(b.id);
-        // In the air, a player who is not playing (DESIGN.md "Idle") is out of the field: no
-        // magnet moves them and they move nothing, so a mate never carries them home.
-        if (!standing && !this.playing(b.id)) continue;
-        magnets.push({ id: b.id, x: b.x, y: b.y, pole, mass: b.mass, free: !standing, on: b.support === 'body' ? b.supportId : null });
+        // In the air (DESIGN.md "Idle"): one who touched the phone a moment ago is in the field.
+        // One in a flight of their own who has not is held or pushed by plates only: no mate
+        // moves them or leans on them. Anyone else is out of the field and falls like a stone.
+        // So a mate is never carried home, but a hands-off hang still holds.
+        let plates = false;
+        if (!standing && !this.touched(b.id)) {
+          if (this.flights.get(b.id)?.own !== true) continue;
+          plates = true;
+        }
+        magnets.push({ id: b.id, x: b.x, y: b.y, pole, mass: b.mass, free: !standing, on: b.support === 'body' ? b.supportId : null, ...(plates ? { plates } : {}) });
       } else if (b.kind === 'box') {
         const pole = poleOfTag(b.tag);
         if (pole === 0) continue;
@@ -491,7 +508,7 @@ export class Room {
       if (!body || !body.active) continue;
       const flight = this.flights.get(id);
       if (!body.ground) {
-        if (!flight) this.flights.set(id, { x0: body.x, y0: body.y, own: body.move !== 0 || this.hopHeld.get(id) === true, push: new Map(), pull: new Map() });
+        if (!flight) this.flights.set(id, { x0: body.x, y0: body.y, own: this.ownTakeOff(id, body), push: new Map(), pull: new Map() });
         continue;
       }
       if (!flight) continue;

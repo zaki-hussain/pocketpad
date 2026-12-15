@@ -82,9 +82,10 @@ export const VOTE_MS = 10_000;
 export const RESPAWN_MS = 1000;
 export const CRATE_RESPAWN_MS = 2000;
 /**
- * Magnets move a player in the air only while they are playing: in a flight
- * they took off on their own stick, or within this long of touching the stick
- * or a button. One who never touches their phone falls like a stone.
+ * In the air, a player is in the field for this long after a touch: steering
+ * (stick past the dead zone), a hop, a flip, or waking. After that, one in a
+ * flight of their own feels plates only (a hands-off hang holds; no mate moves
+ * them), and anyone else falls like a stone. Votes and a held stick don't count.
  */
 export const PLAYING_MS = 1500;
 /** The ring a flip sends out lasts this long. */

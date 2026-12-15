@@ -9,7 +9,7 @@ import { BODY_SIZE, TILE, getBody, teleport, thingRect } from '../../client/src/
 import { Room } from '../../client/src/games/magnet-mates/room.ts';
 import type { RoomEvent, StickReader } from '../../client/src/games/magnet-mates/room.ts';
 import { STEP_MS } from '../../client/src/sdk/helpers.ts';
-import { CRATE_RESPAWN_MS, EXIT_HOLD_MS, HOP_HEIGHT, RESPAWN_MS, VOTE_MS } from '../../client/src/games/magnet-mates/tuning.ts';
+import { CRATE_RESPAWN_MS, EXIT_HOLD_MS, HOP_HEIGHT, PLAYING_MS, RESPAWN_MS, VOTE_MS } from '../../client/src/games/magnet-mates/tuning.ts';
 
 const STEP_UP = 0;
 const MONKEY_BARS = 2;
@@ -326,6 +326,67 @@ describe('Magnet Mates: a room', () => {
     expect(room.held.has('p2')).toBe(false);
     d.run(1500, () => !room.body('p2') || at(room, 'p2').ground || at(room, 'p2').y > 11);
     expect(!room.body('p2') || at(room, 'p2').y > 10).toBe(true);
+  });
+
+  it('counts no vote or held stick as playing: an idle mate who keeps voting still falls', () => {
+    const room = new Room(MONKEY_BARS, ['p1', 'p2', 'p3'], 1);
+    room.poles = { p1: 1, p2: 1, p3: 1 };
+    const d = driver(room);
+    // p3, on the floor past the pit, holds the stick straight up: one hop on the up edge, then nothing.
+    standAt(room, 'p3', 17, 10);
+    d.run(100);
+    d.sticks.set('p3', { x: 0, y: -1 });
+    d.run(PLAYING_MS + 1500);
+    expect(at(room, 'p3').ground).toBe(true);
+    teleport(getBody(room.world, 'p2')!, 12 * TILE, 7.6 * TILE);
+    teleport(getBody(room.world, 'p3')!, 9 * TILE, 7.6 * TILE);
+    for (let t = 0; t < 1500 && room.body('p2') && !at(room, 'p2').ground; t += 300) {
+      room.vote('p2', d.reader);
+      d.run(300);
+      expect(room.held.has('p2')).toBe(false);
+      expect(room.held.has('p3')).toBe(false);
+    }
+    expect(!room.body('p2') || at(room, 'p2').y > 10).toBe(true);
+    expect(!room.body('p3') || at(room, 'p3').y > 10).toBe(true);
+  });
+
+  /** p1 (Plus) hops up under the Minus bars of Monkey Bars and hangs there. */
+  function hanging(): { room: Room; d: ReturnType<typeof driver> } {
+    const room = new Room(MONKEY_BARS, ['p1', 'p2'], 1);
+    room.poles = { p1: 1, p2: 1 };
+    const d = driver(room);
+    d.run(100);
+    teleport(getBody(room.world, 'p1')!, 8 * TILE, 7.6 * TILE);
+    d.sticks.set('p1', { x: 0.5, y: 0 });
+    d.run(STEP_MS);
+    d.sticks.delete('p1');
+    d.run(300);
+    expect(room.held.has('p1')).toBe(true);
+    return { room, d };
+  }
+
+  it('holds a hands-off hang, but then no mate moves or leans on them', () => {
+    const { room, d } = hanging();
+    d.run(PLAYING_MS + 1500);
+    expect(room.held.has('p1')).toBe(true);
+    expect(at(room, 'p1').y).toBeLessThan(8);
+    // A Plus mate right under them pushes nothing: they stay put, and nothing links the two.
+    const x0 = at(room, 'p1').x;
+    standAt(room, 'p2', 7, 10);
+    d.run(1000);
+    expect(at(room, 'p1').x).toBeCloseTo(x0, 1);
+    expect(at(room, 'p1').y).toBeLessThan(8);
+    expect(room.links.some((l) => (l.a === 'p1' && l.b === 'p2') || (l.a === 'p2' && l.b === 'p1'))).toBe(false);
+  });
+
+  it('keeps a hang through a drop and a return: waking counts as a touch', () => {
+    const { room, d } = hanging();
+    d.asleep.add('p1');
+    d.run(3000);
+    d.asleep.delete('p1');
+    d.run(PLAYING_MS + 1000);
+    expect(room.held.has('p1')).toBe(true);
+    expect(at(room, 'p1').y).toBeLessThan(8);
   });
 
   it('takes a sleeper out of play where they dropped: no magnet, nothing to shove or stand on, and the exit waits for them', () => {

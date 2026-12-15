@@ -17,6 +17,9 @@
 // Nothing acts on what it stands on, or on what stands on it: nobody lifts
 // the crate under their own feet.
 //
+// A plates-only magnet (a player hanging hands-off, DESIGN.md "Idle") feels
+// the plates and nothing else, and nothing feels it.
+//
 // Held: a free magnet pulled by anchors (rooted players, plates, a clamped
 // crate) at least as hard as its weight is held: one anchor holds a player, a
 // crate (twice the weight) takes two. The room turns a held body's gravity off
@@ -43,6 +46,12 @@ export interface Magnet {
   cargo?: boolean;
   /** The body it stands on, if any: the two never act on each other. */
   on?: string | null;
+  /**
+   * Plates only: a player in a flight of their own who has not touched the
+   * phone for a while. Plates still hold or push them; other magnets neither
+   * move them nor feel them.
+   */
+  plates?: boolean;
 }
 
 /** Touching plate tiles of one pole: one fixed magnet. */
@@ -149,6 +158,7 @@ export function computeField(magnets: readonly Magnet[], strips: readonly Strip[
       const d = Math.hypot(dx, dy);
       if (d >= range || d < 1e-3) continue;
       if ((a.on ?? null) === b.id || (b.on ?? null) === a.id) continue;
+      if (a.plates || b.plates) continue;
       const ux = dx / d;
       const uy = dy / d;
       const kind = a.pole === b.pole ? 'push' : 'pull';
