@@ -795,7 +795,7 @@ describe('checkpoints', () => {
     ]);
   });
 
-  it('clears the screens of the page before for anyone the resumed game gives nothing until GO', () => {
+  it('leaves the phones the screens of the page before until the resumed game sends its own', () => {
     const first = setup();
     first.go();
     first.probe.ctx.checkpoint({ round: 2 });
@@ -818,9 +818,9 @@ describe('checkpoints', () => {
       { resume: saved },
     );
     expect(second.link.screensTo('p1').map((x) => x.screen)).toEqual([GAMEPAD]);
-    // No stale score or answer until the game sends something: the phone shows its own screen.
-    expect(second.link.screensTo('p2').map((x) => x.screen)).toEqual([null]);
-    expect(second.link.screensTo('p3').map((x) => x.screen)).toEqual([null]);
+    // The others keep what their phones show (a draw pad keeps its picture) until the game sends something.
+    expect(second.link.screensTo('p2')).toEqual([]);
+    expect(second.link.screensTo('p3')).toEqual([]);
     second.go();
     expect(second.link.screensTo('p2').at(-1)?.screen).toEqual(GAMEPAD);
   });

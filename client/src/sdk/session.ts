@@ -215,21 +215,21 @@ export class GameSession<C = unknown> {
       this.destroy({ keepCheckpoint: false });
       throw error;
     }
-    if (resume) this.coverStale(resume.quiet === true);
+    if (resume?.quiet === true) this.keepQuiet();
   }
 
   /**
-   * After a refresh the phones still show what the page before sent them: a
-   * score from before, a question already answered. Anyone the game gave no
-   * screen in `create` is cleared until the game sends one (at GO, usually),
-   * or shown a blank quiet screen if the game was quiet when it saved, so the
-   * countdown makes no sound on their phones (Mafia's night).
+   * After a refresh the phones still show what the page before sent them, and
+   * keep it until the game sends something: a draw pad keeps its picture. A game
+   * that was quiet when it saved (Mafia's night) also gives a blank quiet screen
+   * to anyone it gave none in `create`, so the countdown makes no sound on a
+   * phone that lost its screen meanwhile.
    */
-  private coverStale(quiet: boolean): void {
+  private keepQuiet(): void {
     if (this.over) return;
     const bare = this.list.filter((p) => this.deck.revOf(p.id) === undefined).map((p) => p.id);
     if (bare.length === 0) return;
-    this.deck.set(bare, quiet ? { template: 'message', status: { type: 'status', id: 'wait', icon: 'tv' }, quiet: true } : null);
+    this.deck.set(bare, { template: 'message', status: { type: 'status', id: 'wait', icon: 'tv' }, quiet: true });
     if (this.deck.quiet() !== this.savedQuiet) this.save(this.lastState);
   }
 
