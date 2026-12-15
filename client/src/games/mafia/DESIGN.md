@@ -107,8 +107,10 @@ player who was out stays out; a closed vote is never held again.
   words with an icon, and spoken.
 - Vote reveal: each group of voters' faces sits in front of whoever they voted
   for ("None" in the middle, behind a cross), with the count right beside its
-  own faces. Groups are pushed clear of each other and of every seat
-  (`voteLayout`, tested at every count from 5 to 12).
+  own faces. Groups are pushed clear of each other and of every seat, straight
+  down from a seat along the top, up from one along the bottom, across from one
+  at the sides, so each stays in front of its own player (`voteLayout`, tested
+  at every count from 5 to 12).
 - Badges beside players (Ready, Skip, voted, out, and the roles at the end) are
   updated in place: only one that is new or changed pops in.
 - The replay's words sit on a card with a side-coloured rim, readable in every theme.
