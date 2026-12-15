@@ -15,7 +15,9 @@ import { createRegistry } from '../../client/src/sdk/game.ts';
 import type { GameCategory, GameManifest } from '../../client/src/sdk/types.ts';
 import { mountHost } from '../../client/src/host/index.ts';
 import type { HostAudioLike, HostClientLike, HostShell } from '../../client/src/host/index.ts';
-import { DEMO_MANIFESTS, libraryCard, minutesLabel } from '../../client/src/host/library.ts';
+import { DEMO_MANIFESTS, demoRegistry, libraryCard, minutesLabel } from '../../client/src/host/library.ts';
+import { games as realGames } from '../../client/src/games/index.ts';
+import type { StorageLike } from '../../client/src/net/clients.ts';
 import {
   ALL_FILTER,
   CATEGORY_ORDER,
@@ -33,12 +35,15 @@ import {
   toggleAll,
 } from '../../client/src/host/library-browse.ts';
 import type { PlayerFilter, Shelf } from '../../client/src/host/library-browse.ts';
-import { COLUMNS, createLibraryScreen } from '../../client/src/host/library-screen.ts';
+import { COLUMNS, PLACE_KEY, createLibraryScreen } from '../../client/src/host/library-screen.ts';
 import type { LibraryScreen, LibraryScreenOptions } from '../../client/src/host/library-screen.ts';
 
 function game(id: string, category: GameCategory, minPlayers: number, maxPlayers: number, extra: Partial<GameManifest> = {}): GameManifest {
   return { id, name: id, pitch: 'A game', category, minPlayers, maxPlayers, parts: ['joystick'], howTo: [], ...extra };
 }
+
+/** The library `?demo` shows: the registered games, then the planned ones. */
+const DEMO_LIBRARY: GameManifest[] = demoRegistry(realGames).list().map((entry) => entry.manifest);
 
 const ids = (shelf: Shelf | undefined): string[] => shelf?.games.map((g) => g.manifest.id) ?? [];
 const shelfOf = (shelves: Shelf[], category: GameCategory): Shelf | undefined => shelves.find((s) => s.category === category);
@@ -81,8 +86,8 @@ describe('library shelves', () => {
   });
 
   it('shows the whole library to an empty room, with only what it can start lit', () => {
-    const shelves = arrangeShelves(DEMO_MANIFESTS, ROOM_FILTER, 0);
-    expect(shelves.reduce((n, s) => n + s.games.length, 0)).toBe(DEMO_MANIFESTS.length);
+    const shelves = arrangeShelves(DEMO_LIBRARY, ROOM_FILTER, 0);
+    expect(shelves.reduce((n, s) => n + s.games.length, 0)).toBe(DEMO_LIBRARY.length);
     const playable = shelves.flatMap((s) => s.games.filter((g) => g.playable).map((g) => g.manifest.id));
     expect(playable).toEqual(['timer']);
   });
@@ -105,14 +110,14 @@ describe('library shelves', () => {
     const filters: PlayerFilter[] = [ROOM_FILTER, ALL_FILTER, ...Array.from({ length: 12 }, (_, i) => ({ mode: 'count' as const, count: i + 1 }))];
     for (let room = 0; room <= 12; room++) {
       for (const filter of filters) {
-        for (const shelf of arrangeShelves(DEMO_MANIFESTS, filter, room)) {
+        for (const shelf of arrangeShelves(DEMO_LIBRARY, filter, room)) {
           const firstDim = shelf.games.findIndex((g) => !g.playable);
           if (firstDim >= 0) expect(shelf.games.slice(firstDim).every((g) => !g.playable)).toBe(true);
         }
       }
       // Following the room, a room of people sees only what it can play.
       if (room > 0) {
-        for (const shelf of arrangeShelves(DEMO_MANIFESTS, ROOM_FILTER, room)) {
+        for (const shelf of arrangeShelves(DEMO_LIBRARY, ROOM_FILTER, room)) {
           for (const { manifest, playable } of shelf.games) {
             expect(playable).toBe(true);
             expect(manifest.minPlayers <= room && room <= manifest.maxPlayers).toBe(true);
@@ -122,13 +127,27 @@ describe('library shelves', () => {
     }
   });
 
-  it('groups the planned library: arcade, battle and puzzle games each on their own shelf', () => {
-    const shelves = arrangeShelves(DEMO_MANIFESTS, ALL_FILTER, 0);
+  it('groups the demo library, the real games and the planned ones, on a shelf for each category', () => {
+    const demo = DEMO_LIBRARY;
+    const shelves = arrangeShelves(demo, ALL_FILTER, 0);
     expect(shelves.map((s) => s.category)).toEqual(['arcade', 'battle', 'puzzle', 'party', 'drawing', 'utility']);
     expect(ids(shelfOf(shelves, 'puzzle'))).toContain('rope-pals');
     expect(ids(shelfOf(shelves, 'battle'))).toContain('pillow-brawl');
     expect(ids(shelfOf(shelves, 'utility'))).toEqual(['timer']);
-    expect(shelves.reduce((n, s) => n + s.total, 0)).toBe(DEMO_MANIFESTS.length);
+    expect(shelves.reduce((n, s) => n + s.total, 0)).toBe(demo.length);
+  });
+
+  it('keeps stand-ins only for games not registered yet', () => {
+    const stale = DEMO_MANIFESTS.filter((manifest) => realGames.get(manifest.id));
+    expect(stale.map((manifest) => manifest.id)).toEqual([]);
+    expect(DEMO_MANIFESTS.length).toBeGreaterThan(0);
+  });
+
+  it('files the fighting games under Battle', () => {
+    expect(realGames.get('tank-tussle')?.manifest.category).toBe('battle');
+    expect(realGames.get('plank-panic')?.manifest.category).toBe('battle');
+    expect(realGames.get('boom-toss')?.manifest.category).toBe('arcade');
+    expect(realGames.get('kickabout')?.manifest.category).toBe('arcade');
   });
 
   it('picks the shelf asked for, else the first with something on it', () => {
@@ -290,6 +309,15 @@ describe('library card', () => {
     painted.done();
   });
 
+  it('says Soon on a planned game\'s stand-in, and only there', () => {
+    const planned = libraryCard(DEMO_MANIFESTS[0]!, () => {});
+    expect(planned.el.dataset.soon).toBe('true');
+    expect(planned.el.querySelector('.host-game__soon')?.textContent).toBe('Soon');
+    const real = libraryCard({ ...DEMO_MANIFESTS[0]! }, () => {});
+    expect(real.el.dataset.soon).toBeUndefined();
+    expect(real.el.querySelector('.host-game__soon')).toBeNull();
+  });
+
   it('shows each part once, leaving out the passive ones', () => {
     const card = libraryCard(game('a', 'arcade', 2, 12, { parts: ['joystick', 'button', 'button', 'choice', 'text', 'card', 'status', 'timer'] }), () => {});
     const labels = [...card.el.querySelectorAll('.host-game__parts svg')].map((svg) => svg.getAttribute('aria-label'));
@@ -396,7 +424,7 @@ describe('library screen', () => {
     expect(tab('arcade').textContent).toContain('6');
     expect(tab('party').dataset.empty).toBe('true');
     expect(screen.el.querySelector('.host-browse__count-n')?.textContent).toBe('3');
-    expect(screen.el.querySelector('.host-browse__code')?.textContent).toContain('482 913');
+    expect(screen.el.querySelector('.host-browse__code')?.textContent).toBe('482 913');
     expect(focused()).toBe('a1');
   });
 
@@ -529,6 +557,9 @@ describe('library screen', () => {
     expect(screen.filter).toEqual({ mode: 'count', count: 5 });
     key('+');
     expect(screen.filter).toEqual({ mode: 'count', count: 6 });
+    // The room's own count shows beside a picked one.
+    expect(count.querySelector('.host-browse__count-n')?.textContent).toBe('6');
+    expect(count.querySelector('.host-browse__count-room')?.textContent).toBe('3');
     count.click();
     expect(screen.filter).toEqual(ROOM_FILTER);
     expect(count.dataset.custom).toBe('false');
@@ -580,6 +611,78 @@ describe('library screen', () => {
     expect(shelf().scrollTop).toBe(240);
     screen.el.querySelector<HTMLElement>('.host-browse__back')!.click();
     expect(onClose).toHaveBeenCalledTimes(2);
+  });
+
+  it('shows a small join card in the corner: QR code, room code and address, dimmed when locked', () => {
+    make({ origin: 'https://play.example.com' });
+    screen.render(room(3));
+    screen.open();
+    const join = screen.el.querySelector<HTMLElement>('.host-browse__join')!;
+    expect(join.hidden).toBe(false);
+    expect(join.querySelector('.host-browse__code')?.textContent).toBe('482 913');
+    expect(join.querySelector('.host-browse__site')?.textContent).toBe('play.example.com');
+    expect(join.querySelector<HTMLElement>('.host-browse__qr')?.dataset.link).toBe('https://play.example.com/join?code=482913');
+    expect(join.querySelector('.host-browse__qr svg')).not.toBeNull();
+    expect(join.dataset.locked).toBe('false');
+    screen.render(room(3, { locked: true }));
+    expect(join.dataset.locked).toBe('true');
+    screen.setOrigin('http://192.168.1.20:3000');
+    expect(join.querySelector('.host-browse__site')?.textContent).toBe('192.168.1.20:3000');
+    expect(join.querySelector<HTMLElement>('.host-browse__qr')?.dataset.link).toBe('http://192.168.1.20:3000/join?code=482913');
+    screen.render(room(3, { code: '111222' }));
+    expect(join.querySelector('.host-browse__code')?.textContent).toBe('111 222');
+    expect(join.querySelector<HTMLElement>('.host-browse__qr')?.dataset.link).toBe('http://192.168.1.20:3000/join?code=111222');
+  });
+
+  it('comes back to its category and the card last touched after a refresh', () => {
+    const data = new Map<string, string>();
+    const storage: StorageLike = {
+      getItem: (k) => data.get(k) ?? null,
+      setItem: (k, v) => void data.set(k, v),
+      removeItem: (k) => void data.delete(k),
+    };
+    make({ storage });
+    screen.render(room(3));
+    screen.open();
+    tab('battle').click();
+    tab('battle').focus();
+    key('ArrowRight');
+    key('ArrowRight');
+    expect(focused()).toBe('b2');
+    tab('arcade').click();
+    card('a7').focus();
+    expect(focused()).toBe('a7');
+    tab('battle').click();
+    expect(JSON.parse(data.get(PLACE_KEY)!)).toEqual({ category: 'battle', cards: { arcade: 'a7', battle: 'b2' } });
+    screen.dispose();
+    document.body.textContent = '';
+
+    // The page reloads: a new screen, the same storage.
+    make({ storage });
+    screen.render(room(3));
+    expect(screen.category).toBe('battle');
+    screen.open();
+    expect(focused()).toBe('b2');
+    // A click focuses the tab first, as in a browser.
+    tab('arcade').focus();
+    tab('arcade').click();
+    key('ArrowRight');
+    expect(focused()).toBe('a7');
+  });
+
+  it('ignores a saved place it cannot use', () => {
+    const storage: StorageLike = { getItem: () => '{"category":"nope","cards":{"arcade":"gone","battle":7}}', setItem: () => {}, removeItem: () => {} };
+    make({ storage });
+    screen.render(room(3));
+    screen.open();
+    expect(screen.category).toBe('arcade');
+    expect(focused()).toBe('a1');
+    screen.dispose();
+    make({ storage: { getItem: () => 'not json', setItem: () => { throw new Error('full'); }, removeItem: () => {} } });
+    screen.render(room(3));
+    screen.open();
+    tab('battle').click();
+    expect(screen.category).toBe('battle');
   });
 
   it('puts the scroll and the focus back when the page shows again after a game', () => {

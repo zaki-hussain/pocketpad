@@ -8,7 +8,7 @@ export const manifest: GameManifest = {
   id: 'plank-panic',
   name: 'Plank Panic',
   pitch: 'Shove rivals off the beams',
-  category: 'arcade',
+  category: 'battle',
   minPlayers: 2,
   maxPlayers: 12,
   minutes: 4,

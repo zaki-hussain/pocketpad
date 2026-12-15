@@ -8,7 +8,7 @@ export const manifest: GameManifest = {
   id: 'tank-tussle',
   name: 'Tank Tussle',
   pitch: 'Bounce shots, last tank wins',
-  category: 'arcade',
+  category: 'battle',
   minPlayers: 2,
   maxPlayers: 8,
   minutes: 5,
