@@ -200,16 +200,19 @@ export default defineGame<Saved>({
       }
     };
 
+    /** The totals so far, to play on from round `next` (past the last round: straight to the results). */
+    const save = (next: number): Saved => ({
+      round: next,
+      points: Object.fromEntries(sorted().map((s) => [s.player.id, s.runner.points])),
+      steals: Object.fromEntries(sorted().map((s) => [s.player.id, s.runner.steals])),
+      longest: Object.fromEntries(sorted().map((s) => [s.player.id, s.runner.longest])),
+    });
+
     const beginRound = (): void => {
       stage = 'playing';
       roundStart = ctx.time.now();
       lastTick = -1;
-      ctx.checkpoint({
-        round,
-        points: Object.fromEntries(sorted().map((s) => [s.player.id, s.runner.points])),
-        steals: Object.fromEntries(sorted().map((s) => [s.player.id, s.runner.steals])),
-        longest: Object.fromEntries(sorted().map((s) => [s.player.id, s.runner.longest])),
-      });
+      ctx.checkpoint(save(round));
       ctx.hud.timer({ endsAt: roundStart + ROUND_MS, totalMs: ROUND_MS });
       showScores();
     };
@@ -217,6 +220,8 @@ export default defineGame<Saved>({
     const finishRound = (): void => {
       if (stage !== 'playing') return;
       stage = 'break';
+      // A refresh in the break goes on to the next round, or to the results.
+      ctx.checkpoint(save(round + 1));
       ctx.hud.timer(null);
       ctx.hud.banner('Time');
       ctx.audio.sfx('round-end');
@@ -284,7 +289,8 @@ export default defineGame<Saved>({
 
     return {
       start() {
-        beginRound();
+        if (round > ROUNDS) finishGame();
+        else beginRound();
       },
 
       update(dt) {

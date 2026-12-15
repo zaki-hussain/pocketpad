@@ -276,8 +276,8 @@ export function drawCrown(g: G, t: ThemeTokens, x: number, y: number, size: numb
   g.lineJoin = 'round';
   if (look.band) {
     // The band sits outside the crown's own outline, with a keyline outside it.
-    const ring = Math.max(4, s * 0.11);
-    g.lineWidth = edge + ring * 2 + edge * 2;
+    const ring = Math.max(3, s * 0.07);
+    g.lineWidth = edge + ring * 2 + edge * 1.5;
     g.strokeStyle = t.outline;
     g.stroke();
     g.lineWidth = edge + ring * 2;
@@ -443,11 +443,16 @@ export function drawBurst(g: G, t: ThemeTokens, b: Burst, now: number, total: nu
       g.stroke();
     }
   } else {
+    // A puff, keylined so it shows on a pale floor too.
     g.beginPath();
     g.arc(b.x, b.y, 16 + 30 * k, 0, TAU);
     g.fillStyle = t['world-item'];
     g.globalAlpha = 0.7 * (1 - k);
     g.fill();
+    g.lineWidth = 3;
+    g.strokeStyle = t.outline;
+    g.globalAlpha = 0.6 * (1 - k);
+    g.stroke();
   }
   g.restore();
 }

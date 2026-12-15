@@ -73,8 +73,11 @@ export const TRAIL_GRACE_FULL_MS = 5000;
 export const CROWN_RADIUS = 22;
 /** A sleeper's crown drops this far away, so a sleeper never scores. */
 export const DROP_PX = 70;
-/** The crown sits on its holder's head, its centre this far above the holder's centre. */
-export const CROWN_LIFT = 42;
+/**
+ * The crown sits on its holder's head: its centre this far above the holder's
+ * centre, so its band rests on top of the head and leaves the face clear.
+ */
+export const CROWN_LIFT = 50;
 /**
  * The crown is solid: nobody stands in this circle round it, so it never sits
  * over another face, and a shove that reaches it reaches the holder.

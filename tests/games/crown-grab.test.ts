@@ -611,7 +611,7 @@ describe('Crown Grab', () => {
     expect(t.saved()).toEqual({ round: 1, points: { p1: 0, p2: 0 }, steals: { p1: 0, p2: 0 }, longest: { p1: 0, p2: 0 } });
     await t.runUntil(() => {
       p1Grabs(t);
-      return t.saved()?.round === 2;
+      return t.saved()?.round === 2 && t.hud.interstitials.length > 0;
     }, ROUND_MS + 20_000);
     const saved = t.saved()!;
     expect(saved.points.p1).toBeGreaterThan(55_000);
@@ -622,6 +622,25 @@ describe('Crown Grab', () => {
     expect(back.saved()).toEqual(saved);
     expect(status(back, 'p1')).toMatchObject({ score: Math.floor(saved.points.p1! / 1000), place: 1 });
     expect(back.hud.scores.at(-1)!.find((s) => s.playerId === 'p1')!.value).toBe(Math.floor(saved.points.p1! / 1000));
+  });
+
+  it('saves at each round end too, so a refresh in the break goes on to the next round, or to the results', async () => {
+    const t = start({ players: 2 });
+    await t.runUntil(() => {
+      p1Grabs(t);
+      return t.hud.banners.includes('Time');
+    }, ROUND_MS + 1000);
+    const saved = t.saved()!;
+    expect(saved.round).toBe(2);
+    expect(saved.points.p1).toBeGreaterThan(55_000);
+    // After the last round: a refresh goes straight to the results, with the points kept.
+    const last: Saved = { round: ROUNDS + 1, points: { p1: 5000, p2: 9000 }, steals: { p1: 1, p2: 0 }, longest: { p1: 5000, p2: 9000 } };
+    const back = start({ players: 2, resume: last });
+    await back.runUntil(() => back.session.state === 'ended', 1000);
+    await settle();
+    const outcome = back.ended[0]!;
+    if (outcome.type !== 'finished') throw new Error('not finished');
+    expect(outcome.result.placements).toEqual([['p2'], ['p1']]);
   });
 
   it('breaks a tie on crown time by steals, and shares a place when both match', async () => {
