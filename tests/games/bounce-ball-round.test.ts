@@ -5,16 +5,20 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { STEP_MS } from '../../client/src/sdk/helpers.ts';
-import { TILE, getPlatform, teleport, tileAt } from '../../client/src/games/_platform-kit/index.ts';
+import { STEP_MS, createRandom } from '../../client/src/sdk/helpers.ts';
+import { TILE, getPlatform, playArea, teleport, tileAt } from '../../client/src/games/_platform-kit/index.ts';
 import type { RoundEvent } from '../../client/src/games/bounce-ball/round.ts';
-import { BounceRound } from '../../client/src/games/bounce-ball/round.ts';
+import { BounceRound, courseArea } from '../../client/src/games/bounce-ball/round.ts';
 import type { Block } from '../../client/src/games/bounce-ball/reach.ts';
 import { aimFor } from '../../client/src/games/bounce-ball/reach.ts';
 import {
+  AVATAR_SIZE,
+  CATCH_UP_MAX,
   CRUMBLE_MS,
+  EDGE_BACK,
   FULL_CHARGE_MS,
   HEARTS,
+  PAD_ACROSS,
   PAD_MS,
   REGROW_MS,
   RESPAWN_DELAY_MS,
@@ -22,6 +26,7 @@ import {
   SCROLL_LEAD,
   START_CRUMBLE_MS,
   START_HOLD_MS,
+  STRIP_CELL,
   leapFor,
 } from '../../client/src/games/bounce-ball/tuning.ts';
 
@@ -75,6 +80,31 @@ function plan(round: BounceRound, id: string): { blocks: Block[]; targets: numbe
   }
   targets.sort((a, b) => blocks[a]!.x - blocks[b]!.x);
   return { blocks, targets };
+}
+
+/**
+ * Bots on every phone, pressing and letting go at random: `hold(i)` says how
+ * long seat i holds (ms). Calls `each` after every step with the events.
+ */
+function bots(round: BounceRound, seed: number, hold: (i: number, rnd: ReturnType<typeof createRandom>) => number, each: (events: RoundEvent[]) => void, ms = ROUND_CAP_MS): void {
+  const rnd = createRandom(seed * 7);
+  const seats = [...round.balls.keys()];
+  const plan = new Map(seats.map((id) => [id, { next: rnd.float(200, 700), up: null as number | null, hold: 60 }]));
+  while (round.now < ms && round.inPlay().length > 0) {
+    seats.forEach((id, i) => {
+      const p = plan.get(id)!;
+      if (p.up !== null && round.now >= p.up) {
+        round.release(id, p.hold);
+        p.up = null;
+        p.next = round.now + rnd.float(260, 760);
+      } else if (p.up === null && round.now >= p.next) {
+        round.press(id);
+        p.hold = hold(i, rnd);
+        p.up = round.now + p.hold;
+      }
+    });
+    each(round.step(STEP_MS));
+  }
 }
 
 /** One careful leap towards the nearest main slab ahead that a leap can land on. */
@@ -229,6 +259,8 @@ describe('Bounce Ball round', () => {
     const mover = round.world.state.platforms.find((p) => p.tag === 'slab')!;
     expect(mover).toBeDefined();
     const body = round.body('p1')!;
+    // The view there first: it glides after a ball out in front, never jumps.
+    round.camera.x = round.camera.px = mover.x;
     teleport(body, mover.x + mover.w / 2, mover.y - body.h / 2 - 20);
     const events = settle(round, 'p1');
     expect(body.support).toBe('platform');
@@ -280,18 +312,28 @@ describe('Bounce Ball round', () => {
     expect(round.balls.get('p1')!.boings + round.balls.get('p2')!.boings).toBe(0);
   });
 
-  it('keeps up with a ball out in front, so it never has to wait at the edge', () => {
+  it('keeps up with a ball out in front, gliding, never jumping, so it never has to wait at the edge', () => {
     const round = new BounceRound({ seed: 3, players: ids(2) });
     run(round, 200);
     const body = round.body('p1')!;
-    const before = round.view();
-    teleport(body, before.x + before.w * 0.9, 5 * TILE);
-    run(round, STEP_MS);
-    const after = round.view();
-    expect(after.x).toBeGreaterThan(before.x + before.w * 0.2);
-    expect(body.x).toBeLessThan(after.x + after.w * (SCROLL_LEAD + 0.02));
-    // A full leap from there still lands inside the view.
-    expect(after.w * (1 - SCROLL_LEAD)).toBeGreaterThan(leapFor(1).range + TILE);
+    const start = round.view();
+    const x = start.x + start.w * 0.9;
+    let last = start.x;
+    let ms = 0;
+    for (; ms < 3000; ms += STEP_MS) {
+      // Held out there, far ahead.
+      teleport(body, x, 5 * TILE);
+      round.step(STEP_MS);
+      const view = round.view();
+      expect(view.x - last).toBeLessThanOrEqual((CATCH_UP_MAX * STEP_MS) / 1000 + 1e-6);
+      last = view.x;
+      if (body.x <= view.x + view.w * SCROLL_LEAD + 1) break;
+    }
+    expect(ms).toBeLessThan(1000);
+    // The fastest leap never outruns it.
+    expect(CATCH_UP_MAX).toBeGreaterThan(leapFor(1).vx);
+    // A full leap from the lead point still lands inside the view.
+    expect(start.w * (1 - SCROLL_LEAD)).toBeGreaterThan(leapFor(1).range + TILE);
   });
 
   it('pushes balls along at the view\'s left edge', () => {
@@ -361,6 +403,114 @@ describe('Bounce Ball round', () => {
       expect(ball.hearts, `seed ${seed}`).toBeGreaterThanOrEqual(n === 1 ? HEARTS : HEARTS - 1);
       expect(ball.points, `seed ${seed}`).toBeGreaterThan(20);
       expect(leaps).toBeGreaterThan(20);
+    }
+  });
+
+  it('shows the course clear of the score strip, however it wraps, and of the clock, inside the TV-safe margin', () => {
+    for (const n of [1, 4, 5, 6, 8, 9, 12]) {
+      const round = new BounceRound({ seed: 5, players: ids(n) });
+      const vp = round.camera.viewport;
+      const cell = n > 8 ? STRIP_CELL.small : STRIP_CELL.full;
+      expect(vp, `${n}`).toEqual(playArea({ players: n, clock: true, cellWidth: cell }));
+      expect(vp.x).toBeGreaterThanOrEqual(96);
+      expect(vp.x + vp.w).toBeLessThanOrEqual(1920 - 96);
+      // The whole course height fits.
+      expect(round.view().h).toBeCloseTo(round.level.height, 3);
+    }
+    // Six players with big cells wrap to two rows; so do twelve.
+    expect(courseArea(6).y).toBeGreaterThan(courseArea(5).y);
+    expect(courseArea(12).y).toBeGreaterThan(courseArea(5).y);
+    // Three-digit points make the cells wider.
+    expect(courseArea(5, 3).y).toBeGreaterThan(courseArea(5, 2).y);
+  });
+
+  it('never jumps the view, and drops balls back in only in the left third, pads clear of each other', () => {
+    for (const n of [4, 8, 12]) {
+      for (let seed = 1; seed <= 6; seed++) {
+        const round = new BounceRound({ seed, players: ids(n) });
+        let last = round.view().x;
+        let backs = 0;
+        bots(
+          round,
+          seed,
+          (_i, rnd) => rnd.float(40, 800),
+          (events) => {
+            const view = round.view();
+            expect(view.x - last, `${n} players, seed ${seed}`).toBeLessThanOrEqual((CATCH_UP_MAX * STEP_MS) / 1000 + 1e-6);
+            last = view.x;
+            for (const e of events) {
+              if (e.type !== 'back') continue;
+              backs += 1;
+              const pad = [...round.pads.values()].find((p) => p.owner === e.id)!;
+              const across = (pad.rect.x + pad.rect.w / 2 - view.x) / view.w;
+              expect(across).toBeLessThanOrEqual(PAD_ACROSS + 0.01);
+              expect(pad.rect.x).toBeGreaterThan(view.x + EDGE_BACK);
+              for (const other of round.pads.values()) {
+                if (other === pad) continue;
+                const apart = other.rect.x >= pad.rect.x + pad.rect.w || pad.rect.x >= other.rect.x + other.rect.w || Math.abs(other.rect.y - pad.rect.y) >= TILE;
+                expect(apart).toBe(true);
+              }
+            }
+          },
+        );
+        expect(backs).toBeGreaterThan(0);
+      }
+    }
+  });
+
+  it('lets everyone who falls at once back in, waiting a turn when every spot is taken', () => {
+    const round = new BounceRound({ seed: 2, players: ids(12) });
+    const events: RoundEvent[] = [];
+    // Nobody leaps: the start ledges drop under all twelve together.
+    run(round, START_HOLD_MS + START_CRUMBLE_MS + 4000, events);
+    const backs = events.filter((e) => e.type === 'back').map((e) => (e as { id: string }).id);
+    expect(new Set(backs).size).toBe(12);
+  });
+
+  it('measures a leap by the ball\'s own flight, not by the view\'s edge pushing it', () => {
+    const round = new BounceRound({ seed: 3, players: ids(1) });
+    run(round, 200);
+    const body = round.body('p1')!;
+    const x0 = body.x;
+    // A tap, then the view's edge shoves it three tiles along while it is in the air.
+    round.press('p1');
+    round.step(STEP_MS);
+    round.release('p1', STEP_MS);
+    const events: RoundEvent[] = round.step(STEP_MS);
+    round.camera.x = round.camera.px = body.x + 3 * TILE + round.view().w / 2;
+    for (let i = 0; i < 120 && !events.some((e) => e.type === 'land' || e.type === 'fall'); i++) events.push(...round.step(STEP_MS));
+    const land = events.find((e) => e.type === 'land');
+    if (land?.type !== 'land') throw new Error('no landing');
+    expect(body.x - x0).toBeGreaterThan(3 * TILE);
+    expect(land.leap).toBeLessThan(leapFor(0.1).range / TILE);
+    expect(round.balls.get('p1')!.longest).toBe(land.leap);
+  });
+
+  it('gives a ball that only taps no long leap, even in a crowd with boings', () => {
+    let longest = 0;
+    let full = 0;
+    for (let seed = 1; seed <= 8; seed++) {
+      const round = new BounceRound({ seed, players: ids(12) });
+      // Seats 0 to 7 only tap; 8 to 11 leap with a full charge.
+      bots(round, seed, (i, rnd) => (i < 8 ? rnd.float(40, 90) : 850), () => {}, 60_000);
+      for (const [id, ball] of round.balls) {
+        if (Number(id.slice(1)) <= 8) longest = Math.max(longest, ball.longest);
+        else full = Math.max(full, ball.longest);
+      }
+    }
+    expect(longest).toBeLessThan(5);
+    expect(full).toBeGreaterThan(longest);
+  });
+
+  it('keeps balls pushed by the left edge wholly in view', () => {
+    const round = new BounceRound({ seed: 3, players: ids(6) });
+    for (let t = 0; t < 6000; t += STEP_MS) {
+      round.step(STEP_MS);
+      const view = round.view();
+      for (const ball of round.inPlay()) {
+        const body = round.body(ball.id)!;
+        if (body.active) expect(body.x - AVATAR_SIZE / 2).toBeGreaterThan(view.x - 1);
+      }
     }
   });
 });

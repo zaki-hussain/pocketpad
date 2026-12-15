@@ -64,11 +64,28 @@ export function playScreen(hearts: number, score: number): ControllerScreen {
   };
 }
 
-/** Out of the round: where they came, and why. */
-export function outScreen(place: number, score: number): ControllerScreen {
+/** Out of the round: where they came (no place when playing alone), and why. */
+export function outScreen(place: number | null, score: number): ControllerScreen {
   return {
     template: 'message',
-    status: { type: 'status', id: STATE_ID, title: 'Out', place, text: 'Fell', hearts: { filled: 0, total: HEARTS }, score, tone: 'bad' },
+    status: {
+      type: 'status',
+      id: STATE_ID,
+      title: 'Out',
+      ...(place === null ? {} : { place }),
+      text: 'Fell',
+      hearts: { filled: 0, total: HEARTS },
+      score,
+      tone: 'bad',
+    },
+  };
+}
+
+/** The game is played (a refresh after the last round): the place so far (none alone) and the points, until the results. */
+export function doneScreen(place: number | null, score: number): ControllerScreen {
+  return {
+    template: 'message',
+    status: { type: 'status', id: STATE_ID, ...(place === null ? {} : { place }), ...(place === 1 ? { icon: 'crown' as const } : {}), score },
   };
 }
 

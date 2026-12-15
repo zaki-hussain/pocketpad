@@ -32,6 +32,7 @@ import {
   moveBody,
   overlapsSolid,
   parseLevel,
+  playArea,
   removeBody,
   removePlatform,
   stepWorld,
@@ -48,15 +49,19 @@ import {
   BOING_LEAST,
   BOING_MIN,
   BUMPER_KEEP,
+  CATCH_UP_MAX,
   CRUMBLE_MS,
+  EDGE_BACK,
   FULL_CHARGE_MS,
   GRAVITY,
   HEARTS,
   LATE_RELEASE_MS,
   MAX_FALL,
   PAD_ACROSS,
+  PAD_GAP,
   PAD_MS,
-  PAD_ROW,
+  PAD_ROWS,
+  PAD_SPOTS,
   PAD_TILES,
   REGROW_MS,
   RESPAWN_DELAY_MS,
@@ -67,6 +72,7 @@ import {
   SCROLL_START,
   SIDE_KEEP,
   START_HOLD_MS,
+  STRIP_CELL,
   UPPER_TIER_FROM,
   chargeOf,
   leapFor,
@@ -118,6 +124,8 @@ export interface Ball {
   longest: number;
   /** Where its current leap left from; null when not leaping. */
   leapFromX: number | null;
+  /** How far the view's edges have moved it since then: not its own leap. */
+  shoved: number;
 }
 
 export type RoundEvent =
@@ -161,7 +169,25 @@ export interface RoundOptions {
   players: readonly PlayerId[];
   /** Turns which spawn each seat gets, so a different seat starts at the back each round. */
   shift?: number;
+  /** The stage rectangle the course is shown in. Default: courseArea for this many players. */
+  viewport?: Rect;
 }
+
+/**
+ * Where the course is shown on the TV: inside the TV-safe margin, clear of the
+ * score strip however many rows it wraps to (cells with three hearts, and
+ * points of `digits` characters) and of the round clock. The course's full
+ * height fits it, so the zoom follows from its height.
+ */
+export function courseArea(players: number, digits = 2): Rect {
+  const small = players > 8;
+  const extra = Math.max(0, digits - 2) * (small ? STRIP_CELL.digitSmall : STRIP_CELL.digitFull);
+  return playArea({ players, clock: true, cellWidth: (small ? STRIP_CELL.small : STRIP_CELL.full) + extra });
+}
+
+/** A bubble pad's thickness, and the air kept round a pad and the ball on it. */
+const PAD_HEIGHT = TILE / 4;
+const PAD_AIR = 8;
 
 /** The kit tuning for every ball: a plain arc in the air, no running, a stop on landing. */
 export const BALL_TUNING = {
@@ -251,11 +277,13 @@ export class BounceRound {
         boings: 0,
         longest: 0,
         leapFromX: null,
+        shoved: 0,
       });
     });
 
     this.camera = createCamera(this.world, {
       mode: 'scroll',
+      viewport: options.viewport ?? courseArea(n),
       axis: 'x',
       dir: 1,
       speed: SCROLL_START,
@@ -338,6 +366,7 @@ export class BounceRound {
     const leap = leapFor(charge);
     launch(body, leap.vy, leap.vx);
     ball.leapFromX = body.x;
+    ball.shoved = 0;
     ball.leapAt = this.now;
     ball.leapCharge = charge;
     return charge;
@@ -360,13 +389,15 @@ export class BounceRound {
     }
   }
 
-  /** Back: the bubble pops onto a bubble pad. */
+  /** Back: the bubble pops onto a bubble pad, or waits its turn for one like a fallen ball. */
   wake(id: PlayerId): RoundEvent[] {
     const ball = this.balls.get(id);
     if (!ball || !ball.sleeping) return [];
     ball.sleeping = false;
     if (ball.out) return [];
-    return [this.dropIn(ball)];
+    ball.fellAt = this.now - RESPAWN_DELAY_MS;
+    const back = this.dropIn(ball);
+    return back ? [back] : [];
   }
 
   /** Kicked: gone at once. */
@@ -389,7 +420,9 @@ export class BounceRound {
     }
 
     for (const ball of this.balls.values()) {
-      if (ball.fellAt !== null && !ball.sleeping && !ball.out && now - ball.fellAt >= RESPAWN_DELAY_MS) events.push(this.dropIn(ball));
+      if (ball.fellAt === null || ball.sleeping || ball.out || now - ball.fellAt < RESPAWN_DELAY_MS) continue;
+      const back = this.dropIn(ball);
+      if (back) events.push(back);
     }
     for (const pad of [...this.pads.values()]) if (now >= pad.until) this.popPad(pad);
     this.tickMovers(now, events);
@@ -431,6 +464,7 @@ export class BounceRound {
         body.vx = 0;
         ball.boingedOn = null;
         if (e.on === 'platform' && e.id && this.pads.has(e.id)) {
+          ball.leapFromX = null;
           events.push({ type: 'land', id: ball.id, speed: e.speed, fresh: false, leap: 0 });
           continue;
         }
@@ -451,7 +485,8 @@ export class BounceRound {
         const fresh = leapt ? ids.filter((id) => !this.isLedge(id) && !ball.landed.has(id)) : [];
         for (const id of fresh) ball.landed.add(id);
         if (fresh.length > 0) ball.points += 1;
-        const leap = ball.leapFromX === null ? 0 : Math.abs(body.x - ball.leapFromX) / TILE;
+        // Its own flight only: what the view's edges pushed it does not count.
+        const leap = ball.leapFromX === null ? 0 : Math.abs(body.x - ball.leapFromX - ball.shoved) / TILE;
         ball.leapFromX = null;
         if (leap > ball.longest) ball.longest = leap;
         events.push({ type: 'land', id: ball.id, speed: e.speed, fresh: fresh.length > 0, leap });
@@ -483,8 +518,12 @@ export class BounceRound {
 
     // The view moves on; its trailing edge pushes balls along, its leading edge is a bumper.
     const live = this.world.state.bodies.filter((b) => b.active && this.balls.has(b.id));
+    const xs = new Map(live.map((b) => [b.id, b.x]));
     updateCamera(this.camera, this.world, live, dtMs);
-    for (const id of holdInView(this.camera, this.world, live, { push: true })) {
+    // Never a jump: it glides after a ball out in front.
+    const most = (CATCH_UP_MAX * dtMs) / 1000;
+    if (this.camera.x - this.camera.px > most) this.camera.x = this.camera.px + most;
+    for (const id of holdInView(this.camera, this.world, live, { push: true, margin: { back: EDGE_BACK } })) {
       const ball = this.balls.get(id);
       if (ball && !ball.out && ball.fellAt === null) events.push(this.fall(ball));
     }
@@ -508,6 +547,10 @@ export class BounceRound {
         const side = vx > 0 ? 'right' : 'left';
         if (body.touches.some((t) => t.what !== 'body' && t.side === side)) body.vx = -vx * SIDE_KEEP;
       }
+    }
+    for (const body of live) {
+      const ball = this.balls.get(body.id);
+      if (ball && ball.leapFromX !== null) ball.shoved += body.x - (xs.get(body.id) ?? body.x);
     }
     return events;
   }
@@ -592,27 +635,16 @@ export class BounceRound {
     return { type: 'fall', id: ball.id, hearts: ball.hearts };
   }
 
-  /** Back in: a bubble pad a third of the way across the view, clear of slabs and other pads. */
-  private dropIn(ball: Ball): RoundEvent {
-    const body = this.body(ball.id)!;
+  /** Back in on a bubble pad in the left third of the view; null while every spot is taken (it tries again next step). */
+  private dropIn(ball: Ball): RoundEvent | null {
+    const body = this.body(ball.id);
+    if (!body) return null;
     for (const pad of [...this.pads.values()]) if (pad.owner === ball.id) this.popPad(pad);
-    const view = this.view();
+    const spot = this.padSpot(body);
+    if (!spot) return null;
+    const { x, top } = spot;
     const w = PAD_TILES * TILE;
-    const h = TILE / 4;
-    let x = view.x + view.w * PAD_ACROSS;
-    let top = PAD_ROW * TILE;
-    // Side by side with other pads.
-    for (let i = 0; i < 8; i++) {
-      const clash = [...this.pads.values()].some((p) => Math.abs(p.rect.x + p.rect.w / 2 - x) < w * 1.2 && Math.abs(p.rect.y - top) < TILE);
-      if (!clash) break;
-      x += w * 1.3;
-    }
-    // Above anything solid in the way.
-    for (let i = 0; i < 4; i++) {
-      const spot = { x: x - BALL_SIZE / 2, y: top - BALL_SIZE - 2, w: BALL_SIZE, h: BALL_SIZE + 2 + h };
-      if (!overlapsSolid(this.world, body, spot)) break;
-      top -= TILE;
-    }
+    const h = PAD_HEIGHT;
     this.padCount += 1;
     const rect = { x: x - w / 2, y: top, w, h };
     const id = `pad-${this.padCount}`;
@@ -625,6 +657,40 @@ export class BounceRound {
     ball.chargeFrom = null;
     ball.leapFromX = null;
     return { type: 'back', id: ball.id };
+  }
+
+  /**
+   * The first free spot for a pad, by its centre and top: the lowest row first,
+   * from a third of the way across back towards the trailing edge. Free: no
+   * other pad, tile or solid moving slab where the pad and a ball on it go.
+   */
+  private padSpot(body: Body): { x: number; top: number } | null {
+    const view = this.view();
+    const w = PAD_TILES * TILE;
+    for (const row of PAD_ROWS) {
+      const top = row * TILE;
+      for (let i = 0; i < PAD_SPOTS; i++) {
+        const x = view.x + view.w * PAD_ACROSS - i * w * PAD_GAP;
+        if (x - w / 2 < view.x + EDGE_BACK + BALL_SIZE) break;
+        const room = { x: x - w / 2 - PAD_AIR, y: top - BALL_SIZE - PAD_AIR, w: w + 2 * PAD_AIR, h: BALL_SIZE + PAD_HEIGHT + 2 * PAD_AIR };
+        if (this.padClear(body, room)) return { x, top };
+      }
+    }
+    return null;
+  }
+
+  private padClear(body: Body, room: Rect): boolean {
+    for (const p of this.pads.values()) {
+      const r = p.rect;
+      if (room.x < r.x + r.w + PAD_AIR && room.x + room.w > r.x - PAD_AIR && room.y < r.y + r.h && room.y + room.h > r.y - BALL_SIZE) return false;
+    }
+    const { tile } = this.level;
+    for (let row = Math.floor(room.y / tile); row <= Math.floor((room.y + room.h) / tile); row++) {
+      for (let col = Math.floor(room.x / tile); col <= Math.floor((room.x + room.w) / tile); col++) {
+        if (tileAt(this.world, col, row).name !== 'empty') return false;
+      }
+    }
+    return !overlapsSolid(this.world, body, room);
   }
 
   private popPad(pad: Pad): void {

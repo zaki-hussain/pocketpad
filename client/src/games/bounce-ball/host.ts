@@ -7,7 +7,9 @@
 // The rules are in round.ts, on the platform kit; this file is the platform
 // side: rounds, phones, the score strip, sounds and the picture. Each round
 // starts from a checkpoint (its course seed and the points so far), so a host
-// refresh replays the round with earlier rounds kept.
+// refresh replays the round with earlier rounds kept; a round just finished is
+// saved at once with the next one's seed, so a refresh in the break goes on to
+// the next round (or the results) rather than replaying it.
 
 import type { PlayerId } from '../../../../shared/protocol.ts';
 import { colorIndex } from '../../../../shared/palette.ts';
@@ -16,15 +18,15 @@ import type { Rect } from '../../sdk/helpers.ts';
 import { clamp, createRandom, lerp, withCamera, worldToStage } from '../../sdk/helpers.ts';
 import type { Player } from '../../sdk/types.ts';
 import type { TileType } from '../_platform-kit/index.ts';
-import { drawBackdrop, drawTiles, tileAt, viewOf } from '../_platform-kit/index.ts';
+import { TAG_MIN_SCALE, TILE, drawBackdrop, drawTiles, tileAt, viewOf } from '../_platform-kit/index.ts';
 import type { Crumb, SlabLook } from './art.ts';
-import { ballCentre, ballPose, drawChargeDots, drawCrumbs, drawEdgeShadow, drawMist, drawMover, drawPad, drawSlab, drawSleepBubble } from './art.ts';
+import { ballCentre, ballPose, drawChargeDots, drawCrumbs, drawEdgeShadow, drawMist, drawMover, drawPad, drawPop, drawSlab, drawSleepBubble } from './art.ts';
 import { manifest } from './manifest.ts';
 import type { Ball, RoundEvent } from './round.ts';
-import { BounceRound } from './round.ts';
+import { BounceRound, courseArea } from './round.ts';
 import type { Tally } from './scoring.ts';
-import { STATE_ID, awardsOf, outScreen, placementsOf, playScreen, winScreen } from './scoring.ts';
-import { AVATAR_SIZE, BREAK_MS, CRUMBLE_MS, HEARTS, REGROW_MS, ROUNDS, ROUND_CAP_MS, TIMER_SHOW_MS, WIN_BONUS } from './tuning.ts';
+import { STATE_ID, awardsOf, doneScreen, outScreen, placementsOf, playScreen, winScreen } from './scoring.ts';
+import { AVATAR_SIZE, BREAK_MS, CRUMBLE_MS, HEARTS, REGROW_MS, ROUNDS, ROUND_CAP_MS, ROUND_POINTS_MOST, TIMER_SHOW_MS, WIN_BONUS } from './tuning.ts';
 
 export interface Saved {
   /** The round to play, from 1. */
@@ -50,12 +52,23 @@ interface Seat {
 
 type Phase = 'playing' | 'break' | 'over';
 
-/** Where sleep bubbles float, stage y, and how big. */
-const SLEEP_Y = 250;
-const SLEEP_RADIUS = 56;
-/** Where the mist starts, stage y. */
-const MIST_TOP = 930;
+/** Where sleep bubbles float along the top of the view, world y of their centre, and how big (world units). */
+const SLEEP_Y = 72;
+const SLEEP_RADIUS = 58;
+/** Where the mist starts, world y: under the main path, over the drop. */
+const MIST_Y = 14.6 * TILE;
 const CRUMB_GRAVITY = 2200;
+/** A pop (a kicked ball, a sleep bubble bursting): how long, ms. */
+const POP_MS = 420;
+
+/** A pop being drawn: world position, size, when (session ms), and its colour. */
+interface Pop {
+  x: number;
+  y: number;
+  radius: number;
+  at: number;
+  color: string;
+}
 
 const newSeed = (next: () => number): number => 1 + Math.floor(next() * 2_000_000_000);
 
@@ -77,6 +90,7 @@ export default defineGame<Saved>({
     // Crumbs are only for show: their own generator, so they never change a course.
     const fx = createRandom(seed ^ 0x5bd1e995);
     let crumbs: Crumb[] = [];
+    let pops: Pop[] = [];
     let phase: Phase = 'playing';
     let started = false;
     let roundStart = 0;
@@ -85,7 +99,13 @@ export default defineGame<Saved>({
     let dead = false;
 
     const sorted = (): Seat[] => [...seats.values()].sort((a, b) => a.player.index - b.player.index);
-    const newRound = (): BounceRound => new BounceRound({ seed, players: sorted().map((s) => s.player.id), shift: round - 1 });
+    /** The course clear of the strip: as many rows as it wraps to, and room for three digits once points could reach 100 this round. */
+    const area = (): Rect => {
+      const most = Math.max(0, ...[...seats.values()].map((s) => s.points));
+      return courseArea(seats.size, most + ROUND_POINTS_MOST >= 100 ? 3 : 2);
+    };
+    const newRound = (): BounceRound =>
+      new BounceRound({ seed, players: sorted().map((s) => s.player.id), shift: round - 1, viewport: area() });
     let game = newRound();
     const ballOf = (s: Seat): Ball | undefined => game.balls.get(s.player.id);
     const total = (s: Seat): number => s.points + (ballOf(s)?.points ?? 0);
@@ -110,18 +130,42 @@ export default defineGame<Saved>({
 
     // --- Rounds ---
 
+    /** The round to play next (or being played), its course and the banked points. */
+    const save = (): void => {
+      const by = (key: 'points' | 'hops' | 'longest' | 'boings'): Record<PlayerId, number> =>
+        Object.fromEntries(sorted().map((s) => [s.player.id, s[key]]));
+      ctx.checkpoint({ round, seed, points: by('points'), hops: by('hops'), longest: by('longest'), boings: by('boings') });
+    };
+
     const beginRound = (): void => {
       phase = 'playing';
       roundStart = ctx.time.now();
       roundSize = game.balls.size;
       timerShown = false;
       ctx.hud.timer(null);
-      const by = (key: 'points' | 'hops' | 'longest' | 'boings'): Record<PlayerId, number> =>
-        Object.fromEntries(sorted().map((s) => [s.player.id, s[key]]));
-      ctx.checkpoint({ round, seed, points: by('points'), hops: by('hops'), longest: by('longest'), boings: by('boings') });
+      save();
       for (const s of seats.values()) ctx.controller.set(s.player, playScreen(HEARTS, total(s)));
       showScores();
     };
+
+    /** Places by banked points: the phones' screens after the last round. */
+    const showPlaces = (): void => {
+      let ahead = 0;
+      for (const tier of placementsOf(sorted().map((s) => ({ id: s.player.id, points: s.points, hops: 0, longest: 0, boings: 0 })))) {
+        for (const id of tier) {
+          const s = seats.get(id);
+          if (s) ctx.controller.set(s.player, doneScreen(seats.size > 1 ? ahead + 1 : null, s.points));
+        }
+        ahead += tier.length;
+      }
+    };
+
+    if (round > ROUNDS) {
+      // The phones keep their places until the results.
+      phase = 'break';
+      showPlaces();
+      showScores();
+    }
 
     const finishGame = (): void => {
       phase = 'over';
@@ -150,6 +194,10 @@ export default defineGame<Saved>({
         }
       }
       showScores();
+      // Saved before the break: a refresh now goes on to the next round, or to the results.
+      round += 1;
+      seed = newSeed(() => ctx.random.next());
+      save();
       ctx.audio.sfx('round-end');
       if (winners.length === 1) {
         const player = ctx.player(winners[0]!.id);
@@ -163,15 +211,16 @@ export default defineGame<Saved>({
       }
       ctx.time.after(BREAK_MS, () => {
         if (dead) return;
-        if (round >= ROUNDS) {
+        if (round > ROUNDS) {
           finishGame();
           return;
         }
-        round += 1;
-        seed = newSeed(() => ctx.random.next());
         game = newRound();
         sleepTheAway();
         crumbs = [];
+        pops = [];
+        // The strip shows the new round's full hearts under the card.
+        showScores();
         // The card's own timer runs on real time, so the game may have been quit meanwhile.
         void ctx.hud.interstitial(`Round ${round}`).then(() => {
           if (!dead && phase === 'break') beginRound();
@@ -182,19 +231,27 @@ export default defineGame<Saved>({
     const checkRoundEnd = (): void => {
       if (phase !== 'playing') return;
       const now = game.now;
+      const awake = game.awake();
+      const inPlay = game.inPlay();
+      // At the cap everyone still in shares it; if every phone is away then, the sleepers do.
+      const atCap = awake.length > 0 ? awake : inPlay;
       if (roundSize <= 1) {
-        if (game.inPlay().length === 0) finishRound([]);
-        else if (now >= ROUND_CAP_MS) finishRound(game.awake());
+        if (inPlay.length === 0) finishRound([]);
+        else if (now >= ROUND_CAP_MS) finishRound(atCap);
         return;
       }
-      const awake = game.awake();
       if (awake.length === 0) {
-        // The last ones awake went out together: they share it. Everyone fell asleep instead: nobody.
-        finishRound([...game.balls.values()].filter((b) => b.out && b.outAt === now));
+        const last = [...game.balls.values()].filter((b) => b.out && b.outAt === now);
+        // The last ones awake went out together: they share it.
+        if (last.length > 0) finishRound(last);
+        // Nobody left at all (kicked).
+        else if (inPlay.length === 0) finishRound([]);
+        // Every phone dropped: the round holds, sleepers losing nothing, until one is back or the cap.
+        else if (now >= ROUND_CAP_MS) finishRound(atCap);
       } else if (awake.length === 1 && game.sleepers().length === 0) {
         finishRound(awake);
       } else if (now >= ROUND_CAP_MS) {
-        finishRound(awake);
+        finishRound(atCap);
       }
     };
 
@@ -247,12 +304,13 @@ export default defineGame<Saved>({
           scores = true;
           if (e.hearts > 0) {
             ctx.audio.sfx('fall', { color: note(seat.player) });
+            ctx.audio.sfx('hit', { gain: 0.6 });
             ctx.controller.buzz(seat.player, 'hit');
             ctx.controller.patch(seat.player, STATE_ID, { hearts: { filled: e.hearts, total: HEARTS } });
           } else {
             const place = game.inPlay().length + 1;
             ctx.audio.sfx('eliminated', { color: note(seat.player) });
-            ctx.controller.set(seat.player, outScreen(place, total(seat)));
+            ctx.controller.set(seat.player, outScreen(roundSize > 1 ? place : null, total(seat)));
             ctx.controller.buzz(seat.player, 'lose');
             if (seats.size > 1) ctx.hud.banner(`${seat.player.name} is out`, { player: seat.player, tone: 'bad', ms: 1600 });
           }
@@ -276,7 +334,19 @@ export default defineGame<Saved>({
       if (charge !== null) ctx.audio.sfx('jump', { color: note(player), gain: 0.35 + 0.45 * charge });
     });
 
+    /** Where a sleeper's bubble floats now, world units. */
+    const bubbleAt = (ball: Ball, index: number, now: number): { x: number; y: number } => {
+      const view = game.view();
+      return { x: view.x + ball.sleepAcross * view.w, y: SLEEP_Y + Math.sin(now / 600 + index) * 10 };
+    };
+
     ctx.on('playerLeft', (player) => {
+      // Kicked: the ball pops and is gone.
+      const body = game.body(player.id);
+      if (body?.active) {
+        pops.push({ x: body.x, y: body.y, radius: AVATAR_SIZE / 2, at: ctx.time.now(), color: player.color.base });
+        ctx.audio.sfx('tap', { color: note(player), gain: 0.8 });
+      }
       seats.delete(player.id);
       game.remove(player.id);
       showScores();
@@ -287,6 +357,13 @@ export default defineGame<Saved>({
       checkRoundEnd();
     });
     ctx.on('playerReconnected', (player) => {
+      const ball = game.balls.get(player.id);
+      if (ball?.sleeping && !ball.out) {
+        // The bubble pops and the ball is back on a pad.
+        const at = bubbleAt(ball, player.index, game.now);
+        pops.push({ x: at.x, y: at.y, radius: SLEEP_RADIUS, at: ctx.time.now(), color: ctx.theme['world-line'] });
+        ctx.audio.sfx('tap', { color: note(player), gain: 0.6 });
+      }
       if (phase === 'playing') handle(game.wake(player.id));
       else game.wake(player.id);
     });
@@ -315,7 +392,9 @@ export default defineGame<Saved>({
     return {
       start() {
         started = true;
-        beginRound();
+        // A refresh in the last break comes back to a game already played.
+        if (round > ROUNDS) finishGame();
+        else beginRound();
       },
 
       update(dt) {
@@ -392,32 +471,50 @@ export default defineGame<Saved>({
           }
         });
 
-        drawMist(g, t, view.viewport.w, MIST_TOP, view.viewport.y + view.viewport.h, view.camera.x);
-        drawEdgeShadow(g, t, view.viewport.x, view.viewport.y, view.viewport.y + view.viewport.h);
+        const vp = view.viewport;
+        const zoom = view.camera.zoom;
+        const left = view.camera.x - vp.w / 2 / zoom;
+        drawMist(g, t, vp, worldToStage(view.camera, vp, { x: 0, y: MIST_Y }).y, view.camera.x);
+        drawEdgeShadow(g, t, vp.x, vp.y, vp.y + vp.h);
 
-        // Sleepers float along the top in their bubbles.
-        for (const s of sorted()) {
-          const ball = ballOf(s);
-          if (!ball || !ball.sleeping || ball.out) continue;
-          const x = view.viewport.x + ball.sleepAcross * view.viewport.w;
-          const y = SLEEP_Y + Math.sin(now / 600 + s.player.index) * 10;
-          drawSleepBubble(g, t, x, y, SLEEP_RADIUS);
-          ctx.drawAvatar(g, s.player, x, y + 4, AVATAR_SIZE * 0.82, { expression: 'asleep' });
-          ctx.hud.nameTag(g, s.player, x, y + SLEEP_RADIUS + 18);
-        }
-        // Name tags last, above each ball, clear of the slabs.
-        for (const tag of tags) {
-          const p = worldToStage(view.camera, view.viewport, { x: tag.x, y: tag.y });
-          // Kept on screen: balls pushed along by the left edge sit half off it.
-          const edge = view.viewport.x + 80;
-          ctx.hud.nameTag(g, tag.player, clamp(p.x, edge, view.viewport.x + view.viewport.w - 80), p.y - 22);
-        }
+        // Sleepers float along the top in their bubbles; pops over everything.
+        const sleeperTags: { x: number; y: number; player: Player }[] = [];
+        const clock = ctx.time.now();
+        pops = pops.filter((p) => clock - p.at < POP_MS);
+        withCamera(g, view.camera, vp, () => {
+          for (const s of sorted()) {
+            const ball = ballOf(s);
+            if (!ball || !ball.sleeping || ball.out) continue;
+            const x = left + ball.sleepAcross * (vp.w / zoom);
+            const y = SLEEP_Y + Math.sin(now / 600 + s.player.index) * 10;
+            drawSleepBubble(g, t, x, y, SLEEP_RADIUS);
+            ctx.drawAvatar(g, s.player, x, y + 4, AVATAR_SIZE * 0.82, { expression: 'asleep' });
+            sleeperTags.push({ x, y: y + SLEEP_RADIUS + 24, player: s.player });
+          }
+          for (const p of pops) drawPop(g, t, p.x, p.y, p.radius, (clock - p.at) / POP_MS, p.color);
+        });
+
+        // Name tags last: the balls', then the sleepers' on top. Kept inside the view.
+        const scale = clamp(zoom, TAG_MIN_SCALE, 1);
+        const size = 28 * scale;
+        g.save();
+        g.font = `${t['weight-display']} ${size}px ${t['font-display']}`;
+        const place = (tag: { x: number; y: number; player: Player }, above: boolean): void => {
+          const p = worldToStage(view.camera, vp, { x: tag.x, y: tag.y });
+          const half = (g.measureText(tag.player.name).width + size * 1.1) / 2 + 4;
+          const y = above ? p.y - 22 * scale : p.y;
+          ctx.hud.nameTag(g, tag.player, clamp(p.x, vp.x + half, vp.x + vp.w - half), Math.max(vp.y + size, y), { scale });
+        };
+        for (const tag of tags) place(tag, true);
+        for (const tag of sleeperTags) place(tag, false);
+        g.restore();
       },
 
       destroy() {
         dead = true;
         seats.clear();
         crumbs = [];
+        pops = [];
       },
     };
   },

@@ -14,6 +14,15 @@ export const ROUND_CAP_MS = 75_000;
 export const TIMER_SHOW_MS = 15_000;
 /** Pause between a round's end and the next round's card. */
 export const BREAK_MS = 2600;
+/**
+ * A score strip cell (points and three hearts), widest theme, with two-digit
+ * points: full size, and the small cells from 9 players; and how much wider
+ * each further digit makes it. For the kit's playArea, which works out how many
+ * rows the strip wraps to.
+ */
+export const STRIP_CELL = { full: 272, small: 244, digitFull: 27, digitSmall: 22 } as const;
+/** More points than one round can give a ball (a slab a leap, and the bonus): when to make room for three digits. */
+export const ROUND_POINTS_MOST = 45;
 
 // --- The ball ---------------------------------------------------------------
 
@@ -54,9 +63,15 @@ export const RESPAWN_DELAY_MS = 700;
 export const PAD_MS = 2500;
 /** After dropping back in: see-through, and nobody lands on your head. */
 export const SAFE_MS = 1500;
-/** Where the bubble pad appears: this share across the view, and this high (row of its top). */
+/**
+ * Bubble pads go in the left third of the view: the first free spot, lowest row
+ * first, from this share across back towards the edge, PAD_SPOTS side by side
+ * PAD_GAP pad widths apart. With every spot taken, a ball waits its turn.
+ */
 export const PAD_ACROSS = 0.33;
-export const PAD_ROW = 9;
+export const PAD_ROWS: readonly number[] = [9, 7, 5];
+export const PAD_SPOTS = 3;
+export const PAD_GAP = 1.3;
 export const PAD_TILES = 2;
 
 // --- The course ----------------------------------------------------------------
@@ -70,6 +85,13 @@ export const SCROLL_MAX = 200;
  * quick player sets the pace instead of waiting at the bumper on a crumbling slab.
  */
 export const SCROLL_LEAD = 0.62;
+/**
+ * The view never moves on faster than this (units/s), so it glides after a
+ * ball out in front instead of jumping. Above the fastest leap's speed.
+ */
+export const CATCH_UP_MAX = 720;
+/** The view's trailing edge pushes balls this far inside it, so a pushed ball is drawn whole. */
+export const EDGE_BACK = TILE / 2;
 /** Slabs shake this long once landed on, by tier (easy, medium, hard), then drop. */
 export const CRUMBLE_MS = { a: 1400, b: 1150, c: 900 } as const;
 /** Shelves (the upper tier) shake this long. */

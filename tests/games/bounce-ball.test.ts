@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { manifest } from '../../client/src/games/bounce-ball/manifest.ts';
 import { spreadSpawns } from '../../client/src/games/bounce-ball/round.ts';
 import type { Tally } from '../../client/src/games/bounce-ball/scoring.ts';
-import { HOLD_ID, STATE_ID, awardsOf, outScreen, placementsOf, playScreen, winScreen } from '../../client/src/games/bounce-ball/scoring.ts';
+import { HOLD_ID, STATE_ID, awardsOf, doneScreen, outScreen, placementsOf, playScreen, winScreen } from '../../client/src/games/bounce-ball/scoring.ts';
 import {
   FULL_CHARGE_MS,
   GRAVITY,
@@ -120,6 +120,18 @@ describe('Bounce Ball phones', () => {
     expect(screen.template).toBe('message');
     const status = (screen as { status: StatusPanelPart }).status;
     expect(status).toMatchObject({ title: 'Out', place: 3, text: 'Fell', tone: 'bad', score: 4 });
+    expect(screenProblems(screen)).toEqual([]);
+    // Alone: no place.
+    const alone = (outScreen(null, 4) as { status: StatusPanelPart }).status;
+    expect(alone.place).toBeUndefined();
+    expect(alone).toMatchObject({ title: 'Out', text: 'Fell' });
+  });
+
+  it('after the last round (a refresh before the results): the place and points, a crown for first', () => {
+    const first = (doneScreen(1, 20) as { status: StatusPanelPart }).status;
+    expect(first).toMatchObject({ place: 1, icon: 'crown', score: 20 });
+    expect((doneScreen(null, 9) as { status: StatusPanelPart }).status.place).toBeUndefined();
+    expect(screenProblems(doneScreen(2, 3))).toEqual([]);
   });
 
   it('round win: a crown', () => {

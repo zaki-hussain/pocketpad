@@ -11,6 +11,10 @@ import type { Rect } from '../../sdk/helpers.ts';
 import { TAU, clamp } from '../../sdk/helpers.ts';
 import { AVATAR_SIZE, arcAt, leapFor } from './tuning.ts';
 
+/** The left edge's shadow: how wide (stage px) and how dark at the edge. */
+const EDGE_SHADOW_BAND = 90;
+const EDGE_SHADOW_ALPHA = 0.6;
+
 /** Which ends of a run of cells get round corners. */
 export interface Ends {
   left: boolean;
@@ -223,35 +227,64 @@ export function drawChargeDots(g: CanvasRenderingContext2D, t: ThemeTokens, x: n
   g.restore();
 }
 
-/** A soft shadow along the view's left edge, where it pushes. Stage coordinates. */
+/** A soft shadow along the view's left edge, where it pushes: a smooth fade. Stage coordinates. */
 export function drawEdgeShadow(g: CanvasRenderingContext2D, t: ThemeTokens, x: number, top: number, bottom: number): void {
   g.save();
-  const band = 90;
-  for (let i = 0; i < 6; i++) {
-    g.globalAlpha = 0.55;
-    g.fillStyle = t['world-shadow'];
-    g.fillRect(x, top, band * (1 - i / 6), bottom - top);
+  g.fillStyle = t['world-shadow'];
+  // Thin strips, each a touch fainter: no step shows.
+  const strips = 30;
+  const w = EDGE_SHADOW_BAND / strips;
+  for (let i = 0; i < strips; i++) {
+    const k = 1 - (i + 0.5) / strips;
+    g.globalAlpha = EDGE_SHADOW_ALPHA * k * k;
+    g.fillRect(x + i * w, top, w, bottom - top);
   }
   g.restore();
 }
 
-/** The mist over the drop: a wavy band of the void colour across the bottom. Stage coordinates. */
-export function drawMist(g: CanvasRenderingContext2D, t: ThemeTokens, width: number, top: number, bottom: number, scroll: number): void {
+/** The mist over the drop: a wavy band of the void colour across the bottom of `area`, from `top` down. Stage coordinates. */
+export function drawMist(g: CanvasRenderingContext2D, t: ThemeTokens, area: Rect, top: number, scroll: number): void {
+  const bottom = area.y + area.h;
+  const right = area.x + area.w;
   g.save();
+  g.beginPath();
+  g.rect(area.x, area.y, area.w, area.h);
+  g.clip();
   for (const [shift, alpha, rise] of [
     [0.35, 0.45, 0],
     [0.7, 0.75, 34],
   ] as const) {
     g.beginPath();
-    g.moveTo(0, bottom);
-    for (let x = 0; x <= width + 40; x += 40) {
+    g.moveTo(area.x, bottom);
+    for (let x = 0; x <= area.w + 40; x += 40) {
       const y = top + rise + Math.sin((x + scroll * shift) / 110) * 12 + Math.sin((x + scroll * shift) / 47) * 5;
-      g.lineTo(x, y);
+      g.lineTo(area.x + x, y);
     }
-    g.lineTo(width, bottom);
+    g.lineTo(right, bottom);
     g.closePath();
     g.globalAlpha = alpha;
     g.fillStyle = t['world-void'];
+    g.fill();
+  }
+  g.restore();
+}
+
+/** A pop: a ring flying out and fading, with a few bits. `k` 0..1 through it; world or stage units alike. */
+export function drawPop(g: CanvasRenderingContext2D, t: ThemeTokens, x: number, y: number, radius: number, k: number, color: string): void {
+  const e = clamp(k, 0, 1);
+  g.save();
+  g.globalAlpha = 1 - e;
+  g.strokeStyle = color;
+  g.fillStyle = color;
+  g.lineWidth = t['outline-width'] * (1.4 - e);
+  g.beginPath();
+  g.arc(x, y, radius * (0.7 + 0.7 * e), 0, TAU);
+  g.stroke();
+  for (let i = 0; i < 8; i++) {
+    const a = (i / 8) * TAU + 0.3;
+    const r = radius * (0.9 + 0.9 * e);
+    g.beginPath();
+    g.arc(x + Math.cos(a) * r, y + Math.sin(a) * r, radius * 0.12 * (1 - e * 0.6), 0, TAU);
     g.fill();
   }
   g.restore();
@@ -313,7 +346,7 @@ export function drawCard(g: CanvasRenderingContext2D, width: number, height: num
     g.fill();
   }
   g.globalAlpha = 1;
-  drawMist(g, t, width, height * 0.84, height, 0);
+  drawMist(g, t, { x: 0, y: 0, w: width, h: height }, height * 0.84, 0);
   const tile = height / 7;
   const row = height * 0.72;
   const slab = (col: number, cols: number, y: number, shake: number): void => {
