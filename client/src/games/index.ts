@@ -5,13 +5,25 @@
 
 import { createRegistry } from '../sdk/game.ts';
 import { manifest as crumbleFloor } from './crumble-floor/manifest.ts';
+import { manifest as flipRun } from './flip-run/manifest.ts';
+import { manifest as bumperBoats } from './bumper-boats/manifest.ts';
 import { manifest as boomToss } from './boom-toss/manifest.ts';
 import { manifest as flutterRush } from './flutter-rush/manifest.ts';
 import { manifest as heavyAndLight } from './heavy-and-light/manifest.ts';
 import { manifest as playground } from './playground/manifest.ts';
 import { manifest as rooftopRush } from './rooftop-rush/manifest.ts';
 import { manifest as tankTussle } from './tank-tussle/manifest.ts';
+import { manifest as pillowBrawl } from './pillow-brawl/manifest.ts';
 import { manifest as timer } from './timer/manifest.ts';
+import { manifest as wallHop } from './wall-hop/manifest.ts';
+import { manifest as crackUp } from './crack-up/manifest.ts';
+import { manifest as crownGrab } from './crown-grab/manifest.ts';
+import { manifest as waterFight } from './water-fight/manifest.ts';
+import { manifest as bubbleDive } from './bubble-dive/manifest.ts';
+import { manifest as cannonIslands } from './cannon-islands/manifest.ts';
+import { manifest as gravityGrab } from './gravity-grab/manifest.ts';
+import { manifest as bounceBall } from './bounce-ball/manifest.ts';
+import { manifest as spinTops } from './spin-tops/manifest.ts';
 import { manifest as ropePals } from './rope-pals/manifest.ts';
 import { manifest as swingRush } from './swing-rush/manifest.ts';
 import { manifest as balloonDrift } from './balloon-drift/manifest.ts';
@@ -26,8 +38,20 @@ export const games = createRegistry([
   // left out of the library in a real build.
   ...(import.meta.env?.DEV ? [{ manifest: playground, load: () => import('./playground/host.ts') }] : []),
   { manifest: crumbleFloor, load: () => import('./crumble-floor/host.ts') },
+  { manifest: wallHop, load: () => import('./wall-hop/host.ts') },
+  { manifest: crackUp, load: () => import('./crack-up/host.ts') },
+  { manifest: crownGrab, load: () => import('./crown-grab/host.ts') },
+  { manifest: bumperBoats, load: () => import('./bumper-boats/host.ts') },
+  { manifest: pillowBrawl, load: () => import('./pillow-brawl/host.ts') },
+  { manifest: waterFight, load: () => import('./water-fight/host.ts') },
+  { manifest: bubbleDive, load: () => import('./bubble-dive/host.ts') },
+  { manifest: cannonIslands, load: () => import('./cannon-islands/host.ts') },
+  { manifest: gravityGrab, load: () => import('./gravity-grab/host.ts') },
+  { manifest: bounceBall, load: () => import('./bounce-ball/host.ts') },
+  { manifest: spinTops, load: () => import('./spin-tops/host.ts') },
   { manifest: rooftopRush, load: () => import('./rooftop-rush/host.ts') },
   { manifest: ropePals, load: () => import('./rope-pals/host.ts') },
   { manifest: swingRush, load: () => import('./swing-rush/host.ts') },
   { manifest: balloonDrift, load: () => import('./balloon-drift/host.ts') },
+  { manifest: flipRun, load: () => import('./flip-run/host.ts') },
 ]);
