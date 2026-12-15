@@ -191,22 +191,22 @@ export function drawCard(g: CanvasRenderingContext2D, width: number, height: num
   g.fillRect(0, ceiling - line, width, line * 2);
   g.fillRect(0, floor - line, gap.from, line * 2);
   g.fillRect(gap.to, floor - line, width - gap.to, line * 2);
-  spikes(g, t, width * 0.14, ceiling + line, width * 0.12, height * 0.06, 1);
+  spikes(g, t, width * 0.76, ceiling + line, width * 0.08, height * 0.09, 1);
 
-  const size = height * 0.24;
+  const size = height * 0.3;
   const runners = [
-    { color: 'clover', body: 'bean', face: 'beam', extra: 'cap', x: 0.2, y: floor - size * 0.42, upside: false, rot: 0 },
-    { color: 'sky', body: 'round', face: 'wide', extra: 'none', x: 0.42, y: height * 0.5, upside: false, rot: -2.2 },
+    { color: 'clover', body: 'bean', face: 'beam', extra: 'cap', x: 0.22, y: floor - size * 0.42, upside: false, rot: 0 },
+    { color: 'sky', body: 'round', face: 'wide', extra: 'none', x: 0.4, y: height * 0.5, upside: false, rot: -2.2 },
     { color: 'tangerine', body: 'drop', face: 'cheeky', extra: 'headphones', x: 0.64, y: ceiling + size * 0.42, upside: true, rot: 0 },
   ] as const;
   // The flipper's streak, rising from the floor behind it.
   drawStreak(
     g,
     [
-      { x: width * 0.42 - size * 0.2, y: height * 0.5, k: 1 },
-      { x: width * 0.36, y: height * 0.6, k: 0.75 },
-      { x: width * 0.31, y: height * 0.7, k: 0.45 },
-      { x: width * 0.27, y: floor - size * 0.3, k: 0 },
+      { x: width * 0.4 - size * 0.2, y: height * 0.5, k: 1 },
+      { x: width * 0.35, y: height * 0.6, k: 0.75 },
+      { x: width * 0.31, y: height * 0.68, k: 0.45 },
+      { x: width * 0.28, y: floor - size * 0.3, k: 0 },
     ],
     t['world-line'],
     size * 0.45,

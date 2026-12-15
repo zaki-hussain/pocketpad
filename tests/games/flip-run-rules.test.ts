@@ -36,7 +36,7 @@ import {
 } from '../../client/src/games/flip-run/rules.ts';
 import { BREATHER, SECTIONS, plainGrid } from '../../client/src/games/flip-run/sections.ts';
 import { TILE } from '../../client/src/games/_platform-kit/index.ts';
-import { tagReaches } from '../../client/src/games/flip-run/tags.ts';
+import { placeTags } from '../../client/src/games/flip-run/tags.ts';
 
 describe('Flip Run: the pace', () => {
   it('speeds up from the start speed to the top speed and stays there', () => {
@@ -260,32 +260,44 @@ describe('Flip Run: the course', () => {
 });
 
 describe('Flip Run name tags', () => {
-  const layout = { reach: 70, step: 36, height: 34, gapX: 4, gapY: 2 };
+  // A corridor from y 192 to 704, as the game's.
+  const layout = { reach: 70, step: 36, height: 34, gapX: 4, gapY: 2, top: 192, bottom: 704 };
   const spot = (x: number, centre: number, side = -1, width = 100) => ({ x, centre, side, width });
+  const reaches = (places: { side: number; reach: number }[]): number[] => places.map((p) => p.reach);
 
   it('puts a lone tag just off the head', () => {
-    expect(tagReaches([spot(500, 600)], layout)).toEqual([70]);
+    expect(placeTags([spot(500, 600)], layout)).toEqual([{ side: -1, reach: 70 }]);
   });
 
   it('stacks tags that would cover each other, nearest first', () => {
-    expect(tagReaches([spot(500, 600), spot(520, 600), spot(480, 600)], layout)).toEqual([70, 106, 142]);
+    expect(reaches(placeTags([spot(500, 600), spot(520, 600), spot(480, 600)], layout))).toEqual([70, 106, 142]);
     // Ten lower, the third clears the second's slot only one step further on.
-    expect(tagReaches([spot(500, 600), spot(520, 600), spot(480, 610)], layout)).toEqual([70, 106, 178]);
+    expect(reaches(placeTags([spot(500, 600), spot(520, 600), spot(480, 610)], layout))).toEqual([70, 106, 178]);
   });
 
   it('leaves tags side by side alone when they clear', () => {
-    expect(tagReaches([spot(500, 600), spot(620, 600)], layout)).toEqual([70, 70]);
+    expect(reaches(placeTags([spot(500, 600), spot(620, 600)], layout))).toEqual([70, 70]);
   });
 
   it('keeps tags on the two sides apart from each other only where they meet', () => {
     // One runner on the floor, one on the ceiling: their tags point into the corridor.
-    expect(tagReaches([spot(500, 680, -1), spot(500, 230, 1)], layout)).toEqual([70, 70]);
+    expect(placeTags([spot(500, 660, -1), spot(500, 236, 1)], layout)).toEqual([
+      { side: -1, reach: 70 },
+      { side: 1, reach: 70 },
+    ]);
+  });
+
+  it('keeps a tag out of the rock: just off the floor after a flip, it stays above until there is room below', () => {
+    // Heading for the ceiling (wants its tag below), still close to the floor.
+    expect(placeTags([spot(500, 640, 1)], layout)).toEqual([{ side: -1, reach: 70 }]);
+    // Higher up there is room below.
+    expect(placeTags([spot(500, 560, 1)], layout)).toEqual([{ side: 1, reach: 70 }]);
   });
 
   it('never lets placed tags overlap, however crowded', () => {
-    const spots = Array.from({ length: 12 }, (_, i) => spot(480 + (i % 4) * 15, 600 + (i % 3) * 20, -1, 90 + (i % 2) * 30));
-    const reaches = tagReaches(spots, layout);
-    const boxes = spots.map((s, i) => ({ x: s.x, y: s.centre + s.side * reaches[i]!, w: s.width }));
+    const spots = Array.from({ length: 12 }, (_, i) => spot(480 + (i % 4) * 15, 600 + (i % 3) * 20, i % 5 === 0 ? 1 : -1, 90 + (i % 2) * 30));
+    const places = placeTags(spots, layout);
+    const boxes = spots.map((s, i) => ({ x: s.x, y: s.centre + places[i]!.side * places[i]!.reach, w: s.width }));
     for (let i = 0; i < boxes.length; i++) {
       for (let j = i + 1; j < boxes.length; j++) {
         const a = boxes[i]!;
@@ -293,6 +305,15 @@ describe('Flip Run name tags', () => {
         const apart = Math.abs(a.x - b.x) >= (a.w + b.w) / 2 + layout.gapX || Math.abs(a.y - b.y) >= layout.height + layout.gapY;
         expect(apart).toBe(true);
       }
+    }
+  });
+
+  it('fits eleven tags of one bunch on the floor inside the corridor', () => {
+    const spots = Array.from({ length: 11 }, (_, i) => spot(500 - i * 4, 664));
+    for (const p of placeTags(spots, layout)) {
+      const y = 664 + p.side * p.reach;
+      expect(y - layout.height / 2).toBeGreaterThanOrEqual(layout.top);
+      expect(y + layout.height / 2).toBeLessThanOrEqual(layout.bottom);
     }
   });
 });

@@ -34,7 +34,7 @@ import {
 } from '../_platform-kit/index.ts';
 import type { Body, CameraState, Dir, World } from '../_platform-kit/index.ts';
 import { drawEdge, drawGate, drawPuff, drawStreak, drawWarn } from './art.ts';
-import { tagReaches } from './tags.ts';
+import { placeTags } from './tags.ts';
 import type { TagLayout } from './tags.ts';
 import type { StreakPoint } from './art.ts';
 import { buildCourse } from './course.ts';
@@ -106,7 +106,7 @@ const LIFT_SPEED = 240;
 function liftFor(body: Body): number {
   return gravityVector(body.gravity).y * (body.h / 2 - AVATAR_SIZE / 2);
 }
-/** A name tag moves to the other side of its runner after a flip, fading through, over this long (s). */
+/** A name tag moves to the other side of its runner after a flip, fading out and in, over this long (s). */
 const TAG_SWAP_S = 0.25;
 /** Name tags that would overlap stack this far apart, eased at this rate; this far off the head. */
 const TAG_STEP = 36;
@@ -115,7 +115,15 @@ const TAG_GAP = 26;
 const TAG_SCALE = 0.8;
 /** Its width before it is first measured; the layout (the SDK's tag is 1.5 times its 28 px text). */
 const TAG_WIDTH_GUESS = 110;
-const TAGS: TagLayout = { reach: AVATAR_SIZE / 2 + TAG_GAP, step: TAG_STEP, height: 28 * TAG_SCALE * 1.5, gapX: 4, gapY: 2 };
+const TAGS: TagLayout = {
+  reach: AVATAR_SIZE / 2 + TAG_GAP,
+  step: TAG_STEP,
+  height: 28 * TAG_SCALE * 1.5,
+  gapX: 4,
+  gapY: 2,
+  top: CEILING_Y + 4,
+  bottom: FLOOR_Y - 4,
+};
 /** How long the puff lasts where a runner who left was. */
 const PUFF_MS = 450;
 /** "X is out" banners only once this few runners are left (with more, the strip and phone say it). */
@@ -145,9 +153,11 @@ interface Runner {
   fan: number;
   rank: number;
   bunch: number;
-  /** The avatar's centre below its box's (eased; see LIFT_SPEED), and which side its tag is on (-1 above, 1 below, eased). */
+  /** The avatar's centre below its box's (eased; see LIFT_SPEED). */
   lift: number;
+  /** Which side its tag is on (-1 above, 1 below) and how much it shows: it fades out and back in to change sides. */
   tagSide: number;
+  tagAlpha: number;
   /** How far its tag's centre is from its avatar's (eased), and its width once drawn. */
   tagReach: number;
   tagWidth: number;
@@ -186,6 +196,7 @@ export default defineGame<Saved>({
         bunch: 1,
         lift: 0,
         tagSide: -1,
+        tagAlpha: 1,
         tagReach: AVATAR_SIZE / 2 + TAG_GAP,
         tagWidth: TAG_WIDTH_GUESS,
         trail: [],
@@ -292,6 +303,7 @@ export default defineGame<Saved>({
         r.bunch = 1;
         r.lift = liftFor(r.body!);
         r.tagSide = -gravityVector(r.body!.gravity).y;
+        r.tagAlpha = 1;
         r.tagReach = AVATAR_SIZE / 2 + TAG_GAP;
         r.trail = [];
       });
@@ -509,7 +521,6 @@ export default defineGame<Saved>({
         const step = mates.length > 1 ? Math.min(FAN_STEP, FAN_TOTAL / (mates.length - 1)) : 0;
         r.fan = damp(r.fan, -r.rank * step, 10, dt);
         r.lift = approach(r.lift, liftFor(b), LIFT_SPEED * dt);
-        r.tagSide = approach(r.tagSide, -gravityVector(b.gravity).y, (2 / TAG_SWAP_S) * dt);
         if (!b.ground) r.trail.unshift({ x: b.x, y: b.y, time: now });
         while (r.trail.length > 0 && now - r.trail[r.trail.length - 1]!.time > STREAK_MS) r.trail.pop();
       }
@@ -517,15 +528,27 @@ export default defineGame<Saved>({
     };
 
     /**
-     * Name tags: front runners' first, each off its head and pushed a step
-     * further out while it would cover one already placed.
+     * Name tags: front runners' first, each off its head (away from its
+     * surface), pushed a step further out while it would cover one already
+     * placed, and kept in the corridor (see tags.ts). A tag changing sides
+     * fades out, then back in on the other side.
      */
     const layTags = (live: Runner[], dt: number): void => {
       const order = live.slice().sort((a, b) => b.body!.x - a.body!.x || a.player.index - b.player.index);
-      const spots = order.map((r) => ({ x: r.body!.x + r.fan, centre: r.body!.y + r.lift, side: Math.sign(r.tagSide) || 1, width: r.tagWidth }));
-      const reaches = tagReaches(spots, TAGS);
+      const spots = order.map((r) => ({ x: r.body!.x + r.fan, centre: r.body!.y + r.lift, side: -gravityVector(r.body!.gravity).y, width: r.tagWidth }));
+      const places = placeTags(spots, TAGS);
+      const fade = (2 / TAG_SWAP_S) * dt;
       order.forEach((r, i) => {
-        r.tagReach = damp(r.tagReach, reaches[i]!, TAG_EASE, dt);
+        const place = places[i]!;
+        if (place.side !== r.tagSide) {
+          r.tagAlpha = approach(r.tagAlpha, 0, fade);
+          if (r.tagAlpha > 0) return;
+          r.tagSide = place.side;
+          r.tagReach = place.reach;
+        } else {
+          r.tagAlpha = approach(r.tagAlpha, 1, fade);
+          r.tagReach = damp(r.tagReach, place.reach, TAG_EASE, dt);
+        }
       });
     };
 
@@ -602,13 +625,10 @@ export default defineGame<Saved>({
         const b = r.body;
         if (r.out || !b) continue;
         const x = lerp(b.px, b.x, alpha) + r.fan;
-        // Off the top of its head (away from its gravity; see layTags).
-        // After a flip it fades out on one side and back in on the other.
-        const side = Math.sign(r.tagSide) || 1;
-        const y = lerp(b.py, b.y, alpha) + r.lift + side * r.tagReach;
+        // Off the top of its head (away from its surface; see layTags).
+        const y = lerp(b.py, b.y, alpha) + r.lift + r.tagSide * r.tagReach;
         const at = worldToStage(camera, viewport, { x, y });
-        const fade = Math.min(1, Math.abs(r.tagSide));
-        if (fade > 0.05) ctx.hud.nameTag(g, r.player, at.x, at.y, { scale: TAG_SCALE, alpha: fade });
+        if (r.tagAlpha > 0.05) ctx.hud.nameTag(g, r.player, at.x, at.y, { scale: TAG_SCALE, alpha: r.tagAlpha });
         if (r.tagWidth === TAG_WIDTH_GUESS) r.tagWidth = measureTag(g, r.player.name);
       }
     };
