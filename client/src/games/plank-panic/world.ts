@@ -1,6 +1,7 @@
 // Plank Panic's world: walkers on planks over a drop. They slide a little,
-// push whoever is right in front of them, fall when their middle leaves the
+// push whoever is right in front of them, fall when their feet leave the
 // planks, and come back with a moment of safety while they have lives left.
+// A walker's (x, y) is where its feet are: the host draws it standing there.
 // Sections of walkway flash and crumble in waves from the outside in.
 //
 // No platform calls here: the host steers it with stick input and the game
@@ -16,7 +17,7 @@ import type { Layout, Section } from './maps.ts';
 // Tuning. Stage pixels, seconds and milliseconds.
 // ---------------------------------------------------------------------------
 
-/** A walker's body, for bumping into others. Its feet are its middle. */
+/** A walker's body, for bumping into others, round its feet. */
 export const BODY_RADIUS = 26;
 /** Walking speed with the stick all the way over. */
 export const SPEED = 280;
@@ -26,7 +27,7 @@ export const GRIP = 10;
 export const FRICTION = 6;
 /** The speed a push gives the walker pushed, away from the pusher. */
 export const PUSH_SPEED = 480;
-/** Push reaches walkers whose middle is this close... */
+/** Push reaches walkers whose feet are this close... */
 export const PUSH_REACH = 100;
 /** ...and no more than this far (radians) either side of where the pusher faces. */
 export const PUSH_ARC = 0.9;
@@ -44,7 +45,7 @@ export const KNOCK_SPEED = 260;
 export const KNOCK_MS = 150;
 /** How much two walkers bounce off each other: 0 not at all, 1 fully. */
 export const BUMP_BOUNCE = 0.3;
-/** A walker still stands with its middle this far past an edge. */
+/** A walker still stands with its feet this far past an edge. */
 export const FOOT = 10;
 export const LIVES = 3;
 /** The fall itself, as drawn. */
@@ -53,8 +54,8 @@ export const FALL_MS = 700;
 export const RESPAWN_MS = 1500;
 /** Back on the planks: cannot be pushed or walk off an edge. Ends early at its own first push. */
 export const SAFE_MS = 2000;
-/** A fall this soon after being pushed counts for the pusher. */
-export const CREDIT_MS = 2500;
+/** A fall this soon after being pushed (or knocked) counts for the pusher: about as long as a push's slide lasts. */
+export const CREDIT_MS = 1000;
 /** The first wave of sections crumbles this long into the round, then one wave every CRUMBLE_EVERY_MS. */
 export const CRUMBLE_START_MS = 20_000;
 export const CRUMBLE_EVERY_MS = 7000;
@@ -89,7 +90,7 @@ export interface Walker {
   stunUntil: number;
   /** Its last push, for the rest between pushes and for drawing. */
   pushAt: number;
-  /** Who pushed it last, and when: a fall soon after counts for them. */
+  /** Who pushed or knocked it last, and when: a fall soon after counts for them. */
   pushedBy: string | null;
   pushedAt: number;
 }
@@ -459,12 +460,14 @@ export class World {
     b.vx += nx * j;
     b.vy += ny * j;
     if (closing < KNOCK_SPEED) return;
-    // A hard knock: the one struck loses its grip for a moment, and a push passes on.
+    // A hard knock: the one struck loses its grip for a moment. A fall soon
+    // after counts for the striker, or for whoever pushed the striker into it.
     const striker = aIn >= bIn ? a : b;
     const struck = striker === a ? b : a;
     struck.stunUntil = Math.max(struck.stunUntil, now + KNOCK_MS);
-    if (striker.pushedBy !== null && striker.pushedBy !== struck.id && now - striker.pushedAt <= STUN_MS * 2) {
-      struck.pushedBy = striker.pushedBy;
+    const passed = striker.pushedBy !== null && now - striker.pushedAt <= STUN_MS * 2 ? striker.pushedBy : striker.id;
+    if (passed !== struck.id) {
+      struck.pushedBy = passed;
       struck.pushedAt = now;
     }
   }

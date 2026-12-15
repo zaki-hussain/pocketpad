@@ -9,14 +9,21 @@
 //
 // Spawns are written the same way, as one point per "orbit" that mirrors into
 // four places (or two, on a middle line). Seats fill them orbit by orbit, so
-// any two players start as mirror images of each other.
+// any two players start as mirror images of each other. Every map lists the
+// same four orbits: a corner pad, the side pad (on the middle row), the top
+// pad (on the middle column), and one more for a crowd. Three players take the
+// two sides and the bottom, so each has its nearest rival as far away.
+//
+// The arena is wide and low: it sits under the score strip with room for the
+// name tag of a walker at its top edge, whatever the strip holds (two rows of
+// cells with hearts from 6 players), and stays put all game.
 
 import type { Vec2 } from '../../sdk/helpers.ts';
 
 /** The middle of the arena on the stage. */
-export const CENTRE: Vec2 = { x: 960, y: 612 };
+export const CENTRE: Vec2 = { x: 960, y: 667 };
 /** The arena's half-width and half-height: every piece stays inside. */
-export const HALF = { x: 800, y: 370 };
+export const HALF = { x: 800, y: 317 };
 /** How many crumble waves a map has, at most. */
 export const MAX_WAVES = 8;
 /** How many seats a map has spawns for. */
@@ -31,7 +38,7 @@ export interface MapDef {
   name: string;
   /** Pieces in the top-left quarter (cx ≤ 0, cy ≤ 0), mirrored to the rest. */
   pieces: readonly Piece[];
-  /** One point per orbit, in the top-left quarter, in the order seats fill them. */
+  /** One point per orbit, in the top-left quarter, in the order seats fill them: corner, side, top, and one more. */
   spawns: readonly (readonly [number, number])[];
 }
 
@@ -54,6 +61,8 @@ export interface Layout {
   sections: Section[];
   /** `SPAWN_COUNT` points, in the order seats are filled. */
   spawns: Vec2[];
+  /** Where three players start instead: the two side pads and the bottom pad. */
+  trio: Vec2[];
   /** Waves in this map: 0 to waves − 1. */
   waves: number;
 }
@@ -70,96 +79,100 @@ export const MAPS: readonly MapDef[] = [
     // Four corner pads and a pad on every side, joined to the middle.
     name: 'Crossroads',
     pieces: [
-      ['core', 0, 0, 180, 140],
-      ['pad', 0, 0, 300, 220],
-      ['pad', -630, -275, 240, 170],
-      ['pad', 0, -300, 240, 140],
-      ['pad', -660, 0, 200, 220],
-      ['beam', -420, -275, 200, B],
-      ['beam', -215, -275, 220, B],
-      ['beam', -630, -145, B, 110],
+      ['core', 0, 0, 180, 120],
+      ['pad', 0, 0, 300, 188],
+      ['pad', -630, -236, 240, 146],
+      ['pad', 0, -257, 240, 120],
+      ['pad', -660, 0, 200, 188],
+      ['beam', -420, -236, 200, B],
+      ['beam', -215, -236, 220, B],
+      ['beam', -630, -124, B, 94],
       ['beam', -460, 0, 220, B],
       ['beam', -250, 0, 220, B],
-      ['beam', 0, -170, B, 140],
+      ['beam', 0, -146, B, 120],
     ],
     spawns: [
-      [-650, -285],
-      [-660, -60],
-      [-60, -300],
+      [-650, -244],
+      [-660, 0],
+      [0, -257],
+      [-330, -236],
     ],
   },
   {
     // A loop of beams round the middle, spokes in, and pads hanging off it.
     name: 'Ring',
     pieces: [
-      ['core', 0, 0, 160, 130],
-      ['pad', 0, 0, 260, 190],
-      ['pad', -420, -220, 140, 140],
-      ['pad', -660, -260, 180, 160],
-      ['pad', -670, 0, 180, 200],
-      ['pad', 0, -305, 200, 120],
-      ['beam', -245, -220, 220, B],
-      ['beam', 0, -220, 280, B],
-      ['beam', -420, 0, B, 310],
-      ['beam', -530, -235, 90, B],
-      ['beam', -670, -140, B, 90],
+      ['core', 0, 0, 160, 112],
+      ['pad', 0, 0, 260, 164],
+      ['pad', -420, -188, 140, 120],
+      ['pad', -660, -223, 180, 138],
+      ['pad', -670, 0, 180, 172],
+      ['pad', 0, -261, 200, 104],
+      ['beam', -245, -188, 220, B],
+      ['beam', 0, -188, 280, B],
+      ['beam', -420, 0, B, 266],
+      ['beam', -530, -201, 90, B],
+      ['beam', -670, -120, B, 78],
       ['beam', -520, 0, 130, B],
-      ['beam', 0, -135, B, 100],
+      ['beam', 0, -116, B, 86],
       ['beam', -255, 0, 260, B],
     ],
     spawns: [
-      [-670, -265],
-      [-680, -55],
-      [-55, -305],
+      [-670, -227],
+      [-680, 0],
+      [0, -261],
+      [-420, -188],
     ],
   },
   {
     // Three long rails, with rungs between them.
     name: 'Ladder',
     pieces: [
-      ['core', 0, 0, 160, 130],
-      ['pad', 0, 0, 240, 170],
-      ['pad', -690, -260, 180, 150],
-      ['pad', -690, 0, 180, 190],
-      ['pad', 0, -260, 200, 130],
-      ['beam', -500, -260, 210, B],
-      ['beam', -300, -260, 210, B],
-      ['beam', -145, -260, 110, B],
+      ['core', 0, 0, 160, 112],
+      ['pad', 0, 0, 240, 146],
+      ['pad', -690, -223, 180, 130],
+      ['pad', -690, 0, 180, 164],
+      ['pad', 0, -223, 200, 112],
+      ['beam', -500, -223, 210, B],
+      ['beam', -300, -223, 210, B],
+      ['beam', -145, -223, 110, B],
       ['beam', -500, 0, 210, B],
       ['beam', -300, 0, 210, B],
       ['beam', -160, 0, 90, B],
-      ['beam', -690, -135, B, 110],
-      ['beam', -380, -130, B, 200],
-      ['beam', 0, -140, B, 120],
+      ['beam', -690, -116, B, 94],
+      ['beam', -380, -111, B, 172],
+      ['beam', 0, -120, B, 104],
     ],
     spawns: [
-      [-700, -270],
-      [-700, -50],
-      [-380, -260],
+      [-700, -231],
+      [-700, 0],
+      [0, -223],
+      [-380, -223],
     ],
   },
   {
     // Islands joined by short bridges.
     name: 'Islands',
     pieces: [
-      ['core', 0, 0, 170, 130],
-      ['pad', 0, 0, 250, 190],
-      ['pad', -640, -260, 200, 160],
-      ['pad', -320, -260, 180, 150],
-      ['pad', -660, 0, 180, 180],
-      ['pad', 0, -290, 160, 120],
-      ['beam', -475, -260, 140, B],
-      ['beam', -155, -275, 160, B],
-      ['beam', -650, -135, B, 110],
+      ['core', 0, 0, 170, 112],
+      ['pad', 0, 0, 250, 164],
+      ['pad', -640, -223, 200, 138],
+      ['pad', -320, -223, 180, 130],
+      ['pad', -660, 0, 180, 154],
+      ['pad', 0, -248, 160, 104],
+      ['beam', -475, -223, 140, B],
+      ['beam', -155, -236, 160, B],
+      ['beam', -650, -116, B, 94],
       ['beam', -460, 0, 230, B],
       ['beam', -240, 0, 240, B],
-      ['beam', 0, -165, B, 150],
-      ['beam', -320, -110, B, 160],
+      ['beam', 0, -141, B, 130],
+      ['beam', -320, -94, B, 138],
     ],
     spawns: [
-      [-650, -270],
-      [-330, -270],
-      [-670, -50],
+      [-650, -231],
+      [-670, 0],
+      [0, -248],
+      [-330, -231],
     ],
   },
 ];
@@ -213,9 +226,17 @@ export function buildLayout(def: MapDef): Layout {
     s.wave = Math.floor((i * waves) / reaches.length);
   }
 
-  const spawns: Vec2[] = [];
-  for (const [sx, sy] of def.spawns) for (const [mx, my] of mirrorsOf(sx, sy)) spawns.push({ x: CENTRE.x + mx, y: CENTRE.y + my });
-  return { name: def.name, sections, spawns: spawns.slice(0, SPAWN_COUNT), waves };
+  const orbits = def.spawns.map(([sx, sy]) => mirrorsOf(sx, sy).map(([mx, my]) => ({ x: CENTRE.x + mx, y: CENTRE.y + my })));
+  const spawns = orbits.flat().slice(0, SPAWN_COUNT);
+  // The side orbit is (left, right); the top orbit is (top, bottom).
+  const trio = [orbits[1]![0]!, orbits[1]![1]!, orbits[2]![1]!];
+  return { name: def.name, sections, spawns, trio, waves };
+}
+
+/** Where `n` players start, in seat order. */
+export function spawnsFor(layout: Layout, n: number): Vec2[] {
+  if (n === 3) return layout.trio.slice();
+  return Array.from({ length: n }, (_, i) => layout.spawns[i % layout.spawns.length]!);
 }
 
 /** Rounds away floating-point noise, so equal distances compare equal. */

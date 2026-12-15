@@ -5,8 +5,10 @@
 // wins the round; first to two round wins, or the best after three rounds.
 //
 // The rules live in world.ts and the maps in maps.ts; this file deals with the
-// platform: phones, the score strip, rounds, checkpoints and drawing. Each round
-// is a checkpoint, so a host refresh replays the round on the same map.
+// platform: phones, the score strip, rounds, checkpoints and drawing. A round's
+// start and end are checkpoints: a host refresh mid-round replays the round on
+// the same map, and one in the break goes on to the next round (or the results)
+// with the round just played counted.
 
 import { colorIndex } from '../../../../shared/palette.ts';
 import type { ControllerScreen, MessageScreen } from '../../../../shared/controller.ts';
@@ -16,12 +18,12 @@ import { clamp } from '../../sdk/helpers.ts';
 import type { Player } from '../../sdk/types.ts';
 import { PIT, drawDebris, drawEffects, drawFootShadow, drawLives, drawMitts, drawPit, drawPlanks, drawPointer, drawSafe } from './art.ts';
 import { manifest } from './manifest.ts';
-import { MAPS, buildLayout } from './maps.ts';
+import { MAPS, buildLayout, spawnsFor } from './maps.ts';
 import { FALL_MS, LIVES, PUSH_ARC, PUSH_COOLDOWN_MS, PUSH_REACH, SPEED, World } from './world.ts';
 import type { FallCause, Walker, WorldEvents } from './world.ts';
 
 export interface Saved {
-  /** The round to play, from 1. */
+  /** The round to play, from 1. Past ROUNDS, or with WIN_ROUNDS won, the game is decided: on to the results. */
   round: number;
   /** The maps in the order they are played, as places in MAPS. */
   maps: number[];
@@ -45,10 +47,20 @@ export const ROUNDS = 3;
 /** Still more than one standing after this: most lives left wins the round, or a draw. */
 export const ROUND_LIMIT_S = 100;
 const BREAK_MS = 2600;
-/** "Name is out" banners show once this many or fewer are left. */
+/** "Name is out" banners show once this many or fewer are left, and only when no other banner is up. */
 const OUT_BANNER_LEFT = 5;
+const OUT_BANNER_MS = 1500;
+/** How long the platform shows a banner by default. */
+const BANNER_MS = 2200;
 /** How big a walker is drawn. */
 export const WALKER_SIZE = 76;
+/** A walker stands with its feet on its spot: the avatar's middle is this much of its size above them. */
+export const FEET_K = 0.35;
+/** Name tags: their scale, and how far above the avatar's middle (in avatar sizes) they sit, just clear of a hat. */
+export const TAG_SCALE = 0.8;
+export const TAG_RISE = 0.82;
+/** Lives dots sit this far below the feet, under the foot shadow. */
+export const LIVES_DROP = 20;
 
 interface Seat {
   player: Player;
@@ -86,6 +98,8 @@ export default defineGame<Saved>({
     let roundSize = 0;
     /** Walkers out in the same moment share the best of their places. */
     let together: { at: number; seats: Seat[] } = { at: -1, seats: [] };
+    /** A banner is up until then (game clock): "is out" waits its turn rather than stack over the map. */
+    let bannerUntil = -1;
     let dead = false;
 
     const sorted = (): Seat[] => [...seats.values()].sort((a, b) => a.player.index - b.player.index);
@@ -113,6 +127,11 @@ export default defineGame<Saved>({
         how === 'win'
           ? { type: 'status', id: 'state', icon: 'crown', title: 'Round win', pips: winsMeter(seat), tone: 'good' }
           : { type: 'status', id: 'state', ...(how === 'time' ? { icon: 'clock' as const } : {}), title: how === 'draw' ? 'Draw' : 'Time', place: seat.place, pips: winsMeter(seat) },
+    });
+    /** After a refresh in the last break: the game is decided, and the phones show their places until the results. */
+    const doneScreen = (seat: Seat, place: number): MessageScreen => ({
+      template: 'message',
+      status: { type: 'status', id: 'state', place, ...(place === 1 ? { icon: 'crown' as const } : {}), pips: winsMeter(seat) },
     });
 
     const showScores = (): void => {
@@ -146,8 +165,12 @@ export default defineGame<Saved>({
       ctx.controller.set(seat.player, outScreen(seat, outText(cause, by)));
       ctx.controller.buzz(seat.player, 'lose');
       ctx.audio.sfx('eliminated', note(seat));
-      // Near the end only: with a crowd the strip shows who is gone, and a stack of banners would hide the top planks.
-      if (left >= 2 && left <= OUT_BANNER_LEFT) ctx.hud.banner(`${seat.player.name} is out`, { player: seat.player, tone: 'bad', ms: 1500 });
+      // Near the end only, one at a time: with a crowd the strip shows who is gone, and a stack of banners would hide the top planks.
+      const now = ctx.time.now();
+      if (left >= 2 && left <= OUT_BANNER_LEFT && now >= bannerUntil) {
+        ctx.hud.banner(`${seat.player.name} is out`, { player: seat.player, tone: 'bad', ms: OUT_BANNER_MS });
+        bannerUntil = now + OUT_BANNER_MS;
+      }
     };
 
     const events: WorldEvents = {
@@ -194,7 +217,10 @@ export default defineGame<Saved>({
       },
       warning(wave) {
         if (stage !== 'playing') return;
-        if (wave === 0) ctx.hud.banner('Crumbling', { tone: 'warn' });
+        if (wave === 0) {
+          ctx.hud.banner('Crumbling', { tone: 'warn' });
+          bannerUntil = ctx.time.now() + BANNER_MS;
+        }
         ctx.audio.sfx('tick', { gain: 0.7 });
       },
       crumbled() {
@@ -210,12 +236,42 @@ export default defineGame<Saved>({
       const layout = buildLayout(MAPS[maps[(round - 1) % maps.length]!]!);
       const fresh = new World(layout, ctx.time.now(), events);
       // Seats fill the spawns in order, so any two players start as mirror images; who goes where is a draw.
+      const spots = spawnsFor(layout, seats.size);
       ctx.random.shuffle(sorted()).forEach((seat, i) => {
-        const spot = layout.spawns[i % layout.spawns.length]!;
+        const spot = spots[i]!;
         seat.walker = fresh.addWalker(seat.player.id, spot.x, spot.y);
         seat.place = 0;
       });
       return fresh;
+    };
+
+    /** The round to play next (or being played), the maps, and the wins and stats so far. */
+    const save = (): void => {
+      const all = sorted();
+      ctx.checkpoint({
+        round,
+        maps,
+        wins: Object.fromEntries(all.map((s) => [s.player.id, s.wins])),
+        outlasted: Object.fromEntries(all.map((s) => [s.player.id, s.outlasted])),
+        knockoffs: Object.fromEntries(all.map((s) => [s.player.id, s.knockoffs])),
+        shoves: Object.fromEntries(all.map((s) => [s.player.id, s.shoves])),
+      });
+    };
+
+    /** The game is over: one player left, every round played, or someone has the round wins it takes. */
+    const decided = (): boolean => seats.size < 2 || round > ROUNDS || Math.max(0, ...[...seats.values()].map((s) => s.wins)) >= WIN_ROUNDS;
+
+    /** Best first, by round wins then rivals outlasted; equal shares the place. */
+    const ranking = (): Seat[][] => {
+      const ranked = sorted().sort((a, b) => b.wins - a.wins || b.outlasted - a.outlasted);
+      const tiers: Seat[][] = [];
+      let last: Seat | null = null;
+      for (const s of ranked) {
+        if (last && last.wins === s.wins && last.outlasted === s.outlasted) tiers[tiers.length - 1]!.push(s);
+        else tiers.push([s]);
+        last = s;
+      }
+      return tiers;
     };
 
     const beginRound = (): void => {
@@ -230,14 +286,8 @@ export default defineGame<Saved>({
       stage = 'playing';
       roundSize = seats.size;
       together = { at: -1, seats: [] };
-      ctx.checkpoint({
-        round,
-        maps,
-        wins: Object.fromEntries(sorted().map((s) => [s.player.id, s.wins])),
-        outlasted: Object.fromEntries(sorted().map((s) => [s.player.id, s.outlasted])),
-        knockoffs: Object.fromEntries(sorted().map((s) => [s.player.id, s.knockoffs])),
-        shoves: Object.fromEntries(sorted().map((s) => [s.player.id, s.shoves])),
-      });
+      bannerUntil = -1;
+      save();
       for (const seat of seats.values()) ctx.controller.set(seat.player, playScreen(seat));
       ctx.hud.timer({ endsAt: roundStart + ROUND_LIMIT_S * 1000, totalMs: ROUND_LIMIT_S * 1000 });
       showScores();
@@ -267,19 +317,24 @@ export default defineGame<Saved>({
       } else {
         ctx.hud.banner('Draw');
       }
-      for (const seat of left) if (seat !== winner) ctx.controller.set(seat.player, endScreen(seat, winner ? 'time' : 'draw'));
+      // A draw is shared by those level at the top: the survivors with the most lives at the time limit, or the
+      // last ones out together. Any other survivor is told the time ran out, with its place.
+      const drawn = winner ? [] : left.length > 0 ? left.filter((s) => s.place === 1) : together.seats.filter((s) => seats.has(s.player.id));
+      for (const seat of drawn) ctx.controller.set(seat.player, endScreen(seat, 'draw'));
+      for (const seat of left) if (seat !== winner && !drawn.includes(seat)) ctx.controller.set(seat.player, endScreen(seat, 'time'));
       for (const seat of seats.values()) seat.outlasted += Math.max(0, roundSize - Math.max(1, seat.place));
       ctx.audio.sfx('round-end');
       ctx.hud.timer(null);
       showScores();
+      // Saved before the break: a refresh now goes on to the next round, or to the results.
+      round += 1;
+      save();
       ctx.time.after(BREAK_MS, () => {
         if (dead) return;
-        const top = Math.max(0, ...[...seats.values()].map((s) => s.wins));
-        if (seats.size < 2 || top >= WIN_ROUNDS || round >= ROUNDS) {
+        if (decided()) {
           finishGame();
           return;
         }
-        round += 1;
         const next = MAPS[maps[(round - 1) % maps.length]!]!;
         // The card runs on real time, so the game may have been quit meanwhile.
         void ctx.hud.interstitial(`Round ${round}`, { subtitle: next.name }).then(() => {
@@ -305,14 +360,9 @@ export default defineGame<Saved>({
       if (stage === 'over') return;
       stage = 'over';
       ctx.hud.timer(null);
-      const ranked = sorted().sort((a, b) => b.wins - a.wins || b.outlasted - a.outlasted);
-      const placements: PlayerId[][] = [];
-      let last: Seat | null = null;
-      for (const s of ranked) {
-        if (last && last.wins === s.wins && last.outlasted === s.outlasted) placements[placements.length - 1]!.push(s.player.id);
-        else placements.push([s.player.id]);
-        last = s;
-      }
+      const tiers = ranking();
+      const placements: PlayerId[][] = tiers.map((tier) => tier.map((s) => s.player.id));
+      const ranked = tiers.flat();
       const best = (key: 'knockoffs' | 'shoves'): Seat | undefined => ranked.slice().sort((a, b) => b[key] - a[key])[0];
       const knocks = best('knockoffs');
       const shoves = best('shoves');
@@ -343,28 +393,45 @@ export default defineGame<Saved>({
 
     // The map is up behind the countdown, and phones get their controller now, to try during how-to-play.
     world = setUpRound();
-    for (const seat of seats.values()) ctx.controller.set(seat.player, playScreen(seat));
+    /** A refresh in the last break: the game is decided, and goes straight on to the results. */
+    const resumedDone = resume !== undefined && decided();
+    if (resumedDone) {
+      let ahead = 0;
+      for (const tier of ranking()) {
+        for (const s of tier) ctx.controller.set(s.player, doneScreen(s, ahead + 1));
+        ahead += tier.length;
+      }
+    } else {
+      for (const seat of seats.values()) ctx.controller.set(seat.player, playScreen(seat));
+    }
 
     // --- The frame ---
 
+    /** Where a walker's feet are drawn this frame: a little ahead of its last step while the round runs. */
+    const feetOf = (w: Walker, alpha: number): { x: number; y: number } => {
+      const moving = stage === 'playing';
+      return { x: w.x + (moving ? (w.vx * alpha) / 60 : 0), y: w.y + (moving ? (w.vy * alpha) / 60 : 0) };
+    };
+    const BODY = WALKER_SIZE * FEET_K;
+
     const drawWalker = (g: CanvasRenderingContext2D, seat: Seat, alpha: number, now: number): void => {
       const w = seat.walker!;
-      const moving = stage === 'playing';
-      const x = w.x + (moving ? (w.vx * alpha) / 60 : 0);
-      const y = w.y + (moving ? (w.vy * alpha) / 60 : 0);
+      const { x, y } = feetOf(w, alpha);
       const t = ctx.theme;
       const safe = now < w.safeUntil;
       const back = clamp((now - w.backAt) / 300, 0, 1);
       // Dropping back in from above: big and faint, then landing.
       const size = WALKER_SIZE * (1.5 - 0.5 * back);
+      // It stands with its feet on (x, y), where the fall line is.
+      const body = y - size * FEET_K;
       drawFootShadow(g, t, x, y, WALKER_SIZE * (0.6 + 0.4 * back));
       drawPointer(g, t, x, y, w.facing, seat.player.color, 0.9 * back);
       const pushK = (now - w.pushAt) / 300;
-      if (pushK >= 0 && pushK < 1) drawMitts(g, t, x, y, w.facing, pushK, seat.player.color);
+      if (pushK >= 0 && pushK < 1) drawMitts(g, t, x, body, w.facing, pushK, seat.player.color);
       const stunned = now < w.stunUntil;
       const winner = stage === 'break' && seat.place === 1;
       const blink = safe && Math.floor((w.safeUntil - now) / 120) % 2 === 0 ? 0.5 : 1;
-      ctx.drawAvatar(g, seat.player, x, y, size, {
+      ctx.drawAvatar(g, seat.player, x, body, size, {
         expression: !seat.player.connected ? 'asleep' : winner ? 'cheer' : stunned ? 'hit' : pushK >= 0 && pushK < 1 ? 'happy' : 'idle',
         flip: Math.cos(w.facing) < 0,
         rotation: stunned ? Math.sin(now / 40) * 0.18 : clamp(w.vx / SPEED, -1, 1) * 0.1,
@@ -372,8 +439,8 @@ export default defineGame<Saved>({
         scaleY: stunned ? 0.92 : 1,
         alpha: blink * (0.4 + 0.6 * back),
       });
-      if (safe) drawSafe(g, t, x, y, WALKER_SIZE, now);
-      drawLives(g, t, x, y + WALKER_SIZE * 0.62, w.lives, LIVES, seat.player.color);
+      if (safe) drawSafe(g, t, x, y - BODY, WALKER_SIZE, now);
+      drawLives(g, t, x, y + LIVES_DROP, w.lives, LIVES, seat.player.color);
     };
 
     /** A walker going over the edge: it shrinks away into the drop, spinning. */
@@ -382,7 +449,7 @@ export default defineGame<Saved>({
       const k = (now - w.fellAt) / FALL_MS;
       if (k < 0 || k >= 1) return;
       const ease = k * k;
-      ctx.drawAvatar(g, seat.player, w.x, w.y + ease * 46, WALKER_SIZE * (1 - 0.72 * ease), {
+      ctx.drawAvatar(g, seat.player, w.x, w.y - BODY + ease * 46, WALKER_SIZE * (1 - 0.72 * ease), {
         expression: seat.player.connected ? 'hit' : 'asleep',
         rotation: (w.vx >= 0 ? 1 : -1) * ease * 2.4,
         alpha: 1 - ease * 0.85,
@@ -391,7 +458,8 @@ export default defineGame<Saved>({
 
     return {
       start() {
-        beginRound();
+        if (resumedDone) finishGame();
+        else beginRound();
       },
 
       update(dt) {
@@ -413,7 +481,7 @@ export default defineGame<Saved>({
         const push = { reach: PUSH_REACH, arc: PUSH_ARC };
         const list = sorted().filter((s) => s.walker);
         // Below the planks: whoever is falling, and the rings where they went.
-        drawEffects(g, t, world.effects.filter((e) => e.kind === 'drop'), now, push, FALL_MS);
+        drawEffects(g, t, world.effects.filter((e) => e.kind === 'drop'), now, push, FALL_MS, BODY);
         // Fallers drop into the pit, so they never show past its rim.
         g.save();
         g.beginPath();
@@ -425,8 +493,11 @@ export default defineGame<Saved>({
         drawDebris(g, t, world.planks, now);
         const up = list.filter((s) => s.walker!.state === 'standing').sort((a, b) => a.walker!.y - b.walker!.y);
         for (const s of up) drawWalker(g, s, alpha, now);
-        drawEffects(g, t, world.effects.filter((e) => e.kind !== 'drop'), now, push, FALL_MS);
-        for (const s of up) ctx.hud.nameTag(g, s.player, s.walker!.x, s.walker!.y - WALKER_SIZE * 0.78, { scale: 0.7 });
+        drawEffects(g, t, world.effects.filter((e) => e.kind !== 'drop'), now, push, FALL_MS, BODY);
+        for (const s of up) {
+          const at = feetOf(s.walker!, alpha);
+          ctx.hud.nameTag(g, s.player, at.x, at.y - BODY - WALKER_SIZE * TAG_RISE, { scale: TAG_SCALE });
+        }
       },
 
       destroy() {

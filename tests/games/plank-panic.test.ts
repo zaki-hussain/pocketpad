@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, it } from 'vitest';
 
-import game, { ROUNDS, ROUND_LIMIT_S, WIN_ROUNDS } from '../../client/src/games/plank-panic/host.ts';
+import game, { FEET_K, LIVES_DROP, ROUNDS, ROUND_LIMIT_S, TAG_RISE, TAG_SCALE, WALKER_SIZE, WIN_ROUNDS } from '../../client/src/games/plank-panic/host.ts';
 import type { Saved } from '../../client/src/games/plank-panic/host.ts';
-import { CENTRE, HALF, MAPS, MAX_WAVES, SPAWN_COUNT, buildLayout, isConnected, mirrorsOf, reachOf } from '../../client/src/games/plank-panic/maps.ts';
+import { CENTRE, HALF, MAPS, MAX_WAVES, SPAWN_COUNT, buildLayout, isConnected, mirrorsOf, reachOf, spawnsFor } from '../../client/src/games/plank-panic/maps.ts';
 import type { Layout, Section } from '../../client/src/games/plank-panic/maps.ts';
 import {
   BODY_RADIUS,
@@ -31,6 +31,8 @@ import { playGame, settle } from './harness.ts';
 
 const DT = 1 / 60;
 const STEP = 1000 / 60;
+/** The bottom of the TV's score strip at its deepest, with its shadow (two rows of full cells with hearts). */
+const STRIP_BOTTOM = 230;
 
 // ---------------------------------------------------------------------------
 // The maps
@@ -61,7 +63,7 @@ describe('Plank Panic maps', () => {
     }
   });
 
-  it('keeps every map inside the TV-safe area, below the score strip', () => {
+  it('keeps every map inside the TV-safe area, with the name tag of a walker at the top clear of the score strip and clock', () => {
     const safe = safeArea();
     for (const layout of layouts) {
       for (const s of layout.sections) {
@@ -73,8 +75,17 @@ describe('Plank Panic maps', () => {
     }
     expect(CENTRE.x - HALF.x).toBeGreaterThanOrEqual(safe.x);
     expect(CENTRE.x + HALF.x).toBeLessThanOrEqual(safe.x + safe.w);
-    expect(CENTRE.y - HALF.y).toBeGreaterThanOrEqual(200);
-    expect(CENTRE.y + HALF.y).toBeLessThanOrEqual(safe.y + safe.h);
+    // The highest a walker's feet can be, and its name tag's top edge (the tag is 1.5 of its font, 28 px at scale 1).
+    const topFeet = CENTRE.y - HALF.y - FOOT;
+    const tagTop = topFeet - WALKER_SIZE * FEET_K - WALKER_SIZE * TAG_RISE - (28 * TAG_SCALE * 1.5) / 2;
+    // The strip at its deepest: two rows of full-size cells with hearts (6 to 8 players), measured at 230 with its shadow.
+    // The round clock ends at 198. The map is placed once, for any number of players.
+    expect(tagTop).toBeGreaterThanOrEqual(STRIP_BOTTOM);
+    expect(STRIP_BOTTOM).toBeGreaterThan(198);
+    // The lowest a walker's feet can be, and its lives under them.
+    const bottomFeet = CENTRE.y + HALF.y + FOOT;
+    expect(bottomFeet + LIVES_DROP + 6).toBeLessThanOrEqual(safe.y + safe.h);
+    expect(TAG_SCALE).toBeGreaterThanOrEqual(0.72);
   });
 
   it('crumbles from the outside in, in at most a few waves, and the middle never goes', () => {
@@ -98,13 +109,23 @@ describe('Plank Panic maps', () => {
     for (const layout of layouts) {
       expect(layout.spawns).toHaveLength(SPAWN_COUNT);
       const world = new World(layout, 0, quietEvents());
-      for (const [i, p] of layout.spawns.entries()) {
+      for (const [i, p] of [...layout.spawns, ...layout.trio].entries()) {
         // Room to stand: a body's width of planks all round.
         if (world.margin(p.x, p.y) < BODY_RADIUS) throw new Error(`${layout.name}: spawn ${i} is near an edge`);
         const on = layout.sections.find((s) => p.x >= s.x && p.x <= s.x + s.w && p.y >= s.y && p.y <= s.y + s.h)!;
         // Nobody starts on a section that goes in the first wave.
         expect(on.wave === -1 || on.wave > 0 || waveTimes(on.wave).warnAt >= 15_000).toBe(true);
-        for (const q of layout.spawns.slice(i + 1)) expect(Math.hypot(p.x - q.x, p.y - q.y)).toBeGreaterThanOrEqual(100);
+      }
+      // At every count, nobody starts within a push and a step of anyone else.
+      for (let n = 2; n <= SPAWN_COUNT; n++) {
+        const spots = spawnsFor(layout, n);
+        expect(spots).toHaveLength(n);
+        for (const [i, p] of spots.entries()) {
+          for (const q of spots.slice(i + 1)) {
+            const d = Math.hypot(p.x - q.x, p.y - q.y);
+            if (d < PUSH_REACH + BODY_RADIUS * 2) throw new Error(`${layout.name} at ${n}: two spawns ${Math.round(d)} px apart`);
+          }
+        }
       }
       // Two players start as mirror images through the middle; four, at the four mirror images.
       const [a, b, c, d] = layout.spawns;
@@ -115,6 +136,12 @@ describe('Plank Panic maps', () => {
       // Every spawn is as far from the middle as its mirror images.
       const reach = (p: { x: number; y: number }) => Math.hypot(p.x - CENTRE.x, p.y - CENTRE.y);
       expect(reach(a!)).toBe(reach(b!));
+      // Three players: the two sides and the bottom, so each one's nearest rival is as far away.
+      const trio = spawnsFor(layout, 3);
+      const nearest = trio.map((p) => Math.min(...trio.filter((q) => q !== p).map((q) => Math.hypot(p.x - q.x, p.y - q.y))));
+      for (const n of nearest) expect(n).toBeCloseTo(nearest[0]!, 0);
+      expect(trio[0]!.x + trio[1]!.x).toBe(2 * CENTRE.x);
+      expect(trio[2]!.x).toBe(CENTRE.x);
     }
   });
 
@@ -156,12 +183,12 @@ function beamLayout(): Layout {
     { id: 2, kind: 'pad', x: 1360, y: 500, w: 200, h: 200, wave: 0 },
     { id: 3, kind: 'core', x: 900, y: 540, w: 120, h: 120, wave: -1 },
   ];
-  return { name: 'Test', sections, spawns: [], waves: 2 };
+  return { name: 'Test', sections, spawns: [], trio: [], waves: 2 };
 }
 
 /** A test layout: one big pad, room to walk about without falling. */
 function padLayout(): Layout {
-  return { name: 'Pad', sections: [{ id: 0, kind: 'core', x: 360, y: 300, w: 1200, h: 600, wave: -1 }], spawns: [], waves: 0 };
+  return { name: 'Pad', sections: [{ id: 0, kind: 'core', x: 360, y: 300, w: 1200, h: 600, wave: -1 }], spawns: [], trio: [], waves: 0 };
 }
 
 function makeWorld(layout = beamLayout()) {
@@ -328,6 +355,18 @@ describe('Plank Panic world', () => {
     expect(falls).toEqual([{ id: 'b', cause: 'slipped', by: null, lives: LIVES - 1 }]);
   });
 
+  it('counts a fall soon after walking hard into someone for the one who walked into it', () => {
+    // b stands near the pad's lower edge; a walks into it from above at full speed and knocks it off.
+    const { world, falls, clock } = makeWorld(padLayout());
+    world.addWalker('b', 900, 885);
+    const a = world.addWalker('a', 900, 885 - 240);
+    clock.run(1000, () => world.steer(a, 0, 1));
+    expect(falls[0]).toEqual({ id: 'b', cause: 'pushed', by: 'a', lives: LIVES - 1 });
+    // A credit lasts about as long as a push's slide: well under the old 2.5 s.
+    expect(CREDIT_MS).toBeLessThanOrEqual(1200);
+    expect(CREDIT_MS).toBeGreaterThan(STUN_MS * 2);
+  });
+
   it('comes back after a fall, safe for a moment, until the lives run out', () => {
     const { world, falls, respawns, safeEnds, clock } = makeWorld();
     const a = world.addWalker('a', 800, 600);
@@ -460,8 +499,8 @@ describe('Plank Panic world', () => {
       const { world, falls, clock } = makeWorld(layout);
       // On the beam from the corner pad towards the top-middle pad, one pushes the other off its side.
       const at = (x: number, y: number) => ({ x: CENTRE.x + sx! * x, y: CENTRE.y + sy! * y });
-      const p = at(-420, -275);
-      const q = at(-420, -275 + 60);
+      const p = at(-420, -236);
+      const q = at(-420, -236 + 60);
       const a = world.addWalker('a', p.x, p.y);
       const b = world.addWalker('b', q.x, q.y);
       face(a, Math.atan2(q.y - p.y, q.x - p.x));
@@ -502,9 +541,15 @@ const status = (t: Play, id: string): StatusPanelPart => {
 };
 const push = (t: Play, id: string): void => t.link.event(id, 'push', { n: 'down' });
 
+/** Where a player's feet were drawn in the last frame: its spot on the planks. The avatar stands on it. */
+function feetOf(t: Play, id: string): { x: number; y: number } | undefined {
+  const a = t.avatarOf(id);
+  return a && { x: a.x, y: a.y + a.size * FEET_K };
+}
+
 /** Steers a player towards a point, frame by frame; at rest once there. */
 function steerTo(t: Play, id: string, x: number, y: number): void {
-  const at = t.avatarOf(id);
+  const at = feetOf(t, id);
   if (!at) return;
   const dx = x - at.x;
   const dy = y - at.y;
@@ -518,7 +563,7 @@ const middle = { x: CENTRE.x, y: CENTRE.y };
 
 /** Walks a player to the core along the walkways: first along its row to the middle line, then in. */
 function headForCore(t: Play, id: string): void {
-  const at = t.avatarOf(id);
+  const at = feetOf(t, id);
   if (!at) return;
   // Every map has a walkway along the middle row and the middle column: get onto one, then go in.
   if (Math.abs(at.y - middle.y) < 25 || Math.abs(at.x - middle.x) < 25) steerTo(t, id, middle.x, middle.y);
@@ -548,16 +593,38 @@ describe('Plank Panic', () => {
   it('starts two players as mirror images, far apart, and twelve all apart', () => {
     const two = start({ players: 2 });
     two.run(50);
-    const a = two.avatarOf('p1')!;
-    const b = two.avatarOf('p2')!;
+    const a = feetOf(two, 'p1')!;
+    const b = feetOf(two, 'p2')!;
     expect(a.x + b.x).toBeCloseTo(2 * CENTRE.x, 0);
     expect(a.y + b.y).toBeCloseTo(2 * CENTRE.y, 0);
     expect(Math.hypot(a.x - b.x, a.y - b.y)).toBeGreaterThan(1000);
 
     const twelve = start({ players: 12 });
     twelve.run(50);
-    const spots = Array.from({ length: 12 }, (_, i) => twelve.avatarOf(`p${i + 1}`)!);
-    for (let i = 0; i < 12; i++) for (let j = i + 1; j < 12; j++) expect(Math.hypot(spots[i]!.x - spots[j]!.x, spots[i]!.y - spots[j]!.y)).toBeGreaterThan(90);
+    const spots = Array.from({ length: 12 }, (_, i) => feetOf(twelve, `p${i + 1}`)!);
+    for (let i = 0; i < 12; i++) for (let j = i + 1; j < 12; j++) expect(Math.hypot(spots[i]!.x - spots[j]!.x, spots[i]!.y - spots[j]!.y)).toBeGreaterThan(PUSH_REACH + BODY_RADIUS * 2 - 1);
+  });
+
+  it('draws each walker standing on its spot: it falls as its feet pass the edge, not its middle', async () => {
+    const t = start({ players: 2 });
+    const layout = buildLayout(MAPS[t.saved()!.maps[0]!]!);
+    t.run(50);
+    const from = feetOf(t, 'p1')!;
+    const up = from.y < CENTRE.y ? -1 : 1;
+    // The edge it walks off: the far side of the section it starts on, straight up or down.
+    const under = layout.sections.find((s) => from.x >= s.x && from.x <= s.x + s.w && from.y >= s.y && from.y <= s.y + s.h)!;
+    const edge = up < 0 ? under.y - FOOT : under.y + under.h + FOOT;
+    let last = from;
+    await t.runUntil(() => {
+      t.link.axis('p1', 'move', 0, up);
+      const fell = status(t, 'p1').title === 'Fell';
+      if (!fell) last = feetOf(t, 'p1') ?? last;
+      return fell;
+    }, 5000);
+    // The last feet drawn standing are at the fall line, give or take a frame's step.
+    expect(Math.abs(last.y - edge)).toBeLessThan((2 * SPEED) / 60 + 1);
+    // And the avatar is drawn above its feet, with the name tag above that.
+    expect(FEET_K * WALKER_SIZE).toBeGreaterThan(20);
   });
 
   it('walks where the stick points', () => {
@@ -612,6 +679,8 @@ describe('Plank Panic', () => {
     }, 130_000);
     expect(took).toBeLessThanOrEqual(ROUND_LIMIT_S * 1000 + 100);
     expect(took).toBeLessThan(120_000);
+    expect(t.hud.banners.at(-1)).toBe('Draw');
+    for (const id of ['p1', 'p2']) expect(status(t, id)).toMatchObject({ title: 'Draw', place: 1 });
   });
 
   it('plays a whole game at two players: the one who stays on wins', async () => {
@@ -658,24 +727,122 @@ describe('Plank Panic', () => {
     expect(outs).toBeLessThanOrEqual(4 * ROUNDS);
   });
 
-  it('saves each round with its map, and a refresh replays it with the wins kept', async () => {
+  it('saves each round at its start and its end: a refresh mid-round replays it, one in the break goes on to the next', async () => {
     const t = start({ players: 2 });
     const first = t.saved()!;
     expect(first).toMatchObject({ round: 1, wins: { p1: 0, p2: 0 } });
     expect([...first.maps].sort()).toEqual(MAPS.map((_, i) => i));
+    // A refresh mid-round plays round 1 again, on its map.
+    const again = start({ players: 2, resume: first });
+    again.run(50);
+    expect(again.saved()).toEqual(first);
+    const spawnsOf = (round: number) => buildLayout(MAPS[first.maps[round - 1]!]!).spawns.slice(0, 2).map((p) => `${p.x},${p.y}`).sort();
+    const drawnAt = (p: Play) => ['p1', 'p2'].map((id) => feetOf(p, id)!).map((f) => `${Math.round(f.x)},${Math.round(f.y)}`).sort();
+    expect(drawnAt(again)).toEqual(spawnsOf(1));
+
+    // p1 stays on; p2 stands still and the planks crumble under it. The moment the round is won it is saved,
+    // before the break: as the next round to play, with the win counted.
     await t.runUntil(() => {
       headForCore(t, 'p1');
       return t.saved()?.round === 2;
     }, 130_000);
+    expect(t.hud.banners.at(-1)).toBe(`${t.link.players[0]!.name} wins`);
+    expect(t.hud.interstitials).toEqual([]);
     const saved = t.saved()!;
     expect(saved.wins).toEqual({ p1: 1, p2: 0 });
     expect(saved.maps).toEqual(first.maps);
     expect(saved.outlasted.p1).toBe(1);
 
-    const back = start({ players: 2, resume: saved });
-    expect(back.saved()).toEqual(saved);
+    // A refresh in the break: round 2 on its own map, the win kept.
+    const back = start({ players: 2, resume: saved }, false);
     expect(status(back, 'p1').pips).toEqual({ filled: 1, total: WIN_ROUNDS });
+    back.go();
+    back.run(50);
+    expect(back.saved()).toEqual(saved);
     expect(back.hud.scores.at(-1)!.find((s) => s.playerId === 'p1')!.value).toBe(1);
+    expect(drawnAt(back)).toEqual(spawnsOf(2));
+    expect(back.session.state).toBe('running');
+  });
+
+  it('goes straight to the results after a refresh in the break after the last round', async () => {
+    const t = start({ players: 2 });
+    await t.runUntil(() => {
+      headForCore(t, 'p1');
+      return t.saved()?.wins.p1 === WIN_ROUNDS;
+    }, 400_000);
+    const saved = t.saved()!;
+    expect(saved.round).toBeGreaterThan(WIN_ROUNDS);
+    // The deciding round was saved, so a refresh now has nothing left to play.
+    const back = start({ players: 2, resume: saved }, false);
+    expect(back.screen('p1')!.template).toBe('message');
+    expect(status(back, 'p1')).toMatchObject({ place: 1, icon: 'crown', pips: { filled: WIN_ROUNDS, total: WIN_ROUNDS } });
+    expect(status(back, 'p2')).toMatchObject({ place: 2 });
+    back.go();
+    back.run(50);
+    await settle();
+    expect(back.session.state).toBe('ended');
+    const outcome = back.ended[0]!;
+    expect(outcome.type).toBe('finished');
+    if (outcome.type !== 'finished') return;
+    expect(outcome.result.placements).toEqual([['p1'], ['p2']]);
+    // The same ending the uninterrupted game reaches.
+    await t.runUntil(() => t.session.state === 'ended', 10_000);
+    await settle();
+    const straight = t.ended[0]!;
+    if (straight.type !== 'finished') throw new Error('the game did not finish');
+    expect(outcome.result).toEqual(straight.result);
+    // Three rounds played without a second win also decide it.
+    const three = start({ players: 2, resume: { ...saved, round: ROUNDS + 1, wins: { p1: 1, p2: 1 } } });
+    three.run(50);
+    await settle();
+    expect(three.session.state).toBe('ended');
+  });
+
+  it('tells both phones Draw when the last two go over in the same moment', async () => {
+    const t = start({ players: 2 });
+    const probe = new World(buildLayout(MAPS[t.saved()!.maps[0]!]!), 0, quietEvents());
+    /** Straight towards the nearest edge. */
+    const outward = (f: { x: number; y: number }): [number, number] => {
+      let best: [number, number] = [0, -1];
+      let least = Infinity;
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+        let d = 0;
+        while (d < 2000 && probe.standing(f.x + dx * d, f.y + dy * d)) d += 2;
+        if (d < least) [least, best] = [d, [dx, dy]];
+      }
+      return best;
+    };
+    // Both make for the nearest edge. As mirror images they go over together and come back together; then the
+    // edges hold them while they are safe, and they go over together again the moment it ends, until both are out.
+    await t.runUntil(() => {
+      for (const id of ['p1', 'p2']) {
+        const f = feetOf(t, id);
+        if (f) t.link.axis(id, 'move', ...outward(f));
+      }
+      return t.hud.banners.includes('Draw') || t.hud.banners.some((b) => b.endsWith(' wins'));
+    }, 30_000);
+    expect(t.sfx.filter((n) => n === 'fall')).toHaveLength(LIVES * 2);
+    expect(t.hud.banners.at(-1)).toBe('Draw');
+    for (const id of ['p1', 'p2']) expect(status(t, id)).toMatchObject({ title: 'Draw', place: 1 });
+  });
+
+  it('at the time limit, those level on lives share the draw; one with fewer is told Time, with its place', async () => {
+    const t = start({ players: 3 });
+    let fell = false;
+    await t.runUntil(() => {
+      headForCore(t, 'p1');
+      headForCore(t, 'p2');
+      // p3 walks straight off once, then makes for the core too.
+      if (!fell) {
+        fell = status(t, 'p3').title === 'Fell';
+        const f = feetOf(t, 'p3');
+        if (f && !fell) t.link.axis('p3', 'move', f.x < CENTRE.x ? -1 : 1, 0);
+      } else headForCore(t, 'p3');
+      return t.hud.banners.some((b) => b === 'Draw' || b.endsWith(' wins'));
+    }, 130_000);
+    expect(t.hud.banners.at(-1)).toBe('Draw');
+    for (const id of ['p1', 'p2']) expect(status(t, id)).toMatchObject({ title: 'Draw', place: 1 });
+    expect(status(t, 'p3')).toMatchObject({ title: 'Time', place: 3, icon: 'clock' });
   });
 
   it('takes a kicked player out at once, and plays on', () => {

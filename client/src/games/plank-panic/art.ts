@@ -295,18 +295,18 @@ export function drawDebris(g: G, t: ThemeTokens, planks: readonly Plank[], now: 
 // Round the walkers
 // ---------------------------------------------------------------------------
 
-/** A soft oval on the planks under a walker. */
+/** A soft oval on the planks under a walker's feet, at (x, y). */
 export function drawFootShadow(g: G, t: ThemeTokens, x: number, y: number, size: number): void {
   g.beginPath();
-  g.ellipse(x, y + size * 0.36, size * 0.42, size * 0.16, 0, 0, TAU);
+  g.ellipse(x, y, size * 0.42, size * 0.16, 0, 0, TAU);
   g.fillStyle = t['world-shadow'];
   g.fill();
 }
 
-/** A little arrow on the planks showing which way a walker faces: where its push goes. */
+/** A little arrow on the planks round a walker's feet at (x, y), showing which way it faces: where its push goes. */
 export function drawPointer(g: G, t: ThemeTokens, x: number, y: number, angle: number, color: Pick<PlayerColor, 'base' | 'dark'>, alpha: number): void {
   g.save();
-  g.translate(x, y + 6);
+  g.translate(x, y);
   g.rotate(angle);
   g.globalAlpha = alpha;
   g.beginPath();
@@ -323,7 +323,7 @@ export function drawPointer(g: G, t: ThemeTokens, x: number, y: number, angle: n
   g.restore();
 }
 
-/** Two mitts shoving forward, `k` 0..1 through the push (out, then back). */
+/** Two mitts shoving forward from a body whose middle is (x, y), `k` 0..1 through the push (out, then back). */
 export function drawMitts(g: G, t: ThemeTokens, x: number, y: number, angle: number, k: number, color: Pick<PlayerColor, 'base' | 'dark'>): void {
   const out = k < 0.3 ? k / 0.3 : 1 - (k - 0.3) / 0.7;
   const reach = 26 + 30 * out;
@@ -339,7 +339,7 @@ export function drawMitts(g: G, t: ThemeTokens, x: number, y: number, angle: num
   }
 }
 
-/** A safe walker's bubble. */
+/** A safe walker's bubble, round its body's middle (x, y). */
 export function drawSafe(g: G, t: ThemeTokens, x: number, y: number, size: number, now: number): void {
   const r = size * 0.62 + Math.sin(now / 140) * 2;
   g.beginPath();
@@ -359,7 +359,7 @@ export function drawSafe(g: G, t: ThemeTokens, x: number, y: number, size: numbe
   g.globalAlpha = 1;
 }
 
-/** Lives left, as dots under a walker. */
+/** Lives left, as a row of dots centred on (x, y). */
 export function drawLives(g: G, t: ThemeTokens, x: number, y: number, lives: number, total: number, color: Pick<PlayerColor, 'base' | 'dark'>): void {
   const r = 6;
   const gap = 17;
@@ -389,17 +389,18 @@ export interface PushShape {
 }
 
 /**
- * Short-lived marks: a push's sweep, a push stopped by a safe walker, a splash
- * far below a fall (`fallMs` after it).
+ * Short-lived marks: a push's sweep over the planks (as far and as wide as it
+ * reaches), a push stopped by a safe walker (round its body, `body` above its
+ * feet), a splash far below a fall (`fallMs` after it). Effects are at feet.
  */
-export function drawEffects(g: G, t: ThemeTokens, effects: readonly Effect[], now: number, push: PushShape, fallMs: number): void {
+export function drawEffects(g: G, t: ThemeTokens, effects: readonly Effect[], now: number, push: PushShape, fallMs: number, body: number): void {
   for (const e of effects) {
     const age = now - e.at;
     if (e.kind === 'push') {
       const k = age / 260;
       if (k >= 1) continue;
       g.save();
-      g.translate(e.x, e.y + 4);
+      g.translate(e.x, e.y);
       g.rotate(e.angle);
       g.strokeStyle = t['world-item'];
       g.lineCap = 'round';
@@ -411,7 +412,7 @@ export function drawEffects(g: G, t: ThemeTokens, effects: readonly Effect[], no
         g.globalAlpha = 0.85 * (1 - k);
         g.lineWidth = w;
         g.beginPath();
-        g.arc(0, 0, r, -push.arc * 0.8, push.arc * 0.8);
+        g.arc(0, 0, r, -push.arc, push.arc);
         g.stroke();
       }
       noGlow(g);
@@ -421,7 +422,7 @@ export function drawEffects(g: G, t: ThemeTokens, effects: readonly Effect[], no
       const k = age / 350;
       if (k >= 1) continue;
       g.beginPath();
-      g.arc(e.x, e.y, 40 + 26 * k, 0, TAU);
+      g.arc(e.x, e.y - body, 40 + 26 * k, 0, TAU);
       g.lineWidth = 6 * (1 - k);
       g.strokeStyle = t['world-item'];
       g.globalAlpha = 1 - k;
@@ -432,7 +433,7 @@ export function drawEffects(g: G, t: ThemeTokens, effects: readonly Effect[], no
       const k = (age - fallMs * 0.75) / 500;
       if (k < 0 || k >= 1) continue;
       g.beginPath();
-      g.ellipse(e.x, e.y + 34, 10 + 30 * k, 4 + 12 * k, 0, 0, TAU);
+      g.ellipse(e.x, e.y + 8, 10 + 30 * k, 4 + 12 * k, 0, 0, TAU);
       g.lineWidth = 3;
       g.strokeStyle = t['world-line'];
       g.globalAlpha = 0.6 * (1 - k);
@@ -476,8 +477,8 @@ export function drawCard(g: G, width: number, height: number, t: ThemeTokens): v
   const px = 320 * w;
   const py = 74;
   const angle = 0.55;
-  drawFootShadow(g, t, px, py, 132);
-  drawEffects(g, t, [{ kind: 'push', x: px, y: py, at: 0, angle, id: '' }], 90, { reach: 140, arc: 0.9 }, 0);
+  drawFootShadow(g, t, px, py + 48, 132);
+  drawEffects(g, t, [{ kind: 'push', x: px, y: py + 4, at: 0, angle, id: '' }], 90, { reach: 140, arc: 0.72 }, 0, 0);
   drawMitts(g, t, px, py, angle, 0.3, pusher);
   drawAvatar(g, { color: 'tangerine', body: 'round', face: 'beam', extra: 'cap' }, px, py, 132, { expression: 'happy' });
   drawAvatar(g, { color: 'sky', body: 'bean', face: 'wide', extra: 'none' }, 470 * w, 148, 120, { expression: 'hit', rotation: 0.7 });
