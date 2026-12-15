@@ -94,8 +94,14 @@ export const CATCH_UP = 0.25;
 export const CATCH_RATE = 4;
 /** Avatars are drawn this many times the body's box. */
 export const AVATAR_SCALE = 1.45;
-/** Where a disconnected runner floats, asleep: above the back of the pack. */
-export const AWAY_Y = 330;
+/**
+ * Nothing that matters is drawn above this: the score strip, wrapped to two
+ * rows of full-size cells, reaches y 226 whatever the theme; the clock is
+ * smaller, and far to the right of the pack.
+ */
+export const TOP_CLEAR = 236;
+/** Where a disconnected runner floats, asleep, above the back of the pack: its umbrella stays under TOP_CLEAR. */
+export const AWAY_Y = 400;
 
 type Stage = 'ready' | 'running' | 'break' | 'over';
 type State = 'run' | 'fall' | 'drop' | 'away';
@@ -384,6 +390,8 @@ export default defineGame<Saved>({
     order = rankOrder(resume?.order ?? [], pointsNow());
     setUpRun();
     for (const r of runners.values()) ctx.controller.set(r.player, runScreen(r));
+    // The strip shows under the countdown too: after a refresh, with the earlier runs' points.
+    showScores();
 
     // --- The frame ---
 
@@ -527,6 +535,11 @@ export default defineGame<Saved>({
         const half = (g.measureText(r.player.name).width + font * 1.1) / 2;
         const rect = { x: at.x - half - 3, y: at.y - tagH / 2 - 3, w: half * 2 + (label ? 56 : 0) + 6, h: tagH + 6 };
         for (let i = 0; i < 4 && covers(rect); i++) rect.y += run ? -tagH - 4 : tagH + 4;
+        // Never under the score strip: a high leaper's tag stops at the line; one dropping in shows once below it.
+        if (rect.y < TOP_CLEAR) {
+          if (!run) continue;
+          rect.y = TOP_CLEAR;
+        }
         placed.push(rect);
         const y = rect.y + 3 + tagH / 2;
         ctx.hud.nameTag(g, r.player, at.x, y, { scale });
