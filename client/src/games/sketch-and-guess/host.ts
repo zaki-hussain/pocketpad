@@ -59,10 +59,11 @@ import { manifest } from './manifest.ts';
 import { CLOSE_NOTE_MS, DRAW_SECONDS, FEED_SIZE, Match, PICK_MS, passesFor } from './rules.ts';
 import type { MatchSave, Phase } from './rules.ts';
 
-/** The checkpoint: the match, the words dealt so far, and the picture on the board. */
+/** The checkpoint: the match, the words dealt so far, the picture on the board, and whether the artist pressed Done. */
 export interface Saved extends MatchSave {
   usedWords: string[];
   drawing: Drawing | null;
+  artistDone?: boolean;
 }
 
 // ---------------------------------------------------------------------------
@@ -116,6 +117,8 @@ export default defineGame<Saved>({
     const poppedAt = new Map<number, number>();
     let revealAt = 0;
     let artistDone = false;
+    /** The checkpoint says the artist had pressed Done (a host refresh mid-drawing). */
+    let resumedDone = resume?.phase === 'draw' && resume.artistDone === true;
     let lastSecond = -1;
     let lastSave = -Infinity;
     let savedVersion = -1;
@@ -196,7 +199,7 @@ export default defineGame<Saved>({
       if (!state) return;
       const artist = match.artist;
       const drawing = artist && state.phase !== 'pick' ? compactDrawing(live.drawing(artist)) : null;
-      ctx.checkpoint({ ...state, usedWords: dealer.used(), drawing });
+      ctx.checkpoint({ ...state, usedWords: dealer.used(), drawing, artistDone: state.phase === 'draw' && artistDone });
       lastSave = now;
       savedVersion = artist ? live.version(artist) : -1;
     };
@@ -219,6 +222,7 @@ export default defineGame<Saved>({
         case 'pick':
           live.reset();
           artistDone = false;
+          resumedDone = false;
           poppedAt.clear();
           panel = newPanel();
           timer = ctx.time.timerBar(TIMER_ID, PICK_MS, match.leftMs(now));
@@ -230,6 +234,9 @@ export default defineGame<Saved>({
           save();
           return;
         case 'draw':
+          // Back from a host refresh after the artist pressed Done: still done.
+          artistDone = resumedDone;
+          resumedDone = false;
           panel ??= newPanel();
           for (const position of match.shownPositions()) poppedAt.set(position, -1e9);
           timer = ctx.time.timerBar(TIMER_ID, drawMs, match.leftMs(now));
@@ -432,7 +439,7 @@ export default defineGame<Saved>({
         g.translate(area.x, y);
         g.scale(k, k);
         ctx.drawAvatar(g, player, avatar / 2, 0, avatar, { expression: entry.kind === 'got' ? 'happy' : player.connected ? 'idle' : 'asleep' });
-        const left = tagAfter(g, t, player, avatar + 10, 0, 0.8) + 30;
+        const left = tagAfter(g, t, player, avatar + 10, 0, 1) + 26;
         g.textAlign = 'left';
         g.textBaseline = 'middle';
         if (entry.kind === 'got') {
@@ -464,7 +471,13 @@ export default defineGame<Saved>({
       }
       // How the turn ended, over the list (banners would cover the word).
       const title =
-        match.endReason === 'all' ? 'Everyone got it!' : match.endReason === 'artist-away' && artist ? `${artist.name} is away` : match.guessed.size === 0 ? 'Nobody got it' : null;
+        match.endReason === 'all'
+          ? 'Everyone got it!'
+          : match.endReason === 'artist-away' && artist
+            ? `${artist.name} is away`
+            : match.endReason === 'time' && match.guessed.size === 0
+              ? 'Nobody got it'
+              : null;
       if (title) {
         g.save();
         g.globalAlpha = Math.min(1, Math.max(0, (now - revealAt - 150) / 250));
@@ -491,7 +504,7 @@ export default defineGame<Saved>({
         const size = rowH * 0.86;
         ctx.drawAvatar(g, row.player, size / 2, 0, size, { expression: 'happy' });
         if (row.artist) drawPencil(g, t, size * 0.95, size * 0.36, size * 0.6);
-        const right = tagAfter(g, t, row.player, size + 14, 0, 0.8);
+        const right = tagAfter(g, t, row.player, size + 14, 0, 1);
         g.font = displayFont(t, Math.min(48, rowH * 0.62));
         g.fillStyle = row.points > 0 ? t.good : t['on-bg-soft'];
         g.textAlign = 'left';
@@ -535,9 +548,13 @@ export default defineGame<Saved>({
         drawHintTiles(g, t, hintSlots(match.word(), match.shownPositions()), L.hint, { now, poppedAt });
       }
       if (artist) drawArtist(g, t, L.artist, artist, now);
-      if (match.phase === 'reveal') drawResults(g, t, L.feed, artist, now);
-      else drawFeed(g, t, L.feed, now);
-      panel?.render(g, L.row, 'row');
+      if (match.phase === 'reveal') {
+        // The results list says who got it, so it takes the "who got it" row's room too.
+        drawResults(g, t, { x: L.feed.x, y: L.feed.y, w: L.feed.w, h: L.row.y + L.row.h - L.feed.y }, artist, now);
+      } else {
+        drawFeed(g, t, L.feed, now);
+        panel?.render(g, L.row, 'row');
+      }
     };
 
     return {

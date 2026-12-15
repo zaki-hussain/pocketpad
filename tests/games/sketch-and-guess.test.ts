@@ -534,6 +534,27 @@ describe('Sketch & Guess: checkpoints', () => {
     expect(back.saved()!.usedWords).toEqual(saved.usedWords);
   });
 
+  it('keeps an artist who pressed Done done after a host refresh', () => {
+    const t = start(3, { options: { seconds: 60 } });
+    const { artist, word } = pick(t, ids(3));
+    stroke(t, artist, [100, 100, 300, 300]);
+    const drawing: Drawing = { v: 1, aspect: BOARD_ASPECT, bg: DRAW_PAD_PAPER, strokes: [{ c: '#2b2140', w: 8, p: [100, 100, 300, 300] }] };
+    t.link.event(artist, PAD_ID, { n: 'drawing', drawing });
+    t.run(100);
+    expect(t.saved()?.artistDone).toBe(true);
+    const back = start(3, { resume: JSON.parse(JSON.stringify(t.saved())) as Saved, seed: 5, options: { seconds: 60 } });
+    expect(message(back, artist).status.title).toBe(word);
+    back.run(100);
+    expect(lastSheet()?.strokes).toHaveLength(1);
+    // The next turn starts fresh: its artist gets the pad.
+    for (const id of ids(3).filter((x) => x !== artist)) guess(back, id, word);
+    back.run(7_000);
+    const next = artistOf(back, ids(3));
+    back.link.event(next, PICK_ID, { n: 'choose', ids: [choicesOf(back, next)[0]!] });
+    back.run(100);
+    expect(form(back, next).content.type).toBe('draw');
+  });
+
   it('comes back to a pick with the same three words', () => {
     const t = start(3);
     const artist = artistOf(t, ids(3));
