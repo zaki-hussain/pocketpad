@@ -62,6 +62,8 @@ export interface Saved {
   firstFinishMs: number;
   /** Running order when saved, so karts that had passed the same gate line up again in that order. */
   order?: PlayerId[];
+  /** Saved the moment the race is over: a refresh before the results goes straight to them, with nothing raced again. */
+  result?: { placements: PlayerId[][]; awards: Award[] };
 }
 
 // ---------------------------------------------------------------------------
@@ -109,7 +111,9 @@ export default defineGame<Saved>({
     const laps = clamp(Math.round(Number(resume?.laps ?? ctx.options.laps ?? 3)) || 3, 1, 9);
     const track = trackById(trackId);
     const seats = new Map<PlayerId, Seat>();
-    let stage: Stage = 'racing';
+    /** The result, once the race is over (or it was over when the host refreshed). */
+    let result: NonNullable<Saved['result']> | null = resume?.result ?? null;
+    let stage: Stage = result ? 'ending' : 'racing';
     let started = false;
     let dead = false;
     /** The game clock at GO, and the race clock it stood for (non-zero after a refresh). */
@@ -142,7 +146,7 @@ export default defineGame<Saved>({
     let notice: { text: string; player: Player | null; tone: 'warn' | 'good'; at: number } | null = null;
     const notices: string[] = [];
     const announce = (text: string, o: { player?: Player; tone: 'warn' | 'good' }): void => {
-      if (layoutFor(seats.size, track).mode === 'split') {
+      if (layoutFor(seats.size, track, field).mode === 'split') {
         ctx.hud.banner(text, o.player ? { player: o.player, tone: o.tone } : { tone: o.tone });
         return;
       }
@@ -230,6 +234,8 @@ export default defineGame<Saved>({
       });
     }
     if (laps > 1 && [...seats.values()].some((s) => race.lapOf(s.kart) >= laps)) finalLapCalled = true;
+    /** Karts at the start: there are never more, so the views are laid out for this many all race. */
+    const field = seats.size;
 
     const save = (): void => {
       if (dead) return;
@@ -247,6 +253,7 @@ export default defineGame<Saved>({
         boosts: of((s) => s.kart.boostsUsed),
         firstFinishMs: Math.round(firstFinishMs),
         order: race.standings().map((k) => k.id),
+        ...(result ? { result } : {}),
       });
     };
 
@@ -354,11 +361,14 @@ export default defineGame<Saved>({
       if (timeUp) announce('Time', { tone: 'warn' });
       ctx.audio.sfx('round-end');
       showStrip(true);
-      const awards = awardsFor(order);
+      // Saved before the pause: a refresh now goes straight to these results.
+      const over = { placements, awards: awardsFor(order) };
+      result = over;
+      save();
       ctx.time.after(END_PAUSE_MS, () => {
         if (dead) return;
         stage = 'over';
-        ctx.end({ placements, awards });
+        ctx.end(over);
       });
     };
 
@@ -413,11 +423,21 @@ export default defineGame<Saved>({
       checkEnd();
     });
 
+    // The place each player got, when the race was already over before a refresh.
+    const resultPlace = (id: PlayerId): number => {
+      const groups = result?.placements ?? [];
+      const i = groups.findIndex((g) => g.includes(id));
+      return i < 0 ? 0 : groups.slice(0, i).reduce((n, g) => n + g.length, 0) + 1;
+    };
     for (const seat of seats.values()) {
       const places = race.places();
       const place = places.get(seat.player.id) ?? 1;
       seat.told = { place, lap: race.lapOf(seat.kart), wrong: false, missed: false, boosts: seat.kart.boosts };
-      ctx.controller.set(seat.player, seat.kart.finished ? finishScreen(seat.kart.place) : driveScreen(seat, place));
+      if (seat.kart.finished) ctx.controller.set(seat.player, finishScreen(seat.kart.place));
+      else if (result) {
+        seat.place = resultPlace(seat.player.id) || place;
+        ctx.controller.set(seat.player, timeScreen(seat.place));
+      } else ctx.controller.set(seat.player, driveScreen(seat, place));
     }
 
     // --- Drawing ---
@@ -609,7 +629,7 @@ export default defineGame<Saved>({
       g.strokeRect(view.x + 4, view.y + 4, view.w - 8, view.h - 8);
     };
 
-    let layout: Layout = layoutFor(seats.size, track);
+    let layout: Layout = layoutFor(seats.size, track, field);
 
     const instance: GameInstance & { readonly race: Race; readonly notices: readonly string[] } = {
       /** The race itself, for tests and development tools. Not part of the SDK. */
@@ -620,6 +640,13 @@ export default defineGame<Saved>({
       start() {
         started = true;
         goAt = ctx.time.now();
+        if (result) {
+          // The host refreshed after the race was over: on to the results it had, nothing raced again.
+          showStrip(true);
+          stage = 'over';
+          ctx.end(result);
+          return;
+        }
         save();
         ctx.time.every(SAVE_EVERY_MS, () => {
           if (stage === 'racing') save();
@@ -644,7 +671,7 @@ export default defineGame<Saved>({
           }
         }
         race.step(dt, now);
-        layout = layoutFor(seats.size, track);
+        layout = layoutFor(seats.size, track, field);
         if (layout.mode === 'split') {
           sorted().forEach((seat, i) => {
             const view = layout.views[i];
@@ -670,7 +697,7 @@ export default defineGame<Saved>({
         const t = ctx.theme;
         g.fillStyle = t['world-bg'];
         g.fillRect(0, 0, ctx.stage.width, ctx.stage.height);
-        layout = layoutFor(seats.size, track);
+        layout = layoutFor(seats.size, track, field);
         if (layout.mode === 'whole') {
           drawWhole(g, layout.views[0]!);
           return;

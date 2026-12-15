@@ -8,15 +8,20 @@ import type { Kart } from './race.ts';
 import { nearest, pointAt } from './tracks.ts';
 import type { Track } from './tracks.ts';
 
-/** The score strip and the clock sit above this line. */
+/**
+ * The HUD over the top of the stage, measured on the wall in all four themes
+ * (runner.css): the score strip's cells end at y 134 in one row and y 226 in
+ * two, plus their shadow; the clock spans x 1682 to 1824 and y 44 to 186.
+ */
 export const STRIP_BOTTOM = 150;
-/** From about six players the strip wraps to a second row, which reaches this far down. */
 export const STRIP_TWO_ROWS = 232;
-/** Karts at which the whole-track view leaves room for the strip's second row. */
+/** Karts from which the strip may wrap to a second row (six fit one row in every theme, eight never do). */
 export const STRIP_WRAPS_AT = 6;
-/** The HUD clock's corner, top right (runner.css .run-hud__clock): labels keep left of it. */
-export const CLOCK_LEFT = STAGE_WIDTH - 96 - 176;
-export const CLOCK_BOTTOM = 214;
+/** The HUD clock's corner, top right: labels keep left of it and views start below it. */
+export const CLOCK_LEFT = 1664;
+export const CLOCK_BOTTOM = 196;
+/** Room above the road in the whole-track view for the drivers and name tags of karts on its top edge. */
+export const TAG_ROOM = 64;
 /** Most karts that still get a view each. */
 export const MAX_SPLIT = 4;
 
@@ -44,13 +49,25 @@ export function fitTrack(track: Track, room: Rect, padding = 0): Rect {
   return { x: room.x + (room.w - fw) / 2, y: room.y + (room.h - fh) / 2, w: fw, h: fh };
 }
 
-export function layoutFor(karts: number, track: Track): Layout {
+/**
+ * Where the HUD ends at the top: below the strip (two rows when `field` karts
+ * may wrap it) and below the clock. `field` is the karts at the start: there
+ * are never more, so the picture never moves for the strip or the clock.
+ */
+export function hudBottom(field: number): number {
+  return Math.max(field >= STRIP_WRAPS_AT ? STRIP_TWO_ROWS : STRIP_BOTTOM, CLOCK_BOTTOM);
+}
+
+/** The layout for `karts` racing now, in a race that started with `field`. */
+export function layoutFor(karts: number, track: Track, field = karts): Layout {
   const safe = safeArea();
+  const top = hudBottom(Math.max(field, karts));
   if (viewMode(karts) === 'whole') {
-    const top = karts >= STRIP_WRAPS_AT ? STRIP_TWO_ROWS : STRIP_BOTTOM;
-    return { mode: 'whole', views: [{ x: safe.x, y: top, w: safe.w, h: safe.y + safe.h - top }], minimap: null };
+    // The track is framed in this; the drivers and name tags of karts on its top edge reach up into TAG_ROOM.
+    const y = top + TAG_ROOM;
+    return { mode: 'whole', views: [{ x: safe.x, y, w: safe.w, h: safe.y + safe.h - y }], minimap: null };
   }
-  const area = { x: 0, y: STRIP_BOTTOM, w: STAGE_WIDTH, h: STAGE_HEIGHT - STRIP_BOTTOM };
+  const area = { x: 0, y: top, w: STAGE_WIDTH, h: STAGE_HEIGHT - top };
   const { views, spare } = splitViewports(karts, area, 12);
   let minimap: Rect;
   if (spare) {

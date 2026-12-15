@@ -12,10 +12,10 @@ import type { Saved } from '../../client/src/games/kart-dash/host.ts';
 import { manifest } from '../../client/src/games/kart-dash/manifest.ts';
 import { pilot } from '../../client/src/games/kart-dash/pilot.ts';
 import { MAX_BOOSTS } from '../../client/src/games/kart-dash/race.ts';
-import type { Race } from '../../client/src/games/kart-dash/race.ts';
+import type { Kart, Race } from '../../client/src/games/kart-dash/race.ts';
 import { TRACK_IDS, nearest, pointAt, trackById } from '../../client/src/games/kart-dash/tracks.ts';
-import { STRIP_BOTTOM, STRIP_TWO_ROWS, layoutFor } from '../../client/src/games/kart-dash/views.ts';
-import { STAGE_HEIGHT, STAGE_WIDTH, safeArea } from '../../client/src/sdk/helpers.ts';
+import { CLOCK_BOTTOM, CLOCK_LEFT, STRIP_BOTTOM, STRIP_TWO_ROWS, TAG_ROOM, layoutFor, wholeCamera } from '../../client/src/games/kart-dash/views.ts';
+import { STAGE_HEIGHT, STAGE_WIDTH, safeArea, worldToStage } from '../../client/src/sdk/helpers.ts';
 import type { GameDefinition, GameInstance } from '../../client/src/sdk/types.ts';
 import type { ButtonPart, GamepadScreen, MessageScreen } from '../../shared/controller.ts';
 import { player } from '../sdk/fakes.ts';
@@ -337,6 +337,79 @@ describe('Kart Dash: refresh, leaving and joining', () => {
     expect(outcome.result.placements[0]).toEqual(['p1']);
   });
 
+  it.each([
+    ['the time runs out', 3],
+    ['the last kart is home', 1],
+] as const)('goes straight to the same results after a refresh once %s, with nothing raced again', { timeout: 60_000 }, async (_how, players) => {
+    const { def, race } = catching();
+    const t = playGame(def, { players, options: { track: 'ring', laps: 1 } });
+    t.go();
+    // p1 drives home; anyone else sits on the grid until the grace period runs out.
+    await driveUntil(t, drivers(t, race, ['p1']), () => race().karts.get('p1')!.finished, 40_000);
+    await driveUntil(t, () => {}, () => t.saved()?.result !== undefined, GRACE_MS + 2000);
+    // The race is over and the results not up yet: the host refreshes now.
+    const saved = t.saved()!;
+    expect(t.session.state).not.toBe('ended');
+    expect(saved.result!.placements[0]).toEqual(['p1']);
+    // Without the refresh it would have ended like this.
+    await driveUntil(t, () => {}, () => t.session.state === 'ended', 10_000);
+    const first = t.ended[0]!;
+    if (first.type !== 'finished') throw new Error(first.type);
+    // Over and scored: nothing left to come back to.
+    expect(t.saved()).toBeNull();
+
+    const back = catching();
+    const t2 = playGame(back.def, { players, options: { track: 'snake', laps: 3 }, resume: saved });
+    // The phones keep their results under the countdown.
+    expect(t2.screen('p1')).toMatchObject({ template: 'message', status: { title: 'Finished', place: 1 } });
+    if (players > 1) expect(t2.screen('p2')).toMatchObject({ template: 'message', status: { title: 'Time' } });
+    t2.go();
+    await settle();
+    expect(t2.session.state).toBe('ended');
+    const again = t2.ended[0]!;
+    if (again.type !== 'finished') throw new Error(again.type);
+    // The same places, awards and points: nothing raced again, nothing lost or counted twice.
+    expect(again.result).toEqual(first.result);
+    expect(again.deltas).toEqual(first.deltas);
+    expect(t2.sfx).not.toContain('lap');
+    expect(t2.sfx).not.toContain('win');
+    expect(back.race().karts.get('p1')!.finished).toBe(true);
+  });
+
+  it('gives no fastest lap for backing over the line and driving over it again', { timeout: 60_000 }, async () => {
+    const { def, race } = catching();
+    const t = playGame(def, { players: 1, options: { track: 'hairpin', laps: 2 } });
+    t.go();
+    const G = race().track.gates.length;
+    const k = (): Kart => race().karts.get('p1')!;
+    const act = drivers(t, race, ['p1']);
+    await driveUntil(t, act, () => k().gates === G + 1, 40_000);
+    t.link.event('p1', 'go', { n: 'up', ms: 1 });
+    t.link.axis('p1', 'steer', 0, 0);
+    const best = k().bestLapMs;
+    expect(best).toBeGreaterThan(8000);
+    // As the checker did: back over the line on Brake, then over it again on Go, three times.
+    for (let i = 0; i < 3; i++) {
+      t.link.event('p1', 'brake', { n: 'down' });
+      await driveUntil(t, () => {}, () => k().gates === G, 6000);
+      expect(k().gates).toBe(G);
+      t.link.event('p1', 'brake', { n: 'up', ms: 1 });
+      t.link.event('p1', 'go', { n: 'down' });
+      await driveUntil(t, () => {}, () => k().gates === G + 1, 6000);
+      expect(k().gates).toBe(G + 1);
+      t.link.event('p1', 'go', { n: 'up', ms: 1 });
+    }
+    expect(k().bestLapMs).toBe(best);
+    expect(t.sfx.filter((x) => x === 'lap')).toHaveLength(1);
+    // On to the finish: the fastest lap is a real one.
+    await driveUntil(t, drivers(t, race, ['p1']), () => t.session.state === 'ended', 60_000);
+    const outcome = t.ended[0]!;
+    if (outcome.type !== 'finished') throw new Error(outcome.type);
+    const fastest = outcome.result.awards!.find((a) => a.title === 'Fastest lap')!;
+    expect(Number.parseFloat(fastest.value!)).toBeGreaterThan(8);
+    expect(t.sfx.filter((x) => x === 'lap')).toHaveLength(1);
+  });
+
   it('lines karts that had passed the same gate up again in running order, not grid order', () => {
     const { def, race } = catching();
     const t = playGame(def, { players: 4, options: { track: 'snake', laps: 3 } });
@@ -449,29 +522,62 @@ describe('Kart Dash: refresh, leaving and joining', () => {
 });
 
 describe('Kart Dash: views', () => {
-  const track = trackById('ring');
   const safe = safeArea();
 
-  it('shows the whole track for one kart and for five to eight', () => {
+  /** The HUD clock, as measured on the wall. */
+  const clock = { x: CLOCK_LEFT, y: 0, w: STAGE_WIDTH - CLOCK_LEFT, h: CLOCK_BOTTOM };
+  const meets = (a: { x: number; y: number; w: number; h: number }, b: typeof a): boolean => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+
+  it.each(TRACK_IDS)('shows the whole track of %s for one kart and five to eight, clear of the strip and the clock, tags included', (id) => {
+    const track = trackById(id);
     for (const n of [1, 5, 6, 7, 8]) {
       const layout = layoutFor(n, track);
       expect(layout.mode).toBe('whole');
       expect(layout.views).toHaveLength(1);
       const v = layout.views[0]!;
-      // From six karts the score strip wraps to a second row.
-      expect(v.y).toBeGreaterThanOrEqual(n >= 6 ? STRIP_TWO_ROWS : STRIP_BOTTOM);
-      expect(v.x).toBeGreaterThanOrEqual(safe.x);
-      expect(v.y + v.h).toBeLessThanOrEqual(safe.y + safe.h + 0.5);
+      // The road's box on the stage, as the camera frames it.
+      const cam = wholeCamera(track, v);
+      const a = worldToStage(cam, v, { x: track.box.x, y: track.box.y });
+      const b = worldToStage(cam, v, { x: track.box.x + track.box.w, y: track.box.y + track.box.h });
+      const box = { x: a.x, y: a.y, w: b.x - a.x, h: b.y - a.y };
+      // From six karts the strip may wrap to a second row; above the road there is still room for a driver's name tag.
+      const strip = n >= 6 ? STRIP_TWO_ROWS : STRIP_BOTTOM;
+      expect(box.y - TAG_ROOM).toBeGreaterThanOrEqual(strip);
+      expect(meets({ ...box, y: box.y - TAG_ROOM, h: box.h + TAG_ROOM }, clock)).toBe(false);
+      expect(box.x).toBeGreaterThanOrEqual(safe.x);
+      expect(box.x + box.w).toBeLessThanOrEqual(safe.x + safe.w + 0.5);
+      expect(box.y + box.h).toBeLessThanOrEqual(safe.y + safe.h + 0.5);
     }
   });
 
-  it('splits the screen for two to four, below the score strip, with a minimap clear of the safe edge', () => {
+  it('keeps the whole-track view still when karts leave: it is laid out for the karts at the start', () => {
+    const track = trackById('snake');
+    const eight = layoutFor(8, track).views[0]!;
+    for (const n of [5, 6, 7]) expect(layoutFor(n, track, 8).views[0]).toEqual(eight);
+    const six = layoutFor(6, track).views[0]!;
+    expect(layoutFor(5, track, 6).views[0]).toEqual(six);
+    // In the game: a kart sitting still is drawn in the same place before and after someone is kicked.
+    const { def } = catching();
+    const t = playGame(def, { players: 6 });
+    t.go();
+    t.run(200);
+    const before = t.avatarOf('p1')!;
+    t.link.remove('p6');
+    t.run(200);
+    const after = t.avatarOf('p1')!;
+    expect(Math.hypot(after.x - before.x, after.y - before.y)).toBeLessThan(0.5);
+    t.session.destroy();
+  });
+
+  it('splits the screen for two to four, below the score strip and the clock, with a minimap clear of the safe edge', () => {
+    const track = trackById('ring');
     for (const n of [2, 3, 4]) {
       const layout = layoutFor(n, track);
       expect(layout.mode).toBe('split');
       expect(layout.views).toHaveLength(n);
       for (const [i, v] of layout.views.entries()) {
         expect(v.y).toBeGreaterThanOrEqual(STRIP_BOTTOM);
+        expect(meets(v, clock)).toBe(false);
         expect(v.x + v.w).toBeLessThanOrEqual(STAGE_WIDTH);
         expect(v.y + v.h).toBeLessThanOrEqual(STAGE_HEIGHT);
         for (const w of layout.views.slice(i + 1)) {
