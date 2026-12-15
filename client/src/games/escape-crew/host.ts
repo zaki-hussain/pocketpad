@@ -636,7 +636,9 @@ export default defineGame<Saved>({
       crew.opening = false;
       for (const p of crew.members) ctx.controller.set(p, escapedScreen(crew));
       ctx.audio.sfx('win');
-      ctx.hud.banner(many ? `Crew ${crew.index + 1} out` : 'Escaped', { tone: 'good' });
+      // A banner hangs over the top of the panels, so a race gets just one, and
+      // only when it matters to the crews still at work; the escape shows in its own panel.
+      if (!many) ctx.hud.banner('Escaped', { tone: 'good' });
       const left = active().filter(inside);
       if (many && !lastCall && left.length > 0 && endsAt - now > LAST_CALL_MS) {
         lastCall = true;
@@ -644,9 +646,7 @@ export default defineGame<Saved>({
         ctx.hud.timer({ endsAt, totalMs });
         const bar = clockBar();
         for (const c of left) for (const p of c.members) patch(p.id, 'clock', { endsAt: bar.endsAt, durationMs: bar.durationMs });
-        ctx.time.after(1600, () => {
-          if (!dead && phase === 'play') ctx.hud.banner('Last call', { tone: 'warn' });
-        });
+        ctx.hud.banner('Last call', { tone: 'warn' });
       }
       showScores();
       save();

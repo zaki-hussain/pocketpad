@@ -622,7 +622,8 @@ describe('Escape Crew races', () => {
       openAll(t, [0]);
       if (lock < 2) await t.runUntil(() => keyholderOf(t, 0) === null, 3000);
     }
-    expect(t.hud.banners).toContain('Crew 1 out');
+    // One banner over the panels, for the crews still inside; crew 1's own panel shows its escape.
+    expect(t.hud.banners).toEqual(['Last call']);
     const timer = t.hud.timers.at(-1)!;
     expect(timer.endsAt - t.ctx.time.now()).toBeLessThanOrEqual(LAST_CALL_MS);
     expect(t.saved()!.lastCall).toBe(true);
@@ -712,7 +713,10 @@ describe('Escape Crew players leaving and the host refreshing', () => {
         learn(p);
         for (const id of left) {
           expect(seenSince(p, id, lock).size).toBeGreaterThan(0);
-          if (left.length > 1) expect(codesFor(lock, known.get(id)!), `${id} of ${left.length}`).toBeGreaterThan(1);
+          if (left.length === 1) continue;
+          // Never more than the bigger half, never fewer than six codes left to guess from.
+          expect(cluesOn(p.screen(id)).length).toBeLessThanOrEqual(Math.ceil(lock.clues.length / 2));
+          expect(codesFor(lock, known.get(id)!), `${id} of ${left.length}`).toBeGreaterThanOrEqual(6);
         }
         expect(left.flatMap((id) => cluesOn(p.screen(id))).sort()).toEqual(textsOf(lock).sort());
       };

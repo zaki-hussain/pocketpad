@@ -81,7 +81,7 @@ export interface Drawers {
 // Layout
 // ---------------------------------------------------------------------------
 
-/** One copy fills the stage; 2 and 3 sit side by side; 4 make a 2 x 2 grid. */
+/** One crew fills the stage; 2 and 3 sit side by side; 4 make a 2 x 2 grid. */
 /** Where a panel's crew label goes: above it, or beside it on the outer side. */
 export type LabelSide = 'top' | 'left' | 'right';
 

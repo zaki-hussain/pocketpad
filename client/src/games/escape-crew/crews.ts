@@ -5,12 +5,12 @@ import type { Random } from '../../sdk/helpers.ts';
 
 /** Most players in a crew: a lock has at least four clues, one each. */
 export const MAX_CREW = 4;
-/** Most copies of a room the TV shows at once. */
+/** Most crews (and panels) the TV shows at once. */
 export const MAX_CREWS = 4;
 
 /** Fewest crews for `n` players: crews of at most four. */
 export const fewestCrews = (n: number): number => Math.max(1, Math.ceil(n / MAX_CREW));
-/** Most crews for `n` players: at least two in each, at most four copies. */
+/** Most crews for `n` players: at least two in each, at most four. */
 export const mostCrews = (n: number): number => Math.max(fewestCrews(n), Math.min(MAX_CREWS, Math.floor(n / 2)));
 
 /** The crew count the host asked for, kept inside what `n` players allow. */
