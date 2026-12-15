@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 
 import game, { CARD_MS, CLEAR_MS, FIRST_CARD_DELAY_MS, GAME_CAP_MS, LAST_CALL_MS, RESET_HOLD_MS } from '../../client/src/games/colour-gates/host.ts';
 import type { Saved } from '../../client/src/games/colour-gates/host.ts';
-import { ASLEEP_NEUTRAL_MS } from '../../client/src/games/colour-gates/rules.ts';
 import { AVATAR_SCALE, layoutFor } from '../../client/src/games/colour-gates/layout.ts';
 import { BODY_SIZE, TILE } from '../../client/src/games/_platform-kit/index.ts';
 import type { GamepadScreen, MessageScreen } from '../../shared/controller.ts';
@@ -17,7 +16,7 @@ const pad = (t: T, id: string): GamepadScreen => t.screen(id) as GamepadScreen;
 const FIRST_PLAY_MS = FIRST_CARD_DELAY_MS + CARD_MS + 100;
 
 /** Walks a player to a column through their phone, pressing Jump when they stop short. */
-async function walk(t: T, id: string, col: number): Promise<void> {
+async function walk(t: T, id: string, col: number, limitMs = 20_000): Promise<void> {
   // Avatars are drawn in world units, centred on their body.
   const colOf = (): number => t.avatarOf(id)!.x / TILE - 0.5;
   let last = colOf();
@@ -38,7 +37,18 @@ async function walk(t: T, id: string, col: number): Promise<void> {
       still = 0;
     }
     return false;
-  }, 20_000);
+  }, limitMs);
+}
+
+/** As walk, but gives up after `limitMs`; true if they got there. */
+async function tryWalk(t: T, id: string, col: number, limitMs: number): Promise<boolean> {
+  try {
+    await walk(t, id, col, limitMs);
+    return true;
+  } catch {
+    t.link.axis(id, 'move', 0, 0);
+    return false;
+  }
 }
 
 /** A save for `crews`, all on level `level`, with nothing else done, `elapsed` ms in. */
@@ -302,19 +312,75 @@ describe('Colour Gates on the platform', () => {
     expect(pad(t, 'p1').right[1]!.pips).toEqual({ filled: 0, total: 3 });
   });
 
-  // A crew can be left with one player: a partner long asleep (their colour
-  // neutral), or kicked from a crew in a race. The lone player's way out is up
-  // a lift tied to the partner's plate, which now rises under a rider.
-  it('lets a player whose partner has slept 15 s finish Lift alone', async () => {
-    const t = playGame(game, { players: 2, resume: saveFor([['p1', 'p2']], { levels: [1], cleared: [1], clearedAt: [10_000], elapsed: 20_000 }) });
+  // The way one player alone would finish each level if the rest of the crew
+  // counted for nothing (from the scripted solves): straight to the exit, or
+  // up the lift by its rider.
+  const ALONE: readonly (readonly [number, number])[][] = [
+    [[20, 0]],
+    [[2, 1900], [7, 0]],
+    [[21, 1600], [17, 0]],
+    [[7, 0]],
+    [[3, 1500], [1, 1200], [5, 1200], [11, 0]],
+  ];
+
+  // Phones down are not a way through: a sleeper keeps their colour, so the
+  // crew waits for them (the host can kick a sleeper who never comes back).
+  for (const size of [2, 3, 4]) {
+    it(`does not let one player finish any level while the rest of a crew of ${size} sleeps`, async () => {
+      for (let level = 0; level < 5; level += 1) {
+        const crew = ['p1', 'p2', 'p3', 'p4'].slice(0, size);
+        const t = playGame(game, { players: size, resume: saveFor([crew], { levels: [level], cleared: [level], clearedAt: [level ? 10_000 : -1], elapsed: 20_000 }) });
+        t.go();
+        t.run(FIRST_PLAY_MS);
+        for (const id of crew.slice(1)) t.link.disconnect(id);
+        t.run(15_100);
+        const plan = size === 4 && level === 0 ? [[21, 0] as const] : ALONE[level]!;
+        for (const [col, wait] of plan) {
+          await tryWalk(t, 'p1', col, 6000);
+          t.run(wait);
+        }
+        t.run(3000);
+        expect(t.ended.length, `level ${level + 1}, crew of ${size}: the game ended`).toBe(0);
+        expect(t.saved()?.cleared[0], `level ${level + 1}, crew of ${size}`).toBe(level);
+        expect(t.saved()?.levels[0]).toBe(level);
+      }
+    }, 120_000);
+  }
+
+  it('gives a sleeper their part back when they wake', async () => {
+    const t = playGame(game, { players: 2 });
     t.go();
     t.run(FIRST_PLAY_MS);
     t.link.disconnect('p2');
-    t.run(ASLEEP_NEUTRAL_MS + 200);
-    await walk(t, 'p1', 14);
+    t.run(20_000);
+    expect(await tryWalk(t, 'p1', 15, 4000)).toBe(false);
+    t.link.reconnect('p2');
+    t.run(100);
+    // Leapfrog for 2, as scripted: p2 holds the way for p1, then p1 for p2.
+    await walk(t, 'p2', 5);
+    await walk(t, 'p1', 15);
+    await walk(t, 'p2', 19);
+    await walk(t, 'p1', 20);
+    await t.runUntil(() => t.saved()!.cleared[0] === 1, 5000);
+  }, 60_000);
+
+  // A crew can be left with one player by kicks or leaves in a race. Their
+  // colours go neutral; the lone player's way out may be up a lift tied to a
+  // missing partner's plate, which rises under the last member as they ride.
+  it('lets a player left alone by a kick in a race finish Lift', async () => {
+    const crews = [
+      ['p1', 'p2', 'p3'],
+      ['p4', 'p5'],
+    ];
+    const t = playGame(game, { players: 5, resume: saveFor(crews, { levels: [1, 1], cleared: [1, 1], clearedAt: [10_000, 11_000], elapsed: 20_000 }) });
+    t.go();
+    t.run(FIRST_PLAY_MS);
+    t.link.remove('p5');
+    t.run(100);
+    await walk(t, 'p4', 14);
     t.run(2500);
-    await walk(t, 'p1', 7);
-    await t.runUntil(() => t.saved()!.cleared[0] === 2, 5000);
+    await walk(t, 'p4', 7);
+    await t.runUntil(() => t.saved()!.cleared[1] === 2, 5000);
   }, 30_000);
 
   it('lets a player left alone by a kick in a race finish Trapdoors', async () => {

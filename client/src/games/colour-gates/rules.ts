@@ -6,12 +6,13 @@
 //           open for everyone while one of that slot's plates is pressed, and
 //           never closing on someone standing in them
 //   plates  pressed by their owner standing on them (by anyone once the owner
-//           is gone or long asleep: the slot is then "neutral")
+//           is gone, kicked or left: the slot is then "neutral"). A sleeper
+//           keeps their colour: the crew waits for them to wake
 //   lifts   movers tagged with a slot: up while its plate is pressed, back down
-//           when let go; once the crew is missing someone (a colour gone
-//           neutral), any lift also rises while a member rides it, so whoever
-//           is left can always get back up
-//   exit    cleared when every member who counts stands in it for EXIT_HOLD_MS
+//           when let go; a crew down to one member also has every lift rise
+//           while they ride it, so they can always get back up
+//   exit    cleared when every member still in the crew stands in it for
+//           EXIT_HOLD_MS (sleepers too)
 //   reset   a vote: more than half the awake crew within VOTE_MS
 
 import type { PlayerId } from '../../../../shared/protocol.ts';
@@ -70,8 +71,6 @@ export const GATE_ANIM_MS = 200;
 export const EXIT_HOLD_MS = 600;
 /** A reset vote stands this long. */
 export const VOTE_MS = 10_000;
-/** Asleep this long, a member's colour goes neutral until they are back. */
-export const ASLEEP_NEUTRAL_MS = 15_000;
 
 export const SLOTS = [1, 2, 3, 4] as const;
 
@@ -166,9 +165,9 @@ export type CopyEvent =
 
 const perSlot = <T>(value: T): T[] => [value, value, value, value, value];
 
-/** Members whose arrival the exit waits for: neither gone nor long asleep. */
-export function counted(copy: Copy, now: number): Member[] {
-  return copy.members.filter((m) => !m.gone && !isNeutralMember(m, now));
+/** Members whose arrival the exit waits for: everyone not gone, asleep or not. */
+export function counted(copy: Copy): Member[] {
+  return copy.members.filter((m) => !m.gone);
 }
 
 /** Awake members: the ones whose reset votes count. */
@@ -176,9 +175,6 @@ export function awake(copy: Copy): Member[] {
   return copy.members.filter((m) => !m.gone && m.asleepAt === null);
 }
 
-function isNeutralMember(m: Member, now: number): boolean {
-  return m.gone || (m.asleepAt !== null && now - m.asleepAt >= ASLEEP_NEUTRAL_MS);
-}
 
 export function memberOf(copy: Copy, id: PlayerId): Member | undefined {
   return copy.members.find((m) => m.id === id);
@@ -281,12 +277,12 @@ export function liftsOf(copy: Copy, slot: number): Platform[] {
   return copy.liftCache.bySlot[slot] ?? [];
 }
 
-/** A member who counts (not gone, not long asleep) stands on the lift. */
-function ridden(copy: Copy, lift: Platform, now: number): boolean {
+/** A member stands on the lift. */
+function ridden(copy: Copy, lift: Platform): boolean {
   for (const b of copy.world.state.bodies) {
     if (!b.active || b.support !== 'platform' || b.supportId !== lift.id) continue;
     const m = memberOf(copy, b.id);
-    if (m && !isNeutralMember(m, now)) return true;
+    if (m && !m.gone) return true;
   }
   return false;
 }
@@ -313,7 +309,7 @@ export function isHome(copy: Copy, body: Body): boolean {
 // ---------------------------------------------------------------------------
 
 /**
- * One fixed step. `now` is the game clock (for plates, votes and sleep). Set
+ * One fixed step. `now` is the game clock (for plates, lifts and votes). Set
  * each body's controls before calling. Returns what happened, in order.
  */
 export function stepCopy(copy: Copy, dtMs: number, now: number): CopyEvent[] {
@@ -321,7 +317,7 @@ export function stepCopy(copy: Copy, dtMs: number, now: number): CopyEvent[] {
   if (copy.cleared) return events;
 
   // Who is neutral now.
-  for (const m of copy.members) copy.neutral[m.slot] = isNeutralMember(m, now);
+  for (const m of copy.members) copy.neutral[m.slot] = m.gone;
 
   // Plates, from where everyone stood after the last step.
   const bodies = copy.world.state.bodies;
@@ -349,15 +345,16 @@ export function stepCopy(copy: Copy, dtMs: number, now: number): CopyEvent[] {
     }
   }
 
-  // Lifts follow their slot's plates. Once the crew is missing someone, a
-  // lift also rises while a member rides it (and a moment after a hop).
-  const selfDriven = copy.members.some((m) => copy.neutral[m.slot]);
+  // Lifts follow their slot's plates. A crew down to one member (the rest
+  // kicked or gone) also has a lift rise while they ride it (and a moment
+  // after a hop).
+  const selfDriven = counted(copy).length === 1;
   for (const slot of SLOTS) {
     const lifts = liftsOf(copy, slot);
     if (lifts.length === 0) continue;
     let rising = false;
     for (const lift of lifts) {
-      if (selfDriven && ridden(copy, lift, now)) copy.riddenAt.set(lift.id, now);
+      if (selfDriven && ridden(copy, lift)) copy.riddenAt.set(lift.id, now);
       const up = copy.held[slot]! || (selfDriven && now - (copy.riddenAt.get(lift.id) ?? -Infinity) <= PLATE_GRACE_MS);
       if (up) rising = true;
       lift.speed = up ? LIFT_UP : LIFT_DOWN;
@@ -398,7 +395,7 @@ export function stepCopy(copy: Copy, dtMs: number, now: number): CopyEvent[] {
       events.push({ type: 'away', id: m.id });
     }
   }
-  const needed = counted(copy, now);
+  const needed = counted(copy);
   const allHome = needed.length > 0 && needed.every((m) => copy.home.has(m.id));
   copy.homeMs = allHome ? copy.homeMs + dtMs : 0;
   if (copy.homeMs >= EXIT_HOLD_MS) {

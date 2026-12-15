@@ -11,7 +11,7 @@ import { LEVELS } from '../../client/src/games/colour-gates/levels.ts';
 import type { CrewSize } from '../../client/src/games/colour-gates/levels.ts';
 import { createCopy, stepCopy } from '../../client/src/games/colour-gates/rules.ts';
 import type { Copy, CopyEvent } from '../../client/src/games/colour-gates/rules.ts';
-import { TILE, getBody, requestJump } from '../../client/src/games/_platform-kit/index.ts';
+import { TILE, getBody, overlaps, requestJump } from '../../client/src/games/_platform-kit/index.ts';
 import { STEP_MS } from '../../client/src/sdk/helpers.ts';
 
 type Who = 'A' | 'B' | 'C' | 'D';
@@ -246,21 +246,48 @@ describe('Colour Gates rules', () => {
     settle(copy, 100);
     expect(copy.neutral[2]).toBe(true);
     expect(copy.open[2]).toBe(true);
-    expect(counted(copy, 100).map((m) => m.id)).toEqual(['p1']);
+    expect(counted(copy).map((m) => m.id)).toEqual(['p1']);
   });
 
-  it('turns a long sleeper\'s colour neutral, and back when they wake', async () => {
-    const { setAsleep, ASLEEP_NEUTRAL_MS } = await import('../../client/src/games/colour-gates/rules.ts');
+  it('keeps a sleeper\'s colour: their gates stay theirs and the exit waits for them, however long they sleep', async () => {
+    const { setAsleep, counted } = await import('../../client/src/games/colour-gates/rules.ts');
     const copy = createCopy(['p1', 'p2'], 0, 2);
     setAsleep(copy, 'p2', true, 0);
-    let now = settle(copy, 1000);
-    expect(copy.neutral[2]).toBe(false);
-    now = settle(copy, ASLEEP_NEUTRAL_MS, now);
-    expect(copy.neutral[2]).toBe(true);
-    expect(copy.open[2]).toBe(true);
-    setAsleep(copy, 'p2', false, now);
-    settle(copy, 100, now);
+    const now = settle(copy, 60_000);
     expect(copy.neutral[2]).toBe(false);
     expect(copy.open[2]).toBe(false);
+    expect(counted(copy).map((m) => m.id)).toEqual(['p1', 'p2']);
+    // p1 alone on p2's plate does nothing: it is still p2's.
+    const plate = copy.plateRects[copy.plates.findIndex((p) => Number(p.props['slot']) === 2)]!;
+    const b1 = getBody(copy.world, 'p1')!;
+    b1.x = b1.px = plate.x + plate.w / 2;
+    settle(copy, 500, now);
+    expect(overlaps(b1, plate)).toBe(true);
+    expect(copy.held[2]).toBe(false);
+  });
+
+  it('lets lifts rise under a rider only for a crew down to one', async () => {
+    const { removeMember, setAsleep } = await import('../../client/src/games/colour-gates/rules.ts');
+    const LIFT = 1;
+    /** How far the first lift rose with p1 riding it for 3 s. */
+    const rise = (copy: ReturnType<typeof createCopy>): number => {
+      let now = settle(copy, 300);
+      const lift = copy.world.state.platforms[0]!;
+      const rest = lift.y;
+      const b = getBody(copy.world, 'p1')!;
+      b.x = b.px = lift.x + lift.w / 2;
+      b.y = b.py = lift.y - b.h / 2 - 1;
+      now = settle(copy, 3000, now);
+      return rest - lift.y;
+    };
+    const asleep = createCopy(['p1', 'p2'], LIFT, 2);
+    setAsleep(asleep, 'p2', true, 0);
+    expect(rise(asleep)).toBeCloseTo(0, 0);
+    const kicked = createCopy(['p1', 'p2'], LIFT, 2);
+    removeMember(kicked, 'p2');
+    expect(rise(kicked)).toBeGreaterThan(2 * TILE);
+    const three = createCopy(['p1', 'p2', 'p3'], LIFT, 3);
+    removeMember(three, 'p3');
+    expect(rise(three)).toBeCloseTo(0, 0);
   });
 });

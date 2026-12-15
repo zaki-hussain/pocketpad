@@ -506,7 +506,7 @@ export default defineGame<Saved>({
             }
             if (copy.exit) {
               const r = thingRect(copy.exit);
-              const needed = counted(copy, now);
+              const needed = counted(copy);
               const full = needed.length > 0 && needed.every((m) => copy.home.has(m.id));
               drawMarker(gg, t, 'exit', r.x + r.w / 2, r.y + r.h / 2, Math.min(r.w, r.h), { on: full || copy.cleared });
               drawExitSlots(
