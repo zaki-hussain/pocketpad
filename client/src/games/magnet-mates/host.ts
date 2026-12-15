@@ -197,7 +197,6 @@ export default defineGame<Saved>({
         copy.stageAt = now;
         lastDoneAt = now;
         phonesFor(copy);
-        onTeamThrough();
         return;
       }
       copy.room = new Room(copy.team.level, copy.team.members, ctx.random.int(1, 2 ** 31 - 1));
@@ -231,9 +230,11 @@ export default defineGame<Saved>({
       save();
     };
 
-    const onTeamThrough = (): void => {
-      if (copies.every((c) => c.stage === 'done')) return;
-      if (lastCallEndsAt === null && copies.length > 1) {
+    /** After every copy has stepped: the first team through gives the rest a last call (not teams through together). */
+    const lastCall = (): void => {
+      if (lastCallEndsAt !== null || copies.length < 2) return;
+      const done = copies.filter((c) => c.stage === 'done').length;
+      if (done > 0 && done < copies.length) {
         lastCallEndsAt = elapsed() + LAST_CALL_MS;
         ctx.hud.banner('Last call', { tone: 'warn' });
         ctx.hud.timer({ endsAt: lastCallEndsAt - base, totalMs: LAST_CALL_MS });
@@ -533,6 +534,7 @@ export default defineGame<Saved>({
           }
         }
         if (copies.length === 0) return;
+        lastCall();
         // A long level is saved now and then too, so a refresh keeps the awards earned in it.
         if (now - savedAt >= SAVE_EVERY_MS) save();
         if (copies.every((c) => c.stage === 'done')) {

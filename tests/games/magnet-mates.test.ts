@@ -173,6 +173,19 @@ describe.skipIf(!kitReady)('Magnet Mates', () => {
     ]);
   });
 
+  it('gives no last call when the teams are through together', async () => {
+    const team = (members: string[]) => ({ members, level: LEVEL_COUNT - 1, cleared: [true, false, false, false, false, false], lastClearAt: 50_000 });
+    const resume: Saved = { teams: [team(['p1', 'p2', 'p3']), team(['p4', 'p5'])], stats: {}, elapsed: 100_000, lastCallEndsAt: null };
+    const t = playGame(game, { players: 5, resume });
+    t.go();
+    await t.runUntil(() => t.ended.length > 0, LEVEL_CARD_MS + LEVEL_MS + 3 * CLEARED_MS);
+    await settle();
+    expect(t.hud.banners).not.toContain('Last call');
+    const outcome = t.ended[0]!;
+    if (outcome.type !== 'finished') throw new Error('not finished');
+    expect(outcome.result.placements).toHaveLength(1);
+  });
+
   it('takes a kicked player out at once', () => {
     const t = playGame(game, { players: 3 });
     t.go();
