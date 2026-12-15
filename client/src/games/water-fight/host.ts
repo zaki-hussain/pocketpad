@@ -20,6 +20,7 @@ import { createRandom } from '../../sdk/helpers.ts';
 import type { Player } from '../../sdk/types.ts';
 import { drawDrips, drawDrop, drawGarden, drawMeters, drawPuddle, drawRain, drawSplash, drawSquirter, drawTowel } from './art.ts';
 import { makeGarden } from './garden.ts';
+import type { Garden } from './garden.ts';
 import { manifest } from './manifest.ts';
 import { HEARTS, PIPS, PLAYER_R, SOAK_OUT, SOAK_PER_HEART, START_CALM_MS, TANK, TOWEL_LIFE_MS, World, heartsOf, pipsOf } from './world.ts';
 import type { SoakedBy, Soaker, WorldEvents } from './world.ts';
@@ -68,8 +69,10 @@ const HEAD = 34;
 const TOP = 204;
 /** The garden's margin at the sides (garden units). */
 const SIDE = 22;
-/** Name tags on the TV, by player count: never under 0.72 (about 20 px type), bigger when there is room. */
-const tagScale = (players: number): number => (players <= 4 ? 1 : players <= 8 ? 0.85 : 0.75);
+/** Name tags on the TV, by the garden's size (so by player count): never under 0.72 (about 20 px type), bigger when there is room. */
+const tagScale = (garden: Garden): number => (garden.cols <= 18 ? 1 : garden.cols <= 22 ? 0.85 : 0.75);
+/** A name tag's height on the stage: the shared tag is 1.5 times its 28 px type. */
+const tagHeight = (garden: Garden): number => 28 * tagScale(garden) * 1.5;
 
 interface Seat {
   player: Player;
@@ -393,10 +396,6 @@ export default defineGame<Saved>({
 
     // --- The frame ---
 
-    const tag = tagScale(seats.size);
-    /** A name tag's height on the stage (the shared tag is 1.5 times its 28 px type). */
-    const tagH = 28 * tag * 1.5;
-
     /**
      * Where the garden sits on the stage: scaled to fill the space under the
      * score strip, with room above for the name tag of a player at the top hedge
@@ -406,6 +405,7 @@ export default defineGame<Saved>({
       const garden = world!.garden;
       const safe = ctx.stage.safe;
       const area = { x: safe.x, y: TOP, w: safe.w, h: safe.y + safe.h - TOP };
+      const tagH = tagHeight(garden);
       const above = HEAD - PLAYER_R;
       const below = METERS_BOTTOM - PLAYER_R;
       const k = Math.min(area.w / (garden.w + SIDE * 2), (area.h - tagH - 2) / (garden.h + above + below));
@@ -519,7 +519,8 @@ export default defineGame<Saved>({
         drawRain(g, t, garden.w, garden.h, now, rain, 'sky');
         g.restore();
         // Name tags last, on the stage itself, so their size does not shrink with a big garden.
-        for (const s of alive) ctx.hud.nameTag(g, s.player, v.x + s.soaker!.x * v.k, v.y + (s.soaker!.y - HEAD) * v.k - tagH / 2 - 2, { scale: tag });
+        const tagH = tagHeight(garden);
+        for (const s of alive) ctx.hud.nameTag(g, s.player, v.x + s.soaker!.x * v.k, v.y + (s.soaker!.y - HEAD) * v.k - tagH / 2 - 2, { scale: tagScale(garden) });
       },
 
       destroy() {

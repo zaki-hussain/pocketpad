@@ -4,7 +4,8 @@
 // Hedge pieces go into the top-left quarter and are mirrored into the other
 // three, so every corner is the same. A piece stays only if every open tile can
 // still be reached from every other, so nobody is ever boxed in. The lawn round
-// each fountain and each start spot is kept clear.
+// each fountain and at a dozen spots round the edge is kept clear. Then the
+// players' start spots are spread as far apart as the open lawn allows.
 //
 // Everything here is in garden units: a tile is always TILE across, and the
 // garden's top-left corner is (0, 0). The host scales the whole garden to fill
@@ -81,27 +82,67 @@ export function fountainSpots(size: GardenSize, count: number): Vec2[] {
   ];
 }
 
-const spawnCache = new Map<string, Vec2[]>();
-
 /**
- * Start spots for this many players, as far apart as the lawn allows: opposite
- * corners first, then each further pair (mirrored through the middle, so every
- * seat is as good as its twin) on the half-tile spot furthest from the rest,
- * nudged until no pair can move further out. Off the paving, 1.5 tiles in from
- * the edge. The same for every garden of a size, so it is worked out once.
+ * Lawn kept open round the edge of every garden: the corners, the middles of the
+ * sides and ends, and between (where players started before the start spots
+ * spread out). It gives the gardens their shape: no wall across an end.
  */
-export function spawnSpots(size: GardenSize, players: number, fountains: readonly Vec2[]): Vec2[] {
-  const key = `${size.cols}x${size.rows}:${players}:${fountains.length}`;
-  const known = spawnCache.get(key);
-  if (known) return known.map((p) => ({ ...p }));
+export function edgeSpots(size: GardenSize): Vec2[] {
   const w = size.cols * TILE;
   const h = size.rows * TILE;
+  const i = TILE * 1.5;
+  return [
+    { x: i, y: i },
+    { x: w - i, y: h - i },
+    { x: w - i, y: i },
+    { x: i, y: h - i },
+    { x: i, y: h / 2 },
+    { x: w - i, y: h / 2 },
+    { x: w / 2, y: i },
+    { x: w / 2, y: h - i },
+    { x: w * 0.375, y: i },
+    { x: w * 0.625, y: h - i },
+    { x: w * 0.625, y: i },
+    { x: w * 0.375, y: h - i },
+  ];
+}
+
+/** Room a player needs round a start spot: no hedge nearer than this. */
+const SPAWN_ROOM = 32;
+
+/** No hedge (or garden edge) within `room` of (x, y). */
+function lawnAt(garden: Garden, x: number, y: number, room: number): boolean {
+  const c0 = Math.floor((x - room) / TILE);
+  const c1 = Math.floor((x + room) / TILE);
+  const r0 = Math.floor((y - room) / TILE);
+  const r1 = Math.floor((y + room) / TILE);
+  for (let r = r0; r <= r1; r++) {
+    for (let c = c0; c <= c1; c++) {
+      if (cellAt(garden, c, r) === OPEN) continue;
+      const nx = Math.max(c * TILE, Math.min(x, (c + 1) * TILE));
+      const ny = Math.max(r * TILE, Math.min(y, (r + 1) * TILE));
+      if (Math.hypot(x - nx, y - ny) < room) return false;
+    }
+  }
+  return true;
+}
+
+/**
+ * Start spots for this many players (one more for an odd count), as far apart as
+ * this garden's lawn allows: opposite corners first, then each further pair,
+ * mirrored through the middle so every seat is as good as its twin, on the
+ * half-tile spot furthest from the rest, nudged until no pair can move further
+ * out. On open lawn, off the paving, 1.5 tiles in from the edge.
+ */
+export function spawnSpots(garden: Garden, players: number): Vec2[] {
+  const { w, h } = garden;
   const inset = TILE * 1.5;
   const step = TILE / 2;
   const spots: Vec2[] = [];
   for (let x = inset; x <= w - inset + 1e-6; x += step) {
     for (let y = inset; y <= h - inset + 1e-6; y += step) {
-      if (fountains.some((f) => Math.hypot(f.x - x, f.y - y) < PAVING_R + TILE * 0.75)) continue;
+      if (garden.fountains.some((f) => Math.hypot(f.x - x, f.y - y) < PAVING_R + TILE * 0.75)) continue;
+      if (!lawnAt(garden, x, y, SPAWN_ROOM)) continue;
       spots.push({ x, y });
     }
   }
@@ -140,9 +181,7 @@ export function spawnSpots(size: GardenSize, players: number, fountains: readonl
     }
     if (!moved) break;
   }
-  const out = pairs.flatMap((p) => [p, twin(p)]);
-  spawnCache.set(key, out);
-  return out.map((p) => ({ ...p }));
+  return pairs.flatMap((p) => [p, twin(p)]);
 }
 
 /** Shapes of hedge, as tile offsets: short runs, corners and a square bush. */
@@ -242,9 +281,9 @@ export function makeGarden(random: Random, players: number): Garden {
     fountains: fountainSpots(size, fountainCount(players)),
     spawns: [],
   };
-  garden.spawns = spawnSpots(size, players, garden.fountains);
 
-  // Lawn kept clear: round every fountain (the paving, and room to walk round it) and every start spot.
+  // Lawn kept clear: round every fountain (the paving, and room to walk round it) and the edge's open spots.
+  const open = edgeSpots(size);
   const keep = new Uint8Array(cols * rows);
   for (let r = 0; r < rows; r++) {
     for (let c = 0; c < cols; c++) {
@@ -254,8 +293,8 @@ export function makeGarden(random: Random, players: number): Garden {
         const ny = Math.max(r * TILE, Math.min(f.y, (r + 1) * TILE));
         return Math.hypot(f.x - nx, f.y - ny) < PAVING_R + WALK_ROOM;
       });
-      const nearSpawn = garden.spawns.some((s) => Math.abs(s.x - p.x) < TILE * 1.2 && Math.abs(s.y - p.y) < TILE * 1.2);
-      if (nearFountain || nearSpawn) keep[index(cols, c, r)] = 1;
+      const nearEdgeSpot = open.some((s) => Math.abs(s.x - p.x) < TILE * 1.2 && Math.abs(s.y - p.y) < TILE * 1.2);
+      if (nearFountain || nearEdgeSpot) keep[index(cols, c, r)] = 1;
     }
   }
 
@@ -281,5 +320,6 @@ export function makeGarden(random: Random, players: number): Garden {
     const r = random.int(0, qr - h);
     if (place(shape.map(([dx, dy]) => [c + dx, r + dy] as [number, number]))) placed += 1;
   }
+  garden.spawns = spawnSpots(garden, players);
   return garden;
 }
