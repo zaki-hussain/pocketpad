@@ -99,7 +99,6 @@ describe('Dodgeball catch balance (simulated players)', () => {
     }
   }
   const rate = (key: string): number => table.get(key)!;
-  // eslint-disable-next-line no-console
   console.log(
     [...['mash', 'react'].flatMap((mode) => Object.keys(THROWS).map((name) => `${mode.padEnd(5)} ${name.padEnd(4)} ${DISTANCES.map((d) => `${d}px ${(100 * rate(`${mode} ${name} ${d}`)).toFixed(0).padStart(3)}%`).join('  ')}`))].join('\n'),
   );
