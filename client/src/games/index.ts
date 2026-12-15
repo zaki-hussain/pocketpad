@@ -5,6 +5,7 @@
 
 import { createRegistry } from '../sdk/game.ts';
 import { manifest as flipRun } from './flip-run/manifest.ts';
+import { manifest as boomToss } from './boom-toss/manifest.ts';
 import { manifest as flutterRush } from './flutter-rush/manifest.ts';
 import { manifest as playground } from './playground/manifest.ts';
 import { manifest as tankTussle } from './tank-tussle/manifest.ts';
@@ -14,6 +15,7 @@ export const games = createRegistry([
   { manifest: timer, load: () => import('./timer/host.ts') },
   { manifest: flutterRush, load: () => import('./flutter-rush/host.ts') },
   { manifest: tankTussle, load: () => import('./tank-tussle/host.ts') },
+  { manifest: boomToss, load: () => import('./boom-toss/host.ts') },
   // The SDK's worked example (docs/game-builder-guide.md): kept for development,
   // left out of the library in a real build.
   ...(import.meta.env?.DEV ? [{ manifest: playground, load: () => import('./playground/host.ts') }] : []),
