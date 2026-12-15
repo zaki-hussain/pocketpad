@@ -165,7 +165,10 @@ describe('Flutter Rush', () => {
     }, 200_000);
     const final = last as unknown as Saved;
 
-    const back = start({ players: 2, resume: final });
+    // It ends as it is built: no GO, so no countdown before the results.
+    const back = playGame(game, { players: 2, resume: final });
+    active.push(back);
+    expect(back.session.state).toBe('ended');
     await settle();
     const outcome = back.ended[0]!;
     expect(outcome.type).toBe('finished');
