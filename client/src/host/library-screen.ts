@@ -1,14 +1,18 @@
 // The game library as a screen of its own (PLAN 5.2), opened from the lobby's
 // Games button and drawn over the lobby. A rail down the left holds Back, the
-// player-count filter, a tab per category and the room code; the right is a
-// grid of the category's cards, three across, that scrolls.
+// player-count filter, a tab per category and, in its corner, a small join card
+// (QR code, room code, address) for latecomers; the right is a grid of the
+// category's cards, three across, that scrolls.
 //
 // What to show and where the arrow keys go is decided in library-browse.ts;
 // the cards themselves are library.ts's. The screen keeps its place while it is
 // closed or a game is on: category, filter, scroll and the card last touched.
+// The category and the card last touched in each are saved too, so a host
+// refresh comes back to them.
 
 import './library-screen.css';
 import type { RoomCode, RoomSnapshot } from '../../../shared/protocol.ts';
+import type { StorageLike } from '../net/index.ts';
 import { icon, iconMarkup } from '../design/index.ts';
 import type { GameCategory, GameManifest } from '../sdk/types.ts';
 import { button, h, uiSound } from '../ui/index.ts';
@@ -16,7 +20,7 @@ import { glyphMarkup, libraryCard } from './library.ts';
 import type { LibraryCard } from './library.ts';
 import { ALL_FILTER, ROOM_FILTER, arrangeShelves, filterView, gridMove, moveOf, pickShelf, railMove, settleFilter, stepFilter, toggleAll } from './library-browse.ts';
 import type { Move, PlayerFilter, RailSpot, Shelf } from './library-browse.ts';
-import { formatCode } from './lobby.ts';
+import { formatCode, joinUrl, qrSvg, siteLabel } from './lobby.ts';
 
 /** Cards per row. The stylesheet reads it from `--cols`. */
 export const COLUMNS = 3;
@@ -26,6 +30,28 @@ const PAGE_ROWS = 3;
 const SCROLL_MARGIN = 36;
 /** The bottom of the shelf fades out; a card there is not yet in view. */
 const FADE_BOTTOM = 96;
+/** Where the category and the card last touched in each are saved, for a host refresh. */
+export const PLACE_KEY = 'pocketpad:library-place';
+
+interface SavedPlace {
+  category: GameCategory | null;
+  cards: Partial<Record<GameCategory, string>>;
+}
+
+function loadPlace(storage: StorageLike | null): SavedPlace | null {
+  try {
+    const raw = storage?.getItem(PLACE_KEY);
+    if (!raw) return null;
+    const saved = JSON.parse(raw) as { category?: unknown; cards?: unknown } | null;
+    const cards: SavedPlace['cards'] = {};
+    if (saved?.cards && typeof saved.cards === 'object') {
+      for (const [category, id] of Object.entries(saved.cards)) if (typeof id === 'string') cards[category as GameCategory] = id;
+    }
+    return { category: typeof saved?.category === 'string' ? (saved.category as GameCategory) : null, cards };
+  } catch {
+    return null;
+  }
+}
 
 // ---------------------------------------------------------------------------
 // Category glyphs, in the shared icons' style (24 grid, round 2.4 strokes)
@@ -79,6 +105,10 @@ export interface LibraryScreenOptions {
   onOpen?(): void;
   /** Whether the keyboard is the library's: the lobby is showing and nothing covers it. Default: always. */
   active?(): boolean;
+  /** The site's address, for the join card in the corner. Default: the page's. */
+  origin?: string;
+  /** Where the place is saved across a refresh. Default: none. */
+  storage?: StorageLike | null;
 }
 
 export interface LibraryScreen {
@@ -93,6 +123,8 @@ export interface LibraryScreen {
   close(): void;
   /** Takes the players, the code and the lock from a room snapshot. */
   render(room: RoomSnapshot): void;
+  /** Changes the address on the join card and in its QR code. */
+  setOrigin(origin: string): void;
   /** The page is showing again (back from a game that didn't start): puts the scroll and the focus back. */
   restore(): void;
   /** The theme changed: paints the card art again, the cards showing at once and the others as they show. */
@@ -113,16 +145,35 @@ function reducedMotion(): boolean {
 export function createLibraryScreen(options: LibraryScreenOptions): LibraryScreen {
   const entries = [...options.entries];
   const active = options.active ?? (() => true);
+  const storage = options.storage ?? null;
+  const saved = loadPlace(storage);
 
   let isOpen = false;
   let roomCount = 0;
   let filter: PlayerFilter = ROOM_FILTER;
   let shelves: Shelf[] = arrangeShelves(entries, filter, roomCount);
-  let category: GameCategory | null = pickShelf(shelves, null);
+  let category: GameCategory | null = pickShelf(shelves, saved?.category ?? null);
   /** Ids of the cards showing, in order. */
   let shown: string[] = [];
-  const lastCard = new Map<GameCategory, string>();
+  const lastCard = new Map<GameCategory, string>(Object.entries(saved?.cards ?? {}) as [GameCategory, string][]);
   const scrollTops = new Map<GameCategory, number>();
+
+  let savedText = '';
+  const savePlace = (): void => {
+    const text = JSON.stringify({ category, cards: Object.fromEntries(lastCard) } satisfies SavedPlace);
+    if (!storage || text === savedText) return;
+    savedText = text;
+    try {
+      storage.setItem(PLACE_KEY, text);
+    } catch {
+      /* private mode or a full disk: the place just lasts for this visit */
+    }
+  };
+  const touchCard = (id: string): void => {
+    if (!category) return;
+    lastCard.set(category, id);
+    savePlace();
+  };
 
   // --- Cards ---
   const grid = h('div', { class: 'host-browse__grid' });
@@ -130,7 +181,7 @@ export function createLibraryScreen(options: LibraryScreenOptions): LibraryScree
   const cards = new Map<string, LibraryCard>();
   const makeCard = (entry: GameManifest): LibraryCard => {
     const card = libraryCard(entry, (picked, ok) => {
-      if (category) lastCard.set(category, picked.id);
+      touchCard(picked.id);
       if (ok) {
         options.onPick(picked);
         return;
@@ -177,7 +228,9 @@ export function createLibraryScreen(options: LibraryScreenOptions): LibraryScree
   const count = button({ variant: 'soft', size: 's', ariaLabel: 'Players', onPress: () => setFilter(ROOM_FILTER) });
   count.classList.add('host-browse__count');
   count.insertAdjacentHTML('beforeend', glyphMarkup('people'));
-  count.append(countText);
+  // The room's own count, beside a count the host picked.
+  const countRoom = h('span', { class: 'host-browse__count-room', 'aria-hidden': 'true' });
+  count.append(countText, countRoom);
   const all = button({ label: 'All', variant: 'soft', size: 's', onPress: () => setFilter(toggleAll(filter)) });
   all.classList.add('host-browse__all');
   const players = h('div', { class: 'host-browse__players' }, less, count, more);
@@ -199,11 +252,31 @@ export function createLibraryScreen(options: LibraryScreenOptions): LibraryScree
     tabList.append(tab);
   }
 
-  const codeText = h('span', { class: 'host-browse__code-n' });
-  const codeMark = h('span', { class: 'host-browse__code-mark' });
-  const code = h('div', { class: 'host-browse__code', 'aria-label': 'Room code', hidden: true }, codeMark, codeText);
+  // --- Join card, in the rail's corner ---
+  let origin = options.origin ?? location.origin;
+  let shownLink = '';
+  const qrBox = h('div', { class: 'host-browse__qr' });
+  const qrLock = h('div', { class: 'host-browse__qr-lock' }, icon('lock'));
+  const codeText = h('div', { class: 'host-browse__code', 'aria-label': 'Room code' });
+  const siteText = h('div', { class: 'host-browse__site' });
+  const code = h(
+    'div',
+    { class: 'host-browse__join', hidden: true },
+    h('div', { class: 'host-browse__qr-box' }, qrBox, qrLock),
+    h('div', { class: 'host-browse__join-text' }, codeText, siteText),
+  );
   let shownCode: RoomCode | null = null;
   let shownLock: boolean | null = null;
+
+  const drawJoin = (): void => {
+    siteText.textContent = siteLabel(origin);
+    if (!shownCode) return;
+    const link = joinUrl(origin, shownCode);
+    if (link === shownLink) return;
+    shownLink = link;
+    qrBox.replaceChildren(qrSvg(link));
+    qrBox.dataset.link = link;
+  };
 
   const rail = h('nav', { class: 'host-browse__rail', 'aria-label': 'Library' }, back, players, all, tabList, code);
   const el = h('section', { class: 'host-browse host-safe', 'aria-label': 'Games', hidden: true }, rail, shelf);
@@ -276,6 +349,7 @@ export function createLibraryScreen(options: LibraryScreenOptions): LibraryScree
     const view = filterView(filter, roomCount);
     countText.textContent = String(view.count);
     count.dataset.custom = String(view.custom);
+    countRoom.textContent = String(roomCount);
     count.dataset.on = String(!view.all);
     all.setAttribute('aria-pressed', String(view.all));
     less.setAttribute('aria-disabled', String(!view.all && view.count <= 1));
@@ -340,6 +414,7 @@ export function createLibraryScreen(options: LibraryScreenOptions): LibraryScree
     category = next;
     draw();
     scrollTo(scrollTops.get(next) ?? 0, false);
+    savePlace();
   };
 
   const setFilter = (next: PlayerFilter): void => {
@@ -455,7 +530,7 @@ export function createLibraryScreen(options: LibraryScreenOptions): LibraryScree
 
   el.addEventListener('focusin', (event) => {
     const id = (event.target as HTMLElement | null)?.closest?.<HTMLElement>('.host-game')?.dataset.game;
-    if (id && category && grid.contains(event.target as Node)) lastCard.set(category, id);
+    if (id && grid.contains(event.target as Node)) touchCard(id);
   });
   // Remembered per category, and put back by hand: a shelf hidden with its layer (during a game) comes back at the top.
   shelf.addEventListener('scroll', () => {
@@ -473,8 +548,15 @@ export function createLibraryScreen(options: LibraryScreenOptions): LibraryScree
 
   const putBack = (): void => {
     if (!category) return;
-    scrollTo(scrollTops.get(category) ?? 0, false);
     const remembered = lastCard.get(category);
+    const top = scrollTops.get(category);
+    // Not scrolled on this page yet (just after a refresh): the remembered card is scrolled into view.
+    if (top === undefined && remembered && shown.includes(remembered)) {
+      scrollTo(0, false);
+      focusCard(remembered, false);
+      return;
+    }
+    scrollTo(top ?? 0, false);
     // Scrolled on by wheel or touch since: the view stays as it was left, and the focus comes into it.
     if (remembered && shown.includes(remembered) && inView(remembered)) focusCard(remembered, false);
     else if (shown.length > 0) focusCard(firstInView(), false);
@@ -520,8 +602,12 @@ export function createLibraryScreen(options: LibraryScreenOptions): LibraryScree
         code.hidden = !room.code;
         codeText.textContent = room.code ? formatCode(room.code) : '';
         code.dataset.locked = String(room.locked);
-        codeMark.replaceChildren(icon(room.locked ? 'lock' : 'phone'));
+        drawJoin();
       }
+    },
+    setOrigin(next) {
+      origin = next;
+      drawJoin();
     },
     restore() {
       if (isOpen) putBack();

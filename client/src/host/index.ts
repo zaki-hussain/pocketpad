@@ -12,7 +12,7 @@ import type { ThemeId } from '../../../shared/theme.ts';
 import { createHostAudio } from '../audio/index.ts';
 import type { HostAudio } from '../audio/index.ts';
 import { applyTheme, currentTheme, icon } from '../design/index.ts';
-import { createHostClient, serverHttpUrl } from '../net/index.ts';
+import { createHostClient, pageStorage, serverHttpUrl } from '../net/index.ts';
 import type { ConnectionState, HostClient, HostOpened, StorageLike } from '../net/index.ts';
 import { backdrop, button, h, modal, setUiSound, toast } from '../ui/index.ts';
 import type { ModalHandle, ToastHandle, ToastOptions } from '../ui/index.ts';
@@ -263,6 +263,8 @@ export function mountHost(root: HTMLElement, options: HostOptions = {}): { dispo
         onClose: () => lobby?.setView('floor'),
         onOpen: () => lobby?.setView('library'),
         active: () => inLobby && !stage.el.querySelector(':scope > .pp-scrim'),
+        origin,
+        storage: storage === undefined ? pageStorage() : storage,
       });
     }
     // The games live on the library screen, which shows for the lobby's library view.
@@ -450,6 +452,7 @@ export function mountHost(root: HTMLElement, options: HostOptions = {}): { dispo
       if (!site || disposed) return;
       origin = site;
       lobby?.setOrigin(site);
+      library?.setOrigin(site);
     });
   }
 

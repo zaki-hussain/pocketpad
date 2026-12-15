@@ -152,13 +152,13 @@ describe('library', () => {
 
   it('keeps the planned library valid, after the real games and without repeats', () => {
     for (const planned of DEMO_MANIFESTS) expect(manifestProblems(planned)).toEqual([]);
-    const real = createRegistry([{ manifest: manifest('tank-tussle', 2, 8, { name: 'Real Tanks' }), load: () => Promise.reject(new Error('unused')) }]);
+    const real = createRegistry([{ manifest: manifest('mafia', 5, 12, { name: 'Real Mafia' }), load: () => Promise.reject(new Error('unused')) }]);
     const both = demoRegistry(real);
     const list = both.list().map((entry) => entry.manifest);
-    expect(list[0]!.name).toBe('Real Tanks');
-    expect(list.filter((m) => m.id === 'tank-tussle')).toHaveLength(1);
+    expect(list[0]!.name).toBe('Real Mafia');
+    expect(list.filter((m) => m.id === 'mafia')).toHaveLength(1);
     expect(list).toHaveLength(DEMO_MANIFESTS.length);
-    return expect(both.load('mafia')).rejects.toThrow();
+    return expect(both.load('copycat')).rejects.toThrow();
   });
 
   it('dims a card the room does not fit and says which way a pick went', () => {

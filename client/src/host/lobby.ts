@@ -107,7 +107,13 @@ export interface LobbyOptions {
   onView?(view: LobbyView): void;
 }
 
-/** floor: the playground, while people gather · library: the players and the games. */
+/**
+ * floor: the join card and the playground, where everyone's avatar wanders,
+ * while people gather · library: the games, with the floor stopped. Given
+ * `onView`, the shell hides the lobby and shows the library screen
+ * (library-screen.ts) for it; without, the lobby shows the players and its own
+ * cards beside the join card.
+ */
 export type LobbyView = 'floor' | 'library';
 
 export interface Lobby {

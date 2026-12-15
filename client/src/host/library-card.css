@@ -14,3 +14,23 @@
   flex-wrap: wrap;
   justify-content: flex-end;
 }
+
+/* A planned game's stand-in card (only under `?demo`): Soon, in the art's corner. */
+.host-game[data-soon='true'] .host-game__art {
+  position: relative;
+}
+
+.host-game__soon {
+  position: absolute;
+  top: 10px;
+  right: 12px;
+  padding: 6px 16px;
+  font-family: var(--font-display);
+  font-weight: var(--weight-display);
+  font-size: 28px;
+  line-height: 1;
+  color: var(--on-accent);
+  background: var(--accent);
+  border: var(--ow) solid var(--accent-edge);
+  border-radius: var(--radius-pill);
+}
