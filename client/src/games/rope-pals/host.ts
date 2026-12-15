@@ -32,6 +32,7 @@ import {
   getLink,
   makeTileset,
   parseLevel,
+  playArea,
   snapCamera,
   splitViews,
   thingRect,
@@ -84,13 +85,13 @@ import {
   LEVEL_MS,
   M,
   MIN_AVATAR_PX,
+  RACE_BAR_DROP,
   RACE_BAR_GAP,
   RACE_BAR_W,
   RESET_HOLD_MS,
   SAVE_EVERY_MS,
   SOLO_TILE_PX,
   TENSE_MS,
-  TWO_ROW_TOP,
   VOTE_MS,
 } from './tuning.ts';
 
@@ -153,29 +154,27 @@ const campsOf = (level: Level) => thingsOf(level, 'camp').sort((p, q) => q.y - p
 const emptyStats = (): Stats => ({ points: 0, timeMs: 0, catches: 0, anchorMs: 0, climbed: 0 });
 
 /**
- * The TV for `count` crews: the area the columns and the race bar share (under
- * the score strip, two rows of it from 5 players, and clear of the clock, which
- * sits above the race bar), a column per crew, and the camera zoom that keeps
- * every avatar at least MIN_AVATAR_PX drawn.
+ * The TV for `count` crews of `players` in all: the area the columns and the
+ * race bar share, a column per crew, the race bar, and the camera zoom that
+ * keeps every avatar at least MIN_AVATAR_PX drawn. The area clears the score
+ * strip however many rows it wraps to (the kit's playArea). One crew's column
+ * is centred, away from the clock; two or three crews' columns reach the right
+ * side, so they start under the clock. The race bar always starts under it.
  */
-export function layoutFor(count: number, levelWidth: number, tile: number): { area: Rect; views: Rect[]; zoom: number } {
-  const top = count === 1 ? PLAY_AREA.y : TWO_ROW_TOP;
-  const area = { x: PLAY_AREA.x, y: top, w: PLAY_AREA.w, h: PLAY_AREA.y + PLAY_AREA.h - top };
+export function layoutFor(count: number, players: number, levelWidth: number, tile: number): { area: Rect; views: Rect[]; zoom: number; bar: Rect } {
+  const area = playArea({ players, clock: count > 1 });
+  const barTop = Math.max(area.y, playArea({ players, clock: true }).y) + RACE_BAR_DROP;
+  const bar = { x: area.x + area.w - RACE_BAR_W, y: barTop, w: RACE_BAR_W, h: area.y + area.h - barTop };
   if (count === 1) {
     const w = LEVEL_COLS * SOLO_TILE_PX;
-    return { area, views: splitViews(1, w / area.h, area), zoom: SOLO_TILE_PX / tile };
+    return { area, views: splitViews(1, w / area.h, area), zoom: SOLO_TILE_PX / tile, bar };
   }
   const cols = { ...area, w: area.w - RACE_BAR_W - RACE_BAR_GAP };
   const gap = 24;
   const colW = (cols.w - gap * (count - 1)) / count;
   const views = splitViews(count, colW / cols.h, cols, gap);
   const fit = views[0]!.w / levelWidth;
-  return { area, views, zoom: Math.max(fit, MIN_AVATAR_PX / (BODY_SIZE * AVATAR_SIZE)) };
-}
-
-/** Where the race bar goes in a layout's area: its right edge, below the clock. */
-export function raceBarIn(area: Rect): Rect {
-  return { x: area.x + area.w - RACE_BAR_W, y: area.y + 70, w: RACE_BAR_W, h: area.h - 70 };
+  return { area, views, zoom: Math.max(fit, MIN_AVATAR_PX / (BODY_SIZE * AVATAR_SIZE)), bar };
 }
 
 export default defineGame<Saved>({
@@ -230,7 +229,7 @@ export default defineGame<Saved>({
     let tense = false;
     let savedAt = 0;
     let views: Rect[] = [];
-    let area: Rect = PLAY_AREA;
+    let bar: Rect = PLAY_AREA;
     let level: Level = levelAt(levelIndex);
 
     const crewOf = (id: PlayerId): Crew | undefined => crews.find((c) => c.ids.includes(id));
@@ -304,9 +303,9 @@ export default defineGame<Saved>({
       // A fresh level (nobody at a camp or up yet) deals new crews if a kick broke one, so nobody waits.
       if (crews.every((c) => c.camp < 0 && c.upAt === null)) reform();
       level = levelAt(levelIndex);
-      const shape = layoutFor(crews.length, level.width, level.tile);
+      const shape = layoutFor(crews.length, seats.size, level.width, level.tile);
       views = shape.views;
-      area = shape.area;
+      bar = shape.bar;
       const zoom = shape.zoom;
       const camps = campsOf(level);
       const summit = thingsOf(level, 'summit')[0];
@@ -717,7 +716,7 @@ export default defineGame<Saved>({
             drawCrewBadge(g, t, view.viewport.x + 14, view.viewport.y + 14, crews.length > 1 ? crew.n : null, crew.shownVotes, need, crew.upAt !== null);
           }
         }
-        drawRaceBar(g, t, raceBarIn(area), raceLanes(), (player, x, y, size) => ctx.drawAvatar(g, player, x, y, size, { expression: player.connected ? 'idle' : 'asleep' }));
+        drawRaceBar(g, t, bar, raceLanes(), (player, x, y, size) => ctx.drawAvatar(g, player, x, y, size, { expression: player.connected ? 'idle' : 'asleep' }));
       },
 
       destroy() {

@@ -3,10 +3,10 @@
 
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { BODY_SIZE, PLAY_AREA } from '../../client/src/games/_platform-kit/index.ts';
-import game, { layoutFor, raceBarIn } from '../../client/src/games/rope-pals/host.ts';
+import { BODY_SIZE, PLAY_AREA, playArea } from '../../client/src/games/_platform-kit/index.ts';
+import game, { layoutFor } from '../../client/src/games/rope-pals/host.ts';
 import type { Saved } from '../../client/src/games/rope-pals/host.ts';
-import { AVATAR_SIZE, LEVEL_MS, MIN_AVATAR_PX, SAVE_EVERY_MS, TWO_ROW_TOP } from '../../client/src/games/rope-pals/tuning.ts';
+import { AVATAR_SIZE, LEVEL_MS, MIN_AVATAR_PX, SAVE_EVERY_MS } from '../../client/src/games/rope-pals/tuning.ts';
 import type { GamepadScreen, MessageScreen, StatusPanelPart } from '../../shared/controller.ts';
 import { playGame, settle } from './harness.ts';
 
@@ -189,23 +189,32 @@ describe('Rope Pals', () => {
     expect(mid.hud.scores.at(-1)!.find((s) => s.playerId === 'p1')).toMatchObject({ out: false });
   });
 
-  it('lays the columns out under a two-row score strip and the clock, beside the race bar', () => {
-    const one = layoutFor(1, 12 * 64, 64);
+  it('lays the columns out clear of the score strip and the clock, beside the race bar', () => {
+    // Below the clock: playArea with the clock and a one-row strip.
+    const underClock = playArea({ players: 2, clock: true }).y;
+    const one = layoutFor(1, 4, 12 * 64, 64);
     expect(one.views[0]!.y).toBeGreaterThanOrEqual(PLAY_AREA.y);
-    for (const count of [2, 3]) {
-      const { area, views, zoom } = layoutFor(count, 12 * 64, 64);
-      const bar = raceBarIn(area);
+    // One crew's column is centred, left of the clock (x 1682 on).
+    expect(one.views[0]!.x + one.views[0]!.w).toBeLessThan(1682);
+    expect(one.bar.y).toBeGreaterThan(underClock);
+    for (const [count, players] of [
+      [2, 5],
+      [2, 8],
+      [3, 9],
+      [3, 12],
+    ] as const) {
+      const { views, zoom, bar } = layoutFor(count, players, 12 * 64, 64);
+      // Twelve players wrap the strip to two rows of small cells (down to y 202).
+      const top = Math.max(underClock, players > 8 ? 202 : 150);
       expect(views).toHaveLength(count);
       for (const v of views) {
-        // Below two rows of the strip (y 226 and its shadow), and inside the safe area at the bottom.
-        expect(v.y).toBeGreaterThanOrEqual(TWO_ROW_TOP);
+        expect(v.y, `${players} players`).toBeGreaterThanOrEqual(top);
         expect(v.y + v.h).toBeLessThanOrEqual(1080 - 54);
         expect(v.x + v.w).toBeLessThan(bar.x);
       }
+      expect(bar.y).toBeGreaterThan(top);
       // Each avatar drawn at least 56 px tall.
       expect(zoom * BODY_SIZE * AVATAR_SIZE).toBeGreaterThanOrEqual(MIN_AVATAR_PX - 0.01);
-      // The race bar starts below the clock (top 44, about 140 tall).
-      expect(bar.y).toBeGreaterThan(200);
     }
   });
 

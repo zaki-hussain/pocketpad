@@ -108,12 +108,8 @@ export const SOLO_TILE_PX = 72;
 /** Room on the right of the play area for the race bar, and the gap before it. */
 export const RACE_BAR_W = 76;
 export const RACE_BAR_GAP = 16;
-/**
- * With two or three crews (5 to 12 players) the score strip may wrap to two
- * rows, down to about y 232 with its shadow: the columns start below this.
- * One crew (2 to 4 cells) always fits one row, which ends at the play area's top.
- */
-export const TWO_ROW_TOP = 244;
+/** The race bar starts this far below the clock (or the strip, if lower). */
+export const RACE_BAR_DROP = 12;
 /** A hanger leans along their rope, up to this much (radians), easing this much of the way each step (against the kit easing it upright: about 80% of the rope's angle). */
 export const LEAN_MAX = 0.6;
 export const LEAN_RATE = 0.5;
