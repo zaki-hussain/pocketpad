@@ -374,7 +374,7 @@ const SOLVES: Solve[] = [
     order.slice(1).forEach((i, k) => tow(run, up, order.filter((j) => !up.includes(j)), i, 18.6, 1, 22.4 - k * 0.8));
     allHome(run, n, 21.5);
   },
-  // 4 Crate Lift: be + and the + crate slides to the foot of the shelf and boosts each one up
+  // 4 Crate Lift: be + and the + crate slides to the foot of the shelf; each one steps up off it
   // (those up top -, pulling them in); then two up top lift the crate onto the pad.
   (run, room, n) => {
     const order = fromRight(n);

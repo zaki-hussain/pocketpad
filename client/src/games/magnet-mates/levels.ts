@@ -131,9 +131,11 @@ export const CRATE_LIFT = level(
 );
 
 /**
- * The shelf's face is + plates and the - crate waits at its foot: the wall
- * and one mate up top pull together, which is enough to lift it onto the pad.
- * Be - to ride the wall up; be + to keep off it.
+ * The shelf's face is + plates and the - crate waits at its foot. The face
+ * holds a - mate in front of it but lets go at the lip, and a crate never
+ * moves a mate, so the first one up needs a mate's boost. Up top (+), the face
+ * and that one mate pull together, enough to lift the crate onto the pad;
+ * then they tow the rest up.
  */
 export const HEAVY_LIFT = level(
   'Heavy Lift',
