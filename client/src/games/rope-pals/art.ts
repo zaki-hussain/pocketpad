@@ -361,8 +361,12 @@ export function drawRaceBar(g: G, t: ThemeTokens, area: Rect, lanes: readonly Ra
     g.globalAlpha = lane.place > 0 ? 0.6 : 0.85;
     g.fill();
     g.globalAlpha = 1;
-    g.lineWidth = 3;
+    // Ink outside, the surface's edge inside: it reads on light and dark stages alike.
+    g.lineWidth = 5;
     g.strokeStyle = t.outline;
+    g.stroke();
+    g.lineWidth = 2;
+    g.strokeStyle = t['surface-edge'];
     g.stroke();
     for (const camp of lane.camps) {
       const y = bottom - camp.at * (bottom - top);

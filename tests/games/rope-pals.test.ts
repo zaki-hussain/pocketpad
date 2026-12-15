@@ -3,9 +3,10 @@
 
 import { afterEach, describe, expect, it } from 'vitest';
 
-import game from '../../client/src/games/rope-pals/host.ts';
+import { BODY_SIZE, PLAY_AREA } from '../../client/src/games/_platform-kit/index.ts';
+import game, { layoutFor, raceBarIn } from '../../client/src/games/rope-pals/host.ts';
 import type { Saved } from '../../client/src/games/rope-pals/host.ts';
-import { LEVEL_MS } from '../../client/src/games/rope-pals/tuning.ts';
+import { AVATAR_SIZE, LEVEL_MS, MIN_AVATAR_PX, SAVE_EVERY_MS, TWO_ROW_TOP } from '../../client/src/games/rope-pals/tuning.ts';
 import type { GamepadScreen, MessageScreen, StatusPanelPart } from '../../shared/controller.ts';
 import { playGame, settle } from './harness.ts';
 
@@ -143,6 +144,69 @@ describe('Rope Pals', () => {
     expect(again.saved()!.level).toBe(1);
     expect(again.saved()!.camps).toEqual([0]);
     expect(status(again, 'p1')).toMatchObject({ pips: { filled: 2, total: 6 } });
+  });
+
+  it('saves the next level as soon as a level ends, so a refresh in the break neither repeats nor loses it', async () => {
+    // One crew, up 10 s in: three stars, and the level ends at once.
+    const t = start({ players: 2, options: { levels: 3 }, resume: saved([['p1', 'p2']], { up: [10_000] }) });
+    t.run(100);
+    expect(t.sfx).toContain('round-end');
+    const inBreak = t.saved()!;
+    expect(inBreak).toMatchObject({ level: 1, camps: [-1], up: [null], leftMs: LEVEL_MS, hurry: false });
+    expect(inBreak.tallies.p1).toMatchObject({ points: 3, timeMs: 10_000 });
+    // Refreshed then: the next level, points kept.
+    const again = start({ players: 2, options: { levels: 3 }, resume: inBreak });
+    again.run(100);
+    expect(again.saved()!.level).toBe(1);
+    expect(status(again, 'p1')).toMatchObject({ score: 3, pips: { filled: 2, total: 3 } });
+    expect(again.sfx).not.toContain('round-end');
+  });
+
+  it('goes straight to the results after a refresh in the break after the last level', async () => {
+    const tallies = { p1: { points: 5, timeMs: 200_000, catches: 1, anchorMs: 0, climbed: 0 }, p2: { points: 5, timeMs: 200_000, catches: 0, anchorMs: 0, climbed: 0 } };
+    const t = start({ players: 2, options: { levels: 3 }, resume: saved([['p1', 'p2']], { level: 3, tallies }) });
+    await t.runUntil(() => t.ended.length > 0, 2_000);
+    expect(t.ended[0]).toMatchObject({ type: 'finished', result: { placements: [['p1', 'p2']], awards: [{ playerId: 'p1', title: 'Safe hands' }] } });
+  });
+
+  it('checkpoints every 10 s mid-level, so a refresh keeps the clock about right', () => {
+    const t = start({ players: 2 });
+    t.run(2.5 * SAVE_EVERY_MS);
+    expect(t.saved()!.leftMs).toBeLessThanOrEqual(LEVEL_MS - 2 * SAVE_EVERY_MS);
+    expect(t.saved()!.leftMs).toBeGreaterThan(LEVEL_MS - 2.5 * SAVE_EVERY_MS);
+  });
+
+  it('deals a player who was waiting into a crew when a level starts fresh, but not mid-level', () => {
+    // Saved with p4 left over (their crew was broken by a kick).
+    const fresh = start({ players: 4, resume: saved([['p1', 'p2', 'p3']]) });
+    expect(fresh.saved()!.crews.map((c) => c.length)).toEqual([4]);
+    expect((fresh.screen('p4') as GamepadScreen).template).toBe('gamepad');
+    // At a camp already: p4 sits this level out, dimmed on the strip.
+    const mid = start({ players: 4, resume: saved([['p1', 'p2', 'p3']], { camps: [0], leftMs: 60_000 }) });
+    expect(mid.saved()!.crews).toEqual([['p1', 'p2', 'p3']]);
+    expect(status(mid, 'p4')).toMatchObject({ title: 'Wait' });
+    expect(mid.hud.scores.at(-1)!.find((s) => s.playerId === 'p4')).toMatchObject({ out: true });
+    expect(mid.hud.scores.at(-1)!.find((s) => s.playerId === 'p1')).toMatchObject({ out: false });
+  });
+
+  it('lays the columns out under a two-row score strip and the clock, beside the race bar', () => {
+    const one = layoutFor(1, 12 * 64, 64);
+    expect(one.views[0]!.y).toBeGreaterThanOrEqual(PLAY_AREA.y);
+    for (const count of [2, 3]) {
+      const { area, views, zoom } = layoutFor(count, 12 * 64, 64);
+      const bar = raceBarIn(area);
+      expect(views).toHaveLength(count);
+      for (const v of views) {
+        // Below two rows of the strip (y 226 and its shadow), and inside the safe area at the bottom.
+        expect(v.y).toBeGreaterThanOrEqual(TWO_ROW_TOP);
+        expect(v.y + v.h).toBeLessThanOrEqual(1080 - 54);
+        expect(v.x + v.w).toBeLessThan(bar.x);
+      }
+      // Each avatar drawn at least 56 px tall.
+      expect(zoom * BODY_SIZE * AVATAR_SIZE).toBeGreaterThanOrEqual(MIN_AVATAR_PX - 0.01);
+      // The race bar starts below the clock (top 44, about 140 tall).
+      expect(bar.y).toBeGreaterThan(200);
+    }
   });
 
   it('takes a kicked player out at once and closes the rope; the crew plays on', () => {

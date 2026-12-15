@@ -33,7 +33,7 @@ import { LEVELS, LEVEL_COLS, ROPE_TILES, THING_TYPES } from '../../client/src/ga
 import { climbScreen, levelScreen, timeScreen, upScreen, waitScreen } from '../../client/src/games/rope-pals/phone.ts';
 import { awards, levelPlaces, levelPoints, liveVotes, placements, starsFor, votesNeeded } from '../../client/src/games/rope-pals/scoring.ts';
 import type { Tally } from '../../client/src/games/rope-pals/scoring.ts';
-import { BRITTLE_BACK_MS, BRITTLE_MS, PEG_HANG, ROPE_REST } from '../../client/src/games/rope-pals/tuning.ts';
+import { BRITTLE_BACK_MS, BRITTLE_MS, LEAN_MAX, PEG_HANG, ROPE_REST } from '../../client/src/games/rope-pals/tuning.ts';
 import { STEP_MS } from '../../client/src/sdk/helpers.ts';
 import { MAX_ACTION_BUTTONS } from '../../shared/controller.ts';
 
@@ -355,6 +355,30 @@ describe('a crew on the world', () => {
     expect(climb.climbers.get('p2')!.climbed).toBeGreaterThan(T);
     // The rope is slack again, at its rest length.
     expect(getLink(climb.world, ropeId('p1', 'p2'))!.length).toBe(ROPE_REST);
+  });
+
+  it('leans a hanger along their rope, and stands them upright again on the ground', () => {
+    const source: LevelSource = {
+      grid: ['............', '.....o......', ...Array.from({ length: 8 }, () => '............'), 'SS..........', '############'],
+      legend: { '#': 'ground', o: { thing: 'peg' } },
+    };
+    const climb = createClimb(parseLevel(source, tiles), ['p1', 'p2']);
+    const peg = climb.pegs[0]!;
+    const top = getBody(climb.world, 'p1')!;
+    const low = getBody(climb.world, 'p2')!;
+    teleport(top, peg.x, peg.y + PEG_HANG);
+    // Out to the right of the holder, the rope nearly taut: it swings in from there.
+    teleport(low, peg.x + 2.4 * T, peg.y + 1.8 * T);
+    steps(climb, 150, () => pads({ p1: { grab: true } }));
+    expect(climb.climbers.get('p1')!.hold?.kind).toBe('peg');
+    expect(low.x).toBeGreaterThan(top.x + T);
+    // Head towards the holder: tipped left (negative), never past the limit.
+    expect(low.angle).toBeLessThan(-0.2);
+    expect(low.angle).toBeGreaterThanOrEqual(-LEAN_MAX);
+    // Let go: both fall to the floor and the kit stands them upright.
+    steps(climb, 2500);
+    expect(low.ground).toBe(true);
+    expect(Math.abs(low.angle)).toBeLessThan(0.02);
   });
 
   it('closes the rope round a kicked player', () => {

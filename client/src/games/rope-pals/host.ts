@@ -84,17 +84,20 @@ import {
   LEVEL_MS,
   M,
   MIN_AVATAR_PX,
+  RACE_BAR_GAP,
   RACE_BAR_W,
   RESET_HOLD_MS,
+  SAVE_EVERY_MS,
   SOLO_TILE_PX,
   TENSE_MS,
+  TWO_ROW_TOP,
   VOTE_MS,
 } from './tuning.ts';
 
 type Stats = Omit<Tally, 'id'>;
 
 export interface Saved {
-  /** The level being played: an index into LEVELS. */
+  /** The level being played: an index into LEVELS. Past the last one: the game is over (saved in the last break). */
   level: number;
   /** The game started as one crew: stars, everyone shares the place. */
   solo: boolean;
@@ -149,11 +152,39 @@ const campsOf = (level: Level) => thingsOf(level, 'camp').sort((p, q) => q.y - p
 
 const emptyStats = (): Stats => ({ points: 0, timeMs: 0, catches: 0, anchorMs: 0, climbed: 0 });
 
+/**
+ * The TV for `count` crews: the area the columns and the race bar share (under
+ * the score strip, two rows of it from 5 players, and clear of the clock, which
+ * sits above the race bar), a column per crew, and the camera zoom that keeps
+ * every avatar at least MIN_AVATAR_PX drawn.
+ */
+export function layoutFor(count: number, levelWidth: number, tile: number): { area: Rect; views: Rect[]; zoom: number } {
+  const top = count === 1 ? PLAY_AREA.y : TWO_ROW_TOP;
+  const area = { x: PLAY_AREA.x, y: top, w: PLAY_AREA.w, h: PLAY_AREA.y + PLAY_AREA.h - top };
+  if (count === 1) {
+    const w = LEVEL_COLS * SOLO_TILE_PX;
+    return { area, views: splitViews(1, w / area.h, area), zoom: SOLO_TILE_PX / tile };
+  }
+  const cols = { ...area, w: area.w - RACE_BAR_W - RACE_BAR_GAP };
+  const gap = 24;
+  const colW = (cols.w - gap * (count - 1)) / count;
+  const views = splitViews(count, colW / cols.h, cols, gap);
+  const fit = views[0]!.w / levelWidth;
+  return { area, views, zoom: Math.max(fit, MIN_AVATAR_PX / (BODY_SIZE * AVATAR_SIZE)) };
+}
+
+/** Where the race bar goes in a layout's area: its right edge, below the clock. */
+export function raceBarIn(area: Rect): Rect {
+  return { x: area.x + area.w - RACE_BAR_W, y: area.y + 70, w: RACE_BAR_W, h: area.h - 70 };
+}
+
 export default defineGame<Saved>({
   manifest,
   create(ctx, resume) {
     const levelCount = Math.min(LEVELS.length, Math.max(1, Number(ctx.options.levels ?? LEVELS.length) || LEVELS.length));
     let levelIndex = Math.min(resume?.level ?? 0, levelCount - 1);
+    // Refreshed in the break after the last level: the results are all that is left.
+    const overAtStart = (resume?.level ?? 0) >= levelCount;
 
     const seats = new Map<PlayerId, Seat>();
     for (const player of ctx.players) {
@@ -197,7 +228,9 @@ export default defineGame<Saved>({
     let endsAt = 0;
     let hurry = resume?.hurry ?? false;
     let tense = false;
+    let savedAt = 0;
     let views: Rect[] = [];
+    let area: Rect = PLAY_AREA;
     let level: Level = levelAt(levelIndex);
 
     const crewOf = (id: PlayerId): Crew | undefined => crews.find((c) => c.ids.includes(id));
@@ -234,15 +267,17 @@ export default defineGame<Saved>({
       }
     };
 
-    const save = (): void => {
+    /** `next`: saved as the start of the next level (in the break, once this level's points are in). */
+    const save = (next = false): void => {
+      savedAt = ctx.time.now();
       ctx.checkpoint({
-        level: levelIndex,
+        level: next ? levelIndex + 1 : levelIndex,
         solo,
         crews: crews.map((c) => [...c.ids]),
-        camps: crews.map((c) => c.camp),
-        up: crews.map((c) => c.upAt),
-        leftMs: stage === 'climbing' ? Math.max(0, endsAt - ctx.time.now()) : LEVEL_MS,
-        hurry,
+        camps: crews.map((c) => (next ? -1 : c.camp)),
+        up: crews.map((c) => (next ? null : c.upAt)),
+        leftMs: stage === 'climbing' && !next ? Math.max(0, endsAt - ctx.time.now()) : LEVEL_MS,
+        hurry: next ? false : hurry,
         tallies: Object.fromEntries(inSeatOrder().map((s) => [s.player.id, statsOf(s)])),
       });
     };
@@ -250,27 +285,14 @@ export default defineGame<Saved>({
     const showScores = (): void => {
       ctx.hud.scores(
         inSeatOrder().map((s) => {
+          // Dimmed: sitting this level out, without a crew.
           const crew = crewOf(s.player.id);
-          return { playerId: s.player.id, value: s.tally.points, out: stage === 'climbing' && !!crew && crew.upAt !== null };
+          return { playerId: s.player.id, value: s.tally.points, out: stage === 'climbing' && !crew };
         }),
       );
     };
 
     // --- Laying out the TV ---
-
-    /** Column viewports for the crews, and the camera zoom that keeps avatars big enough. */
-    const layout = (count: number, lvl: Level): { views: Rect[]; zoom: number } => {
-      if (count === 1) {
-        const w = LEVEL_COLS * SOLO_TILE_PX;
-        return { views: splitViews(1, w / PLAY_AREA.h, PLAY_AREA), zoom: SOLO_TILE_PX / lvl.tile };
-      }
-      const area = { x: PLAY_AREA.x, y: PLAY_AREA.y, w: PLAY_AREA.w - RACE_BAR_W, h: PLAY_AREA.h };
-      const gap = 24;
-      const colW = (area.w - gap * (count - 1)) / count;
-      const cols = splitViews(count, colW / area.h, area, gap);
-      const fit = cols[0]!.w / lvl.width;
-      return { views: cols, zoom: Math.max(fit, MIN_AVATAR_PX / (BODY_SIZE * AVATAR_SIZE)) };
-    };
 
     const bodiesOf = (crew: Crew): Body[] =>
       crew.climb ? crew.ids.map((id) => getBody(crew.climb!.world, id)).filter((b): b is Body => !!b) : [];
@@ -279,17 +301,21 @@ export default defineGame<Saved>({
 
     /** Builds the level's copies and gives everyone their controller. The clock starts in goLevel. */
     const setupLevel = (): void => {
+      // A fresh level (nobody at a camp or up yet) deals new crews if a kick broke one, so nobody waits.
+      if (crews.every((c) => c.camp < 0 && c.upAt === null)) reform();
       level = levelAt(levelIndex);
-      const { views: vs, zoom } = layout(crews.length, level);
-      views = vs;
+      const shape = layoutFor(crews.length, level.width, level.tile);
+      views = shape.views;
+      area = shape.area;
+      const zoom = shape.zoom;
       const camps = campsOf(level);
       const summit = thingsOf(level, 'summit')[0];
       const seed = ctx.random.int(1, 2 ** 31 - 1);
       const places = levelPlaces(crews.map((c) => c.upAt));
       crews.forEach((crew, i) => {
         crew.place = places[i] ?? 0;
-        const area = crew.upAt !== null && summit ? thingRect(summit) : crew.camp >= 0 && camps[crew.camp] ? thingRect(camps[crew.camp]!) : null;
-        crew.climb = createClimb(level, crew.ids, { seed: seed + i, area });
+        const startIn = crew.upAt !== null && summit ? thingRect(summit) : crew.camp >= 0 && camps[crew.camp] ? thingRect(camps[crew.camp]!) : null;
+        crew.climb = createClimb(level, crew.ids, { seed: seed + i, area: startIn });
         crew.cam = createCamera(crew.climb.world, { mode: 'follow', viewport: views[i] ?? FULL_VIEW, zoom, margin: 2 * level.tile, rate: 4 });
         snapCamera(crew.cam, crew.climb.world, bodiesOf(crew));
         crew.votes.clear();
@@ -371,6 +397,8 @@ export default defineGame<Saved>({
       });
       // Anyone waiting without a crew sat this level out.
       for (const seat of seats.values()) if (!crewOf(seat.player.id)) seat.tally.timeMs += LEVEL_MS;
+      // The points are in: a refresh in the break goes on to the next level (or the results).
+      save(true);
       ctx.hud.timer(null);
       ctx.audio.sfx('round-end');
       if (tense) ctx.audio.music('chill');
@@ -620,6 +648,10 @@ export default defineGame<Saved>({
 
     return {
       start() {
+        if (overAtStart) {
+          finishGame();
+          return;
+        }
         goLevel(resume?.leftMs ?? LEVEL_MS);
       },
 
@@ -644,6 +676,7 @@ export default defineGame<Saved>({
           if (crewIsUp(crew.climb)) crewUp(crew, now);
         }
         if (stage !== 'climbing') return;
+        if (now - savedAt >= SAVE_EVERY_MS) save();
         if (!tense && endsAt - now <= TENSE_MS) {
           tense = true;
           ctx.audio.music('tense');
@@ -676,9 +709,7 @@ export default defineGame<Saved>({
             drawCrewBadge(g, t, view.viewport.x + 14, view.viewport.y + 14, crews.length > 1 ? crew.n : null, crew.shownVotes, need, crew.upAt !== null);
           }
         }
-        // Clear of the HUD timer above it.
-        const bar = { x: PLAY_AREA.x + PLAY_AREA.w - RACE_BAR_W, y: PLAY_AREA.y + 70, w: RACE_BAR_W, h: PLAY_AREA.h - 70 };
-        drawRaceBar(g, t, bar, raceLanes(), (player, x, y, size) => ctx.drawAvatar(g, player, x, y, size, { expression: player.connected ? 'idle' : 'asleep' }));
+        drawRaceBar(g, t, raceBarIn(area), raceLanes(), (player, x, y, size) => ctx.drawAvatar(g, player, x, y, size, { expression: player.connected ? 'idle' : 'asleep' }));
       },
 
       destroy() {

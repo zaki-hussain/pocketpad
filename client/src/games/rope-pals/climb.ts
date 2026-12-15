@@ -46,6 +46,8 @@ import {
   CATCH_SPEED,
   CLIMB_SPEED,
   GRAB_REACH,
+  LEAN_MAX,
+  LEAN_RATE,
   PEG_HANG,
   PEG_REACH,
   PULL_UP_MS,
@@ -760,6 +762,17 @@ function afterStep(climb: Climb, fallSpeed: ReadonlyMap<string, number>, dtMs: n
       if (loser?.c) letGo(climb, loser.c, loser.body, NO_PAD, events, true);
       rope.overMs = 0;
     }
+  }
+
+  // Hangers lean along their rope. Drawn only: the kit eases the angle back upright by itself.
+  for (const id of climb.order) {
+    const c = climb.climbers.get(id);
+    const body = getBody(world, id);
+    if (!c || !body || body.ground || body.pinned || c.pullUp) continue;
+    const hang = ropeAbove(climb, body);
+    if (!hang?.rope.taut) continue;
+    const lean = Math.max(-LEAN_MAX, Math.min(LEAN_MAX, Math.atan2(hang.other.x - body.x, body.y - hang.other.y)));
+    body.angle += (lean - body.angle) * LEAN_RATE;
   }
 
   // Anchoring: holding fast while a teammate hangs from you.
