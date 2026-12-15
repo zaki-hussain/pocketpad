@@ -101,7 +101,7 @@ export interface CrewRoom {
   members: Member[];
   wiring: Wiring;
   seed: number;
-  /** Where each member starts: spawn centre x and the floor under it, in crew order. */
+  /** The start door's spots: centre x and the floor under it, in level order. Heavies get the first (see spotOf). */
   spawns: { x: number; floor: number }[];
   sources: Thing[];
   door: Thing;
@@ -169,10 +169,22 @@ export function resetRoom(room: CrewRoom): void {
   fresh(room);
 }
 
+/**
+ * A member's spot at the start door. Heavies take the first spots, in crew
+ * order, then the Lights: every room is laid out for that, whichever seats
+ * the roles fall on (a Heavy on the fourth spot of Crack Down would stand on
+ * the crack by the start and break it before the Lights could cross).
+ */
+export function spotOf(room: CrewRoom, id: string): { x: number; floor: number } {
+  const order = [...room.members.filter((m) => m.role === 'heavy'), ...room.members.filter((m) => m.role !== 'heavy')];
+  const i = Math.max(0, order.findIndex((m) => m.id === id));
+  return room.spawns[i % room.spawns.length]!;
+}
+
 function fresh(room: CrewRoom): void {
   room.world = createWorld(room.level, { seed: room.seed, hooks: hooksFor(room) });
-  room.members.forEach((m, i) => {
-    const spot = room.spawns[i % room.spawns.length]!;
+  room.members.forEach((m) => {
+    const spot = spotOf(room, m.id);
     const heavy = m.role === 'heavy';
     const h = heavy ? HEAVY_H : LIGHT_H;
     addBody(room.world, {
@@ -266,9 +278,8 @@ export function stepRoom(room: CrewRoom, dtMs: number, awake: (id: string) => bo
     }
     room.away.delete(id);
     const body = getBody(world, id);
-    const i = room.members.findIndex((m) => m.id === id);
-    if (!body || i < 0) continue;
-    const spot = room.spawns[i % room.spawns.length]!;
+    if (!body || !room.members.some((m) => m.id === id)) continue;
+    const spot = spotOf(room, id);
     teleport(body, spot.x, spot.floor - body.h / 2);
     body.active = true;
     events.push({ type: 'back', id });

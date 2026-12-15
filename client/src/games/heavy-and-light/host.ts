@@ -52,8 +52,9 @@ export interface Saved {
 export const ROOM_MS = 150_000;
 /** Once the first crew is through, the others have this long. */
 export const HURRY_MS = 30_000;
-/** Role words under everyone at the start of a room. */
-export const INTRO_MS = 2000;
+/** Role words under everyone at the start of a room, and the card before each room after the first. */
+export const INTRO_MS = 3000;
+export const ROLE_CARD_MS = 3000;
 const BREAK_MS = 2600;
 /** Avatars are never drawn smaller than this on the TV, in stage pixels. */
 export const MIN_AVATAR_PX = 56;
@@ -61,6 +62,10 @@ export const MIN_AVATAR_PX = 56;
 export const AVATAR_SCALE = 1.1;
 /** Role badges on the TV, stage pixels across. */
 export const BADGE_PX = 34;
+/** Name tags in the rooms never shrink below this scale (about 21 px). */
+export const TAG_MIN_SCALE = 0.75;
+/** Role words in the rooms, px: never smaller than this. */
+export const ROLE_WORD_PX = 28;
 
 interface Crew {
   ids: PlayerId[];
@@ -73,6 +78,7 @@ interface Crew {
   holds: Map<PlayerId, number>;
   voted: Set<PlayerId>;
   shownVotes: number;
+  shownNeed: number;
   /** The step it cleared this room on, and its place; null while still in. */
   doneStep: number | null;
   place: number | null;
@@ -104,6 +110,8 @@ export default defineGame<Saved>({
     let roomStart = 0;
     let deadline = 0;
     let introUntil = 0;
+    /** When the first crew got through, in a race: the rest are in a hurry. */
+    let hurrySince: number | null = null;
     let steps = 0;
     /** The rooms are built for `roomIndex` (false in the pause before the next room is set up). */
     let ready = true;
@@ -133,6 +141,7 @@ export default defineGame<Saved>({
       holds: new Map(),
       voted: new Set(),
       shownVotes: 0,
+      shownNeed: 0,
       doneStep: null,
       place: null,
     });
@@ -160,6 +169,7 @@ export default defineGame<Saved>({
       crew.holds.clear();
       crew.voted.clear();
       crew.shownVotes = 0;
+      crew.shownNeed = 0;
       crew.doneStep = null;
       crew.place = null;
       if (crew.ids.length < 2) {
@@ -209,6 +219,7 @@ export default defineGame<Saved>({
       roomStart = now;
       deadline = now + ROOM_MS;
       introUntil = now + INTRO_MS;
+      hurrySince = null;
       save();
       for (const crew of crews) sendPlay(crew);
       ctx.hud.timer({ endsAt: deadline, totalMs: ROOM_MS });
@@ -223,7 +234,8 @@ export default defineGame<Saved>({
       let late = false;
       for (const crew of crews) {
         if (crew.room?.cleared) continue;
-        late = true;
+        // A crew down to one player had no room to finish: not late, just not through.
+        if (crew.room) late = true;
         for (const id of crew.ids) {
           ms.set(id, (ms.get(id) ?? 0) + ROOM_MS);
           cleared.get(id)?.push(false);
@@ -239,6 +251,7 @@ export default defineGame<Saved>({
       }
       ctx.audio.sfx('round-end');
       ctx.hud.timer(null);
+      hurrySince = null;
       ctx.audio.music('chill');
       showScores();
       // The room's result is kept: a refresh in the break goes on with the next room.
@@ -262,7 +275,7 @@ export default defineGame<Saved>({
         }
         showScores();
         // The card runs on real time: the game may have been quit meanwhile.
-        void ctx.hud.interstitial(`Room ${roomIndex + 1}`, { subtitle: ROOMS[roomIndex]!.name }).then(() => {
+        void ctx.hud.interstitial(`Room ${roomIndex + 1}`, { subtitle: ROOMS[roomIndex]!.name, ms: ROLE_CARD_MS }).then(() => {
           if (!dead && stage === 'break') startRoom();
         });
       });
@@ -292,7 +305,7 @@ export default defineGame<Saved>({
       if (racing() && firstClear && !allThrough()) {
         deadline = Math.min(deadline, now + HURRY_MS);
         ctx.hud.timer({ endsAt: deadline, totalMs: HURRY_MS });
-        ctx.hud.banner('Hurry', { tone: 'warn' });
+        hurrySince = now;
         ctx.audio.music('tense');
       } else if (!racing()) {
         ctx.hud.banner('Cleared', { tone: 'good' });
@@ -356,13 +369,19 @@ export default defineGame<Saved>({
 
     // --- Reset votes ---
 
+    const awake = (id: PlayerId): boolean => ctx.player(id)?.connected ?? false;
+    /** Votes a reset needs: from those awake, so a crew with someone asleep can still reset. */
+    const needOf = (crew: Crew): number => votesNeeded(Math.max(1, crew.ids.filter(awake).length));
+
     const showVotes = (crew: Crew, now: number): void => {
       const live = liveVotes(crew.votes, now);
       for (const id of [...crew.votes.keys()]) if (!live.includes(id)) crew.votes.delete(id);
-      if (live.length === crew.shownVotes) return;
-      crew.shownVotes = live.length;
-      const need = votesNeeded(crew.ids.length);
-      for (const id of crew.ids) ctx.controller.patch(id, RESET, { pips: live.length > 0 ? { filled: live.length, total: need } : null });
+      const cast = live.filter(awake).length;
+      const need = needOf(crew);
+      if (cast === crew.shownVotes && need === crew.shownNeed) return;
+      crew.shownVotes = cast;
+      crew.shownNeed = need;
+      for (const id of crew.ids) ctx.controller.patch(id, RESET, { pips: cast > 0 ? { filled: cast, total: need } : null });
     };
 
     const readResets = (crew: Crew, now: number): void => {
@@ -382,7 +401,7 @@ export default defineGame<Saved>({
         }
       }
       showVotes(crew, now);
-      if (crew.shownVotes >= votesNeeded(crew.ids.length)) {
+      if (crew.shownVotes > 0 && crew.shownVotes >= crew.shownNeed) {
         resetRoom(crew.room);
         crew.votes.clear();
         showVotes(crew, now);
@@ -445,11 +464,11 @@ export default defineGame<Saved>({
       drawScene(g, ctx, room.world, view, alpha, {
         backdrop: 'plain',
         drawTile: (gg, tile, col, row, r) => drawPieceTile(gg, t, room, tile, col, row, r),
-        under: (gg) => drawFurniture(gg, t, room, colorOf, now),
+        under: (gg) => drawFurniture(gg, t, room, colorOf, now, alpha),
         bodies: { size: AVATAR_SCALE, minPx: MIN_AVATAR_PX, expression },
-        tags: { scale: 0.8 },
+        tags: { scale: 0.8, minScale: TAG_MIN_SCALE },
       });
-      // Role badges at each avatar's shoulder, and the role words for the first moments of a room.
+      // Role badges beside each avatar, level with its middle (the name tag is over the head), and the role words for the first moments of a room.
       const intro = Math.max(0, Math.min(1, (introUntil - now) / 400));
       const vp = view.viewport;
       g.save();
@@ -464,15 +483,16 @@ export default defineGame<Saved>({
         const x = lerp(body.px, body.x, alpha);
         const y = lerp(body.py, body.y, alpha);
         const feet = worldToStage(view.camera, vp, { x, y: y + body.h / 2 });
-        drawBadge(g, t, m.role, feet.x - px * 0.42, feet.y - px * 0.9, BADGE_PX);
+        drawBadge(g, t, m.role, feet.x - px * 0.5 - BADGE_PX * 0.2, feet.y - px * 0.45, BADGE_PX);
         words.push({ role: m.role, x: feet.x, y: feet.y });
       }
       if (intro > 0 && words.length > 0) {
-        // In a row along the floor under the start door, pushed apart, each pill inside the floor tile.
+        // In a row along the floor under the start door, pushed apart, each pill on the floor tile.
         const tilePx = TILE * view.camera.zoom;
-        const size = Math.min(racing() ? 24 : 30, (tilePx - 6) / 1.5);
-        const xs = spreadRow(words.map((w) => ({ x: w.x, w: roleWordWidth(g, t, w.role, size) })), vp.x + 4, vp.x + vp.w - 4, 6);
-        words.forEach((w, i) => drawRoleWord(g, t, w.role, xs[i]!, w.y + tilePx / 2, size, intro));
+        const size = Math.max(ROLE_WORD_PX, Math.min(34, tilePx * 0.5));
+        const h = Math.max(size * 1.2, Math.min(size * 1.4, tilePx - 4));
+        const xs = spreadRow(words.map((w) => ({ x: w.x, w: roleWordWidth(g, t, w.role, size, h) })), vp.x + 4, vp.x + vp.w - 4, 6);
+        words.forEach((w, i) => drawRoleWord(g, t, w.role, xs[i]!, w.y + tilePx / 2, size, intro, h));
       }
       g.restore();
     };
@@ -486,7 +506,7 @@ export default defineGame<Saved>({
         points: Math.max(0, ...crew.ids.map((id) => points.get(id) ?? 0)),
         rooms: lead ? [...(cleared.get(lead) ?? [])] : [],
         total: roomCount,
-        votes: crew.room && !crew.room.cleared && crew.shownVotes > 0 ? { filled: crew.shownVotes, total: votesNeeded(crew.ids.length) } : null,
+        votes: crew.room && !crew.room.cleared && crew.shownVotes > 0 ? { filled: crew.shownVotes, total: crew.shownNeed } : null,
       };
     };
 
@@ -540,7 +560,8 @@ export default defineGame<Saved>({
             g.textBaseline = 'middle';
             g.fillText('Waiting', rect.x + rect.w / 2, rect.y + rect.h / 2);
           }
-          drawRoomFrame(g, t, rect, racing() ? `Crew ${i + 1}` : null, !!crew.room?.cleared, racing() ? crew.place : null);
+          const hurry = stage === 'playing' && hurrySince !== null && crew.room && !crew.room.cleared ? Math.min(1, (now - hurrySince) / 250) : 0;
+          drawRoomFrame(g, t, rect, racing() ? `Crew ${i + 1}` : null, !!crew.room?.cleared, racing() ? crew.place : null, hurry);
           const panel = layout.panels[i];
           if (panel) drawCrewPanel(g, ctx, panel, cardOf(crew, i));
         });

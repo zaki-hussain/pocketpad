@@ -13,25 +13,26 @@ A side-view puzzle game set in a toy workshop, played together. Every crew has b
   - Wires run from plates and switches to lamps on gates, bridges, lifts and fans. A piece works while all of its lamps are lit, and a lamp is lit while any of its wires is live.
   - Players pass through each other; the one exception is that a Light can stand on a Heavy and ride along.
   - The door has one lamp per crew member. The room is cleared when every awake member is standing in the door. Each room pairs an action only a Heavy can do with one only a Light can do, and each unlocks the other, so nobody clears a room alone.
-  - Falling out of the room, or onto the spikes at the bottom of a pit, puts you back at the start door after 1 s.
-  - **Reset:** hold Reset for 1 s to vote. When half the crew (at least two) have voted within 10 s, that crew's copy of the room restarts; the clock keeps running.
+  - Everyone starts at the start door, Heavies on the first spots (the rooms are laid out for that, whichever seats the roles fall on). Falling out of the room, or onto the spikes at the bottom of a pit, puts you back on your spot after 1 s.
+  - **Reset:** hold Reset for 1 s to vote. When half the crew's awake members (at least two, or one when only one is awake) have voted within 10 s, that crew's copy of the room restarts; the clock keeps running. A sleeper's vote doesn't count.
   - **Clock:** a room lasts 150 s, and once the first crew clears it, the others get 30 s more. Crews score 3, 2 and 1 by the order they clear in, and 0 if they don't clear. A crew playing alone scores 1 per room cleared.
   - **Winning and ties:** most points wins. Equal points go to the crew with the lower total time (a room not cleared counts as its full time). If that is equal too, the crews share the place.
 - **Phone:** the `gamepad` template.
   - Left: the joystick, in `horizontal` mode.
   - Right: **Jump** (primary, `go` icon) and **Reset** (secondary, `undo` icon, a 1 s charge ring; its pips show the crew's votes).
   - Status strip: the role as icon and title, **Heavy** (`brake`, a solid block) or **Light** (`flap`, a wing), plus the crew's points.
-  - Before each room, a `message` card shows the role in large type for 3 s, with a `turn` buzz.
+  - Before rooms 2–6, a `message` card shows the role in large type for 3 s (while the TV shows the room's card), with a `turn` buzz. Before room 1 the role is at the top of the pad from how-to-play on, and the TV shows the role words (below) for 3 s.
   - After clearing: **Done**, with the place, tone good. A crew left with one player: **Waiting**, busy.
 - **TV:**
   - 1 crew: the room fills the stage under the score strip.
   - 2 crews: two rooms side by side. Under each room is that crew's panel: large avatars with role badges, points, rooms cleared and the crew's live reset votes.
   - 3 crews: a 2×2 grid. The fourth cell is the race board: each crew's members, roles, points and rooms cleared.
   - 4 crews: can't happen (12 players make three crews of four). If it ever did, the grid would hold all four, with the race board folded into each room's corner.
-  - Heavies are drawn big and wide, with a weight badge; Lights small, with a feather badge. Avatars are drawn 1.1 times their body's box, and never under 56 px on screen (the kit's floor): in split views a Heavy is about 75 px (two crews) or 69 px (three) and a Light 56 px, about twice its body, so it pokes out of a vent. The badges are drawn on the stage at a fixed 34 px, beside the name tag, whatever the zoom. At the start of each room every avatar drops in at the start door, with the role words in a row along the floor under them for 2 s (pushed apart so they never overlap, each inside the floor tile).
+  - Heavies are drawn big and wide, with a weight badge; Lights small, with a feather badge. Avatars are drawn 1.1 times their body's box, and never under 56 px on screen (the kit's floor): in split views a Heavy is about 75 px (two crews) or 69 px (three) and a Light 56 px, about twice its body, so it pokes out of a vent. The badges are drawn on the stage at a fixed 34 px, beside each avatar level with its middle (clear of its name tag), whatever the zoom. Name tags never shrink below about 21 px. At the start of each room, room 1 too, every avatar drops in at the start door, with the role words (at least 28 px, the badge before the word) in a row along the floor under them for 3 s, pushed apart so they never overlap.
+  - Plates sit in a slot in the floor, wider than their cell: raised and amber while free, flush and green when pressed. Switches are levers on a base, knob amber, thrown right and green when pressed; the lever is outlined so it reads on dark rooms. Lifts run on rails drawn up their whole run, with an arrow on the car for the way it goes, green while it runs.
   - A pressed plate or switch makes its wires glow all the way to the lamps they light, so cause and effect read at a glance.
   - A crew that clears gets a `good` frame round its room, with its place stamped on it.
-  - The score strip lists everyone, grouped by crew, valued by crew points. The shared timer shows the room's clock. When the first crew clears, a "Hurry" banner shows and the music turns from chill to tense.
+  - The score strip lists everyone, grouped by crew, valued by crew points. The shared timer shows the room's clock. When the first crew clears, a "Hurry" sign shows on every room still going (top right of its frame, clear of the crew label and the place stamps) until that crew is through or the room ends, and the music turns from chill to tense.
   - Sounds: `jump`, `push` (plate down), `crumble`, `whoosh` (gate, bridge, lift), `boost` (fan), `fall`, `score` (into the door), `goal` (room cleared), `timer-end`.
 - **Results:**
   - A single crew shares first place.
@@ -49,7 +50,7 @@ A side-view puzzle game set in a toy workshop, played together. Every crew has b
 - **Joining:**
   - Late joiners wait as spectators for the next game.
   - A kicked player is removed at once. Their crew's room restarts in the version for its new size, and roles are dealt again.
-  - A crew left with one player shows that player **Waiting** until the next room. Then crews are re-formed from everyone left, keeping crews together where possible.
+  - A crew left with one player shows that player **Waiting** until the next room. Then crews are re-formed from everyone left, keeping crews together where possible. If that leaves no crew still playing, the room ends there, with no "Time" (the waiting player's room counts as not cleared).
   - A disconnected player stands still, asleep, and still has their weight: an asleep Heavy keeps a plate down. The door doesn't wait for them, and they count as in when their crew clears. Reconnecting wakes them where they are.
   - A host refresh replays the room from its start, for every crew. The checkpoint, saved at every room start and end, holds the room, crews, role rotation, points, times, award stats and seed: a refresh in the break between rooms goes on with the next room, results kept, and one after the last room goes straight to the results.
 - **Secrets:** none; everything is on the TV.
@@ -67,4 +68,4 @@ A side-view puzzle game set in a toy workshop, played together. Every crew has b
   5. **Piggyback:** a ledge too high to jump to. L rides up on H's head to hold the switch for H's gate. Past the gate, L's way down needs two plates held: H pushes a crate through onto one and stands on the other (a crew of 4 has no crate: a Heavy on each).
   6. **Top Floor:** H holds the plate that runs a fan. L rides it to the top and holds a switch that lowers a lift for H, then H breaks a cracked floor to reach the door. With two Lights the second switch is beside the first, right of the fan shaft, so nobody is stranded in the shaft.
   - Bigger crews: each piece in the level data lists the crew sizes it appears for. A crew of 3 adds a switch that must be held at the same time as another (a second lamp on a key gate), and a crew of 4 adds a second plate in the same way, so every member holds something down at least once.
-  - Each room comes with a scripted solution for crews of 2, 3 and 4, and a test plays each one through the rules.
+  - Each room comes with a scripted solution for crews of 2, 3 and 4, and a test plays each one through the rules: in the scripted order, in the order the game deals that room's roles, and back to front, on two seeds.

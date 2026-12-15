@@ -73,8 +73,9 @@ describe('Heavy & Light crews', () => {
     expect(mergeLoners([['a', 'b', 'c', 'd'], ['e']])).toBeNull();
   });
 
-  it('needs two votes to reset, whatever the crew size', () => {
+  it('needs two votes to reset, whatever the crew size, or one when only one is awake', () => {
     expect([2, 3, 4].map(votesNeeded)).toEqual([2, 2, 2]);
+    expect(votesNeeded(1)).toBe(1);
   });
 });
 
@@ -224,6 +225,48 @@ const ids = (n: number) => Array.from({ length: n }, (_, i) => `p${i + 1}`);
 /** Rooms started so far: each start puts the room's clock on the TV. */
 const roomsStarted = (t: Play): number => t.hud.timers.filter((x) => x?.totalMs === ROOM_MS).length;
 
+/**
+ * A crew of two clears Hold Open through their phones: H to the plate; L
+ * through the gate, up the step and onto the ledge with the switch; then H
+ * through the gate to the door, and L down the gap and in. Ends once `done`.
+ */
+async function clearHoldOpen(t: Play, heavy: string, light: string, done: () => boolean): Promise<void> {
+  const steer = (id: string, col: number): boolean => {
+    const dx = (col + 0.5) * TILE - xOf(t, id);
+    t.link.axis(id, 'move', Math.abs(dx) < 5 ? 0 : Math.max(-1, Math.min(1, dx / 30)), 0);
+    return Math.abs(dx) < 5;
+  };
+  const jump = async (id: string, col: number): Promise<void> => {
+    t.link.event(id, 'jump', { n: 'down' });
+    for (let i = 0; i < 24; i++) {
+      steer(id, col);
+      t.run(1000 / 60);
+    }
+    t.link.event(id, 'jump', { n: 'up', ms: 400 });
+    // Steer until there and still: landed, not passing over in the air.
+    let still = 0;
+    let y = -1;
+    await t.runUntil(() => {
+      const now = t.avatarOf(id)!.y;
+      still = steer(id, col) && Math.abs(now - y) < 0.5 ? still + 1 : 0;
+      y = now;
+      return still >= 6;
+    }, 5000);
+  };
+  await t.runUntil(() => [steer(heavy, 5), steer(light, 10)].every(Boolean), 10_000);
+  await jump(light, 10);
+  await jump(light, 12);
+  expect(t.avatarOf(light)!.y).toBeLessThan(6 * TILE);
+  await t.runUntil(() => steer(heavy, 16.5), 15_000);
+  await t.runUntil(() => steer(light, 14) && t.avatarOf(light)!.y > 8 * TILE, 15_000);
+  await t.runUntil(() => {
+    steer(light, 17);
+    return done();
+  }, 15_000);
+  t.link.axis(heavy, 'move', 0, 0);
+  t.link.axis(light, 'move', 0, 0);
+}
+
 /** Runs a room out on the clock and on into the next room's start. */
 async function runRoomOut(t: Play, room: number): Promise<void> {
   await t.runUntil(() => roomsStarted(t) >= room + 2 || t.session.state === 'ended', ROOM_MS + 30_000);
@@ -270,40 +313,7 @@ describe('Heavy & Light', () => {
     const heavy = roleOf(t, 'p1') === 'Heavy' ? 'p1' : 'p2';
     const light = heavy === 'p1' ? 'p2' : 'p1';
     t.run(50);
-    const steer = (id: string, col: number): boolean => {
-      const dx = (col + 0.5) * TILE - xOf(t, id);
-      t.link.axis(id, 'move', Math.abs(dx) < 5 ? 0 : Math.max(-1, Math.min(1, dx / 30)), 0);
-      return Math.abs(dx) < 5;
-    };
-    const jump = async (id: string, col: number): Promise<void> => {
-      t.link.event(id, 'jump', { n: 'down' });
-      for (let i = 0; i < 24; i++) {
-        steer(id, col);
-        t.run(1000 / 60);
-      }
-      t.link.event(id, 'jump', { n: 'up', ms: 400 });
-      // Steer until there and still: landed, not passing over in the air.
-      let still = 0;
-      let y = -1;
-      await t.runUntil(() => {
-        const now = t.avatarOf(id)!.y;
-        still = steer(id, col) && Math.abs(now - y) < 0.5 ? still + 1 : 0;
-        y = now;
-        return still >= 6;
-      }, 5000);
-    };
-    // H to the plate; L through the gate, up the step and onto the ledge with the switch.
-    await t.runUntil(() => [steer(heavy, 5), steer(light, 10)].every(Boolean), 10_000);
-    await jump(light, 10);
-    await jump(light, 12);
-    expect(t.avatarOf(light)!.y).toBeLessThan(6 * TILE);
-    // The gate is open: H through it to the door, then L down the gap and in.
-    await t.runUntil(() => steer(heavy, 16.5), 15_000);
-    await t.runUntil(() => steer(light, 14) && t.avatarOf(light)!.y > 8 * TILE, 15_000);
-    await t.runUntil(() => {
-      steer(light, 17);
-      return t.hud.banners.includes('Cleared');
-    }, 15_000);
+    await clearHoldOpen(t, heavy, light, () => t.hud.banners.includes('Cleared'));
     expect(t.sfx).toContain('goal');
     expect(status(t, heavy)).toMatchObject({ title: 'Done', score: 1 });
     // The result is saved at once, for a refresh in the break.
@@ -334,6 +344,27 @@ describe('Heavy & Light', () => {
     t.run(50);
     expect(xOf(t, 'p1')).toBeLessThan(moved - TILE);
     expect((t.screen('p2') as GamepadScreen).right[1]!.pips).toBeUndefined();
+  });
+
+  it('lets a crew of two reset on one vote while the other is asleep, and counts no sleeper\'s vote', () => {
+    const t = start({ players: 2 });
+    t.run(50);
+    t.link.axis('p1', 'move', 1, 0);
+    t.run(600);
+    t.link.axis('p1', 'move', 0, 0);
+    const moved = xOf(t, 'p1');
+    // p2 votes, then falls asleep: the vote no longer counts, and one is enough now.
+    t.link.event('p2', 'reset', { n: 'down' });
+    t.run(1100);
+    expect(t.sfx).not.toContain('reveal');
+    t.link.disconnect('p2');
+    t.run(100);
+    expect(t.sfx).not.toContain('reveal');
+    t.link.event('p1', 'reset', { n: 'down' });
+    t.run(1100);
+    expect(t.sfx).toContain('reveal');
+    t.run(50);
+    expect(xOf(t, 'p1')).toBeLessThan(moved - TILE);
   });
 
   it('plays all six rooms on the clock at two players, and ends with both sharing first place', async () => {
@@ -462,6 +493,33 @@ describe('Heavy & Light', () => {
     await runRoomOut(t, 0);
     expect(t.saved()!.crews.map((c) => c.length)).toEqual([4]);
     expect(t.saved()!.crews[0]).toContain(lone);
+  });
+
+  it('ends the room without a "Time" when kicks leave the last crew still in with one player', async () => {
+    const t = start({ players: 5 });
+    t.run(100);
+    const crews = t.saved()!.crews;
+    const pair = crews.find((c) => c.length === 2)!;
+    const three = crews.find((c) => c.length === 3)!;
+    const heavy = pair.find((id) => roleOf(t, id) === 'Heavy')!;
+    const light = pair.find((id) => id !== heavy)!;
+    await clearHoldOpen(t, heavy, light, () => status(t, heavy).title === 'Done');
+    expect(status(t, heavy)).toMatchObject({ title: 'Done', place: 1 });
+    expect(t.saved()!.room).toBe(0);
+    // Two of the three leave: the one left waits, and nobody is still playing.
+    t.link.remove(three[0]!);
+    t.run(100);
+    expect(t.saved()!.room).toBe(0);
+    t.link.remove(three[1]!);
+    t.run(100);
+    expect(status(t, three[2]!).title).toBe('Waiting');
+    expect(t.saved()!.room).toBe(1);
+    expect(t.hud.banners).not.toContain('Time');
+    expect(t.sfx).not.toContain('timer-end');
+    // The pair keeps its points; the next room has everyone in one crew.
+    expect(t.saved()!.points[heavy]).toBe(3);
+    await runRoomOut(t, 0);
+    expect(t.saved()!.crews.map((c) => c.length)).toEqual([3]);
   });
 
   it('shows a player whose phone has gone as asleep, and the door waits only for those awake', () => {

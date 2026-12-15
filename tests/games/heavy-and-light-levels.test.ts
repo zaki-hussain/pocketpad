@@ -7,6 +7,7 @@ import { describe, expect, it } from 'vitest';
 
 import { TILE, getBody, requestJump, teleport, thingRect, validateLevel } from '../../client/src/games/_platform-kit/index.ts';
 import type { Body } from '../../client/src/games/_platform-kit/index.ts';
+import { rolesFor } from '../../client/src/games/heavy-and-light/crews.ts';
 import { HL_THING_TYPES, ROOMS, ROOM_COLS, ROOM_ROWS, levelFor } from '../../client/src/games/heavy-and-light/levels.ts';
 import { TILESET, buildRoom, stepRoom } from '../../client/src/games/heavy-and-light/room.ts';
 import type { CrewRoom, Member } from '../../client/src/games/heavy-and-light/room.ts';
@@ -437,5 +438,49 @@ describe('Heavy & Light scripted runs', () => {
       const ms = solve(room, run.scripts);
       expect(ms).toBeLessThan(90_000);
     });
+  }
+});
+
+/**
+ * The same runs with the crew in other orders: the order the game deals that
+ * room's roles in (the Heavy is not always first), and the crew back to front
+ * (Lights first), on another seed. Heavies still start on the first spots.
+ */
+describe('Heavy & Light scripted runs, other crew orders', () => {
+  it('starts Heavies on the first spots at the door, whatever the crew order', () => {
+    for (const i of ROOMS.keys()) {
+      const room = buildRoom(i, crew('L', 'L', 'H', 'H'), 1);
+      const xs = ['H1', 'H2', 'L1', 'L2'].map((id) => getBody(room.world, id)!.x);
+      expect(xs).toEqual(room.spawns.map((s) => s.x));
+    }
+  });
+
+  /** The members and their scripts, put in `order` (indexes into the run's crew). */
+  const reorder = (run: Run, order: number[]): { members: Member[]; scripts: Step[][] } => {
+    const members = crew(...run.roles);
+    return { members: order.map((i) => members[i]!), scripts: order.map((i) => run.scripts[i]!) };
+  };
+  /** The game's seats for this room: seat k gets the k-th Heavy or Light of the run's crew, as rolesFor deals them. */
+  const gameOrder = (run: Run): number[] => {
+    const seats = run.roles.map((_, k) => k);
+    const roles = rolesFor(seats, run.room);
+    const heavies = run.roles.flatMap((r, i) => (r === 'H' ? [i] : []));
+    const lights = run.roles.flatMap((r, i) => (r === 'L' ? [i] : []));
+    return seats.map((k) => (roles.get(k) === 'heavy' ? heavies.shift()! : lights.shift()!));
+  };
+  for (const run of RUNS) {
+    const name = `${run.room + 1}. ${ROOMS[run.room]!.name}, crew of ${run.roles.length}`;
+    const pending = run.needs !== undefined && !KIT[run.needs];
+    const orders: [string, number[]][] = [['back to front', run.roles.map((_, i) => run.roles.length - 1 - i)]];
+    const dealt = gameOrder(run);
+    if (dealt.some((v, i) => v !== i)) orders.unshift(['as the game deals it', dealt]);
+    for (const [label, order] of orders) {
+      it.skipIf(pending)(`${name}, ${label}`, () => {
+        const { members, scripts } = reorder(run, order);
+        const room = buildRoom(run.room, members, 7);
+        const ms = solve(room, scripts);
+        expect(ms).toBeLessThan(90_000);
+      });
+    }
   }
 });

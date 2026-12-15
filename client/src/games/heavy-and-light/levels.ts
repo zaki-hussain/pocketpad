@@ -194,7 +194,7 @@ const LIFT_OFF: Room = {
     ],
     legend: {
       ...COMMON,
-      L: { thing: 'platform', id: 'lift', merge: true, props: { dy: -5, running: false, speed: 160, wait: 0, look: 'block' } },
+      L: { thing: 'platform', id: 'lift', merge: true, props: { dy: -5, running: false, speed: 160, wait: 0, look: 'none' } },
       R: { tile: 'bridge', thing: 'bridge', id: 'r1', merge: true },
       a: plate('a'),
       b: only('4', plate('b')),
@@ -353,7 +353,7 @@ const TOP_FLOOR: Room = {
     legend: {
       ...COMMON,
       F: { thing: 'zone', id: 'fan', merge: true, props: { look: 'none' } },
-      L: { thing: 'platform', id: 'lift', merge: true, props: { dy: 5, running: false, speed: 160, wait: 0, look: 'block' } },
+      L: { thing: 'platform', id: 'lift', merge: true, props: { dy: 5, running: false, speed: 160, wait: 0, look: 'none' } },
       a: plate('a'),
       b: only('4', plate('b')),
       k: button('k'),

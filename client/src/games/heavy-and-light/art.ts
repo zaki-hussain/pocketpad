@@ -7,6 +7,7 @@ import type { ThemeTokens } from '../../../../shared/theme.ts';
 import type { Rect } from '../../sdk/helpers.ts';
 import type { GameContext, Player } from '../../sdk/types.ts';
 import { drawMarker, getZone, thingById, thingRect } from '../_platform-kit/index.ts';
+import type { Platform } from '../_platform-kit/index.ts';
 import type { TileType } from '../_platform-kit/index.ts';
 import type { Role } from './crews.ts';
 import { drawBadge, TAU } from './card.ts';
@@ -52,10 +53,157 @@ function nearest(r: Rect, x: number, y: number): { x: number; y: number } {
   return { x: Math.max(r.x, Math.min(x, r.x + r.w)), y: Math.max(r.y, Math.min(y, r.y + r.h)) };
 }
 
-/** Wires, lamps, plates, switches, the fan's grille and the door. */
-export function drawFurniture(g: G, t: ThemeTokens, room: CrewRoom, colorOf: (id: string) => string | undefined, now: number): void {
+/**
+ * A plate set in the floor, `floor` being the floor's top: raised and amber
+ * while free, flush and lit when pressed. Wider than its cell, so the edges
+ * still show under a Heavy.
+ */
+function drawPlate(g: G, t: ThemeTokens, x: number, floor: number, tile: number, on: boolean): void {
+  const w = tile * 1.2;
+  const line = Math.max(3, t['outline-width'] * 2);
+  g.save();
+  // The slot it sinks into.
+  g.beginPath();
+  g.roundRect(x - w / 2 - 6, floor - 3, w + 12, tile * 0.2, 5);
+  g.fillStyle = t['world-wall-edge'];
+  g.fill();
+  const h = tile * (on ? 0.12 : 0.3);
+  const top = floor - h + tile * (on ? 0.08 : 0.06);
+  if (on) {
+    g.beginPath();
+    g.roundRect(x - w / 2 - 8, top - 8, w + 16, h + 12, 10);
+    g.fillStyle = t.good;
+    g.globalAlpha = 0.35;
+    g.fill();
+    g.globalAlpha = 1;
+  }
+  g.beginPath();
+  g.roundRect(x - w / 2, top, w, h, Math.min(h / 2, 8));
+  g.fillStyle = on ? t.good : t.warn;
+  g.fill();
+  g.lineWidth = line;
+  g.strokeStyle = t['world-wall-edge'];
+  g.stroke();
+  // A ridge along the top, so it reads as a plate and not a plank.
+  if (!on) {
+    g.beginPath();
+    g.moveTo(x - w / 2 + 10, top + h * 0.38);
+    g.lineTo(x + w / 2 - 10, top + h * 0.38);
+    g.strokeStyle = t['world-item'];
+    g.globalAlpha = 0.6;
+    g.lineWidth = line;
+    g.stroke();
+    g.globalAlpha = 1;
+  }
+  g.restore();
+}
+
+/** A lever on a base standing on `floor`: thrown right and lit when pressed. Outlined, so it reads on light and dark rooms. */
+function drawSwitch(g: G, t: ThemeTokens, x: number, floor: number, tile: number, on: boolean): void {
+  const size = tile * 0.85;
+  const line = Math.max(3, t['outline-width'] * 2);
+  const baseW = size * 0.8;
+  const baseH = size * 0.26;
+  const angle = on ? 0.6 : -0.6;
+  const pivotY = floor - baseH;
+  const tipX = x + Math.sin(angle) * size * 0.6;
+  const tipY = pivotY - Math.cos(angle) * size * 0.6;
+  g.save();
+  g.lineCap = 'round';
+  g.beginPath();
+  g.moveTo(x, pivotY);
+  g.lineTo(tipX, tipY);
+  g.strokeStyle = t['world-wall-edge'];
+  g.lineWidth = line * 3.2;
+  g.stroke();
+  g.strokeStyle = t['world-wall'];
+  g.lineWidth = line * 1.4;
+  g.stroke();
+  g.beginPath();
+  g.arc(tipX, tipY, size * 0.16, 0, TAU);
+  g.fillStyle = on ? t.good : t.warn;
+  g.fill();
+  g.lineWidth = line;
+  g.strokeStyle = t['world-wall-edge'];
+  g.stroke();
+  g.beginPath();
+  g.roundRect(x - baseW / 2, pivotY, baseW, baseH, baseH / 2);
+  g.fillStyle = t['world-wall'];
+  g.fill();
+  g.stroke();
+  g.restore();
+}
+
+/** A lift: rails up the whole of its run, then the car, with an arrow for the way it goes. */
+function drawLift(g: G, t: ThemeTokens, p: Platform, alpha: number, on: boolean): void {
+  const ys = p.stops.map((s) => s.y);
+  const top = Math.min(...ys);
+  const bottom = Math.max(...ys) + p.h;
+  const line = Math.max(3, t['outline-width'] * 2);
+  g.save();
+  g.strokeStyle = t['world-wall-edge'];
+  g.lineWidth = line * 1.5;
+  g.globalAlpha = 0.45;
+  g.lineCap = 'round';
+  for (const rx of [p.x + p.w * 0.12, p.x + p.w * 0.88]) {
+    g.beginPath();
+    g.moveTo(rx, top);
+    g.lineTo(rx, bottom);
+    g.stroke();
+  }
+  // Rungs between the rails, a tile apart.
+  g.lineWidth = line;
+  for (let y = top + p.h / 2; y < bottom; y += p.h) {
+    g.beginPath();
+    g.moveTo(p.x + p.w * 0.12, y);
+    g.lineTo(p.x + p.w * 0.88, y);
+    g.stroke();
+  }
+  g.globalAlpha = 1;
+  const x = p.px + (p.x - p.px) * alpha;
+  const y = p.py + (p.y - p.py) * alpha;
+  // The car: a deck on a frame.
+  g.beginPath();
+  g.roundRect(x + line / 2, y + line / 2, p.w - line, p.h - line, t['radius-s']);
+  g.fillStyle = t['world-wall'];
+  g.fill();
+  g.lineWidth = line;
+  g.strokeStyle = t['world-wall-edge'];
+  g.stroke();
+  const deck = Math.max(14, p.h * 0.26);
+  g.beginPath();
+  g.roundRect(x + line / 2, y + line / 2, p.w - line, deck, Math.min(t['radius-s'], deck / 2));
+  g.fillStyle = t['world-line'];
+  g.fill();
+  g.stroke();
+  // An arrow on its face, towards the stop it is not at, lit while it runs.
+  const first = p.stops[0];
+  const last = p.stops[p.stops.length - 1];
+  const up = !!first && !!last && last.y < first.y;
+  const atEnd = !!last && Math.abs(p.y - last.y) < 1;
+  const pointsUp = atEnd ? !up : up;
+  const cx = x + p.w / 2;
+  const cy = y + deck + (p.h - deck) / 2;
+  const a = (p.h - deck) * 0.32;
+  g.beginPath();
+  g.moveTo(cx - a * 1.3, cy + (pointsUp ? a * 0.6 : -a * 0.6));
+  g.lineTo(cx, cy + (pointsUp ? -a * 0.6 : a * 0.6));
+  g.lineTo(cx + a * 1.3, cy + (pointsUp ? a * 0.6 : -a * 0.6));
+  g.strokeStyle = on ? t.good : t['world-wall-edge'];
+  g.lineWidth = line * 1.6;
+  g.lineJoin = 'round';
+  g.stroke();
+  g.restore();
+}
+
+/** Wires, lamps, lifts, plates, switches, the fan's grille and the door. */
+export function drawFurniture(g: G, t: ThemeTokens, room: CrewRoom, colorOf: (id: string) => string | undefined, now: number, alpha: number): void {
   const level = room.level;
   const tile = level.tile;
+  // Lifts under their wires.
+  for (const p of room.world.state.platforms) {
+    if (room.wiring.pieces.has(p.id)) drawLift(g, t, p, alpha, room.on.has(p.id));
+  }
   // Wires first, under everything else.
   for (const [lampId, sources] of room.wiring.lamps) {
     const lamp = thingById(level, lampId);
@@ -108,8 +256,8 @@ export function drawFurniture(g: G, t: ThemeTokens, room: CrewRoom, colorOf: (id
   for (const s of room.sources) {
     const r = pressRect(s);
     const on = room.pressed.has(s.id);
-    if (s.type === 'plate') drawMarker(g, t, 'plate', s.x, r.y + r.h - 8, tile * 0.95, { on });
-    else drawMarker(g, t, 'switch', s.x, r.y + r.h - 14, tile * 0.7, { on });
+    if (s.type === 'plate') drawPlate(g, t, s.x, r.y + r.h, tile, on);
+    else drawSwitch(g, t, s.x, r.y + r.h, tile, on);
   }
 
   // The door, with a lamp per member that lights in their colour once they are in.
@@ -210,35 +358,42 @@ export function drawPieceTile(g: G, t: ThemeTokens, room: CrewRoom, tile: TileTy
 // Roles, in stage coordinates
 // ---------------------------------------------------------------------------
 
-/** How wide drawRoleWord's pill is. */
-export function roleWordWidth(g: G, t: ThemeTokens, role: Role, size: number): number {
+/** A role pill's parts: the badge on the left, then a gap, then the word. */
+function pill(g: G, t: ThemeTokens, role: Role, size: number, h: number): { w: number; pad: number; badge: number; gap: number; text: number } {
   g.save();
   g.font = font(t, size);
-  const w = g.measureText(ROLE_NAME[role]).width + size * 1.3;
+  const text = g.measureText(ROLE_NAME[role]).width;
   g.restore();
-  return w;
+  const pad = h * 0.1;
+  const badge = h - pad * 2;
+  const gap = size * 0.22;
+  return { w: pad + badge + gap + text + h * 0.42, pad, badge, gap, text };
 }
 
-/** The role's word in a pill, for the start of a room. */
-export function drawRoleWord(g: G, t: ThemeTokens, role: Role, x: number, y: number, size: number, alpha: number): void {
-  const text = ROLE_NAME[role];
+/** How wide drawRoleWord's pill is. */
+export function roleWordWidth(g: G, t: ThemeTokens, role: Role, size: number, h = size * 1.4): number {
+  return pill(g, t, role, size, h).w;
+}
+
+/** The role's word in a pill, `h` tall, for the start of a room: the badge, then the word beside it. */
+export function drawRoleWord(g: G, t: ThemeTokens, role: Role, x: number, y: number, size: number, alpha: number, h = size * 1.4): void {
+  const p = pill(g, t, role, size, h);
+  const left = x - p.w / 2;
   g.save();
   g.globalAlpha = alpha;
-  g.font = font(t, size);
-  const w = g.measureText(text).width + size * 1.3;
-  const h = size * 1.5;
   g.beginPath();
-  g.roundRect(x - w / 2, y - h / 2, w, h, h / 2);
+  g.roundRect(left, y - h / 2, p.w, h, h / 2);
   g.fillStyle = t.surface;
   g.fill();
   g.lineWidth = 3;
   g.strokeStyle = t.outline;
   g.stroke();
-  drawBadge(g, t, role, x - w / 2 + h / 2, y, h * 0.8);
+  drawBadge(g, t, role, left + p.pad + p.badge / 2, y, p.badge);
+  g.font = font(t, size);
   g.fillStyle = t.ink;
-  g.textAlign = 'center';
+  g.textAlign = 'left';
   g.textBaseline = 'middle';
-  g.fillText(text, x + h * 0.3, y + 1);
+  g.fillText(ROLE_NAME[role], left + p.pad + p.badge + p.gap, y + 1);
   g.restore();
 }
 
@@ -251,8 +406,8 @@ export function ordinal(n: number): string {
   return `${n}${v >= 11 && v <= 13 ? 'th' : (['th', 'st', 'nd', 'rd'][n % 10] ?? 'th')}`;
 }
 
-/** The frame round a crew's room: `good` once it is through, with its place stamped on it. */
-export function drawRoomFrame(g: G, t: ThemeTokens, r: Rect, label: string | null, cleared: boolean, place: number | null): void {
+/** The frame round a crew's room: `good` once it is through, with its place stamped on it; a Hurry sign while the others are through and it is not. */
+export function drawRoomFrame(g: G, t: ThemeTokens, r: Rect, label: string | null, cleared: boolean, place: number | null, hurry = 0): void {
   g.save();
   g.lineWidth = cleared ? 8 : 4;
   g.strokeStyle = cleared ? t.good : t.outline;
@@ -289,6 +444,26 @@ export function drawRoomFrame(g: G, t: ThemeTokens, r: Rect, label: string | nul
     g.textAlign = 'center';
     g.textBaseline = 'middle';
     g.fillText(ordinal(place), cx, cy + 2);
+  }
+  if (hurry > 0 && !cleared) {
+    // Top right, on the frame: the label is top left and stamps only go on rooms that are through.
+    g.font = font(t, 30);
+    const w = g.measureText('Hurry').width + 36;
+    const h = 46;
+    const x = r.x + r.w - 12 - w;
+    const y = r.y + 8;
+    g.globalAlpha = hurry;
+    g.beginPath();
+    g.roundRect(x, y, w, h, h / 2);
+    g.fillStyle = t.warn;
+    g.fill();
+    g.lineWidth = 3;
+    g.strokeStyle = t.outline;
+    g.stroke();
+    g.fillStyle = t['on-accent'];
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.fillText('Hurry', x + w / 2, y + h / 2 + 1);
   }
   g.restore();
 }
@@ -379,11 +554,7 @@ function drawVotes(g: G, t: ThemeTokens, x: number, y: number, votes: { filled: 
   for (let i = 0; i < votes.total; i++) {
     g.beginPath();
     g.arc(x + 54 + i * 30, y, 10, 0, TAU);
-    g.fillStyle = i < votes.filled ? t.warn : t['world-shadow'];
-    g.fill();
-    g.lineWidth = 3;
-    g.strokeStyle = t.outline;
-    g.stroke();
+    dot(g, t, i < votes.filled ? t.warn : null);
   }
   g.restore();
 }
@@ -392,12 +563,24 @@ function drawRoomDots(g: G, t: ThemeTokens, x: number, y: number, card: CrewCard
   for (let i = 0; i < card.total; i++) {
     g.beginPath();
     g.arc(x + 10 + i * 30, y, 10, 0, TAU);
-    g.fillStyle = card.rooms[i] ? t.good : t['world-shadow'];
+    dot(g, t, card.rooms[i] ? t.good : null);
+  }
+}
+
+/** Fills and edges the path just made: a filled dot, or an empty one whose soft-ink ring reads on light and dark panels. */
+function dot(g: G, t: ThemeTokens, fill: string | null): void {
+  if (fill) {
+    g.fillStyle = fill;
     g.fill();
     g.lineWidth = 3;
     g.strokeStyle = t.outline;
-    g.stroke();
+  } else {
+    g.fillStyle = t.surface;
+    g.fill();
+    g.lineWidth = 3;
+    g.strokeStyle = t['ink-soft'];
   }
+  g.stroke();
 }
 
 /** The race board (three crews): one row per crew. */
