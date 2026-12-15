@@ -198,23 +198,26 @@ export const PACING = {
    */
   mafiaPickMs: 40_000,
   /**
-   * The Doctor chooses someone to save.
+   * The Doctor chooses someone to save: the longest a Doctor step runs (see
+   * roleStepMinMs for the shortest).
    * 20 s: one player, one tap; most take ten seconds or so.
    */
   doctorPickMs: 20_000,
   /**
-   * The Detective chooses someone to check.
+   * The Detective chooses someone to check: the longest a Detective step runs.
    * 25 s: a little more than the Doctor, to read the answer before Done.
    */
   detectivePickMs: 25_000,
   /**
-   * A Doctor or Detective step whose player is out still lasts a believable
-   * while, so the silence gives nothing away: a time between these two.
-   * 7 to 14 s: about what a real player takes to open their eyes, pick and press
-   * Done, and always below the real steps' timers.
+   * A Doctor or Detective step runs for a length drawn at random between this
+   * and its own timer (doctorPickMs, detectivePickMs), the same draw whether
+   * that player is in or out, and whether they press Done early or never. So a
+   * step's length says nothing about who is still alive. The phones' timer
+   * shows the drawn length.
+   * 12 s: time to open your eyes, find a name, pick and (for the Detective)
+   * read the answer, even on the shortest draw.
    */
-  emptyStepMinMs: 7_000,
-  emptyStepMaxMs: 14_000,
+  roleStepMinMs: 12_000,
   /**
    * Discussion: a base, plus a little per living player, never more than the cap.
    * 100 s base: even the final three get over two minutes to argue. 12 s per
