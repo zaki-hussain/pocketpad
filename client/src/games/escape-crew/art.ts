@@ -662,10 +662,11 @@ function drawPlate(g: G, t: ThemeTokens, v: PanelView, lock: Lock, now: number):
   const keys = v.keys.length > 0 ? v.keys : lock.keys;
   const kStep = Math.min(KEY + 10, (PLATE.w - 30) / keys.length);
   const kLeft = PLATE.x + PLATE.w / 2 - ((keys.length - 1) * kStep) / 2;
-  keys.forEach((s, i) => drawSymbol(g, s, kLeft + i * kStep, PLATE.y + 152, KEY, t['ink-soft'], v.jammed ? 0.35 : 0.9));
+  keys.forEach((s, i) => drawSymbol(g, s, kLeft + i * kStep, PLATE.y + 152, KEY, t['ink-soft'], v.jammed ? 0.18 : 0.9));
+  // Jammed: a padlock over the keys, which cannot be tapped until it lets go.
   if (v.jammed) {
-    g.globalAlpha = 0.5 + 0.3 * Math.sin(now / 120);
-    padlock(g, t, PLATE.x + PLATE.w - 30, PLATE.y + 30, 40, false);
+    g.globalAlpha = 0.75 + 0.25 * Math.sin(now / 120);
+    padlock(g, t, PLATE.x + PLATE.w / 2, PLATE.y + 146, 56, false);
   }
   g.restore();
 }
@@ -805,7 +806,7 @@ export function drawPanel(g: G, t: ThemeTokens, rect: PanelRect, v: PanelView, n
   }
   if (out && v.time) {
     const pop = clamp(v.escapeAge / 300, 0, 1);
-    const fs = clamp(90 * s.k, 40, 96) * (0.6 + 0.4 * pop);
+    const fs = clamp(90 * s.k, 40, 96) * (0.75 + 0.25 * pop);
     const cx = toX(400);
     const cy = toY(300);
     g.font = font(t, fs);

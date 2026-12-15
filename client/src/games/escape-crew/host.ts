@@ -281,8 +281,12 @@ export default defineGame<Saved>({
       };
     };
 
-    /** A member's clues for the current lock. */
-    const rulesOf = (crew: Crew, id: PlayerId): Rule[] => (crew.hands.get(id) ?? []).map((i) => crew.current!.clues[i]!).filter((r) => r !== undefined);
+    /** A member's clues for the current lock, in the lock's own order (Turn 1 before Turn 3). */
+    const rulesOf = (crew: Crew, id: PlayerId): Rule[] =>
+      [...(crew.hands.get(id) ?? [])]
+        .sort((a, b) => a - b)
+        .map((i) => crew.current!.clues[i])
+        .filter((r): r is Rule => r !== undefined);
 
     const playScreen = (crew: Crew, p: Player): FormScreen => {
       const lock = crew.current!;
