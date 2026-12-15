@@ -35,10 +35,10 @@ Everyone auto-runs along one shared skyline. Tap to hop, hold to leap; gaps, ste
 - Tap zone, status panel. Sounds: `jump` (own note; louder for a leap), `score` (streak up), `hit` (bonk), `fall`, `bounce` (umbrella landing), `boost` and `whoosh` (faster), `round-end`.
 
 ## Tuning
-- Tiles 60 px (32 x 18 on screen); roofs between rows 9 and 14 (y 540 to 840), billboards no higher than y 300, clear of a two-row score strip and the clock; runner box 44 x 56, avatar 81.
+- Tiles 60 px (32 x 18 on screen); roofs between rows 9 and 14 (y 540 to 840), billboards no higher than y 300; runner box 44 x 56, avatar 81. Name tags, asleep floaters' umbrellas and runners dropping back in stay under the score strip however many rows it wraps to (the kit's `playArea`, scores to 999); the clock is far right of the pack.
 - Hop: 1.7 tiles (102 px) high, apex at 0.26 s (gravity about 3020 px/s², 785 px/s up), falling at x1.2 gravity. Leap: a press still held at 0.12 s, within 0.22 s of take-off and still rising, is pushed so the jump peaks 3.5 tiles (210 px) above take-off. On the flat at the start a hop carries about 4 tiles, a leap about 6.
 - Coyote time 90 ms and a jump buffer of 120 ms, for phone lag.
-- Camera 460 px/s, x1.12 every 10 s. Catch-up +25%. Respawn: 0.8 s out, then a 0.6 s umbrella drop onto open roof that runs a tile behind and 4 ahead.
+- Camera 460 px/s, x1.12 every 10 s. Catch-up +25%. Respawn: 0.8 s out, then a 0.6 s umbrella drop (fading in just under the strip) onto open roof that runs a tile behind and 4 ahead.
 - Between chunks, a flat roof 0.4 s long at the speed it is reached. Tier 1 chunks at steps 0–1, tier 2 at 1–3, tier 3 at 2–4, tier 4 at 3–4; every chunk is cleared through the kit at each speed it is used at, with a take-off window (tests/games/rooftop-rush-chunks.test.ts).
 - Slots: front at x 880, gap min(104, 520/(n-1)) px; solo at x 700; slide at 90 px/s.
 - Streak x2 at 8, x3 at 16. Runs 50 s; 2.6 s break between runs.

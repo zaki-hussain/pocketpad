@@ -4,7 +4,7 @@
 
 import { afterEach, describe, expect, it } from 'vitest';
 
-import game, { DROP_MS, FALL_OUT_MS } from '../../client/src/games/rooftop-rush/host.ts';
+import game, { DROP_MS, FALL_OUT_MS, UMBRELLA_REACH, topClear } from '../../client/src/games/rooftop-rush/host.ts';
 import type { Saved } from '../../client/src/games/rooftop-rush/host.ts';
 import { RUNS, RUN_MS, STEPS, cameraSpeed } from '../../client/src/games/rooftop-rush/rules.ts';
 import { TILE, buildSkyline } from '../../client/src/games/rooftop-rush/skyline.ts';
@@ -293,6 +293,31 @@ describe('Rooftop Rush', () => {
     await t.runUntil(() => t.hud.scores.at(-1)!.find((s) => s.playerId === 'p3')!.out === false, 5000);
     expect(t.avatarOf('p3')!.options.expression).not.toBe('asleep');
     expect(tap(t, 'p3')!.zone.disabled).toBeFalsy();
+  });
+
+  it('keeps floaters and runners coming back under the score strip, at twelve', async () => {
+    const t = start({ players: 12 });
+    const clear = topClear(12);
+    expect(clear).toBeGreaterThan(200);
+    const umbrellaTop = (id: string): number => (t.avatarOf(id)?.y ?? Infinity) - UMBRELLA_REACH;
+    t.run(500);
+    t.link.disconnect('p12');
+    let top = Infinity;
+    for (let i = 0; i < 120; i++) {
+      t.run(1000 / 60);
+      top = Math.min(top, umbrellaTop('p12'));
+    }
+    expect(top).toBeLessThan(Infinity);
+    expect(top).toBeGreaterThanOrEqual(clear);
+    // p1 never jumps: it falls at the first gap and drops back in.
+    let dropped = Infinity;
+    await t.runUntil(() => t.sfx.includes('fall'), 12_000);
+    await t.runUntil(() => {
+      if (tap(t, 'p1')!.zone.disabled) dropped = Math.min(dropped, umbrellaTop('p1'));
+      return t.sfx.includes('bounce');
+    }, 6000);
+    expect(dropped).toBeLessThan(Infinity);
+    expect(dropped).toBeGreaterThanOrEqual(clear);
   });
 
   it('shows place and score between runs, with the crown for the leader', async () => {

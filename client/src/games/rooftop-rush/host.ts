@@ -28,6 +28,7 @@ import {
   isBehind,
   makeTileset,
   parseLevel,
+  playArea,
   removeBody,
   stepWorld,
   stitchLevels,
@@ -94,19 +95,21 @@ export const CATCH_UP = 0.25;
 export const CATCH_RATE = 4;
 /** Avatars are drawn this many times the body's box. */
 export const AVATAR_SCALE = 1.45;
+/** Scores go past 99 in a good game: the strip's cells are measured for three digits. */
+const STRIP_DIGITS = 3;
 /**
- * Nothing that matters is drawn above this: the score strip, wrapped to two
- * rows of full-size cells, reaches y 226 whatever the theme; the clock is
- * smaller, and far to the right of the pack.
+ * Nothing that matters is drawn above this: the bottom of the score strip,
+ * however many rows it wraps to (the kit's playArea). The round clock is in
+ * the top-right corner, far to the right of the pack.
  */
-export const TOP_CLEAR = 236;
+export function topClear(players: number): number {
+  return playArea({ players, digits: STRIP_DIGITS }).y;
+}
 /** From a floater's centre to the top of its umbrella. */
 export const UMBRELLA_REACH = BODY_H * AVATAR_SCALE * 1.9;
-/** Where a disconnected runner floats, asleep, above the back of the pack, bobbing 10 px: its umbrella stays under TOP_CLEAR. */
-export const AWAY_Y = Math.ceil(TOP_CLEAR + UMBRELLA_REACH + 10);
-/** A runner coming back appears here, its umbrella just under TOP_CLEAR, and drifts down to the roof. */
-export const DROP_FROM_Y = Math.ceil(TOP_CLEAR + UMBRELLA_REACH);
-/** ...fading in over this much of the drop. */
+/** How far an asleep floater bobs up and down. */
+const BOB = 10;
+/** A runner coming back fades in over this much of its drop. */
 const DROP_FADE = 0.35;
 
 type Stage = 'ready' | 'running' | 'break' | 'over';
@@ -150,6 +153,12 @@ export default defineGame<Saved>({
     let lastStep = 0;
     let tense = false;
     let dead = false;
+    // Room under the score strip, for as many players as start (nobody joins mid-game).
+    const clear = topClear(ctx.players.length);
+    /** Where a disconnected runner floats, asleep, above the back of the pack: its umbrella stays under the strip. */
+    const awayY = Math.ceil(clear + UMBRELLA_REACH + BOB);
+    /** A runner coming back appears here, its umbrella just under the strip, and drifts down to the roof. */
+    const dropFromY = Math.ceil(clear + UMBRELLA_REACH);
 
     function newWorld(): World {
       const source: LevelSource = {
@@ -341,9 +350,9 @@ export default defineGame<Saved>({
     /** Where a runner who is off the roofs is drawn: dropping in, or asleep. */
     const floatPos = (r: Runner, now: number): { x: number; y: number } => {
       const x = left() + r.slotX;
-      if (r.state === 'drop') return { x, y: lerp(Math.min(DROP_FROM_Y, r.dropY), r.dropY, ease.outQuad(clamp((now - r.stateAt) / DROP_MS, 0, 1))) };
+      if (r.state === 'drop') return { x, y: lerp(Math.min(dropFromY, r.dropY), r.dropY, ease.outQuad(clamp((now - r.stateAt) / DROP_MS, 0, 1))) };
       const back = slotX(Math.max(0, order.length - 1), order.length) - 60;
-      return { x: left() + back, y: AWAY_Y + Math.sin(now / 500 + r.player.index) * 10 };
+      return { x: left() + back, y: awayY + Math.sin(now / 500 + r.player.index) * BOB };
     };
 
     // --- Scoring ---
@@ -549,9 +558,9 @@ export default defineGame<Saved>({
         const rect = { x: at.x - half - 3, y: at.y - tagH / 2 - 3, w: half * 2 + (label ? 56 : 0) + 6, h: tagH + 6 };
         for (let i = 0; i < 4 && covers(rect); i++) rect.y += run ? -tagH - 4 : tagH + 4;
         // Never under the score strip: a high leaper's tag stops at the line; one dropping in shows once below it.
-        if (rect.y < TOP_CLEAR) {
+        if (rect.y < clear) {
           if (!run) continue;
-          rect.y = TOP_CLEAR;
+          rect.y = clear;
         }
         placed.push(rect);
         const y = rect.y + 3 + tagH / 2;
