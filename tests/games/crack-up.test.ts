@@ -6,6 +6,7 @@ import game, { ROUND_LIMIT_MS, WIN_POINTS } from '../../client/src/games/crack-u
 import type { Saved } from '../../client/src/games/crack-up/host.ts';
 import {
   CREDIT_MS,
+  GIVE_MS,
   LAST_QUAKE,
   QUAKE_EVERY_MS,
   QUAKE_FIRST_MS,
@@ -145,16 +146,18 @@ describe('Crack Up floor', () => {
 interface Log {
   falls: { id: string; by: string | null; cause: FallCause }[];
   cracks: number[];
+  gives: number[];
   shudders: number[];
   quakes: number[];
 }
 
 /** A world on a whole floor, with a fake clock. */
 function rig(size: FloorSize = SMALL, seed = 1) {
-  const log: Log = { falls: [], cracks: [], shudders: [], quakes: [] };
+  const log: Log = { falls: [], cracks: [], gives: [], shudders: [], quakes: [] };
   const events: Partial<WorldEvents> = {
     fall: (w, by, cause) => void log.falls.push({ id: w.id, by: by?.id ?? null, cause }),
     crack: (_w, tile) => void log.cracks.push(tile),
+    give: (tile) => void log.gives.push(tile),
     shudder: (n) => void log.shudders.push(n),
     quake: (n) => void log.quakes.push(n),
   };
@@ -177,7 +180,7 @@ function rig(size: FloorSize = SMALL, seed = 1) {
         world.step(1 / 60, now);
       }
     },
-    /** Holds the stick until the walker is at `x` (one axis at a time), then lets go. */
+    /** Holds the stick until the walker is at (`x`, `y`), in a straight line, then lets go and waits 300 ms. */
     walkTo(w: Walker, x: number, y = w.y, limitMs = 5000): void {
       for (let spent = 0; spent < limitMs && !w.out; spent += STEP) {
         const dx = x - w.x;
@@ -211,14 +214,45 @@ describe('Crack Up rules', () => {
     expect(t.log.cracks).toEqual([t.at(4, 3), t.at(5, 3)]);
   });
 
-  it('breaks a cracked tile under the one who steps back onto it, who falls', () => {
+  it('drops a walker who stops on a crack a beat after stepping onto it, and the tile with them', () => {
     const t = rig();
     const w = t.world.addWalker('a', 3, 3, 0);
     t.walkTo(w, 4.5);
     t.walkTo(w, 3.5);
+    // Back on its first tile, stopped: it is giving way, not gone yet.
+    expect(w.out).toBe(false);
+    expect(t.log.gives).toEqual([t.at(3, 3)]);
+    expect(t.world.giveAt[t.at(3, 3)]).toBeLessThan(Infinity);
+    t.wait(GIVE_MS);
     expect(w.out).toBe(true);
     expect(t.world.cells[t.at(3, 3)]).toBe(HOLE);
     expect(t.log.falls).toEqual([{ id: 'a', by: null, cause: 'crack' }]);
+  });
+
+  it('lets a walker who keeps moving cross cracks, straight or corner to corner, and leaves holes behind', () => {
+    const t = rig();
+    const a = t.world.addWalker('a', 1, 1, 0);
+    t.world.cells[t.at(2, 1)] = CRACKED;
+    t.world.cells[t.at(3, 1)] = CRACKED;
+    t.walkTo(a, 5.5);
+    expect(a.out).toBe(false);
+    // Corner to corner, the longest way over a tile.
+    const b = t.world.addWalker('b', 2, 4, t.now);
+    t.world.cells[t.at(3, 5)] = CRACKED;
+    t.walkTo(b, 4.5, 6.5);
+    t.wait(GIVE_MS);
+    expect(a.out || b.out).toBe(false);
+    expect(t.log.falls).toEqual([]);
+    for (const [c, r] of [
+      [2, 1],
+      [3, 1],
+      [3, 5],
+    ] as const) {
+      expect(t.world.cells[t.at(c, r)]).toBe(HOLE);
+    }
+    // Their first tiles stay cracked: nobody stepped back onto them.
+    expect(t.world.cells[t.at(1, 1)]).toBe(CRACKED);
+    expect(t.world.cells[t.at(2, 4)]).toBe(CRACKED);
   });
 
   it('lets feet go a little past a border before the next tile counts', () => {
@@ -249,15 +283,16 @@ describe('Crack Up rules', () => {
     expect(t.log.falls.at(-1)).toEqual({ id: 'b', by: null, cause: 'hole' });
   });
 
-  it('takes everyone on a tile down when someone steps on it cracked; they were knocked in by the stepper', () => {
+  it('takes everyone on a giving tile down; whoever was on it already was knocked in by the one who stepped on', () => {
     const t = rig();
     const a = t.world.addWalker('a', 3, 3, 0);
     const b = t.world.addWalker('b', 5, 3, 0);
-    // a stands near the right edge of its tile; b walks in from the right.
-    a.x = 3.9;
-    b.x = 4.6;
-    t.wait(STEP);
-    t.walkTo(b, 3.3);
+    // a stands at the top of its tile; b walks in along the bottom, without touching, and stops.
+    a.y = 3.15;
+    b.y = 3.85;
+    t.walkTo(b, 3.5);
+    expect(a.out || b.out).toBe(false);
+    t.wait(GIVE_MS);
     expect(a.out && b.out).toBe(true);
     expect(t.log.falls).toEqual(
       expect.arrayContaining([
@@ -265,6 +300,41 @@ describe('Crack Up rules', () => {
         { id: 'a', by: 'b', cause: 'crack' },
       ]),
     );
+  });
+
+  it('shakes both tiles when one walks into another: whoever stays put falls, the one walked into by the walker', () => {
+    const t = rig();
+    const a = t.world.addWalker('a', 3, 3, 0);
+    const b = t.world.addWalker('b', 6, 3, 0);
+    // b walks left into a, who stands still on its cracked first tile.
+    b.sx = -1;
+    t.wait(2500, () => {
+      if (t.log.gives.length > 0) b.sx = 0;
+    });
+    expect(t.log.gives.sort()).toEqual([t.at(3, 3), t.at(4, 3)].sort());
+    expect(a.out && b.out).toBe(true);
+    expect(t.log.falls).toEqual(
+      expect.arrayContaining([
+        { id: 'a', by: 'b', cause: 'crack' },
+        { id: 'b', by: null, cause: 'crack' },
+      ]),
+    );
+
+    // The same bump, but both walk off their tiles in time.
+    const u = rig();
+    const c = u.world.addWalker('c', 3, 3, 0);
+    const d = u.world.addWalker('d', 6, 3, 0);
+    d.sx = -1;
+    u.wait(2500, () => {
+      if (u.log.gives.length === 0) return;
+      // One tile down, one tile up.
+      d.sx = 0;
+      c.sy = c.y < 4.5 ? 1 : 0;
+      d.sy = d.y > 2.5 ? -1 : 0;
+    });
+    expect(c.out || d.out).toBe(false);
+    expect(u.world.cells[u.at(3, 3)]).toBe(HOLE);
+    expect(u.world.cells[u.at(4, 3)]).toBe(HOLE);
   });
 
   it('shoves whoever is in front about a tile and a half, cracking the tiles they slide onto', () => {
@@ -292,16 +362,43 @@ describe('Crack Up rules', () => {
     expect(t.world.shove(a, t.now + SHOVE_GAP_MS)).toEqual([]);
   });
 
-  it('counts a fall soon after a shove as the shover’s knock-out', () => {
+  it('lets a shove carry a walker over a crack, but not off one it ends on', () => {
     const t = rig();
     const a = t.world.addWalker('a', 3, 3, 0);
     const b = t.world.addWalker('b', 4, 3, 0);
     t.world.cells[t.at(5, 3)] = CRACKED;
     a.face = 0;
     t.world.shove(a, t.now);
+    t.wait(1500);
+    expect(b.out).toBe(false);
+    expect(b.on).toBe(t.at(6, 3));
+    expect(t.world.cells[t.at(5, 3)]).toBe(HOLE);
+
+    // Two cracks in a row: the slide ends on one, and steering does not get the walker off it.
+    const u = rig();
+    const c = u.world.addWalker('c', 3, 3, 0);
+    const d = u.world.addWalker('d', 4, 3, 0);
+    u.world.cells[u.at(5, 3)] = CRACKED;
+    u.world.cells[u.at(6, 3)] = CRACKED;
+    c.face = 0;
+    u.world.shove(c, u.now);
+    u.wait(1500, () => {
+      d.sy = 1;
+    });
+    expect(d.out).toBe(true);
+    expect(u.log.falls).toEqual([{ id: 'd', by: 'c', cause: 'crack' }]);
+  });
+
+  it('counts a fall soon after a shove as the shover’s knock-out', () => {
+    const t = rig();
+    const a = t.world.addWalker('a', 3, 3, 0);
+    const b = t.world.addWalker('b', 4, 3, 0);
+    t.world.cells[t.at(5, 3)] = HOLE;
+    a.face = 0;
+    t.world.shove(a, t.now);
     t.wait(1000);
     expect(b.out).toBe(true);
-    expect(t.log.falls).toEqual([{ id: 'b', by: 'a', cause: 'crack' }]);
+    expect(t.log.falls).toEqual([{ id: 'b', by: 'a', cause: 'hole' }]);
 
     // Long after the shove, a fall is nobody's.
     const u = rig();
@@ -311,6 +408,7 @@ describe('Crack Up rules', () => {
     u.world.shove(c, u.now);
     u.wait(CREDIT_MS + 200);
     u.walkTo(d, 4.5);
+    u.wait(GIVE_MS);
     expect(u.log.falls).toEqual([{ id: 'd', by: null, cause: 'crack' }]);
   });
 
@@ -464,14 +562,24 @@ describe('Crack Up', () => {
     for (let i = 0; i < 12; i++) for (let j = i + 1; j < 12; j++) expect(Math.hypot(spots[i]!.x - spots[j]!.x, spots[i]!.y - spots[j]!.y)).toBeGreaterThanOrEqual(1.9);
   });
 
-  it('drops a player who walks back onto their own trail; the other takes the round and the points', async () => {
-    const t = start({ players: 2, options: { rounds: 1 } });
-    const from = tileOf(t, 'p1', 2);
-    const dir = from.x < 5.5 ? 1 : -1;
-    t.link.axis('p1', 'move', dir, 0);
+  /** Walks a player one tile away from their start and back, and stops there, on their own crack. */
+  async function stopOnOwnCrack(t: ReturnType<typeof playGame<Saved>>, id: string, players: number): Promise<void> {
+    const from = tileOf(t, id, players);
+    const dir = from.x < sizeFor(players).cols / 2 ? 1 : -1;
+    t.link.axis(id, 'move', dir, 0);
     t.run(600);
-    t.link.axis('p1', 'move', -dir, 0);
-    await t.runUntil(() => status(t, 'p1').title === 'Out', 3000);
+    await t.runUntil(() => {
+      const back = Math.abs(tileOf(t, id, players).x - from.x) < 0.25;
+      t.link.axis(id, 'move', back ? 0 : -dir, 0);
+      return back;
+    }, 3000);
+  }
+
+  it('drops a player who stops on a crack; the other takes the round and the points', async () => {
+    const t = start({ players: 2, options: { rounds: 1 } });
+    await stopOnOwnCrack(t, 'p1', 2);
+    expect(status(t, 'p1').title).toBeUndefined();
+    await t.runUntil(() => status(t, 'p1').title === 'Out', GIVE_MS + 500);
     expect(t.sfx).toContain('tap');
     expect(status(t, 'p1')).toMatchObject({ title: 'Out', text: 'Crack', place: 2, tone: 'bad', score: 0 });
     expect(status(t, 'p2')).toMatchObject({ title: 'Round win', icon: 'crown', score: 1 + WIN_POINTS });
@@ -489,9 +597,9 @@ describe('Crack Up', () => {
     const t = start({ players: 2, options: { rounds: 1 } });
     const a = tileOf(t, 'p1', 2);
     const dir = a.x < 5.5 ? 1 : -1;
-    // The rival steps off their start towards p1, who walks up and shoves them back onto it.
+    // The rival walks two tiles towards p1, who walks up and shoves them back onto their own cracks.
     t.link.axis('p2', 'move', -dir, 0);
-    t.run(350);
+    t.run(750);
     t.link.axis('p2', 'move', 0, 0);
     t.run(300);
     const b = tileOf(t, 'p2', 2);
@@ -503,6 +611,8 @@ describe('Crack Up', () => {
     }, 6000);
     t.run(200);
     t.link.event('p1', 'shove', { n: 'down' });
+    // The rival tries to walk off the crack, but cannot steer in time.
+    t.link.axis('p2', 'move', 0, 1);
     await t.runUntil(() => status(t, 'p2').title === 'Out', 3000);
     expect(t.sfx).toContain('push');
     expect(status(t, 'p2')).toMatchObject({ title: 'Out', text: 'by P1', place: 2 });
@@ -560,11 +670,7 @@ describe('Crack Up', () => {
     const t = start({ players: 2 });
     const first = t.saved()!;
     expect(first).toMatchObject({ round: 1, points: { p1: 0, p2: 0 }, knocks: { p1: 0, p2: 0 } });
-    const from = tileOf(t, 'p1', 2);
-    const dir = from.x < 5.5 ? 1 : -1;
-    t.link.axis('p1', 'move', dir, 0);
-    t.run(600);
-    t.link.axis('p1', 'move', -dir, 0);
+    await stopOnOwnCrack(t, 'p1', 2);
     await t.runUntil(() => t.saved()?.round === 2, 30_000);
     const saved = t.saved()!;
     expect(saved.points).toEqual({ p1: 0, p2: 1 + WIN_POINTS });
@@ -597,12 +703,9 @@ describe('Crack Up', () => {
     expect(t.session.state).toBe('running');
   });
 
-  it('gives the round to the last one left when a kick leaves one standing', () => {
+  it('gives the round to the last one left when a kick leaves one standing', async () => {
     const t = start({ players: 3 });
-    const from = tileOf(t, 'p3', 3);
-    t.link.axis('p3', 'move', from.x < 5.5 ? 1 : -1, 0);
-    t.run(600);
-    t.link.axis('p3', 'move', from.x < 5.5 ? -1 : 1, 0);
+    await stopOnOwnCrack(t, 'p3', 3);
     t.run(1500);
     expect(status(t, 'p3').title).toBe('Out');
     t.link.remove('p2');

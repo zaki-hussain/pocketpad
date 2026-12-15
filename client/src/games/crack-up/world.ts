@@ -297,6 +297,7 @@ export class World {
       this.fall(w, culprit, 'hole', now);
       return;
     }
+    const stuck = now < w.stunUntil || w.held === w.on;
     w.on = tile;
     w.onAt = now;
     if (this.cells[tile] === WHOLE) {
@@ -309,7 +310,7 @@ export class World {
     // A cracked tile: it gives way a beat from the first step onto it. A
     // shoved walker cannot steer off it; one still sliding may slide over.
     this.startGiving(tile, culprit ?? w, now);
-    if (now < w.stunUntil) w.held = tile;
+    if (stuck) w.held = tile;
   }
 
   /** Starts a cracked tile's beat, unless it has started already. `by` gets the knock-out for anyone already on it. */
