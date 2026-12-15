@@ -151,6 +151,14 @@ describe('Crumble Floor boards', () => {
       expect(a!.y).toBe(b!.y);
     }
   });
+
+  it('starts a duel at least two tiles in from the side edges', () => {
+    for (const kind of FLOOR_KINDS) {
+      for (const s of makeFloor(kind, 2).spawns) expect(Math.min(Math.floor(s.x), 12 - Math.floor(s.x))).toBeGreaterThanOrEqual(kind === 'isles' ? 1 : 2);
+    }
+    // On the open slab, two in from every edge.
+    for (const s of makeFloor('slab', 2).spawns) expect(ringOf(Math.floor(s.x), Math.floor(s.y), 13, 7)).toBe(2);
+  });
 });
 
 // ---------------------------------------------------------------------------
@@ -361,6 +369,52 @@ describe('Crumble Floor rules', () => {
     }
   });
 
+  it('credits nobody for a clash', () => {
+    const { world, until, sounds, clock } = makeWorld(floor(13, 5));
+    const a = world.addRunner('a', 3.5, 2.5);
+    const b = world.addRunner('b', 5.5, 2.5);
+    world.shove(a, 1, 0, clock.now);
+    world.shove(b, -1, 0, clock.now);
+    until(() => sounds.includes('bounce'), {}, 300);
+    expect(a.shovedBy).toBeNull();
+    expect(b.shovedBy).toBeNull();
+  });
+
+  it('ends a lunge at the near edge of the victim’s tile, so the shover is not on it when it goes', () => {
+    const { world, run, until, falls, tile, shoves, clock } = makeWorld(floor(13, 5));
+    const a = world.addRunner('a', 2.5, 2.5);
+    // b near the far side of their tile: the lunge reaches into it before it lands.
+    const b = world.addRunner('b', 3.95, 2.5);
+    world.shove(a, 1, 0, clock.now);
+    until(() => shoves.length > 0, {}, 300);
+    expect(a.x).toBeLessThan(3);
+    expect(a.x).toBeGreaterThan(2.9);
+    expect(a.tile).toBe(2 * 13 + 2);
+    // The tile a lunged over the border of is a's again, whole.
+    expect(tile(2, 2)).toBe(WHOLE);
+    run(CRUMBLE_MS + 400);
+    expect(tile(3, 2)).toBe(GONE);
+    expect(a.out).toBe(false);
+    expect(b.out).toBe(false);
+    expect(falls).toEqual([]);
+  });
+
+  it('gives no knock-out for a tile its owner was flung off, nor for one left by falling', () => {
+    // b is flung off the board; c, who had walked onto b's tile, stays on it as it goes.
+    const { world, run, until, falls, clock } = makeWorld(floor(13, 5));
+    const a = world.addRunner('a', 3.4, 2.5);
+    const b = world.addRunner('b', 2.35, 2.5);
+    const c = world.addRunner('c', 2.05, 2.02);
+    expect(c.tile).toBe(b.tile);
+    world.shove(a, -1, 0, clock.now);
+    until(() => b.out, {}, 1000);
+    run(CRUMBLE_MS + 100);
+    expect(c.out).toBe(true);
+    expect(fallOf(falls, 'b')).toEqual({ cause: 'shove', by: 'a' });
+    expect(fallOf(falls, 'c')).toEqual({ cause: 'fell', by: null });
+    expect(b.eaten).toBe(0);
+  });
+
   it('lets Shove go once every 1.2 s, and not while stunned', () => {
     const { world, clock } = makeWorld();
     const a = world.addRunner('a', 2.5, 2.5);
@@ -391,6 +445,45 @@ describe('Crumble Floor rules', () => {
     expect(a.out).toBe(false);
     expect(fallOf(falls, 'b')).toEqual({ cause: 'trap', by: 'a' });
     expect(a.eaten).toBe(1);
+  });
+
+  it('leaves the tile of someone standing still whole when a rival walks across it', () => {
+    for (const off of [-0.45, -0.3, -0.15, -0.05, 0.05, 0.15, 0.3, 0.45]) {
+      const { world, run, until, falls, tile } = makeWorld(floor(13, 5));
+      const b = world.addRunner('b', 6.5, 2.5);
+      const a = world.addRunner('a', 2.5, 2.5 + off);
+      // Right across b's tile, bumping round b, and on to the far side.
+      until(() => a.x > 9.5, { a: [1, 0] });
+      run(CRUMBLE_MS + 300);
+      expect(tile(6, 2)).toBe(WHOLE);
+      expect(b.out).toBe(false);
+      expect(falls).toEqual([]);
+      // a's own trail went as usual.
+      expect(tile(3, 2)).toBe(GONE);
+    }
+  });
+
+  it('lets the one who came second step off a shared tile for free; the first one leaving takes them', () => {
+    const { world, until, run, falls, tile } = makeWorld(floor(13, 5));
+    const a = world.addRunner('a', 6.25, 2.6);
+    const b = world.addRunner('b', 8.5, 2.2);
+    // b walks onto a's tile and stops there: a's ring stays a's.
+    until(() => b.tile === a.tile, { b: [-1, 0] });
+    run(200);
+    expect(world.owns(a)).toBe(true);
+    expect(world.owns(b)).toBe(false);
+    // b steps off it (up, onto whole floor): nothing happens to a's tile.
+    until(() => b.tile !== a.tile, { b: [0, -1] });
+    run(CRUMBLE_MS + 100);
+    expect(tile(6, 2)).toBe(WHOLE);
+    expect(b.out).toBe(false);
+    // b comes back and stays; a steps off: the tile goes, with b on it.
+    until(() => b.tile === a.tile, { b: [0, 1] });
+    run(200);
+    until(() => tile(6, 2) === CRUMBLING, { a: [0, 1] });
+    run(CRUMBLE_MS + 50);
+    expect(b.out).toBe(true);
+    expect(fallOf(falls, 'b')).toEqual({ cause: 'trap', by: 'a' });
   });
 
   it('lets the one left behind get off in time', () => {

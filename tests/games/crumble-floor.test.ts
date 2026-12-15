@@ -1,17 +1,21 @@
 // Crumble Floor on the platform: phones, rounds, scoring, checkpoints, players
 // coming and going. The rules on their own are in crumble-floor-rules.test.ts.
 
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { makeFloor } from '../../client/src/games/crumble-floor/floors.ts';
 import type { FloorKind } from '../../client/src/games/crumble-floor/floors.ts';
 import game, { FIRST_RING_S, LIFT, RING_EVERY_S, TAG_MIN, boardArea, tagScale, viewFor } from '../../client/src/games/crumble-floor/host.ts';
-import { PIT_PAD } from '../../client/src/games/crumble-floor/art.ts';
+import { HOLE_CONTRAST, PIT_PAD, contrast, rimInk } from '../../client/src/games/crumble-floor/art.ts';
 import { playArea } from '../../client/src/games/_platform-kit/camera.ts';
 import type { Saved } from '../../client/src/games/crumble-floor/host.ts';
 import { SHOVE_COOLDOWN_MS } from '../../client/src/games/crumble-floor/world.ts';
 import { safeArea } from '../../client/src/sdk/helpers.ts';
 import type { GamepadScreen, MessageScreen, StatusPanelPart } from '../../shared/controller.ts';
+import { THEME_IDS, readThemeTokens } from '../../shared/theme.ts';
+import type { ThemeId, ThemeTokens } from '../../shared/theme.ts';
 import { playGame, settle } from './harness.ts';
 
 type Play = ReturnType<typeof playGame<Saved>>;
@@ -37,6 +41,27 @@ function startOn(kind: FloorKind, o: Parameters<typeof playGame<Saved>>[1] = {})
   }
   throw new Error(`no seed starts on ${kind}`);
 }
+
+/** The token values in a theme's own block, as the browser would read them. */
+function tokensOf(id: ThemeId): ThemeTokens {
+  const file = id === 'cute' ? 'tokens.css' : `themes/${id}.css`;
+  const css = readFileSync(resolve(import.meta.dirname, `../../client/src/design/${file}`), 'utf8');
+  const start = css.indexOf(id === 'cute' ? ":root,\n[data-theme='cute'] {" : `[data-theme='${id}'] {`);
+  const block = css.slice(start, css.indexOf('\n}', start));
+  const values = new Map([...block.matchAll(/(--[a-z0-9-]+):\s*([^;]+);/g)].map((m) => [m[1]!, m[2]!.trim()]));
+  return readThemeTokens((cssVar) => values.get(cssVar) ?? '');
+}
+
+/** Arcade's world colours on its own branch (here it is still a copy of Cute's): a dark floor over a black void. */
+const ARCADE_WORLD = {
+  'world-ground': '#1b1840',
+  'world-ground-2': '#252152',
+  'world-wall': '#2a3488',
+  'world-wall-edge': '#8f9bff',
+  'world-void': '#000000',
+  'world-line': '#6b4cc4',
+  'world-item': '#f4f1ff',
+} as const;
 
 const FRAME = 1000 / 60;
 const status = (t: Play, id: string): StatusPanelPart => {
@@ -273,6 +298,22 @@ describe('Crumble Floor', () => {
     expect(outcome.result.placements).toEqual([['p1'], ['p2', 'p3']]);
     expect(outcome.result.awards).toEqual([{ playerId: 'p1', title: 'Floor eater', value: String(saved.eaten.p1) }]);
     expect(back.hud.interstitials).toEqual([]);
+  });
+
+  it('stands the tiles off the holes in every theme', () => {
+    const themes: [string, ThemeTokens][] = THEME_IDS.map((id) => [id, tokensOf(id)]);
+    themes.push(['arcade (its branch)', { ...tokensOf('arcade'), ...ARCADE_WORLD }]);
+    for (const [id, t] of themes) {
+      const rim = rimInk(t);
+      // A tile's edge is its rim if it has one, else its top face, in either checker colour.
+      const edge = rim ? contrast(rim, t['world-void']) : Math.min(contrast(t['world-ground'], t['world-void']), contrast(t['world-ground-2'], t['world-void']));
+      expect(edge, id).toBeGreaterThanOrEqual(HOLE_CONTRAST);
+    }
+    // Dark floors get a rim; pale ones look as they always did.
+    expect(rimInk(tokensOf('midnight'))).not.toBeNull();
+    expect(rimInk({ ...tokensOf('arcade'), ...ARCADE_WORLD })).not.toBeNull();
+    expect(rimInk(tokensOf('cute'))).toBeNull();
+    expect(rimInk(tokensOf('sketchbook'))).toBeNull();
   });
 
   it('keeps the board clear of the score strip and the clock, the same all game, with name tags big enough', () => {

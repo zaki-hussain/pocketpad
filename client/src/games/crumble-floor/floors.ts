@@ -99,6 +99,10 @@ export function makeFloor(kind: FloorKind, players: number): Floor {
   return { kind, cols, rows, tiles, spawns: spawnSpots(tiles, cols, rows, players) };
 }
 
+/** How far across the board the starts are spread: the ellipse's width as a share of the board's. */
+const SPREAD = 0.36;
+const DUEL_SPREAD = 0.315;
+
 /**
  * One start per player, evenly round an ellipse about the middle, each on the
  * nearest free tile, with whole floor all round it where there is any (so the
@@ -108,7 +112,8 @@ export function makeFloor(kind: FloorKind, players: number): Floor {
 function spawnSpots(tiles: Uint8Array, cols: number, rows: number, players: number): { x: number; y: number }[] {
   const mx = cols / 2;
   const my = rows / 2;
-  const rx = cols * 0.36;
+  // A duel's ellipse is drawn in, so neither starts a step from the side edge.
+  const rx = cols * (players === 2 ? DUEL_SPREAD : SPREAD);
   const ry = rows * 0.32;
   const taken = new Set<number>();
   const spots: { x: number; y: number }[] = [];

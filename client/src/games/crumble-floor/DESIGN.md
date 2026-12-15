@@ -17,14 +17,21 @@ with more knock-outs to score.
 ## Rules
 
 - A round starts with everyone on a whole tile with whole floor all round it, spread evenly around the board (mirrored).
+  A duel starts two tiles in from the side edges (on the small Isles board the corner islands allow only one).
 - Move freely with the stick. The tile under your centre is yours, and shuffling inside it is free. When
   you leave it, it shakes for a moment in your colour and drops. Stepping back on does not save it.
-- **Two on one tile**: when either leaves, the tile drops anyway and takes the other with it, unless they
-  get off in time. A tile that drops with a rival on it is a knock-out for whoever left it, so sharing
-  is a trap you can spring (and walking onto someone's fresh trail is a gift to them).
+- **A tile is the first one's.** Walking over, or onto, a tile someone is standing on leaves it be: it
+  is still theirs, and stepping off it again costs nothing. When its owner leaves, it drops anyway and
+  takes anyone else on it, unless they get off in time. A tile that drops with a rival on it is a
+  knock-out for whoever left it, so sharing is a trap the owner can spring (and walking onto someone's
+  fresh trail is a gift to them). Standing still is safe until someone shoves you.
 - **Shove**: a short lunge where the stick points. Anyone you touch is flung back about two and a half
-  tiles and can't steer for a moment. Two lunges meeting bounce both back about half a tile, never
-  off the tile they lunged onto. The lunge leaves your tile too, and lunging over a hole drops you.
+  tiles and can't steer for a moment. A lunge that lands ends at the near edge of the victim's tile,
+  never on it, so the shover is not standing on it when it goes. Two lunges meeting bounce both back
+  about half a tile, never off the tile they lunged onto; a clash is nobody's shove. The lunge leaves
+  your tile too, and lunging over a hole drops you.
+- Tiles left because a shove flung you, or because you fell, still drop, but whoever they take is
+  nobody's knock-out (out as **Fell**).
 - Your centre over a hole, or off the board: you fall, out for the round.
 - The edge closes: the outer ring falls at 41 s, then the next every 6 s, each blinking 2 s first, until
   nothing is left. A round always ends, by 59 s on the smallest board and 77 s on the largest.
@@ -43,20 +50,26 @@ status shows the player's points. Knocked in: `message`, **Out**, the round plac
 
 ## TV
 
-- The whole board below the score strip: chunky raised tiles over the void, all theme colours.
-- A thin ring in your colour on the tile you stand on, so everyone sees what goes when you move.
+- The whole board, pit and all, below the score strip and the round clock (however the strip wraps for
+  the players at the start, the same all game): chunky raised tiles over the void, all theme colours.
+  Where the floor is dark (Midnight, Arcade) every tile has a rim in the theme's line colour, at least
+  3:1 against the void, so holes read across a room.
+- A thin ring in your colour on the tile that is yours, so everyone sees what goes when you move.
 - Trails: a tile just left shakes, filled with the leaver's light colour, then drops with a few chips. A
-  moving player drags a short comet tail in their own colour; a standing one has none.
-- The next edge ring blinks in the warn colour before it falls; **Closing in** banner the first time.
+  moving player drags a short comet tail of dots in their own light colour; a standing one has none.
+- The next edge ring blinks in the warn colour before it falls; **Closing in** written along the top
+  edge the first time.
 - Shove: a squash-and-lunge with a puff, and the hit face on whoever it hits. A fall: the avatar shrinks
   and spins down into the hole. Sounds: `push`, `bounce` (clash), `hit`, `fall`, `crumble` (edge), `eliminated`.
 - Score strip with points, the fallen dimmed; the HUD timer runs to the moment the floor is gone.
-  **Round N** card between rounds; **Sam wins** or **Draw** banner at the end of each. Name tags drawn last.
+  **Round N** card between rounds; **Sam wins** (in Sam's colour) or **Draw** written across the middle
+  of the floor at the end of each. The words are drawn under the players and no HUD banner covers the
+  board. Name tags drawn last, full size on big tiles and down to 0.72 on the 12-player board.
 
 ## Results
 
 Placed by total points; equal points split by round wins, then shared. Awards: **Most knock-outs**
-(count) and **Floor eater** (most tiles dropped by your own steps), only when above zero.
+(count) and **Floor eater** (most tiles dropped by your own steps, not by a fling), only when above zero.
 
 ## Parts
 
@@ -72,6 +85,8 @@ Joystick, big button, status panel.
   2.5 tiles), no steering for 0.3 s; a clash recoils both at 45% (about half a tile, stopping at the
   edge of their tile); cooldown 1.2 s.
 - Edge: first ring at 41 s, then one every 6 s, blinking 2 s first.
+- Feel to watch in play: with 12, the field can fall to two within about 15 s, who may then stand
+  apart until the edge, which often takes both at once (a **Draw**). Left as is for the play sessions.
 
 ## Joining
 
@@ -79,7 +94,10 @@ Joystick, big button, status panel.
 - Kicked: gone at once, nothing falls with them; if that leaves one standing, they take the round.
 - Disconnected: the stick reads zero, so they stand still, safe until shoved, drawn asleep. Back: their
   controller returns, or the Out screen if they fell meanwhile.
-- Host refresh: the round replays from its start, on the same floor, with points and stats kept.
+- Host refresh: during a round, it replays from its start, on the same floor, with points and stats
+  kept. Each round's end saves the next round, so a refresh in the break goes on to that round (same
+  floor and starts as without the refresh), and one after the last round goes to the results at GO,
+  the phones showing their places meanwhile.
 
 ## Secrets
 
