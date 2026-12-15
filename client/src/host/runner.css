@@ -180,6 +180,27 @@
   height: 84px;
 }
 
+/* Three buttons: the main one, and the other two stacked beside it, so the row fits the phone. */
+.run-pad__right[data-count='3'] {
+  display: grid;
+  grid-template-columns: auto auto;
+  gap: 18px;
+}
+
+.run-pad__right[data-count='3'] > .is-main {
+  grid-row: span 2;
+}
+
+.run-pad__right[data-count='3'] > :not(.is-main) {
+  width: 100px;
+  height: 100px;
+}
+
+.run-pad__right[data-count='3'] > :not(.is-main) svg {
+  width: 54px;
+  height: 54px;
+}
+
 .run-pad[data-shape='form'] .run-pad__part {
   width: 96px;
   height: 96px;

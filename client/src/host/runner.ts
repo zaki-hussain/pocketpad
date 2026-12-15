@@ -312,6 +312,7 @@ export class Runner {
       manifest,
       values: this.chosen,
       playerCount: session.players.length,
+      screen: session.players[0] ? session.ctx.controller.get(session.players[0]) : null,
       onOption: (id, value) => this.setOption(id, value),
       onStart: () => this.countdown(),
       onBack: () => this.exit('library'),
@@ -426,7 +427,7 @@ export class Runner {
     const hidden = typeof document !== 'undefined' && document.visibilityState === 'hidden';
     if (hidden && this.state === 'playing') {
       this.pause();
-      this.hiddenPause = this.state === 'paused';
+      this.hiddenPause = (this.state as RunnerState) === 'paused';
     } else if (!hidden && this.hiddenPause) {
       this.hiddenPause = false;
       this.resume();

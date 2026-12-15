@@ -6,7 +6,8 @@
 // are stage pixels and nothing is smaller than 28px.
 
 import type { AvatarSpec } from '../../../shared/avatar.ts';
-import type { PartType } from '../../../shared/controller.ts';
+import { MAX_ACTION_BUTTONS } from '../../../shared/controller.ts';
+import type { ControllerScreen, IconId, PartType } from '../../../shared/controller.ts';
 import type { PlayerId } from '../../../shared/protocol.ts';
 import type { Award } from '../../../shared/scoring.ts';
 import { avatarSvg } from '../avatar/index.ts';
@@ -56,27 +57,49 @@ export function padShape(parts: readonly PartType[]): 'gamepad' | 'tap' | 'form'
   return parts.includes('button') ? 'gamepad' : 'form';
 }
 
-function mark(part: PartType, extra = ''): HTMLElement {
+function mark(part: PartType, extra = '', glyph?: IconId): HTMLElement {
   const el = h('span', { class: `run-pad__part ${extra}`.trim(), 'data-part': part });
-  el.innerHTML = partMarkup(part);
+  if (glyph) el.append(icon(glyph));
+  else el.innerHTML = partMarkup(part);
   return el;
 }
 
-/** A little phone showing where the game's controls sit. */
-export function controllerDiagram(parts: readonly PartType[]): HTMLElement {
+/**
+ * A little phone showing where the game's controls sit. Drawn from the screen
+ * the phones really have when there is one to go by (every button, with its
+ * own icon), else from the manifest's parts.
+ */
+export function controllerDiagram(parts: readonly PartType[], screen?: ControllerScreen | null): HTMLElement {
+  if (screen && screen.template !== 'message') return diagramOf(screen);
   const shape = padShape(parts);
   const phone = h('div', { class: 'run-pad', 'data-shape': shape, role: 'img', 'aria-label': 'Controller' });
   if (shape === 'gamepad') {
     const stick = parts.find((p) => p === 'joystick' || p === 'tilt');
-    const buttons = parts.filter((p) => p === 'button').slice(0, 3);
+    const buttons = parts.filter((p) => p === 'button').slice(0, MAX_ACTION_BUTTONS);
     const left = h('div', { class: 'run-pad__left' }, stick ? mark(stick) : null);
-    const right = h('div', { class: 'run-pad__right' }, ...buttons.map((p, i) => mark(p, i === 0 ? 'is-main' : '')));
+    const right = h('div', { class: 'run-pad__right', 'data-count': String(buttons.length) }, ...buttons.map((p, i) => mark(p, i === 0 ? 'is-main' : '')));
     phone.append(left, right);
   } else if (shape === 'tap') {
     phone.append(h('div', { class: 'run-pad__full' }, mark('tap', 'is-main')));
   } else {
     const shown = [...new Set(parts)].filter((p) => p === 'choice' || p === 'text' || p === 'draw' || p === 'card').slice(0, 3);
     phone.append(h('div', { class: 'run-pad__full' }, ...shown.map((p) => mark(p))));
+  }
+  return phone;
+}
+
+function diagramOf(screen: Exclude<ControllerScreen, { template: 'message' }>): HTMLElement {
+  const shape = screen.template;
+  const phone = h('div', { class: 'run-pad', 'data-shape': shape, role: 'img', 'aria-label': 'Controller' });
+  if (screen.template === 'gamepad') {
+    const buttons = screen.right.slice(0, MAX_ACTION_BUTTONS);
+    const left = h('div', { class: 'run-pad__left' }, mark(screen.left.type));
+    const right = h('div', { class: 'run-pad__right', 'data-count': String(buttons.length) }, ...buttons.map((b, i) => mark('button', i === 0 ? 'is-main' : '', b.icon)));
+    phone.append(left, right);
+  } else if (screen.template === 'tap') {
+    phone.append(h('div', { class: 'run-pad__full' }, mark('tap', 'is-main', screen.zone.icon)));
+  } else {
+    phone.append(h('div', { class: 'run-pad__full' }, mark(screen.content.type), screen.action ? mark('button', '', screen.action.icon) : null));
   }
   return phone;
 }
@@ -120,6 +143,8 @@ export interface IntroOptions {
   values: Readonly<GameOptions>;
   /** How many are taking part, for steppers whose range depends on it. */
   playerCount: number;
+  /** What the first player's phone shows, if the game has sent it: the diagram is drawn from it. */
+  screen?: ControllerScreen | null;
   onOption(id: string, value: OptionValue): void;
   onStart(): void;
   onBack(): void;
@@ -142,7 +167,7 @@ export function introScreen(options: IntroOptions): IntroScreen {
   manifest.howTo.forEach((line, i) => {
     steps.append(h('li', { class: 'run-step' }, h('span', { class: 'run-step__n pp-number' }, String(i + 1)), h('span', { class: 'run-step__text' }, line)));
   });
-  const how = h('section', { class: 'run-intro__how pp-card' }, steps, controllerDiagram(manifest.parts));
+  const how = h('section', { class: 'run-intro__how pp-card' }, steps, controllerDiagram(manifest.parts, options.screen));
   how.dataset.steps = String(manifest.howTo.length);
 
   const rows = (manifest.options ?? []).map((option) =>

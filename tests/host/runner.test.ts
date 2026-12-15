@@ -827,6 +827,38 @@ describe('screens', () => {
     expect(pad.querySelectorAll('.run-pad__right [data-part="button"]')).toHaveLength(2);
   });
 
+  it('draws the controller from the screen the phones have: every button, with its own icon', () => {
+    // The manifest lists `button` once; the phone has two.
+    const pad = controllerDiagram(['tilt', 'button'], {
+      template: 'gamepad',
+      left: { type: 'tilt', id: 'lean' },
+      right: [
+        { type: 'button', id: 'jump', label: 'Jump', icon: 'flap' },
+        { type: 'button', id: 'grab', label: 'Grab' },
+      ],
+    });
+    expect(pad.querySelectorAll('.run-pad__left [data-part="tilt"]')).toHaveLength(1);
+    const buttons = pad.querySelectorAll('.run-pad__right [data-part="button"]');
+    expect(buttons).toHaveLength(2);
+    expect(buttons[0]!.classList.contains('is-main')).toBe(true);
+    expect(buttons[0]!.querySelector('[data-icon="flap"]')).not.toBeNull();
+    // A form shows its content and its button; a message screen says nothing, so the manifest is used.
+    const form = controllerDiagram(['choice'], { template: 'form', content: { type: 'choice', id: 'vote', options: [] }, action: { type: 'button', id: 'ok', label: 'OK' } });
+    expect([...form.querySelectorAll('.run-pad__part')].map((el) => el.getAttribute('data-part'))).toEqual(['choice', 'button']);
+    const wait = controllerDiagram(['joystick', 'button'], { template: 'message', status: { type: 'status', id: 's' } });
+    expect(wait.getAttribute('data-shape')).toBe('gamepad');
+  });
+
+  it('shows the phone a game gives in create on how-to-play', async () => {
+    const s = setup();
+    startGame(s.manifest, s.shell);
+    await loaded();
+    // The probe gives everyone a joystick and one button.
+    const pad = s.views().querySelector('.run-intro .run-pad')!;
+    expect(pad.querySelectorAll('[data-part="joystick"]')).toHaveLength(1);
+    expect(pad.querySelectorAll('[data-part="button"]')).toHaveLength(1);
+  });
+
   it('shows a big tie on the podium as faces, a small one with name plates', () => {
     const screen = resultsScreen({
       title: 'Probe',
