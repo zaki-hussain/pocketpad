@@ -67,6 +67,29 @@ export class Frame {
   }
 }
 
+/** The least height worth fitting a controller into above the keyboard. */
+export const KEYBOARD_MIN_LEFT = 80;
+
+/**
+ * How far the on-screen keyboard cuts into a box, from its top and from its
+ * bottom, in whole pixels. A phone's keyboard covers the page without resizing
+ * it (iPhone, and Android by default): only the visual viewport shrinks, and the
+ * browser may pan it to show the focused field. `box` is in client coordinates
+ * and `visible` is the visual viewport's `offsetTop` and `height`, in the same
+ * coordinates. Nothing is cut when the box is all in view, or when so little
+ * would be left that the browser's own panning does better.
+ */
+export function keyboardCut(box: Box, visible: { y: number; height: number }): { top: number; bottom: number } {
+  const none = { top: 0, bottom: 0 };
+  if (!(box.height > 0) || !(visible.height > 0)) return none;
+  // Sub-pixel differences are rounding, not a keyboard.
+  const whole = (px: number): number => (px < 1 ? 0 : Math.ceil(px));
+  const top = whole(visible.y - box.y);
+  const bottom = whole(box.y + box.height - (visible.y + visible.height));
+  if (box.height - top - bottom < KEYBOARD_MIN_LEFT) return none;
+  return { top, bottom };
+}
+
 /** Whether a screen wanting `orientation` is drawn rotated in an area of this size. */
 export function needsRotation(orientation: Orientation, width: number, height: number): boolean {
   return orientation === 'landscape' && height > width;
@@ -152,4 +175,17 @@ export function ordinal(place: number): string {
     default:
       return `${n}th`;
   }
+}
+
+/** How much shorter the controller must get, while a field has focus, to be the keyboard. */
+export const KEYBOARD_MIN_SQUEEZE = 120;
+
+/**
+ * Whether the keyboard has shrunk the page itself: Android's resize mode (an
+ * older Chrome, some in-app browsers), where nothing is cut because the whole
+ * page got shorter. `rest` is the controller's box before the field had focus.
+ * A change of width is the phone turning, not a keyboard.
+ */
+export function keyboardSqueezed(rest: Box, now: Box): boolean {
+  return Math.abs(now.width - rest.width) < 1 && rest.height - now.height >= KEYBOARD_MIN_SQUEEZE;
 }
