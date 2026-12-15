@@ -193,7 +193,11 @@ export interface AvatarDrawOptions {
   flip?: boolean;
   /** 0 to 1. */
   alpha?: number;
-  /** A pale sticker ring, for dark or busy backgrounds. */
+  /**
+   * A sticker ring, for dark or busy backgrounds, in the theme's ring colour
+   * (`--avatar-ring`), else its pale paper colour. Left out, the theme decides:
+   * a dark theme may ring every player. `false`: never.
+   */
   ring?: boolean;
   /** A soft oval under the avatar, in this colour. */
   shadow?: string;
@@ -329,6 +333,13 @@ export interface GameTime {
    * resumes. Added after the freeze, for Tug of War.
    */
   beat(everyMs: number, nextInMs?: number): { at: number; everyMs: number };
+  /**
+   * The server's clock in ms, the one phones count on, for props set on it: a
+   * button's `cooldownUntil` is `serverNow() + msLeft`. It runs on through a
+   * pause, but phones hold a cooldown still while the game is paused, so it
+   * ends with yours. Added after the freeze.
+   */
+  serverNow(): number;
 }
 
 export type PlayerEvent = 'playerJoined' | 'playerLeft' | 'playerDisconnected' | 'playerReconnected';
