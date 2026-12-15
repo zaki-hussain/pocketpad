@@ -58,7 +58,7 @@ export const WALKER_SIZE = 76;
 export const FEET_K = 0.35;
 /** Name tags: their scale, and how far above the avatar's middle (in avatar sizes) they sit, just clear of a hat. */
 export const TAG_SCALE = 0.8;
-export const TAG_RISE = 0.82;
+export const TAG_RISE = 0.8;
 /** Lives dots sit this far below the feet, under the foot shadow. */
 export const LIVES_DROP = 20;
 
@@ -391,10 +391,11 @@ export default defineGame<Saved>({
       checkRoundEnd();
     });
 
-    // The map is up behind the countdown, and phones get their controller now, to try during how-to-play.
-    world = setUpRound();
     /** A refresh in the last break: the game is decided, and goes straight on to the results. */
     const resumedDone = resume !== undefined && decided();
+    // The map is up behind the countdown, and phones get their controller now, to try during how-to-play.
+    // With nothing left to play, the drop stays empty until the results.
+    if (!resumedDone) world = setUpRound();
     if (resumedDone) {
       let ahead = 0;
       for (const tier of ranking()) {

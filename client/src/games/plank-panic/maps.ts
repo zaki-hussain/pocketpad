@@ -21,7 +21,7 @@
 import type { Vec2 } from '../../sdk/helpers.ts';
 
 /** The middle of the arena on the stage. */
-export const CENTRE: Vec2 = { x: 960, y: 667 };
+export const CENTRE: Vec2 = { x: 960, y: 670 };
 /** The arena's half-width and half-height: every piece stays inside. */
 export const HALF = { x: 800, y: 317 };
 /** How many crumble waves a map has, at most. */

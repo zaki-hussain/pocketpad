@@ -31,8 +31,9 @@ import { playGame, settle } from './harness.ts';
 
 const DT = 1 / 60;
 const STEP = 1000 / 60;
-/** The bottom of the TV's score strip at its deepest, with its shadow (two rows of full cells with hearts). */
-const STRIP_BOTTOM = 230;
+/** The bottom of the TV's score strip at its deepest: two rows of full cells with hearts (6 to 8 players), measured
+ * on the host at 226, and its 7.2 px drop shadow. With 9 to 12 players the cells are smaller (202). */
+const STRIP_BOTTOM = 234;
 
 // ---------------------------------------------------------------------------
 // The maps
@@ -78,8 +79,8 @@ describe('Plank Panic maps', () => {
     // The highest a walker's feet can be, and its name tag's top edge (the tag is 1.5 of its font, 28 px at scale 1).
     const topFeet = CENTRE.y - HALF.y - FOOT;
     const tagTop = topFeet - WALKER_SIZE * FEET_K - WALKER_SIZE * TAG_RISE - (28 * TAG_SCALE * 1.5) / 2;
-    // The strip at its deepest: two rows of full-size cells with hearts (6 to 8 players), measured at 230 with its shadow.
-    // The round clock ends at 198. The map is placed once, for any number of players.
+    // The strip at its deepest, and the round clock (it ends at 186 with its shadow, measured; 198 in the platform kit).
+    // The map is placed once, for any number of players.
     expect(tagTop).toBeGreaterThanOrEqual(STRIP_BOTTOM);
     expect(STRIP_BOTTOM).toBeGreaterThan(198);
     // The lowest a walker's feet can be, and its lives under them.

@@ -20,7 +20,7 @@ const BOARD = 26;
 /** How long crumbled planks take to fall away. */
 export const DEBRIS_MS = 900;
 /** The pit's edge, round the whole map. */
-export const PIT = { x: CENTRE.x - HALF.x - 44, y: CENTRE.y - HALF.y - 40, w: HALF.x * 2 + 88, h: HALF.y * 2 + 80 };
+export const PIT = { x: CENTRE.x - HALF.x - 44, y: CENTRE.y - HALF.y - 36, w: HALF.x * 2 + 88, h: HALF.y * 2 + 72 };
 
 /** A small repeatable hash, for scattering specks and wobble without a random source. */
 function hash(n: number): number {
