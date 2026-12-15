@@ -11,10 +11,12 @@
 //
 //   #  rock (the kit's ground)      H  a pillar or slab (brick)
 //   ^  spikes pointing up           v  spikes pointing down
-//   P  a shutter going down 3 rows  p  a shutter going up 3 rows
+//   U  a bobbing slab, starting up  D  a bobbing slab, starting down
+//      (two rows thick, going BOB_ROWS down or up and back; see BOB_CLEAR)
 //   .  open corridor
 
 import type { LegendEntry } from '../_platform-kit/index.ts';
+import { TILE } from '../_platform-kit/index.ts';
 import { OPEN_ROWS, ROCK_ROWS } from './rules.ts';
 
 export type Tier = 0 | 1 | 2 | 3;
@@ -27,19 +29,26 @@ export interface Section {
   grid: readonly string[];
 }
 
-/** How far a shutter travels (rows), how fast (units/s) and how long it rests at each end (ms). */
-export const SHUTTER_ROWS = 3;
-export const SHUTTER_SPEED = 200;
-export const SHUTTER_WAIT_MS = 350;
+/**
+ * A bobbing slab: how far it travels (rows), how fast (units/s) and how long it
+ * rests at each end (ms). Drawn by the game (art.ts), so the kit draws nothing.
+ */
+export const BOB_ROWS = 2;
+export const BOB_SPEED = 160;
+export const BOB_WAIT_MS = 250;
+/** The least room a slab ever leaves between itself and the floor or ceiling: a runner's height and a margin. */
+export const BOB_CLEAR = 2 * TILE;
+/** One trip down and back, in ms. */
+export const BOB_PERIOD_MS = 2 * ((BOB_ROWS * TILE * 1000) / BOB_SPEED + BOB_WAIT_MS);
 
-/** The legend every section shares, over the kit's: the shutters are moving platforms. */
+/** The legend every section shares, over the kit's: the slabs are moving platforms. */
 export const COURSE_LEGEND: Readonly<Record<string, LegendEntry>> = {
-  P: { thing: 'platform', merge: true, props: { dy: SHUTTER_ROWS, speed: SHUTTER_SPEED, wait: SHUTTER_WAIT_MS, look: 'block' } },
-  p: { thing: 'platform', merge: true, props: { dy: -SHUTTER_ROWS, speed: SHUTTER_SPEED, wait: SHUTTER_WAIT_MS, look: 'block' } },
+  U: { thing: 'platform', merge: true, props: { dy: BOB_ROWS, speed: BOB_SPEED, wait: BOB_WAIT_MS, look: 'none', tag: 'slab' } },
+  D: { thing: 'platform', merge: true, props: { dy: -BOB_ROWS, speed: BOB_SPEED, wait: BOB_WAIT_MS, look: 'none', tag: 'slab' } },
 };
 
 /** Characters that turn into their upside-down partner when a section is mirrored. */
-export const MIRROR_CHARS: Readonly<Record<string, string>> = { '^': 'v', v: '^', P: 'p', p: 'P' };
+export const MIRROR_CHARS: Readonly<Record<string, string>> = { '^': 'v', v: '^', U: 'D', D: 'U' };
 
 /** Open corridor, `cols` long: the run-up and the breathers. */
 export function plainGrid(cols: number): string[] {
@@ -335,7 +344,7 @@ export const SECTIONS: readonly Section[] = [
     ],
   },
 
-  // --- Tier 3: tight flips, and moving shutters ------------------------------
+  // --- Tier 3: tight flips, and bobbing slabs between half-pillars ----------
   {
     name: 'Slalom',
     tier: 3,
@@ -417,43 +426,43 @@ export const SECTIONS: readonly Section[] = [
     ],
   },
   {
-    name: 'Shutter',
+    name: 'Bob',
     tier: 3,
     grid: [
-      '##############',
-      '##############',
-      '##############',
-      '......PP......',
-      '......PP......',
-      '......PP......',
-      '......PP......',
-      '......PP......',
-      '..............',
-      '..............',
-      '..............',
-      '##############',
-      '##############',
-      '##############',
+      '########################',
+      '########################',
+      '########################',
+      '..................HH....',
+      '..................HH....',
+      '........UUU.......HH....',
+      '........UUU.......HH....',
+      '....HH..................',
+      '....HH..................',
+      '....HH..................',
+      '....HH..................',
+      '########################',
+      '########################',
+      '########################',
     ],
   },
   {
-    name: 'Two shutters',
+    name: 'Bob pair',
     tier: 3,
     grid: [
-      '##################',
-      '##################',
-      '##################',
-      '.....PP...........',
-      '.....PP...........',
-      '.....PP...........',
-      '.....PP.....pp....',
-      '.....PP.....pp....',
-      '............pp....',
-      '............pp....',
-      '............pp....',
-      '##################',
-      '##################',
-      '##################',
+      '############################',
+      '############################',
+      '############################',
+      '....HH......................',
+      '....HH......................',
+      '....HH....UUU...............',
+      '....HH....UUU...............',
+      '..............DDD......HH...',
+      '..............DDD......HH...',
+      '.......................HH...',
+      '.......................HH...',
+      '############################',
+      '############################',
+      '############################',
     ],
   },
 ];

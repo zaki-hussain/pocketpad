@@ -1,6 +1,7 @@
 // Flip Run's own drawing, on top of the kit's scene: gates, the void at the
-// left edge, flip streaks, the warning glow, and the library card. Theme
-// tokens only; player colours only for a player's own streak.
+// left edge, the bobbing slabs, flip streaks, the warning glow, and the
+// library card. Theme tokens only; player colours only for a player's own
+// streak.
 
 import type { ThemeTokens } from '../../../../shared/theme.ts';
 import { drawAvatar } from '../../avatar/index.ts';
@@ -86,6 +87,73 @@ export function drawEdge(g: CanvasRenderingContext2D, t: ThemeTokens, edgeX: num
     g.moveTo(cx + 12, y - 18);
     g.lineTo(cx - 10, y);
     g.lineTo(cx + 12, y + 18);
+    g.stroke();
+  }
+  g.restore();
+}
+
+/**
+ * A bobbing slab: a block of the pillars' brick on a dashed track that shows
+ * how far it goes, with chevrons up and down. `top` and `bottom` are the
+ * track's ends (the slab's highest top and lowest bottom). World coordinates.
+ */
+export function drawSlab(g: CanvasRenderingContext2D, t: ThemeTokens, x: number, y: number, w: number, h: number, top: number, bottom: number): void {
+  const line = t['outline-width'] * 2;
+  const cx = x + w / 2;
+  g.save();
+  // The track, behind the slab.
+  g.strokeStyle = t['world-line'];
+  g.globalAlpha = 0.5;
+  g.lineWidth = line;
+  g.lineCap = 'round';
+  g.setLineDash([line * 2, line * 3]);
+  g.beginPath();
+  for (const tx of [cx - w * 0.2, cx + w * 0.2]) {
+    g.moveTo(tx, top);
+    g.lineTo(tx, bottom);
+  }
+  g.stroke();
+  g.setLineDash([]);
+  g.globalAlpha = 1;
+  // The slab: brick, like the pillars, outlined all round.
+  const rad = Math.min(t['radius-s'] * 1.2, h * 0.3);
+  g.beginPath();
+  g.roundRect(x + line / 2, y + line / 2, w - line, h - line, rad);
+  g.fillStyle = t['world-wall'];
+  g.fill();
+  g.save();
+  g.clip();
+  g.strokeStyle = t['world-wall-edge'];
+  g.globalAlpha = 0.55;
+  g.lineWidth = line * 0.4;
+  g.beginPath();
+  const course = h / 4;
+  for (let k = 1; k < 4; k++) {
+    g.moveTo(x, y + k * course);
+    g.lineTo(x + w, y + k * course);
+  }
+  const brick = course * 2;
+  for (let k = 0; k < 4; k++) {
+    for (let bx = x + (k % 2) * (brick / 2) + brick / 2; bx < x + w; bx += brick) {
+      g.moveTo(bx, y + k * course);
+      g.lineTo(bx, y + (k + 1) * course);
+    }
+  }
+  g.stroke();
+  g.restore();
+  g.lineWidth = line;
+  g.strokeStyle = t['world-wall-edge'];
+  g.stroke();
+  // Chevrons: it goes up and down.
+  g.lineWidth = line * 0.9;
+  g.lineJoin = 'round';
+  const size = Math.min(w, h) * 0.16;
+  for (const dir of [-1, 1]) {
+    const tipY = y + h / 2 + dir * h * 0.32;
+    g.beginPath();
+    g.moveTo(cx - size, tipY - dir * size * 0.7);
+    g.lineTo(cx, tipY);
+    g.lineTo(cx + size, tipY - dir * size * 0.7);
     g.stroke();
   }
   g.restore();

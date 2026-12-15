@@ -15,7 +15,7 @@ import { colorIndex } from '../../../../shared/palette.ts';
 import type { PlayerId } from '../../../../shared/protocol.ts';
 import type { ControllerScreen } from '../../../../shared/controller.ts';
 import { defineGame } from '../../sdk/game.ts';
-import { STAGE_HEIGHT, STAGE_WIDTH, STEP_MS, approach, damp, lerp, withCamera, worldToStage } from '../../sdk/helpers.ts';
+import { STAGE_HEIGHT, STAGE_WIDTH, STEP_MS, approach, damp, lerp, visibleWorld, withCamera, worldToStage } from '../../sdk/helpers.ts';
 import type { Camera, Rect } from '../../sdk/helpers.ts';
 import type { Player } from '../../sdk/types.ts';
 import {
@@ -29,11 +29,12 @@ import {
   gravityVector,
   removeBody,
   stepWorld,
+  tileAt,
   updateCamera,
   viewOf,
 } from '../_platform-kit/index.ts';
-import type { Body, CameraState, Dir, World } from '../_platform-kit/index.ts';
-import { drawEdge, drawGate, drawPuff, drawStreak, drawWarn } from './art.ts';
+import type { Body, CameraState, Dir, View, World } from '../_platform-kit/index.ts';
+import { drawEdge, drawGate, drawPuff, drawSlab, drawStreak, drawWarn } from './art.ts';
 import { placeTags } from './tags.ts';
 import type { TagLayout } from './tags.ts';
 import type { StreakPoint } from './art.ts';
@@ -51,6 +52,7 @@ import {
   GRAVITY,
   KNOCK_MS,
   ROUNDS,
+  ROCK_ROWS,
   ROUND_LIMIT_S,
   ROWS,
   RUNNER_SIZE,
@@ -256,6 +258,12 @@ export default defineGame<Saved>({
       status: { type: 'status', id: 'state', icon: 'crown', title: 'Round win', score: total(r), tone: 'good' },
     });
 
+    /** Playing alone, still running when the round's time ran out: a score run has no winner. */
+    const timeScreen = (r: Runner): ControllerScreen => ({
+      template: 'message',
+      status: { type: 'status', id: 'state', icon: 'clock', title: 'Time', score: total(r) },
+    });
+
     const showScores = (): void => {
       ctx.hud.scores(sorted().map((r) => ({ playerId: r.player.id, value: total(r), out: r.out })));
     };
@@ -339,12 +347,16 @@ export default defineGame<Saved>({
       showScores();
     };
 
-    /** Ends the round. `winners` is empty when one runner was playing alone. */
+    /**
+     * Ends the round. `winners` is empty when one runner was playing alone: a
+     * score run, so no win points, whether they went out or the time ran out.
+     */
     const finishRound = (winners: Runner[]): void => {
       if (stage !== 'running') return;
       stage = 'break';
       const alone = roundSize <= 1 ? [...runners.values()][0] : undefined;
       const soloGates = alone?.roundGates ?? 0;
+      const timeUp = !!alone && !alone.out;
       for (const r of runners.values()) {
         const won = winners.includes(r);
         r.points += r.roundGates + (won ? WIN_BONUS : 0);
@@ -356,10 +368,12 @@ export default defineGame<Saved>({
           ctx.controller.buzz(r.player, 'win');
         }
       }
+      if (alone && timeUp) ctx.controller.set(alone.player, timeScreen(alone));
       showScores();
       ctx.audio.sfx('round-end');
       if (winners.length === 1) ctx.hud.banner(`${winners[0]!.player.name} wins`, { player: winners[0]!.player, tone: 'good' });
       else if (winners.length > 1) ctx.hud.banner('Shared win', { tone: 'good' });
+      else if (alone && timeUp) ctx.hud.banner('Time', { player: alone.player });
       else if (alone) ctx.hud.banner(soloGates === 1 ? '1 gate' : `${soloGates} gates`, { player: alone.player });
       // Saved now, so a refresh in the break keeps this round's points and goes on to the next.
       round += 1;
@@ -600,6 +614,32 @@ export default defineGame<Saved>({
       });
     };
 
+    /**
+     * The void behind gaps in the floor and ceiling (the cave backdrop is only
+     * the corridor's): an empty cell in the rock, and a column with no rock at
+     * all out to the edge of the view, so a gap opens onto nothing. World coordinates.
+     */
+    const drawGaps = (g: CanvasRenderingContext2D, view: View): void => {
+      const seen = visibleWorld(view.camera, view.viewport);
+      const c0 = Math.max(0, Math.floor(seen.x / TILE));
+      const c1 = Math.min(world.level.cols - 1, Math.floor((seen.x + seen.w) / TILE));
+      const empty = (col: number, row: number): boolean => tileAt(world, col, row).kind === 'empty';
+      g.fillStyle = ctx.theme['world-void'];
+      for (const [first, outer, inner] of [
+        [0, Math.min(seen.y, 0), CEILING_Y],
+        [ROWS - ROCK_ROWS, FLOOR_Y, Math.max(seen.y + seen.h, ROWS * TILE)],
+      ] as const) {
+        for (let col = c0; col <= c1; col++) {
+          const rows = Array.from({ length: ROCK_ROWS }, (_, i) => first + i);
+          if (rows.every((row) => empty(col, row))) {
+            g.fillRect(col * TILE - 0.5, outer, TILE + 1, inner - outer);
+            continue;
+          }
+          for (const row of rows) if (empty(col, row)) g.fillRect(col * TILE - 0.5, row * TILE - 0.5, TILE + 1, TILE + 1);
+        }
+      }
+    };
+
     const drawGone = (g: CanvasRenderingContext2D, r: Runner, now: number): void => {
       const gone = r.gone;
       if (!gone) return;
@@ -688,7 +728,7 @@ export default defineGame<Saved>({
         }
 
         checkRoundEnd();
-        if (stage === 'running' && t >= ROUND_LIMIT_S) finishRound(runningNow());
+        if (stage === 'running' && t >= ROUND_LIMIT_S) finishRound(roundSize <= 1 ? [] : runningNow());
       },
 
       render(g, alpha) {
@@ -701,8 +741,14 @@ export default defineGame<Saved>({
         const left = view.camera.x - view.viewport.w / 2 / view.camera.zoom;
         const right = left + view.viewport.w / view.camera.zoom;
         withCamera(g, view.camera, view.viewport, () => {
+          drawGaps(g, view);
           drawTiles(g, t, world, view);
           drawPlatforms(g, t, world, view, alpha);
+          for (const p of world.state.platforms) {
+            if (p.tag !== 'slab' || p.x + p.w < left - 60 || p.x > right + 60) continue;
+            const ys = p.stops.map((s) => s.y);
+            drawSlab(g, t, lerp(p.px, p.x, alpha), lerp(p.py, p.y, alpha), p.w, p.h, Math.min(...ys), Math.max(...ys) + p.h);
+          }
           gates.forEach((x, i) => {
             if (x > left - 60 && x < right + 60) drawGate(g, t, x, CEILING_Y, FLOOR_Y, gateLit[i]!);
           });
