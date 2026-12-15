@@ -283,14 +283,16 @@ export default defineGame<Saved>({
       syncPhones();
     });
 
-    setupRound();
+    // Refreshed after the last round: nothing is left to play, so the game ends
+    // here, in create, and the results follow with no countdown.
+    if (round > ROUNDS) finishGame();
+    else setupRound();
 
     // --- The frame ---
 
     return {
       start() {
-        if (round > ROUNDS) finishGame();
-        else beginRound();
+        beginRound();
       },
 
       update(dt) {
