@@ -255,7 +255,8 @@ export function createLibraryScreen(options: LibraryScreenOptions): LibraryScree
   // --- Join card, in the rail's corner ---
   let origin = options.origin ?? location.origin;
   let shownLink = '';
-  const qrBox = h('div', { class: 'host-browse__qr' });
+  // The join card's QR class too: each theme keeps it dark on light, which every phone camera reads.
+  const qrBox = h('div', { class: 'host-join__qr host-browse__qr' });
   const qrLock = h('div', { class: 'host-browse__qr-lock' }, icon('lock'));
   const codeText = h('div', { class: 'host-browse__code', 'aria-label': 'Room code' });
   const siteText = h('div', { class: 'host-browse__site' });
@@ -269,7 +270,11 @@ export function createLibraryScreen(options: LibraryScreenOptions): LibraryScree
   let shownLock: boolean | null = null;
 
   const drawJoin = (): void => {
-    siteText.textContent = siteLabel(origin);
+    // An address breaks after a dot or a colon, not in the middle of a name.
+    siteText.replaceChildren();
+    siteLabel(origin)
+      .split(/(?<=[.:])/)
+      .forEach((part, i) => siteText.append(...(i > 0 ? [h('wbr'), part] : [part])));
     if (!shownCode) return;
     const link = joinUrl(origin, shownCode);
     if (link === shownLink) return;
