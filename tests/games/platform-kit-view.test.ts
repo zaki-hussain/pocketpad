@@ -7,6 +7,7 @@ import {
   BODY_SIZE,
   FULL_VIEW,
   PLAY_AREA,
+  TAG_MIN_SCALE,
   TILE,
   addBody,
   addLink,
@@ -414,7 +415,12 @@ describe('platform kit drawing', () => {
     expect(cam.zoom).toBeLessThan(0.5);
     drawScene(fakeCanvas().g, art, world, viewOf(cam), 1);
     for (const a of art.avatars) expect(a.size * cam.zoom).toBeCloseTo(AVATAR_MIN_PX, 6);
-    for (const t of art.tags) expect(t.scale).toBeCloseTo(0.6, 6);
+    // Name tags stay at the 20 px floor (28 px type x 0.72), unless the game asks for less.
+    expect(TAG_MIN_SCALE * 28).toBeGreaterThanOrEqual(20);
+    for (const t of art.tags) expect(t.scale).toBeCloseTo(TAG_MIN_SCALE, 6);
+    art.tags.length = 0;
+    drawScene(fakeCanvas().g, art, world, viewOf(cam), 1, { tags: { minScale: 0.5 } });
+    for (const t of art.tags) expect(t.scale).toBeCloseTo(0.5, 6);
     art.avatars.length = 0;
     drawScene(fakeCanvas().g, art, world, viewOf(cam), 1, { bodies: { minPx: 80 } });
     for (const a of art.avatars) expect(a.size * cam.zoom).toBeCloseTo(80, 6);
