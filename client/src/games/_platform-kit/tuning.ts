@@ -9,6 +9,7 @@
 //   world.state.tuning.runSpeed += 40;                                  // at run time (a runner speeding up)
 //   body.tune = { jumpSpeed: 760, runSpeed: 300 };                      // one body (a heavy player)
 //   body.tune = { gravity: 0, drag: 1.5, maxSpeed: 500 };                // a balloon or a diver
+//   body.tune = { gravity: 1000, maxFall: 520, maxRise: 520 };           // sinks, and lifts itself (addForce) no faster
 //
 // Per-body `tune` is read for every field marked (body) below; the others are
 // world-wide only.
@@ -89,8 +90,18 @@ export interface Tuning {
   gravity: number;
   /** (body) Gravity multiplier while falling or after jump is let go. */
   fallGravity: number;
-  /** (body) Fastest speed along gravity, either way. */
+  /**
+   * (body) Fastest fall: speed the way gravity pulls (the other way while a
+   * zone turns gravity round). It never caps a rise against gravity: that is
+   * maxRise, and maxSpeed caps speed in every direction.
+   */
   maxFall: number;
+  /**
+   * (body) Fastest rise against gravity, units/s, after the step's forces: a
+   * diver, balloon or jetpack lifting itself tops out here. A jump's take-off
+   * is capped too, so jumpers leave it 0. 0: no cap.
+   */
+  maxRise: number;
   /** (body) Take-off speed of a jump. */
   jumpSpeed: number;
   /** (body) Share of upward speed kept when jump is let go early, 0..1. 1: every jump is full height. */
@@ -123,7 +134,7 @@ export interface Tuning {
   bounce: number;
   /** (body) Speed lost per second everywhere, as a rate (zones add their own). 0: none. */
   drag: number;
-  /** (body) Fastest it may go in any direction, units/s. 0: no cap beyond maxFall. */
+  /** (body) Fastest it may go in any direction (the speed, both axes together), units/s. 0: no cap beyond maxFall and maxRise. */
   maxSpeed: number;
   /**
    * (body) Walking (or falling) into a ledge whose top is at most this far above
@@ -146,6 +157,7 @@ export const DEFAULT_TUNING: Readonly<Tuning> = {
   gravity: GRAVITY,
   fallGravity: FALL_GRAVITY,
   maxFall: MAX_FALL,
+  maxRise: 0,
   jumpSpeed: JUMP_SPEED,
   jumpCut: JUMP_CUT,
   coyoteMs: COYOTE_MS,
