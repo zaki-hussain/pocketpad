@@ -1,6 +1,6 @@
 // Block Builders: one crew's copy of a level, on a kit world. A try starts with
 // the crew at the spawns, a fresh stock and the water low; it ends cleared
-// (every awake member at the door) or flooded (the water touched an awake
+// (every awake member standing in the door) or flooded (the water touched an awake
 // member, reached the sill, or the crew voted to reset). No ctx: the host feeds
 // it sticks and presses and the game clock, and hears back through events, so
 // the tests can play it directly.
@@ -12,7 +12,6 @@ import {
   TILE,
   addBody,
   addZone,
-  bodiesIn,
   createWorld,
   getBody,
   getZone,
@@ -391,16 +390,20 @@ export function stepCopy(copy: Copy, move: (id: PlayerId) => number, dtMs: numbe
     return out;
   }
   const crew = active(copy);
-  if (crew.length > 0) {
-    const inside = new Set(bodiesIn(world, copy.exit).map((b) => b.id));
-    if (crew.every((m) => inside.has(m.id))) {
-      copy.phase = 'cleared';
-      copy.phaseAt = now;
-      copy.cleared.push(now);
-      out.push({ type: 'cleared' });
-    }
+  if (crew.length > 0 && crew.every((m) => standingInDoor(copy, getBody(world, m.id)))) {
+    copy.phase = 'cleared';
+    copy.phaseAt = now;
+    copy.cleared.push(now);
+    out.push({ type: 'cleared' });
   }
   return out;
+}
+
+/** On the door's floor, centre inside the doorway: a body just brushing it, or falling past, does not count. */
+export function standingInDoor(copy: Copy, b: Body | undefined): boolean {
+  if (!b || !b.active || !b.ground) return false;
+  const e = copy.exit;
+  return b.x >= e.x && b.x <= e.x + e.w && Math.abs(b.y + b.h / 2 - (e.y + e.h)) < 2;
 }
 
 function toBubble(copy: Copy, m: Member): void {

@@ -5,8 +5,9 @@
 //
 // The rules of one crew's copy live in copy.ts; this file deals with the
 // platform: crews, phones, the score strip, sounds, checkpoints and drawing.
-// A checkpoint is saved at GO, at every clear and at every fresh try, so a host
-// refresh restarts each crew's current level with its retries kept.
+// A checkpoint is saved at GO, at every clear, flood and fresh try, and every
+// few seconds for the clock, so a host refresh restarts each crew's current
+// level with its retries, and the clock, kept.
 
 import { colorIndex } from '../../../../shared/palette.ts';
 import type { PlayerId } from '../../../../shared/protocol.ts';
@@ -14,9 +15,9 @@ import { defineGame } from '../../sdk/game.ts';
 import { STEP_MS, worldToStage } from '../../sdk/helpers.ts';
 import type { Rect } from '../../sdk/helpers.ts';
 import type { Player } from '../../sdk/types.ts';
-import { AVATAR_MIN_PX, AVATAR_SCALE, PLAY_AREA, TAG_MIN_SCALE, createCamera, drawScene, formTeams, getBody, splitViews, viewOf } from '../_platform-kit/index.ts';
+import { AVATAR_MIN_PX, AVATAR_SCALE, BODY_SIZE, TAG_MIN_SCALE, createCamera, drawScene, formTeams, getBody, playArea, splitViews, viewOf } from '../_platform-kit/index.ts';
 import type { Backdrop, CameraState, View } from '../_platform-kit/index.ts';
-import { chipHeight, drawBadge, drawBlock, drawBoard, drawBubble, drawDoor, drawGhost, drawHeld, drawNoRoom, drawSill, drawWord } from './art.ts';
+import { chipHeight, chipWidth, drawBadge, drawBlock, drawBoard, drawBubble, drawDoor, drawGhost, drawHeld, drawNoRoom, drawSill, drawWord, layoutLabels } from './art.ts';
 import type { BoardRow } from './art.ts';
 import {
   active,
@@ -52,10 +53,14 @@ export const GAME_MS = 8 * 60_000;
 /** The pause on a copy after a clear, and after a flood or reset. */
 export const CLEAR_PAUSE_MS = 2500;
 export const FLOOD_PAUSE_MS = 2000;
+/** How often the clock is saved during play, so a host refresh loses at most this much of it. */
+export const CLOCK_SAVE_MS = 3000;
 /** Most players on one copy. */
 export const CREW_MAX = 4;
 /** Sticks inside this read as still. */
 const DEADZONE = 0.18;
+/** Room between a name tag and the chips beside it. */
+const LABEL_SPACE = 6;
 /** How fast a block drops into place, in world units per ms (30 tiles a second). */
 const DROP_SPEED = (30 * 64) / 1000;
 const BACKDROPS: readonly Backdrop[] = ['hills', 'hills', 'cave', 'sky', 'city', 'sky'];
@@ -123,8 +128,11 @@ export default defineGame<Saved>({
 
     const level0 = levelOf(0);
     const aspect = level0.width / level0.height;
-    // Three crews: a 2x2 grid, pulled in from the right so the HUD timer clears the second copy's door.
-    const rects = copies.length === 3 ? splitViews(4, aspect, { ...PLAY_AREA, w: PLAY_AREA.w - 130 }) : splitViews(copies.length, aspect);
+    // Clear of the score strip (however many rows it wraps to) and the clock. Worked out
+    // once: late joiners wait, so the strip never grows, and the views never move.
+    const area = playArea({ players: ctx.players.length, clock: true, aspect: copies.length === 2 ? aspect * 2 : aspect });
+    // Three crews: a 2x2 grid, the race board in the fourth cell.
+    const rects = splitViews(copies.length === 3 ? 4 : copies.length, aspect, area);
     const boardRect: Rect | null = copies.length === 3 ? rects[3]! : null;
     const cams: CameraState[] = copies.map((c, i) => createCamera(c.world, { mode: 'fit', viewport: rects[i]! }));
 
@@ -132,6 +140,7 @@ export default defineGame<Saved>({
     let dead = false;
     let started = false;
     let lastTick = -1;
+    let savedAt = 0;
 
     // --- Phones ---
 
@@ -149,7 +158,8 @@ export default defineGame<Saved>({
     const showPhone = (copy: Copy, id: PlayerId): void => {
       const m = member(copy, id);
       if (!m || over) return;
-      const enabled = copy.phase === 'play' && started && m.awake && !m.bubble;
+      // Live during how-to-play too, so people can try the controls; presses count from GO.
+      const enabled = copy.phase === 'play' && m.awake && !m.bubble;
       ctx.controller.set(id, playScreen(m.hands, m.kind, statusOf(copy), enabled));
     };
     const showCrew = (copy: Copy): void => {
@@ -190,6 +200,7 @@ export default defineGame<Saved>({
         stats: Object.fromEntries([...stats].filter(([id]) => ctx.player(id)).map(([id, s]) => [id, { ...s }])),
         elapsed: clock(),
       });
+      savedAt = clock();
     };
 
     const finish = (): void => {
@@ -247,6 +258,8 @@ export default defineGame<Saved>({
             ctx.audio.sfx(e.cause === 'reset' ? 'crumble' : 'fall');
             for (const m of copy.members) ctx.controller.buzz(m.id, 'lose');
             showCrew(copy);
+            // The try counts now: a refresh in the pause keeps the slower water.
+            save();
             later(copy, FLOOD_PAUSE_MS, () => {
               startTryAgain(copy);
             });
@@ -325,7 +338,7 @@ export default defineGame<Saved>({
       if (copies.every((c) => c.phase === 'gone')) finish();
     });
 
-    // Phones show the controls, still off, during the how-to-play screen.
+    // Phones show the real controls during the how-to-play screen.
     for (const c of copies) showCrew(c);
 
     // --- Drawing ---
@@ -349,13 +362,18 @@ export default defineGame<Saved>({
           }
           if (copy.phase !== 'play' || !started) return;
           for (const m of active(copy)) {
-            const hand = m.hands.findIndex((h) => h.left > 0);
             const p = ctx.player(m.id);
             const body = getBody(world, m.id);
-            if (hand < 0 || !p || !body) continue;
-            const land = ghostOf(copy, m.id, hand);
-            if (land) drawGhost(gg, t, land.cells, p.color, tile, now);
-            else {
+            if (!p || !body || !m.hands.some((h) => h.left > 0)) continue;
+            // A ghost for each kind they carry (two after inheriting a crewmate's blocks).
+            let any = false;
+            m.hands.forEach((h, i) => {
+              const land = h.left > 0 ? ghostOf(copy, m.id, i) : null;
+              if (!land) return;
+              any = true;
+              drawGhost(gg, t, land.cells, p.color, tile, now);
+            });
+            if (!any) {
               const at = cellOfBody(world, body);
               drawNoRoom(gg, t, at.col + body.facing, at.row, tile);
             }
@@ -382,37 +400,44 @@ export default defineGame<Saved>({
         tags: false,
       });
 
-      // Over each head: what the player carries (a chip per kind), and their name tag above that.
-      // Stage coordinates, so both stay readable in the smallest split.
+      // Over each head: the name tag, with what the player carries beside it. Stage
+      // coordinates, so both stay readable in the smallest split; crewmates standing
+      // together get their labels stacked, and every label stays inside the view.
       const zoom = view.camera.zoom;
       const chipH = chipHeight(zoom);
-      const chipW = chipH * 1.75;
+      const chipW = chipWidth(chipH);
       const tagScale = Math.min(0.8, Math.max(TAG_MIN_SCALE, 0.8 * zoom));
+      // The shared tag: 28 px type at scale 1, a pill 1.5 times that tall.
+      const tagSize = 28 * tagScale;
+      const avatarPx = Math.max(BODY_SIZE * AVATAR_SCALE * zoom, AVATAR_MIN_PX);
       g.save();
-      g.beginPath();
-      g.rect(view.viewport.x, view.viewport.y, view.viewport.w, view.viewport.h);
-      g.clip();
-      for (const m of copy.members) {
+      g.font = `${t['weight-display']} ${tagSize}px ${t['font-display']}`;
+      const labels = copy.members.flatMap((m) => {
         const body = getBody(world, m.id);
         const p = ctx.player(m.id);
-        if (!body || !p || !body.active) continue;
+        if (!body || !p || !body.active) return [];
         const x = body.px + (body.x - body.px) * alpha;
         const y = body.py + (body.y - body.py) * alpha;
         const feet = worldToStage(view.camera, view.viewport, { x, y: y + body.h / 2 });
-        const avatarPx = Math.max(Math.max(body.w, body.h) * AVATAR_SCALE * zoom, AVATAR_MIN_PX);
-        let top = feet.y - avatarPx;
-        const shown = m.awake ? m.hands : [];
-        if (shown.length > 0) {
-          const cy = top - 4 - chipH / 2;
-          shown.forEach((h, i) => {
-            const cx = feet.x + (i - (shown.length - 1) / 2) * (chipW + 4);
-            drawHeld(g, t, h.kind, h.left, p.color, cx, cy, chipH);
-          });
-          top -= chipH + 6;
-        }
-        ctx.hud.nameTag(g, p, feet.x, top - 22 * tagScale, { scale: tagScale });
-      }
+        const held = m.awake ? m.hands : [];
+        const tagW = g.measureText(p.name).width + tagSize * 1.1;
+        const w = tagW + held.length * (chipW + LABEL_SPACE);
+        const h = Math.max(tagSize * 1.5, held.length > 0 ? chipH : 0);
+        return [{ p, held, tagW, box: { x: feet.x, head: feet.y - avatarPx, w, h } }];
+      });
       g.restore();
+      const spots = layoutLabels(
+        labels.map((l) => l.box),
+        view.viewport,
+        avatarPx,
+      );
+      labels.forEach((l, i) => {
+        const at = spots[i]!;
+        const left = at.x - l.box.w / 2;
+        const cy = at.y + l.box.h / 2;
+        ctx.hud.nameTag(g, l.p, left + l.tagW / 2, cy, { scale: tagScale });
+        l.held.forEach((h, k) => drawHeld(g, t, h.kind, h.left, l.p.color, left + l.tagW + LABEL_SPACE + chipW / 2 + k * (chipW + LABEL_SPACE), cy, chipH));
+      });
 
       const live = voters(copy, now).length;
       drawBadge(
@@ -467,6 +492,7 @@ export default defineGame<Saved>({
           finish();
           return;
         }
+        if (now - savedAt >= CLOCK_SAVE_MS) save();
         const secs = Math.ceil((GAME_MS - now) / 1000);
         if (secs <= 10 && secs !== lastTick) {
           lastTick = secs;

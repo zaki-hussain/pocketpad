@@ -235,14 +235,81 @@ export function drawKindGlyph(g: G, t: ThemeTokens, kind: KindId, cx: number, cy
   g.restore();
 }
 
-/** Height of the held chip, by the view's zoom; never under 30 px so the count reads from the sofa. */
+/** Height of the held chip, by the view's zoom; never under 40 px, so its count (0.7 of it) is at least 28 px. */
 export function chipHeight(zoom: number): number {
-  return Math.max(30, Math.min(42, 40 * zoom));
+  return Math.max(40, Math.min(46, 44 * zoom));
+}
+
+/** Width of a held chip `h` tall. */
+export function chipWidth(h: number): number {
+  return h * 1.75;
+}
+
+/** One player's label: their name tag and what they carry, side by side, over their head. */
+export interface LabelBox {
+  /** Over this x (the body's centre), and above this y (the top of the head). Stage pixels. */
+  x: number;
+  head: number;
+  w: number;
+  h: number;
+}
+
+/** Room between a label and the head under it, and between stacked labels. */
+const LABEL_GAP = 4;
+
+/**
+ * Where each label goes (its centre x and top y): over its head, inside
+ * `view`. Labels that would overlap are stacked, the first nearest the heads;
+ * a stack with no room above its heads stands beside them instead, on the side
+ * towards the middle of the view.
+ */
+export function layoutLabels(labels: readonly LabelBox[], view: Rect, avatarPx: number): { x: number; y: number }[] {
+  const out = labels.map(() => ({ x: 0, y: 0 }));
+  const place = (group: number[]): Rect => {
+    const h = group.reduce((n, i) => n + labels[i]!.h, 0) + LABEL_GAP * (group.length - 1);
+    const w = Math.max(...group.map((i) => labels[i]!.w));
+    const xs = group.map((i) => labels[i]!.x);
+    const heads = group.map((i) => labels[i]!.head);
+    let cx = xs.reduce((a, b) => a + b, 0) / xs.length;
+    let top = Math.min(...heads) - LABEL_GAP - h;
+    if (top < view.y + LABEL_GAP) {
+      // No room above: beside the group, level with its heads.
+      const left = Math.min(...xs) - avatarPx / 2;
+      const right = Math.max(...xs) + avatarPx / 2;
+      cx = cx > view.x + view.w / 2 ? left - LABEL_GAP * 2 - w / 2 : right + LABEL_GAP * 2 + w / 2;
+      top = Math.min(...heads) + avatarPx / 2 - h / 2;
+    }
+    cx = Math.min(Math.max(cx, view.x + w / 2 + LABEL_GAP), view.x + view.w - w / 2 - LABEL_GAP);
+    top = Math.min(Math.max(top, view.y + LABEL_GAP), view.y + view.h - h - LABEL_GAP);
+    let y = top + h;
+    for (const i of group) {
+      y -= labels[i]!.h;
+      out[i] = { x: cx, y };
+      y -= LABEL_GAP;
+    }
+    return { x: cx - w / 2, y: top, w, h };
+  };
+  const meets = (a: Rect, b: Rect): boolean => a.x < b.x + b.w + LABEL_GAP && b.x < a.x + a.w + LABEL_GAP && a.y < b.y + b.h + LABEL_GAP && b.y < a.y + a.h + LABEL_GAP;
+  let groups = labels.map((_, i) => [i]);
+  for (let pass = 0; pass < labels.length; pass += 1) {
+    const boxes = groups.map(place);
+    let merged = false;
+    for (let a = 0; a < groups.length && !merged; a += 1) {
+      for (let b = a + 1; b < groups.length && !merged; b += 1) {
+        if (!meets(boxes[a]!, boxes[b]!)) continue;
+        groups = [...groups.filter((_, i) => i !== a && i !== b), [...groups[a]!, ...groups[b]!].sort((x, y) => x - y)];
+        merged = true;
+      }
+    }
+    if (!merged) break;
+  }
+  groups.forEach(place);
+  return out;
 }
 
 /** What a player carries: their kind's shape and how many are left, beside the avatar. */
 export function drawHeld(g: G, t: ThemeTokens, kind: KindId, left: number, color: PlayerColor, cx: number, cy: number, h: number): void {
-  const w = h * 1.75;
+  const w = chipWidth(h);
   g.save();
   g.globalAlpha = left > 0 ? 1 : 0.55;
   pill(g, t, cx - w / 2, cy - h / 2, w, h);
@@ -290,11 +357,11 @@ export function drawBadge(
   current: number,
   votes: { have: number; need: number } | null,
 ): void {
-  const h = 40;
-  const r = 7;
-  const pad = 16;
+  const h = 48;
+  const r = 8;
+  const pad = 18;
   g.save();
-  g.font = font(t, 24);
+  g.font = font(t, 30);
   const labelW = label ? g.measureText(label).width + 14 : 0;
   const dotsW = r * 2 + (total - 1) * r * 2.7;
   const votesText = votes ? `Reset ${votes.have}/${votes.need}` : '';
