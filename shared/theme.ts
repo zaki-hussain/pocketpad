@@ -8,6 +8,17 @@
 //
 // DOM code uses the CSS variables directly. Canvas code gets the same values as
 // a `ThemeTokens` object from the SDK (`ctx.theme`).
+//
+// Optional hooks, not tokens: a theme may set them in its block, and leaves
+// them out to keep the default. They are not in THEME_TOKENS or ThemeTokens.
+//   --avatar-paper  the avatar's eye whites and face lines (default: --surface).
+//                   A dark theme sets it pale. Read by client/src/avatar/.
+//   --avatar-ring   a colour: every canvas avatar gets a sticker ring in it
+//                   unless drawn with `ring: false`, and `ring: true` uses it
+//                   (default: no theme ring; `ring: true` rings in the paper).
+// And one on a theme's sound set (client/src/audio/engine.ts, SoundSet):
+//   sparse          true plays the music thinner: no quick lead 16ths, and only
+//                   the percussion hits each mood marks KEEP (audio/music.ts).
 
 export const THEME_IDS = ['cute', 'midnight', 'arcade', 'sketchbook'] as const;
 export type ThemeId = (typeof THEME_IDS)[number];
