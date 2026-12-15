@@ -550,11 +550,14 @@ describe('Sketch & Guess: checkpoints', () => {
     expect(saved.drawing?.strokes).toHaveLength(2);
     expect(saved.guessed[a]).toBeGreaterThan(0);
 
-    // The host page reloads: a new session from the checkpoint.
+    // The host page reloads: a new session from the checkpoint. The artist's
+    // phone is sent nothing but the pad again, with no picture: the pad keeps
+    // its own (another screen first would lose it) and sends it all again.
     const back = start(4, { resume: JSON.parse(JSON.stringify(saved)) as Saved, seed: 99, options: { seconds: 60 } });
+    expect(back.link.screensTo(artist)).toHaveLength(1);
     const pad = form(back, artist);
     expect(pad.prompt?.text).toBe(word);
-    expect((pad.content as { value?: Drawing }).value?.strokes).toHaveLength(2);
+    expect((pad.content as { value?: Drawing }).value).toBeUndefined();
     expect(message(back, a).status.title).toBe('Got it');
     expect(form(back, b).content.type).toBe('text');
     back.run(100);
@@ -587,6 +590,92 @@ describe('Sketch & Guess: checkpoints', () => {
     back.link.event(next, PICK_ID, { n: 'choose', ids: [choicesOf(back, next)[0]!] });
     back.run(100);
     expect(form(back, next).content.type).toBe('draw');
+  });
+
+  it('holds the picture on the TV through the pad\'s resend after a host refresh, and gives a phone back only the pad\'s own picture', () => {
+    const t = start(3, { options: { seconds: 60 } });
+    const { artist } = pick(t, ids(3));
+    const lines = [
+      [100, 100, 200, 200, 300, 100],
+      [500, 500, 600, 600],
+    ];
+    for (const line of lines) stroke(t, artist, line);
+    t.run(100);
+    // Saved whole, not thinned, so the resend can be matched against it.
+    expect(t.saved()!.drawing!.strokes.map((x) => x.p)).toEqual(lines);
+    const back = start(3, { resume: JSON.parse(JSON.stringify(t.saved())) as Saved, seed: 9, options: { seconds: 60 } });
+    back.run(100);
+    expect(lastSheet()?.strokes).toHaveLength(2);
+    const padPatches = (): number => back.link.patchesTo(artist).filter((x) => x.partId === PAD_ID).length;
+    // Back before the pad has sent anything: the saved copy is not sent to it.
+    back.link.disconnect(artist);
+    back.run(50);
+    back.link.reconnect(artist);
+    back.run(50);
+    expect(padPatches()).toBe(0);
+    // The pad's resend at GO: clear, then every stroke again, a few ms apart.
+    // The board keeps its whole picture while they come in.
+    back.link.event(artist, PAD_ID, { n: 'clear' });
+    back.link.event(artist, PAD_ID, { n: 'stroke-start', c: '#2b2140', w: 8, x: 100, y: 100 });
+    back.run(50);
+    expect(lastSheet()?.strokes.map((x) => x.p)).toEqual(lines);
+    back.link.event(artist, PAD_ID, { n: 'stroke-add', p: lines[0]!.slice(2) });
+    back.link.event(artist, PAD_ID, { n: 'stroke-end' });
+    back.run(50);
+    expect(lastSheet()?.strokes.map((x) => x.p)).toEqual(lines);
+    stroke(back, artist, lines[1]!);
+    back.run(50);
+    expect(lastSheet()?.strokes.map((x) => x.p)).toEqual(lines);
+    // Now the board has the pad's own strokes: a phone that comes back gets them, patched onto its pad.
+    back.link.disconnect(artist);
+    back.run(50);
+    back.link.reconnect(artist);
+    back.run(50);
+    expect(padPatches()).toBe(1);
+    const patch = back.link.patchesTo(artist).at(-1)!.patch as { value?: Drawing };
+    expect(patch.value?.strokes.map((x) => x.p)).toEqual(lines);
+  });
+
+  it('comes back to the reveal after a host refresh between turns, without playing the turn again or losing its points', () => {
+    const t = start(3, { options: { seconds: 40, rounds: 1 } });
+    const { artist, word } = pick(t, ids(3));
+    stroke(t, artist, [100, 100, 300, 300]);
+    for (const id of ids(3).filter((x) => x !== artist)) guess(t, id, word);
+    t.run(100);
+    const saved = t.saved()!;
+    expect(saved.phase).toBe('reveal');
+    expect(saved.points[artist]).toBeGreaterThan(0);
+    const back = start(3, { resume: JSON.parse(JSON.stringify(saved)) as Saved, seed: 3, options: { seconds: 40, rounds: 1 } });
+    back.run(100);
+    expect(tiles(back).join('').toLowerCase()).toBe(word.replace(/[^\p{L}]/gu, ''));
+    expect(lastSheet()?.strokes).toHaveLength(1);
+    for (const id of ids(3)) expect(back.hud.scores.at(-1)!.find((x) => x.playerId === id)?.value).toBe(saved.points[id]);
+    // Then the next artist's turn, not this one again.
+    back.run(7_000);
+    expect(artistOf(back, ids(3))).not.toBe(artist);
+    expect(back.saved()!.turn).toBe(saved.turn + 1);
+    expect(back.saved()!.points).toEqual(saved.points);
+  });
+
+  it('goes to the results after a host refresh in the last reveal, with every point', async () => {
+    const t = start(3, { options: { seconds: 40, rounds: 1 } });
+    for (let turn = 0; turn < 3; turn += 1) {
+      const { artist, word } = pick(t, ids(3));
+      // One guesser gets it each turn, so the scores differ; the turn ends on time.
+      guess(t, ids(3).find((x) => x !== artist)!, word);
+      t.run(40_000 + GRACE_MS + 100);
+      if (turn < 2) t.run(7_000);
+    }
+    const saved = t.saved()!;
+    expect(saved.phase).toBe('reveal');
+    expect(saved.turn).toBe(2);
+    const back = start(3, { resume: JSON.parse(JSON.stringify(saved)) as Saved, seed: 4, options: { seconds: 40, rounds: 1 } });
+    await back.runUntil(() => back.ended.length > 0, 20_000);
+    const outcome = back.ended[0]!;
+    expect(outcome.type).toBe('finished');
+    if (outcome.type === 'finished') expect(outcome.result.placements).toEqual(kit.placementsFromPoints(ids(3), new Map(Object.entries(saved.points))));
+    // Nobody was asked to pick a word again.
+    for (const id of ids(3)) expect(back.link.screensTo(id).some((x) => x.screen?.template === 'form' && x.screen.content.type === 'choice')).toBe(false);
   });
 
   it('comes back to a pick with the same three words', () => {
@@ -638,6 +727,17 @@ describe('Sketch & Guess: players coming and going', () => {
     const pad = form(t, artist);
     expect(pad.prompt?.text).toBe(word);
     expect((pad.content as { value?: Drawing }).value?.strokes).toHaveLength(1);
+    // Patched onto the pad it has, not a new screen, so nothing it sends is dropped.
+    expect(t.link.patchesTo(artist).at(-1)?.partId).toBe(PAD_ID);
+    // The pad's own repair, clear and every stroke again: the board keeps the whole picture throughout.
+    t.link.event(artist, PAD_ID, { n: 'clear' });
+    t.link.event(artist, PAD_ID, { n: 'stroke-start', c: '#2b2140', w: 8, x: 100, y: 100 });
+    t.run(50);
+    expect(lastSheet()?.strokes.map((x) => x.p)).toEqual([[100, 100, 900, 900]]);
+    t.link.event(artist, PAD_ID, { n: 'stroke-add', p: [900, 900] });
+    t.link.event(artist, PAD_ID, { n: 'stroke-end' });
+    t.run(50);
+    expect(lastSheet()?.strokes.map((x) => x.p)).toEqual([[100, 100, 900, 900]]);
   });
 
   it('ends the turn of an artist who stays away', () => {

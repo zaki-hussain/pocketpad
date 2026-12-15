@@ -35,7 +35,6 @@ import {
   WordDealer,
   blankDrawing,
   cloneDrawing,
-  compactDrawing,
   doneScreen,
   drawScreen,
   drawSheet,
@@ -59,7 +58,11 @@ import { manifest } from './manifest.ts';
 import { CLOSE_NOTE_MS, DRAW_SECONDS, FEED_SIZE, Match, PICK_MS, passesFor } from './rules.ts';
 import type { MatchSave, Phase } from './rules.ts';
 
-/** The checkpoint: the match, the words dealt so far, the picture on the board, and whether the artist pressed Done. */
+/**
+ * The checkpoint: the match, the words dealt so far, the picture on the board
+ * (whole, not thinned, so the board can hold it through the pad's resend after
+ * a host refresh), and whether the artist pressed Done.
+ */
 export interface Saved extends MatchSave {
   usedWords: string[];
   drawing: Drawing | null;
@@ -110,7 +113,15 @@ export default defineGame<Saved>({
     const drawMs = Number(ctx.options.seconds ?? DRAW_SECONDS.default) * 1000;
     const passes = Number(ctx.options.rounds ?? passesFor(ctx.players.length));
     const dealer = new WordDealer(ctx.random, { used: resume?.usedWords });
-    const live = new LiveDrawings({ aspect: BOARD_ASPECT, bg: DRAW_PAD_PAPER });
+    // With the game clock the board keeps its picture through the pad's resend
+    // (after a drop, or at GO after a host refresh) instead of blinking blank.
+    const live = new LiveDrawings({ aspect: BOARD_ASPECT, bg: DRAW_PAD_PAPER, time: ctx.time });
+    /**
+     * The board shows the checkpoint's picture, not strokes from the pad, until
+     * the artist's pad sends something after a host refresh. Never sent back to
+     * the pad: it may end in a half-drawn line the pad would take for a new picture.
+     */
+    let standIn = false;
     /** The guessers' "who got it" row for this turn. */
     let panel: DonePanel | null = null;
     /** The phase's timer bar on the phones. */
@@ -136,14 +147,8 @@ export default defineGame<Saved>({
 
     const status = (part: Omit<StatusPanelPart, 'type' | 'id'>): StatusPanelPart => ({ type: 'status', id: STATUS_ID, ...part });
 
-    /** The picture so far, for a pad coming back (a host refresh, a phone back from a drop). */
-    const padValue = (artist: PlayerId): Drawing | undefined => {
-      const drawing = live.drawing(artist);
-      return isBlankDrawing(drawing) ? undefined : cloneDrawing(drawing);
-    };
-
     /** Every screen is built from what the rules say this phone may know. */
-    const screenFor = (player: Player, restore = false): ControllerScreen => {
+    const screenFor = (player: Player): ControllerScreen => {
       const now = ctx.time.now();
       const view = match.view(player.id, now);
       switch (view.kind) {
@@ -153,7 +158,10 @@ export default defineGame<Saved>({
           return watchScreen({ timer, text: `${name(view.artist)} picks`, icon: 'pencil' });
         case 'draw':
           if (artistDone) return doneScreen({ timer, title: view.word });
-          return drawScreen({ prompt: view.word, timer, pad: { aspect: BOARD_ASPECT, value: restore ? padValue(player.id) : undefined } });
+          // No value: a pad that already has a picture (a host refresh) keeps
+          // it and sends it all again. Only a phone coming back gets one
+          // (playerReconnected).
+          return drawScreen({ prompt: view.word, timer, pad: { aspect: BOARD_ASPECT } });
         case 'guess':
           return guessScreen({ timer, hint: hintText(match.word(), view.shown), note: view.close ? CLOSE_NOTE : undefined, maxLength: GUESS_LENGTH });
         case 'got':
@@ -172,8 +180,8 @@ export default defineGame<Saved>({
     };
 
     /** A new screen for one phone: only when its part in the game changes (a phase, got it, back from a drop). */
-    const show = (player: Player, restore = false): void => {
-      ctx.controller.set(player, screenFor(player, restore));
+    const show = (player: Player): void => {
+      ctx.controller.set(player, screenFor(player));
     };
 
     /**
@@ -202,7 +210,7 @@ export default defineGame<Saved>({
       const state = match.save(now);
       if (!state) return;
       const artist = match.artist;
-      const drawing = artist && state.phase !== 'pick' ? compactDrawing(live.drawing(artist)) : null;
+      const drawing = artist && state.phase !== 'pick' ? cloneDrawing(live.drawing(artist)) : null;
       ctx.checkpoint({ ...state, usedWords: dealer.used(), drawing, artistDone: state.phase === 'draw' && artistDone });
       lastSave = now;
       savedVersion = artist ? live.version(artist) : -1;
@@ -225,6 +233,7 @@ export default defineGame<Saved>({
       switch (phase) {
         case 'pick':
           live.reset();
+          standIn = false;
           leftArtist = '';
           artistDone = false;
           resumedDone = false;
@@ -245,7 +254,7 @@ export default defineGame<Saved>({
           panel ??= newPanel();
           for (const position of match.shownPositions()) poppedAt.set(position, -1e9);
           timer = ctx.time.timerBar(TIMER_ID, drawMs, match.leftMs(now));
-          for (const player of ctx.players) show(player, player.id === match.artist);
+          for (const player of ctx.players) show(player);
           ctx.hud.timer({ endsAt: match.phaseEnds, totalMs: drawMs });
           ctx.audio.sfx('chime');
           save();
@@ -353,6 +362,10 @@ export default defineGame<Saved>({
     ctx.input.on(PAD_ID, 'stroke-end', (player) => {
       if (player.id === match.artist && match.phase === 'draw' && !artistDone) save();
     });
+    // Anything but the resend's opening `clear` means the board is the pad's own picture again.
+    ctx.input.on(PAD_ID, (player, event) => {
+      if (player.id === match.artist && event.n !== 'clear') standIn = false;
+    });
 
     ctx.on('playerLeft', (player) => {
       panel?.remove(player.id);
@@ -372,19 +385,31 @@ export default defineGame<Saved>({
     ctx.on('playerReconnected', (player) => {
       match.setConnected(player.id, true, ctx.time.now());
       // The platform has already put their last screen back, patches (the
-      // latest hint) included. The artist's pad also needs the picture so far.
-      if (match.phase === 'draw' && player.id === match.artist && !artistDone) show(player, true);
+      // latest hint) included. A pad that kept its picture sends it all again;
+      // a phone that reloaded gets the picture so far as the pad's value, the
+      // board's own copy (whole, so the pad knows its strokes in it).
+      if (match.phase !== 'draw' || player.id !== match.artist || artistDone || standIn) return;
+      const picture = live.drawing(player.id);
+      const screen = ctx.controller.get(player);
+      if (isBlankDrawing(picture) || screen?.template !== 'form' || screen.content.type !== 'draw') return;
+      ctx.controller.patch(player, PAD_ID, { value: cloneDrawing(picture) });
     });
 
     for (const player of ctx.players) if (!player.connected) match.setConnected(player.id, false, 0);
     if (resume?.drawing) {
+      // On the TV until the artist's pad sends its own picture again at GO.
       const artist = resume.order[resume.turn];
-      if (artist) live.set(artist, resume.drawing);
+      if (artist) {
+        live.set(artist, resume.drawing);
+        standIn = true;
+      }
     }
 
-    // Before GO: a pad to try out (nothing is sent), or a pause screen when coming back.
-    if (resume) ctx.controller.set('all', watchScreen({}));
-    else ctx.controller.set('all', drawScreen({ prompt: 'Try it', pad: { live: false, aspect: BOARD_ASPECT } }));
+    // Before GO: a pad to try out (nothing is sent), or a pause screen when
+    // coming back. Back in the middle of a drawing, the phones keep what they
+    // had until GO: another screen first would lose the picture on the pad.
+    if (!resume) ctx.controller.set('all', drawScreen({ prompt: 'Try it', pad: { live: false, aspect: BOARD_ASPECT } }));
+    else if (resume.phase !== 'draw') ctx.controller.set('all', watchScreen({}));
 
     // --- The end --------------------------------------------------------------
 
