@@ -290,7 +290,7 @@ function wallBoost(run: Run, team: number[], booster: number, who: number, wallX
  * across pulling. Then `who` stays at the lip as the next anchor and the old
  * anchor steps back to `parkX`.
  */
-function tow(run: Run, across: number[], rest: number[], who: number, fromX: number, dir: number, parkX: number, anchorPole: Pole = -1): void {
+function tow(run: Run, across: number[], rest: number[], who: number, fromX: number, dir: number, parkX: number, anchorPole: Pole = -1, match = false): void {
   poles(run, across, anchorPole, rest);
   // The rest stand back a body or more, so the one towed doesn't carry a mate up on its shoulder.
   const back: Record<number, Act[]> = {};
@@ -304,6 +304,8 @@ function tow(run: Run, across: number[], rest: number[], who: number, fromX: num
   const anchor = across[0]!;
   const lip = run.room.body(run.room.members[anchor]!)!.x / TILE;
   run.beat({ [who]: [hop(dir), stand()] }, `tow ${who}`);
+  // Landed: maybe take the anchors' pole, so an anchor that hops stepping back is not pulled off its feet.
+  if (match) run.beat({ [who]: [pole(anchorPole), stand(60)] }, `tow ${who}: lands`);
   run.beat({ [anchor]: [walkTo(parkX, 0.1), stand()] }, `tow ${who}: anchor steps back`);
   run.beat({ [who]: [walkTo(lip, 0.15), stand()] }, `tow ${who}: new anchor`);
   across.unshift(who);
@@ -390,25 +392,17 @@ const SOLVES: Solve[] = [
     lift(run, room, up.slice(0, 2), -1, 12);
     allHome(run, n, 21.5);
   },
-  // 5 Heavy Lift: the shelf's + face and one mate up top lift the - crate. Be - and hop by the
-  // crate: it pushes you up, the wall holds you, a mate behind shoves you up and over. The rest
-  // are towed the same way (the one up top +, out of the crate's reach so it stays down); then
-  // one up top (+) and the wall lift the crate.
+  // 5 Heavy Lift: the shelf's + face holds a - mate in front of it, but lets go at the lip, and a
+  // crate never moves a mate: so a mate behind boosts the first one up (all -). Up top (+), they and
+  // the face lift the - crate onto the pad; then they tow the rest up, the face holding each on the way.
   (run, room, n) => {
     const order = fromRight(n);
-    const up: number[] = [];
-    order.forEach((i, k) => {
-      const below = order.filter((j) => !up.includes(j));
-      poles(run, up, 1, below);
-      if (up.length > 0) run.beat({ [up[0]!]: [walkTo(14.5 + (up.length - 1) * 0.8, 0.15), stand()] }, 'step along');
-      const booster = below.find((j) => j !== i);
-      run.beat({ [i]: [walkTo(9.6, 0.1), stand()] }, `${i} by the crate`);
-      if (booster !== undefined) run.beat({ [booster]: [walkTo(8.8, 0.1), stand()] }, `${booster} behind`);
-      run.beat({ [i]: [hop(1), walkTo(13.7, 0.15), stand()] }, `${i} up`);
-      up.unshift(i);
-      void k;
-    });
-    lift(run, room, up.slice(0, 1), 1, 12.4);
+    poles(run, order, -1);
+    run.beat({ [order[0]!]: [walkTo(9.6, 0.05), stand()], [order[1]!]: [walkTo(8.8, 0.05), stand()] }, 'boost lines up');
+    run.beat({ [order[0]!]: [hop(1), walkTo(13.7, 0.15), stand()] }, 'boost');
+    lift(run, room, [order[0]!], 1, 12.4);
+    const up = [order[0]!];
+    order.slice(1).forEach((i, k) => tow(run, up, order.filter((j) => !up.includes(j)), i, 9.6, 1, 15 + (n - k) * 0.9, 1, true));
     poles(run, up, -1);
     allHome(run, n, 21.5);
   },
@@ -422,6 +416,8 @@ const SOLVES: Solve[] = [
     // Across, right-most first.
     const x = (i: number): number => room.body(room.members[i]!)!.x;
     const onA = [...up].sort((a, b) => x(b) - x(a));
+    // All - like the one hanging, so those still on the ledge push them on, never pull them back.
+    poles(run, onA, -1);
     onA.forEach((i, k) => hang(run, i, 1, 10.5, 14.9, 18.4 - k * 0.8));
     const onB = [...onA];
     wallBoost(run, onB, onB[1]!, onB[0]!, 19, 19.9);

@@ -229,6 +229,30 @@ export class Room {
     return [{ type: 'votes', votes, needed }];
   }
 
+  /** A copy that carries on from here on its own: the tests search a level with it. */
+  clone(): Room {
+    const copy = Object.create(Room.prototype) as Room;
+    Object.assign(copy, this);
+    copy.members = [...this.members];
+    copy.world = createWorld(this.level, { state: this.world.state, hooks: { forces: (w) => copy.forces(w) } });
+    copy.poles = { ...this.poles };
+    copy.links = [...this.links];
+    copy.flippedAt = { ...this.flippedAt };
+    copy.standing = new Set(this.standing);
+    copy.landing = new Set(this.landing);
+    copy.held = new Set(this.held);
+    copy.inside = new Set(this.inside);
+    copy.votes = new Map(this.votes);
+    copy.field = { ...this.field };
+    copy.gateOpen = new Map(this.gateOpen);
+    copy.padDown = new Map(this.padDown);
+    copy.hopHeld = new Map(this.hopHeld);
+    copy.respawnAt = new Map(this.respawnAt);
+    copy.crateStart = new Map(this.crateStart);
+    copy.flights = new Map([...this.flights].map(([id, f]) => [id, { ...f, push: new Map(f.push), pull: new Map(f.pull) }]));
+    return copy;
+  }
+
   /** Back to the level's start: the same level built again. */
   reset(): void {
     this.votes.clear();
@@ -315,12 +339,12 @@ export class Room {
         if (!pole) continue;
         const standing = b.ground || this.landing.has(b.id);
         if (standing) this.standing.add(b.id);
-        magnets.push({ id: b.id, x: b.x, y: b.y, pole, mass: b.mass, free: !standing });
+        magnets.push({ id: b.id, x: b.x, y: b.y, pole, mass: b.mass, free: !standing, on: b.support === 'body' ? b.supportId : null });
       } else if (b.kind === 'box') {
         const pole = poleOfTag(b.tag);
         if (pole === 0) continue;
         // A crate clamped on a pad is fixed: an anchor, like a plate.
-        magnets.push({ id: b.id, x: b.x, y: b.y, pole, mass: b.mass, free: !b.pinned });
+        magnets.push({ id: b.id, x: b.x, y: b.y, pole, mass: b.mass, free: !b.pinned, cargo: true, on: b.support === 'body' ? b.supportId : null });
       }
     }
     const field = computeField(magnets, this.strips, this.field);
