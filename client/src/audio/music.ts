@@ -33,8 +33,8 @@ export interface StepEvent {
   vel: number;
 }
 
-/** [step, velocity] */
-type Hit = readonly [number, number];
+/** [step, velocity, KEEP if the hit still plays in a sparse sound set] */
+type Hit = readonly [number, number, typeof KEEP?];
 /** [step, degrees above the bar's root, length in steps, velocity] */
 type BassNote = readonly [number, number, number, number];
 
@@ -70,6 +70,12 @@ interface MoodSpec {
 
 const EIGHTHS = [0, 2, 4, 6, 8, 10, 12, 14] as const;
 
+/**
+ * Marks a percussion hit that a sparse sound set (SoundSet.sparse) still
+ * plays. Unmarked hits are left out there, and so are the lead's quick 16ths.
+ */
+const KEEP = true;
+
 export const MOODS: Record<MusicMood, MoodSpec> = {
   // Lobby: mid-tempo, swung, syncopated bass.
   bouncy: {
@@ -79,9 +85,9 @@ export const MOODS: Record<MusicMood, MoodSpec> = {
     centre: 6,
     lead: { on: 0.85, off: 0.5, sixteenth: 0.08, dur: 0.4, gain: 0.5 },
     bass: { notes: [[0, 0, 3, 1], [6, 0, 2, 0.7], [8, 3, 3, 0.85], [14, 0, 2, 0.6]], gain: 0.5 },
-    kick: [[0, 1], [8, 0.9], [11, 0.5]],
-    brush: [[4, 0.8], [12, 0.9]],
-    shaker: [[2, 0.5], [6, 0.6], [10, 0.5], [14, 0.7]],
+    kick: [[0, 1, KEEP], [8, 0.9, KEEP], [11, 0.5]],
+    brush: [[4, 0.8, KEEP], [12, 0.9, KEEP]],
+    shaker: [[2, 0.5], [6, 0.6, KEEP], [10, 0.5], [14, 0.7, KEEP]],
     pad: 0,
     level: 1.4,
   },
@@ -93,9 +99,9 @@ export const MOODS: Record<MusicMood, MoodSpec> = {
     centre: 7,
     lead: { on: 0.9, off: 0.7, sixteenth: 0.3, dur: 0.22, gain: 0.45 },
     bass: { notes: EIGHTHS.map((s): BassNote => [s, s % 8 === 6 ? 3 : 0, 2, s % 4 === 0 ? 1 : 0.7]), gain: 0.45 },
-    kick: [[0, 1], [4, 0.8], [8, 1], [12, 0.8]],
-    brush: [[4, 0.9], [12, 0.9]],
-    shaker: Array.from({ length: 16 }, (_, s): Hit => [s, s % 4 === 2 ? 0.7 : 0.35]),
+    kick: [[0, 1, KEEP], [4, 0.8], [8, 1, KEEP], [12, 0.8]],
+    brush: [[4, 0.9, KEEP], [12, 0.9, KEEP]],
+    shaker: Array.from({ length: 16 }, (_, s): Hit => (s % 4 === 2 ? [s, 0.7, KEEP] : [s, 0.35])),
     pad: 0,
     level: 1.4,
   },
@@ -107,9 +113,9 @@ export const MOODS: Record<MusicMood, MoodSpec> = {
     centre: 6,
     lead: { on: 0.55, off: 0.25, sixteenth: 0, dur: 1.3, gain: 0.42 },
     bass: { notes: [[0, 0, 8, 0.9], [10, 3, 4, 0.5]], gain: 0.45 },
-    kick: [[0, 0.5]],
-    brush: [[8, 0.5]],
-    shaker: [[4, 0.25], [12, 0.25]],
+    kick: [[0, 0.5, KEEP]],
+    brush: [[8, 0.5, KEEP]],
+    shaker: [[4, 0.25, KEEP], [12, 0.25, KEEP]],
     pad: 0.3,
     level: 1.15,
   },
@@ -121,9 +127,10 @@ export const MOODS: Record<MusicMood, MoodSpec> = {
     centre: 4,
     lead: { on: 1, off: 1, sixteenth: 0, dur: 0.14, gain: 0.4, ostinato: [4, 7, 5, 7, 4, 7, 9, 7] },
     bass: { notes: [[0, 0, 4, 1], [8, 0, 4, 0.8]], gain: 0.5 },
-    kick: [[0, 0.9], [3, 0.5], [8, 0.9], [11, 0.5]],
+    // The heartbeat stays whole, even when sparse.
+    kick: [[0, 0.9, KEEP], [3, 0.5, KEEP], [8, 0.9, KEEP], [11, 0.5, KEEP]],
     brush: [],
-    shaker: EIGHTHS.map((s, i): Hit => [s, 0.3 + 0.05 * i]),
+    shaker: EIGHTHS.map((s, i): Hit => (i % 2 === 1 ? [s, 0.3 + 0.05 * i, KEEP] : [s, 0.3 + 0.05 * i])),
     pad: 0.16,
     level: 1.4,
   },
@@ -145,8 +152,12 @@ function scaleClass(degree: number): number {
   return ((degree % SCALE_SIZE) + SCALE_SIZE) % SCALE_SIZE;
 }
 
-/** The notes of one bar. Pure: the same mood and bar always give the same events. */
-export function barEvents(mood: MusicMood, bar: number): StepEvent[] {
+/**
+ * The notes of one bar. Pure: the same mood and bar always give the same events.
+ * `sparse` (SoundSet.sparse) leaves out the lead's quick 16ths and every
+ * percussion hit not marked KEEP; the notes that remain are unchanged.
+ */
+export function barEvents(mood: MusicMood, bar: number, sparse = false): StepEvent[] {
   const spec = MOODS[mood];
   const moodIndex = MUSIC_MOODS.indexOf(mood);
   const loopBar = ((bar % LOOP_BARS) + LOOP_BARS) % LOOP_BARS;
@@ -178,7 +189,7 @@ export function barEvents(mood: MusicMood, bar: number): StepEvent[] {
       contour = Math.max(-4, Math.min(5, contour + move));
       const accent = step % 8 === 0 ? 1 : step % 4 === 0 ? 0.85 : 0.7;
       events.push({ step, layer: 'lead', degree: spec.centre + shift + contour, steps: 2, vel: accent });
-      if (extra < spec.lead.sixteenth) {
+      if (extra < spec.lead.sixteenth && !sparse) {
         events.push({ step: step + 1, layer: 'lead', degree: spec.centre + shift + contour + (move > 0 ? 1 : -1), steps: 1, vel: 0.55 });
       }
     });
@@ -197,9 +208,10 @@ export function barEvents(mood: MusicMood, bar: number): StepEvent[] {
   }
 
   // Percussion.
-  for (const [step, vel] of spec.kick) events.push({ step, layer: 'kick', degree: 0, steps: 0, vel });
-  for (const [step, vel] of spec.brush) events.push({ step, layer: 'brush', degree: 0, steps: 0, vel });
-  for (const [step, vel] of spec.shaker) events.push({ step, layer: 'shaker', degree: 0, steps: 0, vel });
+  const plays = (hit: Hit): boolean => !sparse || hit[2] === KEEP;
+  for (const [step, vel] of spec.kick.filter(plays)) events.push({ step, layer: 'kick', degree: 0, steps: 0, vel });
+  for (const [step, vel] of spec.brush.filter(plays)) events.push({ step, layer: 'brush', degree: 0, steps: 0, vel });
+  for (const [step, vel] of spec.shaker.filter(plays)) events.push({ step, layer: 'shaker', degree: 0, steps: 0, vel });
 
   return events;
 }
@@ -330,7 +342,7 @@ export class Music {
     const bar = Math.floor(n / STEPS_PER_BAR);
     if (bar !== lane.bar) {
       lane.bar = bar;
-      lane.events = barEvents(lane.mood, bar);
+      lane.events = barEvents(lane.mood, bar, this.engine.set.sparse === true);
     }
     const step = n % STEPS_PER_BAR;
     const spec = MOODS[lane.mood];
