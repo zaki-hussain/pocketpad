@@ -491,7 +491,7 @@ export default defineGame<Saved>({
           ctx.drawAvatar(g, p, x + 26, y, 52, { expression: p.connected ? 'idle' : 'asleep' });
           x += 58;
         }
-        drawLevelPips(g, t, x + 16, y, 11, copy.team.cleared, copy.team.level, t['on-bg-soft']);
+        drawLevelPips(g, t, x + 16, y, 11, copy.team.cleared, copy.team.level);
       });
     };
 
@@ -549,7 +549,8 @@ export default defineGame<Saved>({
           if (single()) {
             drawLevelPips(g, t, lr.x + 16, lr.y + Math.min(36, lr.h * 0.05), 10, copy.team.cleared, copy.team.level);
           } else {
-            const above = lr.y - viewport.y;
+            // Two copies have room above their levels; three draw it on their ceilings.
+            const above = copies.length === 2 ? lr.y - RACE_AREA.y : 0;
             const header = above >= 56 ? { x: lr.x, y: lr.y - 60, w: lr.w, h: 56 } : { x: lr.x, y: lr.y, w: lr.w, h: Math.min(56, lr.h * 0.12) };
             drawHeader(g, copy, header);
           }

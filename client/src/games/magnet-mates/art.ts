@@ -217,19 +217,26 @@ export function drawFlag(g: CanvasRenderingContext2D, t: ThemeTokens, cell: Rect
   const top = cell.y + cell.h * 0.05;
   g.save();
   g.lineCap = 'round';
-  g.lineWidth = Math.max(4 * px, cell.w * 0.07);
-  g.strokeStyle = t['world-line'];
-  g.beginPath();
-  g.moveTo(x, foot);
-  g.lineTo(x, top);
-  g.stroke();
+  // An ink pole with a pale core: it reads on light and dark floors alike.
+  const w = Math.max(4 * px, cell.w * 0.07);
+  for (const [width, colour] of [
+    [w + Math.max(3 * px, w * 0.6), t.outline],
+    [w, t['world-item']],
+  ] as const) {
+    g.lineWidth = width;
+    g.strokeStyle = colour;
+    g.beginPath();
+    g.moveTo(x, foot);
+    g.lineTo(x, top);
+    g.stroke();
+  }
   const fy = raised ? top : cell.y + cell.h * 0.55;
   g.beginPath();
   g.moveTo(x, fy);
   g.lineTo(x + cell.w * 0.5, fy + cell.h * 0.16);
   g.lineTo(x, fy + cell.h * 0.32);
   g.closePath();
-  g.fillStyle = raised ? t.good : t['world-ground-2'];
+  g.fillStyle = raised ? t.good : t['world-item'];
   g.fill();
   g.lineWidth = Math.max(2 * px, cell.w * 0.04);
   g.strokeStyle = t.outline;
@@ -261,9 +268,9 @@ export function drawExitLights(
 }
 
 /**
- * A row of level pips: cleared filled, the current one bright. Stage
- * coordinates. `edge` rings the others: the default suits a wall behind them;
- * on the stage's own background pass a colour that reads there.
+ * A row of level pips: cleared filled, the current one bright, the rest dark
+ * with a soft ring, so they read on a wall and on the stage's background alike.
+ * Stage coordinates.
  */
 export function drawLevelPips(
   g: CanvasRenderingContext2D,
@@ -273,7 +280,7 @@ export function drawLevelPips(
   r: number,
   cleared: readonly boolean[],
   current: number,
-  edge: string = t.outline,
+  edge: string = t['on-bg-soft'],
 ): number {
   const gap = r * 2.7;
   cleared.forEach((done, i) => {
