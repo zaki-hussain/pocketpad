@@ -1,0 +1,222 @@
+// Magnet Mates: one team's copy of a level on the real platform kit (room.ts).
+// The rules that need the world running: rooted players, the hold under
+// plates, hops, falls and flags, crates that come back, pads and gates, the
+// exit that waits for every awake member, and the reset vote.
+
+import { describe, expect, it } from 'vitest';
+
+import { BODY_SIZE, TILE, getBody, teleport, thingRect } from '../../client/src/games/_platform-kit/index.ts';
+import { Room } from '../../client/src/games/magnet-mates/room.ts';
+import type { RoomEvent, StickReader } from '../../client/src/games/magnet-mates/room.ts';
+import { STEP_MS } from '../../client/src/sdk/helpers.ts';
+import { CRATE_RESPAWN_MS, EXIT_HOLD_MS, HOP_HEIGHT, RESPAWN_MS, VOTE_MS } from '../../client/src/games/magnet-mates/tuning.ts';
+
+const STEP_UP = 0;
+const MONKEY_BARS = 2;
+const CRATE_LIFT = 3;
+
+/** Sticks and who is awake, set by the test; everyone awake and at rest to begin with. */
+function driver(room: Room) {
+  const sticks = new Map<string, { x: number; y: number }>();
+  const asleep = new Set<string>();
+  const reader: StickReader = {
+    stick: (id) => sticks.get(id) ?? { x: 0, y: 0 },
+    awake: (id) => !asleep.has(id),
+  };
+  const events: RoomEvent[] = [];
+  const run = (ms: number, until?: () => boolean): void => {
+    for (let t = 0; t < ms; t += STEP_MS) {
+      events.push(...room.update(reader));
+      if (until?.()) return;
+    }
+  };
+  return { sticks, asleep, reader, events, run };
+}
+
+const at = (room: Room, id: string): { x: number; y: number; ground: boolean } => {
+  const b = room.body(id)!;
+  return { x: b.x / TILE, y: b.y / TILE, ground: b.ground };
+};
+
+/** Puts a member's feet on the floor of the cell at (col, row). */
+function standAt(room: Room, id: string, col: number, row: number): void {
+  teleport(getBody(room.world, id)!, (col + 0.5) * TILE, (row + 1) * TILE - BODY_SIZE / 2);
+}
+
+describe('Magnet Mates: a room', () => {
+  it('never moves a mate on their feet, however hard the plates and mates pull', () => {
+    // Everyone + under the - bars and beside each other: every pair is in range.
+    const room = new Room(MONKEY_BARS, ['p1', 'p2', 'p3', 'p4'], 1);
+    room.poles = { p1: 1, p2: -1, p3: 1, p4: 1 };
+    const d = driver(room);
+    d.run(200);
+    const before = room.members.map((id) => at(room, id));
+    d.run(1500);
+    expect(room.links.length).toBeGreaterThan(0);
+    expect(room.links.some((l) => l.strip)).toBe(true);
+    room.members.forEach((id, i) => {
+      const now = at(room, id);
+      expect(now.ground, id).toBe(true);
+      expect(now.x, id).toBeCloseTo(before[i]!.x, 3);
+      expect(now.y, id).toBeCloseTo(before[i]!.y, 3);
+    });
+  });
+
+  it('catches a mate who walks off under opposite plates, lets them shuffle along, and drops them on a flip', () => {
+    const room = new Room(MONKEY_BARS, ['p1', 'p2'], 1);
+    room.poles = { p1: 1, p2: 1 };
+    const d = driver(room);
+    d.run(100);
+    // p2 walks right off the ledge into the pit under the - bars.
+    d.sticks.set('p2', { x: 0.6, y: 0 });
+    d.run(3000, () => !at(room, 'p2').ground);
+    d.sticks.set('p2', { x: 0, y: 0 });
+    d.run(1500);
+    const hanging = at(room, 'p2');
+    expect(room.held.has('p2')).toBe(true);
+    expect(hanging.ground).toBe(false);
+    // Up against the underside of the bars (row 6), well over the pit.
+    expect(hanging.y).toBeLessThan(7.6);
+    expect(hanging.x).toBeGreaterThan(5);
+    // Shuffle along to the right.
+    d.sticks.set('p2', { x: 1, y: 0 });
+    d.run(800);
+    d.sticks.set('p2', { x: 0, y: 0 });
+    const along = at(room, 'p2');
+    expect(along.x).toBeGreaterThan(hanging.x + 2);
+    expect(along.y).toBeLessThan(7.6);
+    // Flip to - (the bars' own pole): pushed off and down into the pit.
+    expect(room.flip('p2')).toBe(true);
+    d.run(2000, () => d.events.some((e) => e.type === 'fell'));
+    expect(d.events).toContainEqual({ type: 'fell', id: 'p2' });
+  });
+
+  it('hops a tile and a bit: a step, never a wall', () => {
+    const room = new Room(STEP_UP, ['p1', 'p2'], 1);
+    const d = driver(room);
+    // p2 well out of range: nothing but the hop.
+    standAt(room, 'p2', 11, 10);
+    d.run(200);
+    expect(room.links).toEqual([]);
+    const floor = at(room, 'p1').y;
+    let top = floor;
+    d.sticks.set('p1', { x: 0, y: -1 });
+    d.run(50);
+    d.sticks.set('p1', { x: 0, y: 0 });
+    for (let t = 0; t < 1000; t += STEP_MS) {
+      d.run(STEP_MS);
+      top = Math.min(top, at(room, 'p1').y);
+    }
+    expect(floor - top).toBeGreaterThan(1);
+    expect(floor - top).toBeLessThan(HOP_HEIGHT / TILE + 0.5);
+    expect(at(room, 'p1').ground).toBe(true);
+  });
+
+  it('pops a fallen mate back after a second, at the furthest flag a mate has touched', () => {
+    const room = new Room(MONKEY_BARS, ['p1', 'p2'], 1);
+    room.poles = { p1: -1, p2: -1 };
+    const d = driver(room);
+    d.run(100);
+    // p1 reaches the flag.
+    const flag = room.flags[0]!;
+    standAt(room, 'p1', flag.col, flag.row);
+    d.run(100);
+    expect(room.flag).toBe(0);
+    // p2 (- like the bars, so pushed down) walks off into the pit.
+    d.sticks.set('p2', { x: 1, y: 0 });
+    d.run(3000, () => d.events.some((e) => e.type === 'fell'));
+    d.sticks.set('p2', { x: 0, y: 0 });
+    expect(d.events).toContainEqual({ type: 'fell', id: 'p2' });
+    expect(room.body('p2')).toBeUndefined();
+    d.run(RESPAWN_MS - 100);
+    expect(room.body('p2')).toBeUndefined();
+    d.run(200);
+    const back = room.body('p2')!;
+    expect(back).toBeDefined();
+    const r = thingRect(flag);
+    expect(back.x).toBeGreaterThanOrEqual(r.x);
+    expect(back.x).toBeLessThanOrEqual(r.x + r.w);
+  });
+
+  it('puts a lost crate back where it started after two seconds', () => {
+    const room = new Room(CRATE_LIFT, ['p1', 'p2'], 1);
+    const d = driver(room);
+    d.run(100);
+    const crate = room.crates()[0]!.body;
+    const start = { x: crate.x, y: crate.y };
+    teleport(crate, start.x, room.level.height + TILE);
+    d.run(100);
+    expect(room.crates()).toHaveLength(0);
+    d.run(CRATE_RESPAWN_MS - 200);
+    expect(room.crates()).toHaveLength(0);
+    d.run(200);
+    const again = room.crates()[0]!.body;
+    expect(again.x).toBeCloseTo(start.x, 0);
+    expect(again.y).toBeCloseTo(start.y, 0);
+  });
+
+  it('opens the gate while its pad is held down, and clamps a crate that lands on the pad', () => {
+    const room = new Room(CRATE_LIFT, ['p1', 'p2'], 1);
+    const d = driver(room);
+    d.run(100);
+    const pad = room.pads[0]!;
+    const gate = room.gates[0]!;
+    expect(room.isGateOpen(gate.id)).toBe(false);
+    standAt(room, 'p1', pad.col, pad.row);
+    d.run(200);
+    expect(room.isPadDown(pad.id)).toBe(true);
+    expect(room.isGateOpen(gate.id)).toBe(true);
+    standAt(room, 'p1', 2, 10);
+    d.run(200);
+    expect(room.isPadDown(pad.id)).toBe(false);
+    expect(room.isGateOpen(gate.id)).toBe(false);
+    // The crate lands on the pad: clamped there, and the gate stays open for good.
+    const crate = room.crates()[0]!.body;
+    teleport(crate, pad.x, pad.y - TILE);
+    d.run(600);
+    expect(crate.pinned).toBe(true);
+    expect(room.isGateOpen(gate.id)).toBe(true);
+  });
+
+  it('clears only when every awake member has stood in the exit for a moment', () => {
+    const room = new Room(STEP_UP, ['p1', 'p2', 'p3'], 1);
+    const d = driver(room);
+    d.run(100);
+    const exit = room.exit!;
+    const floorRow = exit.row + exit.rows - 1;
+    standAt(room, 'p1', exit.col, floorRow);
+    standAt(room, 'p2', exit.col + 1, floorRow);
+    d.run(EXIT_HOLD_MS + 500);
+    // p3 is still down at the start.
+    expect(room.inside.has('p1') && room.inside.has('p2')).toBe(true);
+    expect(room.cleared).toBe(false);
+    // p3's phone drops: asleep, they no longer hold the team up.
+    d.asleep.add('p3');
+    d.run(EXIT_HOLD_MS - 100);
+    expect(room.cleared).toBe(false);
+    d.run(200);
+    expect(room.cleared).toBe(true);
+    expect(d.events).toContainEqual({ type: 'cleared' });
+  });
+
+  it('resets on more than half the awake team, and lets a lone vote run out', () => {
+    const room = new Room(STEP_UP, ['p1', 'p2', 'p3'], 1);
+    const d = driver(room);
+    d.run(100);
+    const start = at(room, 'p1');
+    standAt(room, 'p1', 8, 10);
+    expect(room.flip('p1')).toBe(true);
+    expect(room.vote('p1', d.reader)).toEqual([{ type: 'votes', votes: 1, needed: 2 }]);
+    d.run(VOTE_MS + 100);
+    expect(room.votes.size).toBe(0);
+    expect(d.events).toContainEqual({ type: 'votes', votes: 0, needed: 2 });
+    // Two of three: back to the start, poles as they began.
+    room.vote('p1', d.reader);
+    expect(room.vote('p2', d.reader).map((e) => e.type)).toContain('reset');
+    expect(at(room, 'p1').x).toBeCloseTo(start.x, 3);
+    expect(room.poles).toEqual({ p1: 1, p2: -1, p3: 1 });
+    // With p3 asleep, two awake need both.
+    d.asleep.add('p3');
+    expect(room.vote('p1', d.reader)).toEqual([{ type: 'votes', votes: 1, needed: 2 }]);
+  });
+});
