@@ -7,3 +7,6 @@ data/
 .env.*
 coverage/
 .vite/
+
+# Personal, machine-specific notes for Claude Code (kept out of git)
+CLAUDE.local.md
