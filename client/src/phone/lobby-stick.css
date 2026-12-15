@@ -14,6 +14,14 @@
   align-self: center;
 }
 
+/* The big screen's floor is stopped (its library is open): the stick rests, greyed. */
+.ph-stickpad.is-off {
+  opacity: 0.35;
+  filter: saturate(0);
+  pointer-events: none;
+  transition: opacity var(--dur) var(--ease-out);
+}
+
 .ph-room--lobby.has-stick .ph-room__face .pp-avatar {
   width: min(56vw, 26vh);
   height: min(56vw, 26vh);

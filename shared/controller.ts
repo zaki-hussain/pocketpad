@@ -67,6 +67,15 @@ export const ICON_IDS = [
   'arrow-right',
   // added after the freeze
   'triple',
+  'bounce',
+  'joystick',
+  'centre',
+  'pillow',
+  'drop',
+  'splash',
+  'whirlpool',
+  'catch',
+  'grab',
 ] as const;
 export type IconId = (typeof ICON_IDS)[number];
 

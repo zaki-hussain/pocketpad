@@ -8,7 +8,8 @@
 // The rules live in world.ts and the floor in floor.ts; this file deals with
 // the platform: phones, the score strip, rounds, checkpoints and drawing. Each
 // round is a checkpoint with the floor's seed, so a host refresh replays the
-// round on the same floor.
+// round on the same floor; a refresh in the break goes on to the next round,
+// or to the results.
 
 import { colorIndex } from '../../../../shared/palette.ts';
 import type { ControllerScreen, MessageScreen } from '../../../../shared/controller.ts';
@@ -227,17 +228,22 @@ export default defineGame<Saved>({
       stage = 'playing';
       roundStart = now;
       roundSize = seats.size;
+      save(round, seed);
+      for (const seat of seats.values()) ctx.controller.set(seat.player, playScreen(seat));
+      ctx.hud.timer({ endsAt: now + QUAKE_FIRST_MS, totalMs: QUAKE_FIRST_MS });
+      showScores();
+    };
+
+    /** Saves the scores so far, to resume at the start of `at` on `floorSeed`. */
+    const save = (at: number, floorSeed: number): void => {
       const all = sorted();
       ctx.checkpoint({
-        round,
-        seed,
+        round: at,
+        seed: floorSeed,
         points: Object.fromEntries(all.map((s) => [s.player.id, s.points])),
         knocks: Object.fromEntries(all.map((s) => [s.player.id, s.knocks])),
         cracks: Object.fromEntries(all.map((s) => [s.player.id, s.cracks])),
       });
-      for (const seat of seats.values()) ctx.controller.set(seat.player, playScreen(seat));
-      ctx.hud.timer({ endsAt: now + QUAKE_FIRST_MS, totalMs: QUAKE_FIRST_MS });
-      showScores();
     };
 
     /** Ends the round: `winner` is null for a draw. */
@@ -258,6 +264,9 @@ export default defineGame<Saved>({
       }
       ctx.audio.sfx('round-end');
       showScores();
+      // A refresh in the break goes on to the next round, or to the results.
+      const nextSeed = ctx.random.int(1, 2 ** 31 - 1);
+      save(round + 1, nextSeed);
       ctx.time.after(BREAK_MS, () => {
         if (dead) return;
         if (seats.size < 2 || round >= rounds) {
@@ -265,7 +274,7 @@ export default defineGame<Saved>({
           return;
         }
         round += 1;
-        seed = ctx.random.int(1, 2 ** 31 - 1);
+        seed = nextSeed;
         // The card runs on real time, so the game may have been quit meanwhile.
         void ctx.hud.interstitial(`Round ${round}`).then(() => {
           if (!dead && stage === 'break') beginRound();
@@ -321,6 +330,10 @@ export default defineGame<Saved>({
       showScores();
       checkRoundEnd();
     });
+
+    // Refreshed after the last round: nothing is left to play, so the game ends
+    // here, in create, and the results follow with no countdown.
+    if (round > rounds) finishGame();
 
     // --- The frame ---
 

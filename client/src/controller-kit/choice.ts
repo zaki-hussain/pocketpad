@@ -490,7 +490,7 @@ export const choiceList: PartFactory<ChoiceListPart> = (initial, ctx) => {
     if (kind === 'player') {
       const player = playerOf(option.playerId);
       const expression = player && !player.connected ? 'asleep' : 'idle';
-      const key = player ? `p:${JSON.stringify(player.avatar)}:${expression}` : 'p:gone';
+      const key = `${player ? `p:${JSON.stringify(player.avatar)}:${expression}` : 'p:gone'}:${option.icon ?? ''}`;
       if (key === view.faceKey) return;
       if (!view.faceKey.startsWith('p:')) view.face.replaceChildren();
       view.faceKey = key;
@@ -501,6 +501,14 @@ export const choiceList: PartFactory<ChoiceListPart> = (initial, ctx) => {
       else {
         view.avatar = avatarSvg(player.avatar, { size: '100%', expression });
         view.face.prepend(view.avatar);
+      }
+      // A person with an icon: the icon is a small badge on the face's other corner
+      // from the tick (Mafia's ghosts see each face with its role).
+      const badge = view.face.querySelector<HTMLElement>(':scope > .ppk-choice__badge');
+      if (!option.icon) badge?.remove();
+      else if (badge?.dataset.icon !== option.icon) {
+        badge?.remove();
+        view.face.append(h('span', { class: 'ppk-choice__badge', 'data-icon': option.icon, 'aria-hidden': 'true' }, icon(option.icon)));
       }
       return;
     }

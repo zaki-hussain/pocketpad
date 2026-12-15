@@ -56,7 +56,7 @@ export type PhoneClientLike = Pick<
   | 'setReady'
   | 'leave'
 > &
-  Partial<Pick<PhoneClient, 'inputs'>>;
+  Partial<Pick<PhoneClient, 'inputs' | 'onHostMessage'>>;
 
 export type PhoneAudioLike = Pick<PhoneAudio, 'unlock' | 'unlockOnGesture' | 'sfx' | 'setTheme' | 'setMuted'>;
 
@@ -137,6 +137,8 @@ export class PhoneApp {
   private count: CountdownView | null = null;
   private own: RoomView | CustomiserView | null = null;
   private ownKey = '';
+  /** The host's lobby floor is stopped: the lobby stick is greyed out. */
+  private floorOff = false;
   private editing = false;
   private look: AvatarSpec | null = null;
   private claiming: ColorId | null = null;
@@ -187,6 +189,17 @@ export class PhoneApp {
     this.cleanups.push(this.client.connection.subscribe((state) => this.onConnection(state)));
     this.cleanups.push(this.client.room.subscribe(() => this.onRoom()));
     this.cleanups.push(this.client.onError((error) => this.onServerError(error)));
+    // The host says when its lobby floor stops (the library is open, or a game
+    // has the screen): the lobby stick greys out and lets go until it runs again.
+    const offHost = this.client.onHostMessage?.((payload) => {
+      if (payload[0] !== 'p' || payload[1] !== LOBBY_STICK_ID) return;
+      const off = (payload[2] as { disabled?: unknown }).disabled === true;
+      if (off === this.floorOff) return;
+      this.floorOff = off;
+      if (off) this.client.inputs?.release(LOBBY_STICK_ID);
+      if (this.own && this.ownKey === 'lobby') (this.own as RoomView).setStickOff?.(off);
+    });
+    if (offHost) this.cleanups.push(offHost);
     const onResize = (): void => this.renderRoom();
     window.addEventListener('resize', onResize);
     this.cleanups.push(() => window.removeEventListener('resize', onResize));
@@ -500,7 +513,7 @@ export class PhoneApp {
         this.renderRoom();
       },
       onReady: (ready) => this.setReady(ready),
-      ...(kind === 'lobby' && this.client.inputs ? { stick: this.lobbyStick(this.client.inputs) } : {}),
+      ...(kind === 'lobby' && this.client.inputs ? { stick: this.lobbyStick(this.client.inputs), stickOff: this.floorOff } : {}),
     });
     this.setOwn(kind, view);
   }
@@ -508,7 +521,9 @@ export class PhoneApp {
   /** The lobby screen's stick: ordinary continuous input under the lobby's own part id. */
   private lobbyStick(inputs: NonNullable<PhoneClientLike['inputs']>): LobbyStick {
     return {
-      axis: (x, y) => inputs.set(LOBBY_STICK_ID, x, y),
+      axis: (x, y) => {
+        if (!this.floorOff) inputs.set(LOBBY_STICK_ID, x, y);
+      },
       release: () => inputs.release(LOBBY_STICK_ID),
       now: () => this.client.serverNow(),
     };
@@ -611,8 +626,10 @@ export class PhoneApp {
     if (room?.phase === 'countdown' && room.goAt !== null) this.lastGoAt = room.goAt;
     else if (room?.phase !== 'playing') this.lastGoAt = null;
     const goAt = this.lastGoAt;
-    const sideways = isSideways(this.runtime?.screen.get()?.template);
-    if (this.stage !== 'room' || goAt === null) {
+    const screen = this.runtime?.screen.get() ?? null;
+    const sideways = isSideways(screen?.template);
+    // Someone who joined mid-game waits for the next one: this countdown is not theirs.
+    if (this.stage !== 'room' || goAt === null || this.client.me()?.spectating === true) {
       this.lastCount = null;
       count.show(null, sideways);
       return;
@@ -635,7 +652,8 @@ export class PhoneApp {
       late = -left;
     } else this.lastGoAt = null;
 
-    if (text !== null && text !== this.lastCount) {
+    // A quiet screen (Mafia's night, also through a resume's countdown) keeps the beats silent.
+    if (text !== null && text !== this.lastCount && screen?.quiet !== true) {
       this.device.vibrate(text === 'GO' ? 40 : 15);
       if (late < BEAT_LATE_MS) this.audio.sfx(BEAT_SFX[text]);
     }

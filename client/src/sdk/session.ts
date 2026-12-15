@@ -127,6 +127,9 @@ export class GameSession<C = unknown> {
   private heldEvents: { playerId: PlayerId; partId: PartId; event: PartEvent }[] = [];
   private readonly unsubscribe: (() => void)[] = [];
 
+  /** The game's last checkpoint data, saved again when the phones turn quiet or loud. */
+  private lastState: unknown = null;
+  private savedQuiet = false;
   private started = false;
   private pausedByHost = false;
   private linkUp: boolean;
@@ -212,6 +215,22 @@ export class GameSession<C = unknown> {
       this.destroy({ keepCheckpoint: false });
       throw error;
     }
+    if (resume?.quiet === true) this.keepQuiet();
+  }
+
+  /**
+   * After a refresh the phones still show what the page before sent them, and
+   * keep it until the game sends something: a draw pad keeps its picture. A game
+   * that was quiet when it saved (Mafia's night) also gives a blank quiet screen
+   * to anyone it gave none in `create`, so the countdown makes no sound on a
+   * phone that lost its screen meanwhile.
+   */
+  private keepQuiet(): void {
+    if (this.over) return;
+    const bare = this.list.filter((p) => this.deck.revOf(p.id) === undefined).map((p) => p.id);
+    if (bare.length === 0) return;
+    this.deck.set(bare, { template: 'message', status: { type: 'status', id: 'wait', icon: 'tv' }, quiet: true });
+    if (this.deck.quiet() !== this.savedQuiet) this.save(this.lastState);
   }
 
   get state(): SessionState {
@@ -324,6 +343,8 @@ export class GameSession<C = unknown> {
           this.input.zero(id, new Set(partsOf(before).filter((p) => kept.has(`${p.type}:${p.id}`)).map((p) => p.id)));
         }
         this.deck.set(ids, screen);
+        // The saved record says whether the phones are quiet, so a resume keeps them so.
+        if (!this.over && this.deck.quiet() !== this.savedQuiet) this.save(this.lastState);
       },
       patch: (who, partId, props) => this.deck.patch(this.targets(who), partId, props),
       buzz: (who, pattern) => this.deck.buzz(this.targets(who), pattern),
@@ -621,6 +642,8 @@ export class GameSession<C = unknown> {
   // -------------------------------------------------------------------------
 
   private save(state: unknown): void {
+    this.lastState = state ?? null;
+    this.savedQuiet = this.deck.quiet();
     const record: SavedCheckpoint = {
       v: 1,
       code: this.code,
@@ -629,6 +652,7 @@ export class GameSession<C = unknown> {
       players: this.seats,
       state: state ?? null,
       savedAt: this.o.link.serverNow(),
+      ...(this.savedQuiet ? { quiet: true } : {}),
     };
     try {
       this.checkpoints.save(record);

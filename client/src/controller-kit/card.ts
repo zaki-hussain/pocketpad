@@ -16,7 +16,8 @@ import './card.css';
 
 import type { PrivateCardPart } from '../../../shared/controller.ts';
 import type { PlayerId, PlayerPublic } from '../../../shared/protocol.ts';
-import { icon } from '../design/index.ts';
+import { avatarSvg } from '../avatar/index.ts';
+import { icon, setPlayerColor } from '../design/index.ts';
 import { h, playerChip } from '../ui/index.ts';
 import { drawingCanvas, registerPart } from './runtime.ts';
 import type { PartFactory } from './runtime.ts';
@@ -54,9 +55,17 @@ function face(part: PrivateCardPart, room: PlayerPublic[]): HTMLElement {
     .map((id: PlayerId) => room.find((p) => p.id === id))
     .filter((p): p is PlayerPublic => p !== undefined);
   if (people.length > 0) {
-    const row = h('div', { class: 'ppk-card__players' });
+    // A few people get name chips; a crowd gets faces only, so eleven long names
+    // never spill off a small phone, upright or sideways.
+    const faces = people.length > CARD_NAMES_MAX;
+    const row = h('div', { class: `ppk-card__players${faces ? ' is-faces' : ''}` });
     for (const p of people) {
-      row.append(playerChip({ name: p.name, avatar: p.avatar, size: 's', state: p.connected ? 'idle' : 'asleep' }).el);
+      const expression = p.connected ? 'idle' : 'asleep';
+      if (faces) {
+        const face = h('span', { class: 'ppk-card__person', 'data-player': p.id, role: 'img', 'aria-label': p.name }, avatarSvg(p.avatar, { size: '100%', expression }));
+        setPlayerColor(face, p.avatar.color);
+        row.append(face);
+      } else row.append(playerChip({ name: p.name, avatar: p.avatar, size: 's', state: p.connected ? 'idle' : 'asleep' }).el);
     }
     words.append(row);
   }
@@ -78,6 +87,9 @@ function face(part: PrivateCardPart, room: PlayerPublic[]): HTMLElement {
   el.classList.toggle('has-art', art !== null);
   return el;
 }
+
+/** Players on a card shown with their names; more than this are shown as faces only. */
+export const CARD_NAMES_MAX = 4;
 
 /** The same for every covered card: an eye that peeks, and a pulse that asks for a press. */
 function cover(): HTMLElement {
@@ -103,6 +115,14 @@ export const privateCard: PartFactory<PrivateCardPart> = (initial, ctx) => {
     const open = !hold || fingers.size > 0;
     el.dataset.reveal = hold ? 'hold' : 'always';
     el.classList.toggle('is-held', hold && fingers.size > 0);
+    // A covered card is a control with one name whatever it hides; an open one reads as its words.
+    if (hold && !open) {
+      el.setAttribute('role', 'button');
+      el.setAttribute('aria-label', 'Hold to see');
+    } else {
+      el.removeAttribute('role');
+      el.removeAttribute('aria-label');
+    }
     if (open) {
       const opening = covered !== null;
       covered?.remove();

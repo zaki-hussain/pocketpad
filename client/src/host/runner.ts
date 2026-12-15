@@ -14,7 +14,9 @@
 
 import './runner.css';
 
+import type { ControllerScreen } from '../../../shared/controller.ts';
 import type { GameRef, PlayerId, RoomSnapshot } from '../../../shared/protocol.ts';
+import type { GameResult, ScoreDelta } from '../../../shared/scoring.ts';
 import type { ThemeTokens } from '../../../shared/theme.ts';
 import { isMusicMood, isSfxName } from '../audio/index.ts';
 import { drawAvatar } from '../avatar/index.ts';
@@ -22,6 +24,7 @@ import { themeTokens } from '../design/index.ts';
 import { games } from '../games/index.ts';
 import { pageStorage } from '../net/index.ts';
 import { CheckpointStore, availability, resolveOptions } from '../sdk/game.ts';
+import { ControllerDeck } from '../sdk/runtime.ts';
 import { GameSession } from '../sdk/session.ts';
 import { browserFrames, createStage } from '../sdk/stage.ts';
 import type {
@@ -150,6 +153,11 @@ export class Runner {
   private intro: IntroScreen | null = null;
   private pauseView: PauseScreen | null = null;
   private leaderRows: LeaderRow[] = [];
+  /** The phones' placings when the results came back after a refresh, with no session to send them. */
+  private resultsDeck: ControllerDeck | null = null;
+
+  /** The pause came from the TV's tab going into the background: it lifts when the tab is back. */
+  private hiddenPause = false;
 
   private themeFor: string | null = null;
   private themeValue: ThemeTokens | null = null;
@@ -157,9 +165,12 @@ export class Runner {
   constructor(shell: HostShell) {
     this.shell = shell;
     const onKey = (event: KeyboardEvent): void => this.onKey(event);
+    const onVisibility = (): void => this.pauseIfHidden();
     window.addEventListener('keydown', onKey);
+    document.addEventListener('visibilitychange', onVisibility);
     this.offs.push(
       () => window.removeEventListener('keydown', onKey),
+      () => document.removeEventListener('visibilitychange', onVisibility),
       shell.client.room.subscribe((room) => {
         if (room) this.onRoom(room);
       }),
@@ -204,6 +215,9 @@ export class Runner {
     this.game = game;
     if (!this.makeSession(options.resume)) return;
     this.chosen = { ...this.session!.options };
+    // The game ended as it was built: a refresh after its last round, with
+    // nothing left to play. No how-to, no countdown: the results follow at once.
+    if (this.session!.outcome) return;
 
     if (manifest.utility) {
       // Not a game: no intro, no countdown. It is simply on.
@@ -211,6 +225,7 @@ export class Runner {
       this.shell.client.setPhase('playing', this.ref);
       this.state = 'playing';
       this.session!.start();
+      this.pauseIfHidden();
       return;
     }
     if (options.into === 'countdown') this.countdown();
@@ -297,6 +312,7 @@ export class Runner {
       manifest,
       values: this.chosen,
       playerCount: session.players.length,
+      screen: session.players[0] ? session.ctx.controller.get(session.players[0]) : null,
       onOption: (id, value) => this.setOption(id, value),
       onStart: () => this.countdown(),
       onBack: () => this.exit('library'),
@@ -381,10 +397,12 @@ export class Runner {
       });
     });
     this.at(goAt, () => {
-      if (this.session !== session) return;
+      // The game may have ended during the count (its results are up): no GO over them.
+      if (this.session !== session || this.state !== 'countdown' || session.outcome) return;
       count.beat('GO');
       audio.sfx('countdown-go');
-      confetti({ parent: this.shell.stage.el, count: 180, origin: { x: 0.5, y: 0.42 } });
+      // Confetti starts a game; a game carrying on after a refresh just goes, with nothing drifting over it.
+      if (!session.resumed) confetti({ parent: this.shell.stage.el, count: 180, origin: { x: 0.5, y: 0.42 } });
       client.setPhase('playing', this.ref);
       this.state = 'playing';
       if (!manifest.music) audio.music(DEFAULT_GAME_MUSIC);
@@ -392,12 +410,30 @@ export class Runner {
       this.after(GO_SHOW_MS, () => {
         if (this.overlay === count) this.setOverlay(null);
       });
+      this.pauseIfHidden();
     });
   }
 
   // -------------------------------------------------------------------------
   // Pause
   // -------------------------------------------------------------------------
+
+  /**
+   * A TV tab in the background gets no frames, so the game clock stands still
+   * while phones go on sending: every tap would land at one instant. The game
+   * pauses as the pause button does, and carries on when the tab is back (a
+   * pause the host made stays).
+   */
+  private pauseIfHidden(): void {
+    const hidden = typeof document !== 'undefined' && document.visibilityState === 'hidden';
+    if (hidden && this.state === 'playing') {
+      this.pause();
+      this.hiddenPause = (this.state as RunnerState) === 'paused';
+    } else if (!hidden && this.hiddenPause) {
+      this.hiddenPause = false;
+      this.resume();
+    }
+  }
 
   pause(): void {
     if (this.state !== 'playing' || !this.session) return;
@@ -418,6 +454,7 @@ export class Runner {
 
   resume(): void {
     if (this.state !== 'paused' || !this.session) return;
+    this.hiddenPause = false;
     this.state = 'playing';
     this.pauseView = null;
     this.setOverlay(null);
@@ -450,10 +487,69 @@ export class Runner {
     }
 
     const client = this.shell.client;
+    this.showResults(outcome.result, outcome.deltas, false, {
+      set: (ids, screen) => session.ctx.controller.set(ids, screen),
+      buzz: (ids) => session.ctx.controller.buzz(ids, 'win'),
+    });
+    client.addScores(outcome.deltas);
+    client.setPhase('results', this.ref);
+    // Kept while the results are up, so a refresh comes back to the podium. The
+    // session forgets it when it is dropped (play again, the library).
+    const room = client.room.get();
+    if (room) {
+      deps.checkpoints().save({
+        v: 1,
+        code: room.code,
+        gameId: manifest.id,
+        options: { ...session.options },
+        players: session.players.map((p) => p.id),
+        state: null,
+        savedAt: client.serverNow(),
+        results: { result: outcome.result, deltas: outcome.deltas },
+      });
+    }
+  }
+
+  /**
+   * The page was refreshed while the results were up: the podium again, from
+   * what was saved. The scores are already in the room. The phones' placings
+   * came from the page before, so a deck of the runner's own sends them again,
+   * and takes them off when the room moves on.
+   */
+  resumeResults(manifest: GameManifest, saved: SavedCheckpoint, results: NonNullable<SavedCheckpoint['results']>): void {
+    this.run += 1;
+    this.clearTimers();
+    this.manifest = manifest;
+    this.chosen = { ...saved.options };
+    this.shell.leaveLobby();
+    this.mount();
+    const client = this.shell.client;
+    const deck = new ControllerDeck(client, (Math.floor(client.serverNow() / 1000) % 10_000_000) * 100 + 50, false);
+    deck.setFrozen(false);
+    this.resultsDeck = deck;
+    this.showResults(results.result, results.deltas, true, {
+      set: (ids, screen) => deck.set(ids, screen),
+      buzz: (ids) => deck.buzz(ids, 'win'),
+    });
+  }
+
+  /**
+   * The podium, the phones' placings, and the standings for the leaderboard.
+   * `applied`: the deltas are already in the room's scores (after a refresh).
+   */
+  private showResults(
+    result: GameResult,
+    deltas: readonly ScoreDelta[],
+    applied: boolean,
+    phones: { set(ids: PlayerId[], screen: ControllerScreen): void; buzz(ids: PlayerId[]): void },
+  ): void {
+    const manifest = this.manifest!;
     const audio = this.shell.audio;
+    // Whatever was still to come (the countdown's beats and GO, an all-ready start) is off.
+    this.clearTimers();
     const room = this.shell.room();
     const byId = new Map(room.players.map((p) => [p.id, p]));
-    const delta = new Map(outcome.deltas.map((d) => [d.playerId, d]));
+    const delta = new Map(deltas.map((d) => [d.playerId, d]));
     const person = (id: PlayerId): ScreenPlayer | null => {
       const p = byId.get(id);
       return p ? { id: p.id, name: p.name, avatar: p.avatar, connected: p.connected } : null;
@@ -462,43 +558,45 @@ export class Runner {
     // Standings before and after, worked out here so the board does not wait for the server's echo.
     this.leaderRows = room.players.map((p) => {
       const d = delta.get(p.id);
+      const points = d?.points ?? 0;
+      const won = d?.win ? 1 : 0;
+      const before = applied ? p.score - points : p.score;
       return {
         id: p.id,
         name: p.name,
         avatar: p.avatar,
         connected: p.connected,
-        before: p.score,
-        after: p.score + (d?.points ?? 0),
-        wins: p.wins + (d?.win ? 1 : 0),
+        before,
+        after: before + points,
+        wins: applied ? p.wins : p.wins + won,
         order: p.joinOrder,
       };
     });
 
     const groups: ResultGroup[] = [];
-    outcome.result.placements.forEach((ids, i) => {
+    result.placements.forEach((ids) => {
       const players = ids.map(person).filter((p): p is ScreenPlayer => p !== null);
       if (players.length === 0) return;
       const place = groups.length + 1;
       const points = delta.get(ids[0]!)?.points ?? 0;
       groups.push({ place, players, points });
       // Each phone shows its own placing; the session re-sends it if the phone drops and returns.
+      const here = players.map((p) => p.id);
       try {
-        session.ctx.controller.set(ids, {
+        phones.set(here, {
           template: 'message',
-          status: { type: 'status', id: 'result', place, text: `+${points}`, tone: i === 0 ? 'good' : 'neutral', ...(i === 0 ? { icon: 'trophy' as const } : {}) },
+          status: { type: 'status', id: 'result', place, text: `+${points}`, tone: place === 1 ? 'good' : 'neutral', ...(place === 1 ? { icon: 'trophy' as const } : {}) },
         });
-        if (i === 0) session.ctx.controller.buzz(ids, 'win');
+        if (place === 1) phones.buzz(here);
       } catch (error) {
         console.warn('Could not send results to the phones', error);
       }
     });
-    const awards = (outcome.result.awards ?? []).flatMap((award) => {
+    const awards = (result.awards ?? []).flatMap((award) => {
       const player = person(award.playerId);
       return player ? [{ ...award, player }] : [];
     });
 
-    client.addScores(outcome.deltas);
-    client.setPhase('results', this.ref);
     this.state = 'results';
     // The game is over: its last frame and its HUD make way for the podium.
     this.stage?.reset();
@@ -576,11 +674,19 @@ export class Runner {
     const session = this.session;
     this.session = null;
     session?.destroy();
+    const deck = this.resultsDeck;
+    this.resultsDeck = null;
+    if (deck) {
+      // Results brought back after a refresh: their placings come off the phones, and the record goes.
+      deck.clearAll();
+      deps.checkpoints().clear();
+    }
   }
 
   /** Stops whatever is running and clears the runner's part of the screen. */
   teardown(): void {
     this.run += 1;
+    this.hiddenPause = false;
     // A narrator cut off mid-line must not go on talking over the lobby.
     this.shell.audio.stopSpeech();
     this.clearTimers();
@@ -798,10 +904,18 @@ export function resumeGame(game: GameRef, shell: HostShell): boolean {
     return false;
   }
   const manifest = entry.manifest;
-  // Results had begun (the checkpoint is cleared when a game finishes, so this is
-  // only a guard), or too many of the players have gone to carry on.
+  // The results were up: back to them, from what the runner saved when they began.
+  if (room.phase === 'results') {
+    if (saved.results && !manifest.utility) {
+      runner.resumeResults(manifest, saved, saved.results);
+      return true;
+    }
+    store.clear();
+    return false;
+  }
+  // Results saved for a game the room has since left, or too many of the players have gone to carry on.
   const still = room.players.filter((p) => saved.players.includes(p.id)).length;
-  if (room.phase === 'results' || (!manifest.utility && still < manifest.minPlayers)) {
+  if (saved.results || (!manifest.utility && still < manifest.minPlayers)) {
     store.clear();
     return false;
   }

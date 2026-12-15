@@ -25,6 +25,7 @@ import { manifest as pillowBrawl } from './pillow-brawl/manifest.ts';
 import { manifest as timer } from './timer/manifest.ts';
 import { manifest as sketchAndGuess } from './sketch-and-guess/manifest.ts';
 import { manifest as tugOfWar } from './tug-of-war/manifest.ts';
+import { manifest as copycat } from './copycat/manifest.ts';
 import { manifest as dodgeball } from './dodgeball/manifest.ts';
 import { manifest as lightAndShadow } from './light-and-shadow/manifest.ts';
 import { manifest as wallHop } from './wall-hop/manifest.ts';
@@ -60,6 +61,7 @@ export const games = createRegistry([
   ...(import.meta.env?.DEV ? [{ manifest: playground, load: () => import('./playground/host.ts') }] : []),
   { manifest: sketchAndGuess, load: () => import('./sketch-and-guess/host.ts') },
   { manifest: crumbleFloor, load: () => import('./crumble-floor/host.ts') },
+  { manifest: copycat, load: () => import('./copycat/host.ts') },
   // The doodle kit's demo (client/src/games/_doodle-kit/): development only.
   ...(import.meta.env?.DEV ? [{ manifest: doodleDemo, load: () => import('./doodle-demo/host.ts') }] : []),
   { manifest: lightAndShadow, load: () => import('./light-and-shadow/host.ts') },

@@ -7,7 +7,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ColorId } from '../../shared/palette.ts';
 import { LOBBY_STICK_ID } from '../../shared/protocol.ts';
-import type { ErrorMessage, PhoneToHost, PlayerPublic, RoomSnapshot, SavedPlayerSession } from '../../shared/protocol.ts';
+import type { ErrorMessage, HostToPhone, PhoneToHost, PlayerPublic, RoomSnapshot, SavedPlayerSession } from '../../shared/protocol.ts';
 import type { ControllerScreen } from '../../shared/controller.ts';
 import { AxisSender, Store } from '../../client/src/net/clients.ts';
 import type { ConnectionState, JoinResult } from '../../client/src/net/clients.ts';
@@ -74,6 +74,16 @@ class FakeClient implements PhoneClientLike {
       this.settle = resolve;
     });
   };
+
+  /** The host's messages to this phone. */
+  private readonly hostListeners = new Set<(payload: HostToPhone) => void>();
+  onHostMessage = (listener: (payload: HostToPhone) => void): (() => void) => {
+    this.hostListeners.add(listener);
+    return () => this.hostListeners.delete(listener);
+  };
+  fromHost(payload: HostToPhone): void {
+    for (const listener of [...this.hostListeners]) listener(payload);
+  }
 
   serverNow = (): number => 1_000_000;
   onError = (_listener: (error: ErrorMessage) => void): (() => void) => () => {};
@@ -224,6 +234,42 @@ describe('the lobby stick on the phone', () => {
     // Back in the lobby, the stick is back.
     rig.client.room.set(room());
     expect(rig.root.querySelector('.ph-room--lobby .ph-stickpad .ppk-stick')).not.toBeNull();
+  });
+
+  it('greys out and lets go while the big screen has its floor stopped, and comes back when it runs', async () => {
+    const rig = await phone();
+    const stick = stickOf(rig);
+    const cx = PAD.left + PAD.width / 2;
+    const cy = PAD.top + PAD.height / 2;
+    touch(stick, 'pointerdown', cx, cy);
+    touch(stick, 'pointermove', cx + 60, cy);
+    await vi.advanceTimersByTimeAsync(100);
+    expect(lobbyInput(rig).at(-1)).toEqual(['a', LOBBY_STICK_ID, 100, 0]);
+    // The host opens its library.
+    rig.client.fromHost(['p', LOBBY_STICK_ID, { disabled: true }, 0]);
+    await vi.advanceTimersByTimeAsync(100);
+    const pad = rig.root.querySelector<HTMLElement>('.ph-stickpad')!;
+    expect(pad.classList.contains('is-off')).toBe(true);
+    expect(pad.getAttribute('aria-disabled')).toBe('true');
+    expect(lobbyInput(rig).at(-1)).toEqual(['a', LOBBY_STICK_ID, 0, 0]);
+    const sent = lobbyInput(rig).length;
+    touch(stick, 'pointermove', cx + 30, cy);
+    await vi.advanceTimersByTimeAsync(100);
+    expect(lobbyInput(rig)).toHaveLength(sent);
+    // A redraw of the lobby screen (a new look) keeps it greyed.
+    rig.client.room.set(room({ players: [player('p0', 'Sammy', 'cherry'), player('p1', 'Priya', 'teal')] }));
+    expect(rig.root.querySelector('.ph-stickpad')!.classList.contains('is-off')).toBe(true);
+    // Back on the floor.
+    rig.client.fromHost(['p', LOBBY_STICK_ID, { disabled: false }, 0]);
+    expect(rig.root.querySelector('.ph-stickpad')!.classList.contains('is-off')).toBe(false);
+    touch(stick, 'pointerup', cx, cy);
+    touch(stick, 'pointerdown', cx, cy);
+    touch(stick, 'pointermove', cx, cy - 60);
+    await vi.advanceTimersByTimeAsync(100);
+    expect(lobbyInput(rig).at(-1)).toEqual(['a', LOBBY_STICK_ID, 0, -100]);
+    // A game's own patches are not about the lobby.
+    rig.client.fromHost(['p', 'move', { disabled: true } as never, 3]);
+    expect(rig.root.querySelector('.ph-stickpad')!.classList.contains('is-off')).toBe(false);
   });
 
   it('waits for Done in the customiser, then shows the stick', async () => {
