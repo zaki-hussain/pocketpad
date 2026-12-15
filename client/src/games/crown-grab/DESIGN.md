@@ -26,7 +26,7 @@ Category `battle`. Card: "Keep the crown the longest". How to play: "Hold the cr
   - Between rounds: a `message` screen with your place and points, and the `crown` icon if you lead alone.
 - **TV:** the whole courtyard on one screen, inside the safe area, below the score strip.
   - The floor (a different pattern each round) has a low wall around it, which glows gold in the final stretch.
-  - Each round has its own layout, mirrored both ways, with the middle and the start circle always clear: round 1 *Hall* (six round pillars), round 2 *Garden* (four bushy hedges with lanes between them), round 3 *Court* (four planters and two posts).
+  - Each round has its own layout, mirrored both ways, with the middle and the start circle always clear: round 1 *Hall* (six round pillars), round 2 *Garden* (four bushy hedges with lanes between them), round 3 *Court* (four planters and two posts). Every corner of the floor is walled off a little, so no crown, tag or streak ever reaches under the HUD's round clock in the top-right corner; all four corners match, so every layout stays mirrored.
   - The crown sits on the holder's head, over any hat, and bobs. It has a band in the holder's colour, keylined, so it reads on any floor and says whose it is. The holder is drawn over everyone else. A soft spotlight sits under the holder. The bigger the crown, the slower its holder: it grows as it gets heavier.
   - The leader's crown is big from the start, with a gold glow and a ring of gold rays behind it. In the final stretch it grows bigger still, and its rays pulse. There is no text for any of this.
   - While the grace lasts, a draining ring circles the holder. A trailing holder's longer grace in the final stretch shows as a wider ring with more sparkles.
@@ -52,6 +52,7 @@ Category `battle`. Card: "Keep the crown the longest". How to play: "Hold the cr
 | Rounds / final stretch | 3 × 60 s / the last 20 s of round 3 |
 | Final stretch, trailing holder | grace up to x2.5, at 5 s behind the top score or more |
 | Crown | 54 px wide (up to x1.6 as it grows heavy), its base 31 px above the holder's centre; solid circle of 30 px radius, 50 px above the holder's centre |
+| Walled-off corners | 140 × 72 px each (the clock covers about x ≥ 1676, y ≤ 200 of the stage) |
 | Start circle / crown dropped by a sleeper | 300 px radius / 70 px away |
 
 **Joining:**
