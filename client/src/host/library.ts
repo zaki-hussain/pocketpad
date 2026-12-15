@@ -13,8 +13,9 @@ import { AVATAR_EXTRAS, AVATAR_BODIES, AVATAR_FACES } from '../../../shared/avat
 import { drawAvatar } from '../avatar/index.ts';
 import { iconMarkup, themeTokens } from '../design/index.ts';
 import { availability, createRegistry } from '../sdk/game.ts';
-import type { GameManifest, GameRegistry } from '../sdk/types.ts';
+import type { GameManifest, GameOption, GameRegistry, StepperOption } from '../sdk/types.ts';
 import { h } from '../ui/index.ts';
+import './library-card.css';
 
 /** "2–8", or "4" when the range is one number. */
 export function playerRange(manifest: GameManifest): string {
@@ -91,9 +92,9 @@ const GLYPHS = {
   tap: `<circle cx="12" cy="12" r="3.4" ${FILL}/><path d="M6.4 6.4a8 8 0 0 0 0 11.2M17.6 6.4a8 8 0 0 1 0 11.2"/>`,
   text: `<path d="M4 5.4h16v10.2h-8.4l-4.4 4v-4H4z"/><path d="M8.4 10.5h7.2"/>`,
 } as const;
-type GlyphId = keyof typeof GLYPHS;
+export type GlyphId = keyof typeof GLYPHS;
 
-function glyphMarkup(id: GlyphId, label?: string): string {
+export function glyphMarkup(id: GlyphId, label?: string): string {
   const a11y = label ? `role="img" aria-label="${label}"` : 'aria-hidden="true"';
   return (
     `<svg class="pp-icon" data-glyph="${id}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" ` +
@@ -112,6 +113,22 @@ const PART_MARKS: Partial<Record<PartType, { glyph?: GlyphId; icon?: IconId; lab
   draw: { icon: 'pencil', label: 'Drawing' },
   card: { icon: 'eye', label: 'Secret' },
 };
+
+const MINUTES_OPTION = /^min(ute)?s?$/i;
+
+/**
+ * How long a game runs, for its card: the range of a Minutes option the host
+ * can set (a stepper named so, with fixed bounds), else the typical `minutes`.
+ */
+export function minutesLabel(entry: GameManifest): string | null {
+  const isMinutes = (option: GameOption): option is StepperOption =>
+    option.type === 'stepper' && (MINUTES_OPTION.test(option.id) || MINUTES_OPTION.test(option.label));
+  const option = entry.options?.find(isMinutes);
+  if (option && typeof option.min === 'number' && typeof option.max === 'number') {
+    return option.min === option.max ? `${option.min} min` : `${option.min}–${option.max} min`;
+  }
+  return entry.minutes === undefined ? null : `${entry.minutes} min`;
+}
 
 export function partMarkup(part: PartType): string {
   const mark = PART_MARKS[part];
@@ -168,26 +185,35 @@ export function drawDefaultArt(g: CanvasRenderingContext2D, width: number, heigh
   }
 }
 
-function art(entry: GameManifest): HTMLElement {
+/** The card's art strip, and a way to paint it again in the theme showing now. */
+function art(entry: GameManifest): { holder: HTMLElement; paint(): void } {
   const holder = h('span', { class: 'host-game__art' });
   if (typeof entry.thumbnail === 'string') {
     holder.append(h('img', { src: entry.thumbnail, alt: '', draggable: 'false' }));
-    return holder;
+    return { holder, paint: () => {} };
   }
+  const thumbnail = entry.thumbnail;
   const canvas = h('canvas', { width: ART_WIDTH, height: ART_HEIGHT });
   holder.append(canvas);
   // happy-dom and very old browsers have no 2D context; the card still works without art.
   const g = typeof canvas.getContext === 'function' ? canvas.getContext('2d') : null;
-  if (g) {
+  const paint = (): void => {
+    if (!g) return;
+    // Each painting starts from a clear canvas and leaves no state behind for the next.
+    g.save();
     try {
+      g.clearRect(0, 0, ART_WIDTH, ART_HEIGHT);
       const theme = themeTokens();
-      if (entry.thumbnail) entry.thumbnail(g, ART_WIDTH, ART_HEIGHT, theme);
+      if (thumbnail) thumbnail(g, ART_WIDTH, ART_HEIGHT, theme);
       else drawDefaultArt(g, ART_WIDTH, ART_HEIGHT, theme, entry.id);
     } catch {
       /* art is decoration: never let it stop the lobby */
+    } finally {
+      g.restore();
     }
-  }
-  return holder;
+  };
+  paint();
+  return { holder, paint };
 }
 
 // ---------------------------------------------------------------------------
@@ -201,6 +227,8 @@ export interface LibraryCard {
   setPlayers(players: number): void;
   /** A little shake, for a pick that does not fit. */
   refuse(): void;
+  /** Paints the art again in the theme showing now (it is drawn in the theme's colours). */
+  redraw(): void;
 }
 
 export function libraryCard(entry: GameManifest, onPick: (manifest: GameManifest, fits: boolean) => void): LibraryCard {
@@ -211,12 +239,14 @@ export function libraryCard(entry: GameManifest, onPick: (manifest: GameManifest
     players.append(playerRange(entry));
     meta.append(players);
   }
-  if (entry.minutes !== undefined) {
+  const minutes = minutesLabel(entry);
+  if (minutes) {
     const time = h('span', { class: 'host-game__time' });
     time.innerHTML = iconMarkup('clock', { label: 'Minutes' });
-    time.append(`${entry.minutes} min`);
+    time.append(minutes);
     meta.append(time);
   }
+  // Each part once: a part listed twice (two buttons) is for the how-to-play diagram.
   const marks = [...new Set(entry.parts)].map(partMarkup).join('');
   if (marks) {
     const parts = h('span', { class: 'host-game__parts' });
@@ -224,10 +254,11 @@ export function libraryCard(entry: GameManifest, onPick: (manifest: GameManifest
     meta.append(parts);
   }
 
+  const strip = art(entry);
   const el = h(
     'button',
     { type: 'button', class: 'host-game', 'data-game': entry.id },
-    art(entry),
+    strip.holder,
     h('span', { class: 'host-game__name' }, entry.name),
     h('span', { class: 'host-game__pitch' }, entry.pitch),
     meta.childElementCount ? meta : null,
@@ -249,5 +280,6 @@ export function libraryCard(entry: GameManifest, onPick: (manifest: GameManifest
       void el.offsetWidth;
       el.classList.add('is-refused');
     },
+    redraw: strip.paint,
   };
 }

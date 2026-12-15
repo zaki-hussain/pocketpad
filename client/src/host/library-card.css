@@ -1,0 +1,16 @@
+/*
+ * The library card's facts row (library.ts). Players and length come first;
+ * the parts sit at the end of the row while they fit, and take a line of their
+ * own when they don't, so a game with four or five parts never spills out of
+ * its card. Lengths are stage pixels, as in host.css.
+ */
+
+.host-game .host-game__meta {
+  flex-wrap: wrap;
+  row-gap: 12px;
+}
+
+.host-game .host-game__parts {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}

@@ -99,6 +99,12 @@ export interface LobbyOptions {
   sfx?(name: SfxName, options?: SfxOptions): void;
   /** For tests: the floor's animation frames. */
   clock?: FrameClock;
+  /**
+   * The library has its own screen (library-screen.ts): told each time the view
+   * changes, so the shell can show it for 'library'. Given, Games shows even
+   * though the lobby has no cards of its own.
+   */
+  onView?(view: LobbyView): void;
 }
 
 /** floor: the playground, while people gather · library: the players and the games. */
@@ -282,7 +288,9 @@ export function createLobby(options: LobbyOptions): Lobby {
   });
 
   const el = h('div', { class: 'host-lobby host-safe' }, top, join, players, library, floor.el);
-  el.dataset.library = cards.length ? 'yes' : 'no';
+  /** Whether there is a library to open: the lobby's own cards, or the library screen. */
+  const browsable = cards.length > 0 || options.onView !== undefined;
+  el.dataset.library = browsable ? 'yes' : 'no';
   el.dataset.view = view;
   drawJoin();
 
@@ -294,11 +302,12 @@ export function createLobby(options: LobbyOptions): Lobby {
 
   function setView(next: LobbyView): void {
     // With no games there is nothing to open: the floor stays.
-    const wanted = cards.length === 0 ? 'floor' : next;
+    const wanted = browsable ? next : 'floor';
     if (wanted === view) return;
     view = wanted;
     el.dataset.view = view;
     runFloor();
+    options.onView?.(view);
   }
 
   // Escape closes the library, unless a dialog has the keyboard.
