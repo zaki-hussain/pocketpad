@@ -46,8 +46,13 @@ import type { World } from './world.ts';
 
 /** Smallest avatar on screen by default, in stage pixels: readable from the sofa in a small split view. */
 export const AVATAR_MIN_PX = 56;
-/** Smallest name tag scale by default. */
-export const TAG_MIN_SCALE = 0.6;
+/**
+ * Smallest name tag scale by default, however far the camera zooms out. The
+ * shared tag's type is 28 px at scale 1, so 0.72 keeps it at about 20 px: the
+ * floor every game's name tags keep to (Tank Tussle and the rest), readable
+ * from the sofa. A game goes below it only by passing its own `minScale`.
+ */
+export const TAG_MIN_SCALE = 0.72;
 /** Avatar size as a multiple of the body's box, by default. */
 export const AVATAR_SCALE = 1.3;
 /** The cave backdrop: how far world-void shades its open space, and its near rocks. */
