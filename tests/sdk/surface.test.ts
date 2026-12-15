@@ -27,8 +27,11 @@ import type {
   Player,
   Stage,
 } from '../../client/src/sdk/types.ts';
-import { BUZZ_PATTERNS, ICON_IDS, MAX_ACTION_BUTTONS, PART_TYPES, TEMPLATE_IDS } from '../../shared/controller.ts';
+import type { AvatarSpec } from '../../shared/avatar.ts';
+import { BUZZ_PATTERNS, DRAW_PAD_INKS, DRAW_PAD_PAPER, DRAW_PAD_SIZES, ICON_IDS, MAX_ACTION_BUTTONS, PART_TYPES, TEMPLATE_IDS } from '../../shared/controller.ts';
+import type { ScreenOptions, TapZonePart } from '../../shared/controller.ts';
 import type { GameResult } from '../../shared/scoring.ts';
+import { THEME_TOKEN_NAMES } from '../../shared/theme.ts';
 
 /** Every key of `T`, optional ones included: an object of this type must name them all and nothing else. */
 type Keys<T> = { [K in keyof T]-?: true };
@@ -70,15 +73,23 @@ const surface = {
     thumbnail: true,
   } satisfies Keys<GameManifest>,
   player: { id: true, index: true, name: true, avatar: true, color: true, connected: true } satisfies Keys<Player>,
+  // Renamed `accessory` to `extra` before any Phase 3 game existed, to match the phone's Extras tab.
+  avatarSpec: { color: true, body: true, face: true, extra: true } satisfies Keys<AvatarSpec>,
   stage: { width: true, height: true, safe: true, canvas: true, overlay: true, begin: true, toStage: true, onResize: true, reset: true } satisfies Keys<Stage>,
   controller: { set: true, patch: true, buzz: true, get: true } satisfies Keys<GameController>,
   input: { axis: true, held: true, pressed: true, released: true, on: true } satisfies Keys<GameInput>,
-  time: { now: true, after: true, every: true, timerBar: true } satisfies Keys<GameTime>,
+  // `beat` added after the freeze, for Tug of War; `serverNow` for cooldowns set on the server clock.
+  time: { now: true, after: true, every: true, timerBar: true, beat: true, serverNow: true } satisfies Keys<GameTime>,
   audio: { sfx: true, music: true, say: true } satisfies Keys<GameAudio>,
-  hud: { scores: true, timer: true, banner: true, interstitial: true, nameTag: true, frame: true, destroy: true } satisfies Keys<HudKit>,
+  // `top` added after the freeze: where the strip and the clock end, so games stop guessing.
+  hud: { scores: true, timer: true, banner: true, interstitial: true, nameTag: true, top: true, frame: true, destroy: true } satisfies Keys<HudKit>,
   hudScore: { playerId: true, value: true, hearts: true, out: true } satisfies Keys<HudScore>,
   avatar: { expression: true, rotation: true, scaleX: true, scaleY: true, flip: true, alpha: true, ring: true, shadow: true } satisfies Keys<AvatarDrawOptions>,
   result: { placements: true, awards: true } satisfies Keys<GameResult>,
+  // `beat` and `team` added after the freeze, for Tug of War.
+  tapZone: { type: true, id: true, label: true, icon: true, disabled: true, beat: true, team: true } satisfies Keys<TapZonePart>,
+  // Added after the freeze: a silent phone while the screen is up (Mafia's night).
+  screenOptions: { quiet: true } satisfies Keys<ScreenOptions>,
 };
 
 describe('SDK version 1', () => {
@@ -116,7 +127,27 @@ describe('SDK version 1', () => {
       'check', 'cross', 'pencil', 'eraser', 'undo', 'trash', 'send', 'dice',
       'moon', 'sun', 'eye', 'eye-closed', 'tv', 'phone', 'rotate', 'lock', 'sound', 'mute', 'arrow-left', 'arrow-right',
       // Added after the freeze: additions only go on the end.
-      'triple',
+      'triple', 'bounce', 'joystick', 'centre', 'pillow', 'drop', 'splash', 'whirlpool', 'catch', 'grab',
+    ]);
+  });
+
+  it("keeps the draw pad's defaults (added after the freeze)", () => {
+    expect(DRAW_PAD_INKS.length).toBeGreaterThan(1);
+    for (const ink of [...DRAW_PAD_INKS, DRAW_PAD_PAPER]) expect(ink).toMatch(/^#[0-9a-f]{6}$/);
+    expect(DRAW_PAD_SIZES.length).toBeGreaterThan(0);
+  });
+
+  it('keeps its theme tokens (ctx.theme)', () => {
+    expect(THEME_TOKEN_NAMES).toEqual([
+      'bg', 'bg-2', 'on-bg', 'on-bg-soft', 'surface', 'surface-2', 'surface-edge', 'ink', 'ink-soft', 'outline',
+      'accent', 'accent-edge', 'on-accent', 'good', 'bad', 'warn',
+      // Added after the freeze, for team games.
+      'team-1', 'team-2',
+      'overlay',
+      'world-bg', 'world-ground', 'world-ground-2', 'world-wall', 'world-wall-edge', 'world-void', 'world-line', 'world-item', 'world-shadow',
+      'radius-s', 'radius-m', 'radius-l', 'radius-pill', 'outline-width', 'lip', 'wobble', 'glow', 'shadow-soft',
+      'font-display', 'font-body', 'weight-display', 'weight-body', 'weight-bold',
+      'dur-fast', 'dur', 'dur-slow', 'ease-spring', 'ease-out',
     ]);
   });
 

@@ -14,6 +14,43 @@ const DEPTH = 12;
 
 type G = CanvasRenderingContext2D;
 
+/** Relative luminance of a `#rgb`, `#rrggbb` or `rgb()` colour; null for any other form. */
+function luminance(color: string): number | null {
+  const text = color.trim();
+  let rgb: number[] | null = null;
+  const hex = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(text)?.[1];
+  if (hex) {
+    const full = hex.length === 3 ? [...hex].map((c) => c + c).join('') : hex;
+    rgb = [0, 2, 4].map((i) => Number.parseInt(full.slice(i, i + 2), 16));
+  } else {
+    const parts = /^rgba?\(([^)]+)\)$/i.exec(text)?.[1]?.split(/[\s,/]+/).filter(Boolean);
+    if (parts && parts.length >= 3) rgb = parts.slice(0, 3).map(Number);
+  }
+  if (!rgb || rgb.some((v) => !Number.isFinite(v))) return null;
+  const [r, g, b] = rgb.map((v) => {
+    const c = v / 255;
+    return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  }) as [number, number, number];
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
+let inkFor = '';
+let ink = '';
+/**
+ * Ink for small marks drawn straight on the floor (a shot's rim, ammo dots,
+ * the power ring): the theme's dark `outline` on a pale floor, its pale
+ * `world-item` on a dark one, whichever stands out more from `world-ground`.
+ */
+export function floorInk(t: ThemeTokens): string {
+  const key = `${t['world-ground']}|${t.outline}|${t['world-item']}`;
+  if (key === inkFor) return ink;
+  const [ground, dark, pale] = [t['world-ground'], t.outline, t['world-item']].map(luminance);
+  const contrast = (x: number): number => (Math.max(x, ground!) + 0.05) / (Math.min(x, ground!) + 0.05);
+  ink = ground === null || dark === null || pale === null || contrast(dark) >= contrast(pale) ? t.outline : t['world-item'];
+  inkFor = key;
+  return ink;
+}
+
 // ---------------------------------------------------------------------------
 // The arena
 // ---------------------------------------------------------------------------
@@ -235,7 +272,7 @@ export function drawShot(g: G, t: ThemeTokens, x: number, y: number, vx: number,
   g.fillStyle = color.base;
   g.fill();
   g.lineWidth = t['outline-width'] * 1.3;
-  g.strokeStyle = t.outline;
+  g.strokeStyle = floorInk(t);
   g.stroke();
 }
 
@@ -260,7 +297,7 @@ export function drawPowerBadge(g: G, t: ThemeTokens, kind: PickupKind, x: number
   // The ring: what is left, from the top, clockwise.
   g.lineWidth = 4;
   g.lineCap = 'round';
-  g.strokeStyle = t.outline;
+  g.strokeStyle = floorInk(t);
   g.globalAlpha = 0.2;
   g.beginPath();
   g.arc(x, y, r + 4, 0, TAU);
@@ -279,7 +316,7 @@ export function drawAmmo(g: G, t: ThemeTokens, x: number, y: number, ready: numb
   const left = x - ((total - 1) * gap) / 2;
   g.save();
   g.lineWidth = 2;
-  g.strokeStyle = t.outline;
+  g.strokeStyle = floorInk(t);
   g.fillStyle = color.base;
   for (let i = 0; i < total; i++) {
     const cx = left + i * gap;
@@ -465,7 +502,7 @@ export function drawCard(g: G, width: number, height: number, t: ThemeTokens): v
   g.restore();
   drawShot(g, t, W * 0.37, 270, 700, -250, red);
   drawShot(g, t, W * 0.62, 300, -700, 180, blue);
-  drawAvatar(g, { color: 'cherry', body: 'bean', face: 'cheeky', accessory: 'cap' }, W * 0.24, 318, 120, { expression: 'happy' });
-  drawAvatar(g, { color: 'sky', body: 'round', face: 'wide', accessory: 'none' }, W * 0.78, 238, 120, { expression: 'hit' });
+  drawAvatar(g, { color: 'cherry', body: 'bean', face: 'cheeky', extra: 'cap' }, W * 0.24, 318, 120, { expression: 'happy' });
+  drawAvatar(g, { color: 'sky', body: 'round', face: 'wide', extra: 'none' }, W * 0.78, 238, 120, { expression: 'hit' });
   g.restore();
 }

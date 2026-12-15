@@ -47,8 +47,8 @@ describe('Room: joining', () => {
 
   it('honours a requested look, but swaps a taken colour for a free one', () => {
     const room = newRoom();
-    const ada = mustJoin(room, 'Ada', { color: 'teal', body: 'star', face: 'wink', accessory: 'cap' });
-    expect(ada.avatar).toEqual({ color: 'teal', body: 'star', face: 'wink', accessory: 'cap' });
+    const ada = mustJoin(room, 'Ada', { color: 'teal', body: 'star', face: 'wink', extra: 'cap' });
+    expect(ada.avatar).toEqual({ color: 'teal', body: 'star', face: 'wink', extra: 'cap' });
     const bo = mustJoin(room, 'Bo', { color: 'teal', body: 'ghost', bogus: true });
     expect(bo.avatar.color).not.toBe('teal');
     expect(bo.avatar.body).toBe('ghost');

@@ -91,9 +91,9 @@ describe('a room', () => {
     expect(bo.me!.avatar.color).not.toBe('grape');
 
     // Changing to a held colour is refused; the rest of the change still lands.
-    bo.update({ avatar: { color: 'grape', accessory: 'tophat' } });
+    bo.update({ avatar: { color: 'grape', extra: 'tophat' } });
     expect(await bo.waitForError()).toBe('color-taken');
-    const afterClash = await host.waitForRoom((r) => r.players[1]!.avatar.accessory === 'tophat');
+    const afterClash = await host.waitForRoom((r) => r.players[1]!.avatar.extra === 'tophat');
     expect(afterClash.players[1]!.avatar.color).toBe(bo.me!.avatar.color);
 
     // Two phones claim the same free colour in the same instant: exactly one gets it.

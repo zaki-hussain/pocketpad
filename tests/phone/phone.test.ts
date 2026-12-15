@@ -18,7 +18,7 @@ import { HOLD_MS, formatCode, ordinal } from '../../client/src/phone/views.ts';
 const CODE = '482913';
 
 function avatar(color: ColorId, extra: Partial<AvatarSpec> = {}): AvatarSpec {
-  return { color, body: 'round', face: 'dots', accessory: 'none', ...extra };
+  return { color, body: 'round', face: 'dots', extra: 'none', ...extra };
 }
 
 function player(id: string, name: string, color: ColorId, extra: Partial<PlayerPublic> = {}): PlayerPublic {
@@ -443,14 +443,14 @@ describe('customiser', () => {
     click(byText(rig, '.ph-tab', 'Extras'));
     expect($$(rig, '.ph-tile')).toHaveLength(10);
     click($(rig, '.ph-tile[aria-label="tophat"]'));
-    expect(rig.client.update).toHaveBeenLastCalledWith({ avatar: { accessory: 'tophat' } });
+    expect(rig.client.update).toHaveBeenLastCalledWith({ avatar: { extra: 'tophat' } });
   });
 
   it('rolls a random look without touching the colour', async () => {
     const rig = await editing();
     click($(rig, '.pp-btn[aria-label="Random"]'));
     const change = rig.client.update.mock.lastCall?.[0] as { avatar: Partial<AvatarSpec> };
-    expect(Object.keys(change.avatar).sort()).toEqual(['accessory', 'body', 'face']);
+    expect(Object.keys(change.avatar).sort()).toEqual(['body', 'extra', 'face']);
     expect(rig.client.claimColor).not.toHaveBeenCalled();
   });
 
@@ -528,7 +528,7 @@ describe('room screens', () => {
 
   it('tells a late joiner they are in the next round', async () => {
     const rig = await inRoom(room({ phase: 'playing', game: { id: 'g', name: 'Flutter Rush' }, players: [player('p0', 'Sam', 'cherry', { spectating: true })] }));
-    expect($(rig, '.ph-room--next .ph-room__title')?.textContent).toBe('Next round');
+    expect($(rig, '.ph-room--next .ph-room__title')?.textContent).toBe('Next game');
   });
 
   it('shows the place and score on results', async () => {
@@ -608,6 +608,39 @@ describe('room screens', () => {
     expect(beats).toEqual(['countdown-3', 'countdown-2', 'countdown-1', 'countdown-go']);
     expect($(rig, '.ph-count')?.hidden).toBe(true);
     expect($(rig, '.ph-stage')?.classList.contains('has-controller')).toBe(true);
+  });
+
+  it('keeps a late joiner out of the countdown: no digits, no beats, no buzz', async () => {
+    const game = { id: 'g', name: 'Flutter Rush' };
+    const rig = await inRoom(room({ phase: 'playing', game, players: [player('p0', 'Sam', 'cherry', { spectating: true })] }));
+    rig.client.room.set(room({ phase: 'countdown', game, goAt: rig.client.clock + 3300, players: [player('p0', 'Sam', 'cherry', { spectating: true })] }));
+    for (let i = 0; i < 9; i++) {
+      rig.client.clock += 500;
+      await vi.advanceTimersByTimeAsync(500);
+      expect($(rig, '.ph-count')?.hidden).toBe(true);
+    }
+    const beats = rig.audio.sfx.mock.calls.map((call) => (call as unknown[])[0]).filter((name) => String(name).startsWith('countdown'));
+    expect(beats).toEqual([]);
+    expect(rig.device.vibrate).not.toHaveBeenCalled();
+    expect($(rig, '.ph-room--next .ph-room__title')?.textContent).toBe('Next game');
+  });
+
+  it('counts down in silence under a quiet screen (a resume during Mafia\'s night)', async () => {
+    const game = { id: 'g', name: 'Mafia' };
+    const rig = await inRoom(room({ phase: 'playing', game }));
+    rig.screen.set({ template: 'message', status: { type: 'status', id: 'wait', icon: 'tv' }, quiet: true });
+    rig.client.room.set(room({ phase: 'countdown', game, goAt: rig.client.clock + 3300 }));
+    const shown: string[] = [];
+    for (let i = 0; i < 9; i++) {
+      rig.client.clock += 500;
+      await vi.advanceTimersByTimeAsync(500);
+      const text = $(rig, '.ph-count')?.hidden ? null : ($(rig, '.ph-count__num')?.textContent ?? null);
+      if (text && shown.at(-1) !== text) shown.push(text);
+    }
+    expect(shown).toEqual(['3', '2', '1', 'GO']);
+    const beats = rig.audio.sfx.mock.calls.map((call) => (call as unknown[])[0]).filter((name) => String(name).startsWith('countdown'));
+    expect(beats).toEqual([]);
+    expect(rig.device.vibrate).not.toHaveBeenCalled();
   });
 
   it('shows Paused over a live controller', async () => {

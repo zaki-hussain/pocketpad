@@ -4,13 +4,19 @@
 //   const runtime = createControllerRuntime({ mount, client, audio });
 //   runtime.screen.subscribe((screen) => { /* null: show the waiting view */ });
 //
-// Built so far: tap zone, big button, joystick, status panel, timer bar, and a
-// stick standing in for tilt. Any other part type shows a neutral placeholder
-// until its wave registers it:
+// Built in parts.ts: tap zone, big button, joystick, status panel and timer bar.
+// Each later part has a file of its own (tilt.ts, choice.ts, card.ts, text.ts,
+// draw.ts) and registers itself from there; a part type nobody has registered
+// shows a neutral placeholder:
 //
 //   registerPart('choice', (part, ctx) => ({ el, update, destroy }));
 
+import { registerCard } from './card.ts';
+import { registerChoice } from './choice.ts';
+import { registerDraw } from './draw.ts';
 import { registerBuiltInParts } from './parts.ts';
+import { registerText } from './text.ts';
+import { registerTilt } from './tilt.ts';
 
 export { createControllerRuntime, drawingCanvas, isPartRegistered, registerPart } from './runtime.ts';
 export type {
@@ -26,3 +32,8 @@ export { Frame, needsRotation, stickValue } from './geometry.ts';
 export type { Box } from './geometry.ts';
 
 registerBuiltInParts();
+registerTilt();
+registerChoice();
+registerCard();
+registerText();
+registerDraw();

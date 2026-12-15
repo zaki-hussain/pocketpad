@@ -410,7 +410,8 @@ export interface SavedRoom {
 }
 
 interface SavedFile {
-  version: 1;
+  /** 2 since the avatar's `accessory` became `extra`; older files are ignored. */
+  version: 2;
   savedAt: number;
   rooms: SavedRoom[];
 }
@@ -444,7 +445,7 @@ export class RoomStore {
   }
 
   serialize(now: number): string {
-    const file: SavedFile = { version: 1, savedAt: now, rooms: [...this.rooms.values()].map((r) => r.toJSON()) };
+    const file: SavedFile = { version: 2, savedAt: now, rooms: [...this.rooms.values()].map((r) => r.toJSON()) };
     return JSON.stringify(file);
   }
 
@@ -460,7 +461,7 @@ export class RoomStore {
     } catch {
       return 0;
     }
-    if (typeof file !== 'object' || file === null || file.version !== 1 || !Array.isArray(file.rooms)) return 0;
+    if (typeof file !== 'object' || file === null || file.version !== 2 || !Array.isArray(file.rooms)) return 0;
     const savedAt = typeof file.savedAt === 'number' ? Math.min(file.savedAt, now) : now;
     let restored = 0;
     for (const raw of file.rooms) {

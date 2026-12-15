@@ -15,8 +15,14 @@
     "typecheck": "node scripts/typecheck.mjs"
   },
   "dependencies": {
+    "@fontsource/chakra-petch": "^5.3.1",
     "@fontsource/fredoka": "^5.3.1",
+    "@fontsource/inter": "^5.3.2",
+    "@fontsource/kalam": "^5.3.1",
     "@fontsource/nunito": "^5.3.1",
+    "@fontsource/outfit": "^5.3.1",
+    "@fontsource/patrick-hand": "^5.3.1",
+    "@fontsource/pixelify-sans": "^5.3.1",
     "amaro": "^2.0.1",
     "qrcode-generator": "^2.0.4",
     "ws": "^8.23.2"

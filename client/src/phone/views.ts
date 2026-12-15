@@ -3,15 +3,21 @@
 //
 // Copy rule: a label is a word or two and nothing has helper text under it.
 
-import { AVATAR_ACCESSORIES, AVATAR_BODIES, AVATAR_FACES } from '../../../shared/avatar.ts';
+import './lobby-stick.css';
+
+import { AVATAR_EXTRAS, AVATAR_BODIES, AVATAR_FACES } from '../../../shared/avatar.ts';
 import type { AvatarExpression, AvatarSpec } from '../../../shared/avatar.ts';
 import type { IconId } from '../../../shared/controller.ts';
 import { NAME_MAX_LENGTH, ROOM_CODE_LENGTH } from '../../../shared/limits.ts';
 import { PLAYER_COLORS } from '../../../shared/palette.ts';
 import type { ColorId } from '../../../shared/palette.ts';
-import { cleanName, isValidName } from '../../../shared/protocol.ts';
+import { LOBBY_STICK_ID, cleanName, isValidName } from '../../../shared/protocol.ts';
 import type { PlayerPublic } from '../../../shared/protocol.ts';
 import { avatarSvg, updateAvatar } from '../avatar/index.ts';
+import { Frame } from '../controller-kit/geometry.ts';
+import type { Box } from '../controller-kit/geometry.ts';
+import { joystick } from '../controller-kit/parts.ts';
+import type { PartContext, PartHandle } from '../controller-kit/runtime.ts';
 import { icon } from '../design/index.ts';
 import { button, h, playerChip, textField } from '../ui/index.ts';
 import type { Child } from '../ui/index.ts';
@@ -264,6 +270,18 @@ export type RoomKind = 'lobby' | 'intro' | 'watch' | 'next' | 'results';
 export interface RoomView extends View {
   readonly kind: RoomKind;
   update(info: RoomInfo): void;
+  /** Greys the lobby stick out (true) while the big screen's floor is stopped, or brings it back. */
+  setStickOff?(off: boolean): void;
+}
+
+/** Where the lobby screen's little stick sends its value (PLAN 5.4). */
+export interface LobbyStick {
+  /** The stick's value, each axis -1 to 1. */
+  axis(x: number, y: number): void;
+  /** The thumb lifted, or the stick is going away: back to the middle. */
+  release(): void;
+  /** The server's clock, in ms. */
+  now(): number;
 }
 
 export interface RoomViewOptions extends MenuOptions {
@@ -271,6 +289,57 @@ export interface RoomViewOptions extends MenuOptions {
   info: RoomInfo;
   onEdit(): void;
   onReady(ready: boolean): void;
+  /** On the lobby screen: a small joystick under everything else, for the lobby playground. */
+  stick?: LobbyStick;
+  /** The stick starts greyed out: the big screen's floor is stopped. */
+  stickOff?: boolean;
+}
+
+function boxOf(el: Element): Box {
+  const r = el.getBoundingClientRect();
+  return { x: r.left, y: r.top, width: r.width, height: r.height };
+}
+
+/**
+ * The controller kit's own joystick, on the phone's lobby screen. It is never
+ * drawn turned, so the glass and the stick share one set of coordinates.
+ */
+function lobbyStick(stick: LobbyStick, me: () => PlayerPublic): { el: HTMLElement; handle: PartHandle; setOff(off: boolean): void; dispose(): void } {
+  const el = h('div', { class: 'ph-stickpad' });
+  const context: PartContext = {
+    slot: 'left',
+    emit: () => false,
+    axis: (x, y) => stick.axis(x, y),
+    releaseAxis: () => stick.release(),
+    now: () => stick.now(),
+    frame: () => new Frame(boxOf(el), false),
+    boxOf,
+    point: (event) => ({ x: event.clientX, y: event.clientY }),
+    sfx: () => {},
+    vibrate: () => {},
+    me,
+    players: () => [me()],
+  };
+  const handle = joystick({ type: 'joystick', id: LOBBY_STICK_ID }, context);
+  el.append(handle.el);
+  // The stick rests in the middle of its pad, which only has a size once it is on the page.
+  const observer = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(() => handle.resize?.()) : null;
+  observer?.observe(el);
+  return {
+    el,
+    handle,
+    setOff(off: boolean) {
+      if (el.classList.contains('is-off') === off) return;
+      el.classList.toggle('is-off', off);
+      el.setAttribute('aria-disabled', String(off));
+      if (off) handle.release?.();
+    },
+    dispose() {
+      observer?.disconnect();
+      handle.release?.();
+      handle.destroy();
+    },
+  };
 }
 
 const ROOM_FACE: Record<RoomKind, AvatarExpression> = { lobby: 'happy', intro: 'idle', watch: 'idle', next: 'idle', results: 'cheer' };
@@ -285,8 +354,13 @@ export function roomView(options: RoomViewOptions): RoomView {
   const foot = h('div', { class: 'ph-foot' });
 
   let ready: HTMLButtonElement | null = null;
+  let stick: ReturnType<typeof lobbyStick> | null = null;
   if (kind === 'lobby') {
     foot.append(button({ label: 'Edit', icon: 'pencil', variant: 'player', size: 'l', block: true, onPress: options.onEdit }));
+    if (options.stick) {
+      stick = lobbyStick(options.stick, () => info.me);
+      stick.setOff(options.stickOff === true);
+    }
   } else if (kind === 'intro') {
     ready = button({ label: 'Ready', icon: 'check', variant: 'player', size: 'l', block: true, onPress: () => options.onReady(!info.me.ready) });
     ready.classList.add('ph-ready');
@@ -311,7 +385,7 @@ export function roomView(options: RoomViewOptions): RoomView {
         pill.append(icon('tv'), 'Watch');
         break;
       case 'next':
-        title.textContent = 'Next round';
+        title.textContent = 'Next game';
         pill.append(icon('clock'), info.game ?? 'Soon');
         break;
       case 'results':
@@ -329,10 +403,11 @@ export function roomView(options: RoomViewOptions): RoomView {
 
   const el = h(
     'div',
-    { class: `pp-page ph-view ph-room ph-room--${kind}` },
+    { class: `pp-page ph-view ph-room ph-room--${kind}${stick ? ' has-stick' : ''}` },
     menuRow(options),
     h('div', { class: 'ph-room__body' }, h('div', { class: 'ph-room__face' }, face), chip.el, title, pill),
     foot,
+    stick?.el ?? null,
   );
   return {
     el,
@@ -340,6 +415,14 @@ export function roomView(options: RoomViewOptions): RoomView {
     update(next) {
       info = next;
       paint();
+      stick?.handle.resize?.();
+    },
+    setStickOff(off) {
+      stick?.setOff(off);
+    },
+    dispose() {
+      stick?.dispose();
+      stick = null;
     },
   };
 }
@@ -364,12 +447,12 @@ export interface CustomiserView extends View {
   rejectName(name: string): void;
 }
 
-type Tab = 'color' | 'body' | 'face' | 'accessory';
+type Tab = 'color' | 'body' | 'face' | 'extra';
 const TABS: { id: Tab; label: string }[] = [
   { id: 'color', label: 'Colour' },
   { id: 'body', label: 'Body' },
   { id: 'face', label: 'Face' },
-  { id: 'accessory', label: 'Extras' },
+  { id: 'extra', label: 'Extras' },
 ];
 
 export function customiserView(options: {
@@ -439,8 +522,8 @@ export function customiserView(options: {
     } else if (tab === 'face') {
       for (const face of AVATAR_FACES) grid.append(tile({ ...look, face }, look.face === face, face, () => options.onLook({ face })));
     } else {
-      for (const accessory of AVATAR_ACCESSORIES) {
-        grid.append(tile({ ...look, accessory }, look.accessory === accessory, accessory, () => options.onLook({ accessory })));
+      for (const extra of AVATAR_EXTRAS) {
+        grid.append(tile({ ...look, extra }, look.extra === extra, extra, () => options.onLook({ extra })));
       }
     }
   };

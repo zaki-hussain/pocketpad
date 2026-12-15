@@ -11,6 +11,7 @@
 // Tests that touch the stage overlay need a DOM: start the file with
 // `// @vitest-environment happy-dom`.
 
+import { estimateHudTop } from '../../client/src/host/hud-layout.ts';
 import { CheckpointStore } from '../../client/src/sdk/game.ts';
 import { STAGE_HEIGHT, STAGE_WIDTH, STEP_MS, safeArea } from '../../client/src/sdk/helpers.ts';
 import { GameSession } from '../../client/src/sdk/session.ts';
@@ -142,6 +143,7 @@ export function playGame<C>(game: GameDefinition<C>, o: PlayOptions<C> = {}) {
       return Promise.resolve();
     },
     nameTag() {},
+    top: () => estimateHudTop(hudLog.scores.at(-1), Boolean(hudLog.timers.at(-1))),
   };
   const services: GameServices = {
     theme: () => TEST_THEME,

@@ -143,7 +143,26 @@ describe('players', () => {
     probe.ctx.on('playerReconnected', (p) => events.push(`on:${p.id}:${p.connected}:${link.screensTo(p.id).length}`));
     link.disconnect('p2');
     link.reconnect('p2');
-    expect(events).toEqual(['off:p2:false', 'on:p2:true:2']);
+    // One screen at create, one again at GO, one for the phone that came back.
+    expect(events).toEqual(['off:p2:false', 'on:p2:true:3']);
+  });
+
+  it('redraws the score strip when a phone drops or comes back, without the game resending', () => {
+    const { probe, link, services, go } = setup();
+    go();
+    const hud = services.hud({} as never);
+    const drawn: string[] = [];
+    hud.scores = (entries) => {
+      drawn.push((entries ?? []).map((e) => `${e.playerId}:${probe.ctx.players.find((p) => p.id === e.playerId)?.connected}`).join(','));
+    };
+    // Nothing is redrawn before the game has sent a strip.
+    link.disconnect('p3');
+    link.reconnect('p3');
+    expect(drawn).toEqual([]);
+    probe.ctx.hud.scores([{ playerId: 'p1', value: 1 }, { playerId: 'p2', value: 0 }]);
+    link.disconnect('p2');
+    link.reconnect('p2');
+    expect(drawn).toEqual(['p1:true,p2:true', 'p1:true,p2:false', 'p1:true,p2:true']);
   });
 });
 
@@ -179,23 +198,96 @@ describe('controller', () => {
     const first = link.revOf('p2')!;
 
     link.refresh('p2'); // too quick for `connected` to flip
+    // One at create, one again at GO, one for the refreshed phone.
     const screens = link.screensTo('p2');
-    expect(screens).toHaveLength(2);
-    expect(screens[1]!.rev).toBeGreaterThan(first);
-    expect((findPart(screens[1]!.screen!, 'status') as StatusPanelPart).hearts).toEqual({ filled: 2, total: 3 });
-    expect(link.screensTo('p1')).toHaveLength(1);
+    expect(screens).toHaveLength(3);
+    expect(screens[2]!.rev).toBeGreaterThan(first);
+    expect((findPart(screens[2]!.screen!, 'status') as StatusPanelPart).hearts).toEqual({ filled: 2, total: 3 });
+    expect(link.screensTo('p1')).toHaveLength(2);
 
     // Coming back after a real disconnect sends it once, not twice.
     link.disconnect('p2');
     link.reconnect('p2');
-    expect(link.screensTo('p2')).toHaveLength(3);
+    expect(link.screensTo('p2')).toHaveLength(4);
   });
 
-  it('rejects a malformed screen and a patch for a missing part', () => {
+  it('sends every screen again at GO and when the host link returns, so a dropped answer reopens', () => {
+    const { probe, link, go } = setup();
+    const seen: string[] = [];
+    probe.ctx.input.on('fire', 'down', (p) => seen.push(p.id));
+    const practising = link.revOf('p1')!;
+    // Before GO a press is practice: the phone reacts, the game does not.
+    link.event('p1', 'fire', { n: 'down' });
+    expect(seen).toEqual([]);
+    go();
+    for (const id of ['p1', 'p2', 'p3']) expect(link.screensTo(id)).toHaveLength(2);
+    expect(link.revOf('p1')).toBeGreaterThan(practising);
+    // A press made as the copy arrives, stamped with the screen it replaced, still counts.
+    link.event('p1', 'fire', { n: 'down' }, practising);
+    link.event('p2', 'fire', { n: 'down' });
+    expect(seen).toEqual(['p1', 'p2']);
+    // The host's link drops and comes back: every phone gets its screen again.
+    link.hostDown();
+    link.hostUp();
+    for (const id of ['p1', 'p2', 'p3']) expect(link.screensTo(id)).toHaveLength(3);
+  });
+
+  it('takes a phone saying a press is still held as held, never as a new press', () => {
+    const { probe, link, go, frames } = setup();
+    go();
+    const seen: string[] = [];
+    probe.ctx.input.on('fire', (p, e) => seen.push(`${p.id}:${e.n}`));
+    // The host's link drops while p1 holds Fire: what was held is forgotten.
+    link.event('p1', 'fire', { n: 'down' });
+    frames.steps(1);
+    link.hostDown();
+    link.hostUp();
+    expect(probe.ctx.input.held('p1', 'fire')).toBe(false);
+    // The screen comes again; the phone says Fire is still down.
+    link.event('p1', 'fire', { n: 'down', again: true });
+    expect(probe.ctx.input.held('p1', 'fire')).toBe(true);
+    expect(probe.ctx.input.pressed('p1', 'fire')).toBe(false);
+    expect(seen).toEqual(['p1:down']);
+    link.event('p1', 'fire', { n: 'up', ms: 900 });
+    expect(probe.ctx.input.held('p1', 'fire')).toBe(false);
+    expect(seen).toEqual(['p1:down', 'p1:up']);
+  });
+
+  it('does not take events from a screen the game replaced, only from one sent again unchanged', () => {
+    const { probe, link, go } = setup();
+    go();
+    const seen: string[] = [];
+    probe.ctx.input.on('fire', 'down', (p) => seen.push(p.id));
+    const old = link.revOf('p1')!;
+    probe.ctx.controller.set('p1', { ...GAMEPAD });
+    link.event('p1', 'fire', { n: 'down' }, old);
+    expect(seen).toEqual([]);
+    link.event('p1', 'fire', { n: 'down' });
+    expect(seen).toEqual(['p1']);
+  });
+
+  it('rejects a malformed screen', () => {
     const { probe } = setup();
     const twice: ControllerScreen = { ...GAMEPAD, right: [{ type: 'button', id: 'move', label: 'Oops' }] };
     expect(() => probe.ctx.controller.set('all', twice)).toThrow(/used twice/);
-    expect(() => probe.ctx.controller.patch('p1', 'nope', { title: 'x' })).toThrow(/not on the screen/);
+  });
+
+  it('skips a patch for a part not on a player\'s screen, with a warning while developing', () => {
+    const { probe, link } = setup();
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const before = link.sent.length;
+    probe.ctx.controller.set('p2', { template: 'message', status: { type: 'status', id: 'out', title: 'Out' } });
+    const sentBefore = link.sent.length;
+    // p2 is out: their screen has no hearts. The others' hearts still change.
+    expect(() => probe.ctx.controller.patch('all', 'status', { hearts: { filled: 1, total: 3 } })).not.toThrow();
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(String(warn.mock.calls[0]![0])).toMatch(/"status".*p2: skipped/);
+    expect(link.patchesTo('p1').at(-1)?.patch).toEqual({ hearts: { filled: 1, total: 3 } });
+    expect(link.patchesTo('p2')).toEqual([]);
+    expect(link.sent.length).toBeGreaterThan(sentBefore);
+    expect(before).toBeLessThan(sentBefore);
+    expect(() => probe.ctx.controller.patch('p1', 'nope', { title: 'x' })).not.toThrow();
+    warn.mockRestore();
   });
 
   it('takes the controllers away when the game is destroyed', () => {
@@ -537,6 +629,23 @@ describe('loop and clock', () => {
   });
 });
 
+describe('beats', () => {
+  it('anchors a tap zone beat on the server clock, the next beat the given game time away', () => {
+    const { probe, link, go } = setup();
+    go();
+    expect(probe.ctx.time.beat(500)).toEqual({ at: link.now, everyMs: 500 });
+    expect(probe.ctx.time.beat(400, 120)).toEqual({ at: link.now + 120, everyMs: 400 });
+  });
+
+  it('gives the server clock for props set on it, such as a cooldown', () => {
+    const { probe, link, go } = setup();
+    go();
+    expect(probe.ctx.time.serverNow()).toBe(link.now);
+    link.now += 2_500;
+    expect(probe.ctx.time.serverNow()).toBe(link.now);
+  });
+});
+
 describe('timer bars', () => {
   it('freezes with the game clock and restarts with the time that was left', () => {
     const { probe, link, go, session } = setup();
@@ -684,6 +793,71 @@ describe('checkpoints', () => {
       ['p1', 0],
       ['p3', 2],
     ]);
+  });
+
+  it('leaves the phones the screens of the page before until the resumed game sends its own', () => {
+    const first = setup();
+    first.go();
+    first.probe.ctx.checkpoint({ round: 2 });
+    const saved = first.checkpoints.load(CODE)!;
+    // This game sends its screens at GO, and gives p1 one already in create.
+    const late = probeGame<Save>();
+    const second = setup(
+      {
+        probe: late.probe,
+        game: {
+          manifest: late.game.manifest,
+          create(ctx, resume) {
+            late.probe.ctx = ctx;
+            late.probe.resume = resume;
+            ctx.controller.set('p1', GAMEPAD);
+            return { start: () => ctx.controller.set('all', GAMEPAD), destroy() {} };
+          },
+        },
+      },
+      { resume: saved },
+    );
+    expect(second.link.screensTo('p1').map((x) => x.screen)).toEqual([GAMEPAD]);
+    // The others keep what their phones show (a draw pad keeps its picture) until the game sends something.
+    expect(second.link.screensTo('p2')).toEqual([]);
+    expect(second.link.screensTo('p3')).toEqual([]);
+    second.go();
+    expect(second.link.screensTo('p2').at(-1)?.screen).toEqual(GAMEPAD);
+  });
+
+  it('remembers that the phones were quiet, and keeps them quiet through a resume', () => {
+    const night: ControllerScreen = { template: 'message', status: { type: 'status', id: 'night', icon: 'moon' }, quiet: true };
+    const first = setup();
+    first.go();
+    first.probe.ctx.checkpoint({ round: 2 });
+    expect(first.checkpoints.load(CODE)?.quiet).toBeUndefined();
+    // Night falls after the checkpoint: the record learns it without a new checkpoint.
+    first.probe.ctx.controller.set('all', night);
+    expect(first.checkpoints.load(CODE)).toMatchObject({ state: { round: 2 }, quiet: true });
+    const saved = first.checkpoints.load(CODE)!;
+
+    // A game that sends nothing until GO: its phones get a blank quiet screen through the countdown.
+    const late = probeGame<Save>();
+    const second = setup(
+      {
+        probe: late.probe,
+        game: {
+          manifest: late.game.manifest,
+          create(ctx, resume) {
+            late.probe.ctx = ctx;
+            late.probe.resume = resume;
+            return { destroy() {} };
+          },
+        },
+      },
+      { resume: saved },
+    );
+    for (const id of ['p1', 'p2', 'p3']) expect(second.link.screensTo(id).at(-1)?.screen?.quiet).toBe(true);
+    expect(second.checkpoints.load(CODE)?.quiet).toBe(true);
+
+    // Day breaks: loud screens, and the record says so.
+    first.probe.ctx.controller.set('p1', GAMEPAD);
+    expect(first.checkpoints.load(CODE)?.quiet).toBeUndefined();
   });
 
   it('starts the game afresh when it was refreshed before its first checkpoint', () => {

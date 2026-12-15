@@ -1,12 +1,16 @@
 // The design system entry. Importing this module loads the fonts, the theme
-// tokens and the base styles, and gives the helpers for themes, player colour
-// and the phone lock-down.
+// tokens (Cute in tokens.css, each other theme in themes/) and the base
+// styles, and gives the helpers for themes, player colour and the phone
+// lock-down.
 
 import '@fontsource/fredoka/latin-500.css';
 import '@fontsource/fredoka/latin-600.css';
 import '@fontsource/nunito/latin-600.css';
 import '@fontsource/nunito/latin-800.css';
 import './tokens.css';
+import './themes/midnight.css';
+import './themes/arcade.css';
+import './themes/sketchbook.css';
 import './base.css';
 
 import { playerColor } from '../../../shared/palette.ts';

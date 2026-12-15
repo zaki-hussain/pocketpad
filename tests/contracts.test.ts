@@ -1,14 +1,14 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { AVATAR_ACCESSORIES, AVATAR_BODIES, AVATAR_FACES, cleanAvatarPatch, isAvatarSpec, randomAvatar } from '../shared/avatar.ts';
+import { AVATAR_EXTRAS, AVATAR_BODIES, AVATAR_FACES, cleanAvatarPatch, isAvatarSpec, randomAvatar } from '../shared/avatar.ts';
 import { PART_TYPES, findPart, partsOf, screenProblems } from '../shared/controller.ts';
 import type { ControllerScreen } from '../shared/controller.ts';
 import { MAX_PLAYERS } from '../shared/limits.ts';
 import { COLOR_IDS, PLAYER_COLORS, firstFreeColor } from '../shared/palette.ts';
 import { clockOffset, decodeAxis, encodeAxis, isRoomCode, isValidName, sameName } from '../shared/protocol.ts';
 import { scoreDeltas } from '../shared/scoring.ts';
-import { PLAYER_VARS, THEME_TOKEN_NAMES, readThemeTokens, tokenVar } from '../shared/theme.ts';
+import { PLAYER_VARS, THEME_IDS, THEME_TOKEN_NAMES, readThemeTokens, tokenVar } from '../shared/theme.ts';
 
 const tokensCss = readFileSync(resolve(import.meta.dirname, '../client/src/design/tokens.css'), 'utf8');
 
@@ -26,6 +26,15 @@ describe('theme tokens', () => {
 
   it('tokens.css declares the per-player variables', () => {
     for (const cssVar of Object.values(PLAYER_VARS)) expect(cssValue(cssVar)).toBeDefined();
+  });
+
+  it.each(THEME_IDS.filter((id) => id !== 'cute'))('the %s theme file gives every token a value in its own block', (id) => {
+    const file = readFileSync(resolve(import.meta.dirname, `../client/src/design/themes/${id}.css`), 'utf8');
+    const start = file.indexOf(`[data-theme='${id}'] {`);
+    expect(start).toBeGreaterThanOrEqual(0);
+    const block = file.slice(start, file.indexOf('\n}', start));
+    const missing = THEME_TOKEN_NAMES.filter((name) => !new RegExp(`${tokenVar(name)}:\\s*[^;]+;`).test(block));
+    expect(missing).toEqual([]);
   });
 
   it('numeric tokens parse to numbers', () => {
@@ -51,12 +60,12 @@ describe('palette and avatars', () => {
   });
 
   it('has the planned number of avatar parts', () => {
-    expect([AVATAR_BODIES.length, AVATAR_FACES.length, AVATAR_ACCESSORIES.length]).toEqual([6, 8, 10]);
+    expect([AVATAR_BODIES.length, AVATAR_FACES.length, AVATAR_EXTRAS.length]).toEqual([6, 8, 10]);
   });
 
   it('validates and cleans avatars', () => {
     expect(isAvatarSpec(randomAvatar('teal'))).toBe(true);
-    expect(isAvatarSpec({ color: 'teal', body: 'cube', face: 'dots', accessory: 'none' })).toBe(false);
+    expect(isAvatarSpec({ color: 'teal', body: 'cube', face: 'dots', extra: 'none' })).toBe(false);
     expect(cleanAvatarPatch({ color: 'nope', body: 'bean', extra: 1 })).toEqual({ body: 'bean' });
   });
 });

@@ -6,7 +6,7 @@
 
 import { playerColor } from '../../../shared/palette.ts';
 import type { ColorId, PlayerColor } from '../../../shared/palette.ts';
-import type { AvatarAccessory, AvatarBody, AvatarExpression, AvatarFace, AvatarSpec } from '../../../shared/avatar.ts';
+import type { AvatarExtra, AvatarBody, AvatarExpression, AvatarFace, AvatarSpec } from '../../../shared/avatar.ts';
 
 /** Side of the square every avatar is designed in. */
 export const AVATAR_BOX = 100;
@@ -433,13 +433,13 @@ function faceLayers(face: AvatarFace, expression: AvatarExpression, body: BodySh
 }
 
 // ---------------------------------------------------------------------------
-// Accessories
+// Extras
 // ---------------------------------------------------------------------------
 
 const EDGE = 3.6;
 
-/** Accessory layers, split into what goes behind the body and what goes in front. */
-function accessoryLayers(accessory: AvatarAccessory, body: BodyShape): { back: AvatarLayer[]; front: AvatarLayer[] } {
+/** Extra layers, split into what goes behind the body and what goes in front. */
+function extraLayers(extra: AvatarExtra, body: BodyShape): { back: AvatarLayer[]; front: AvatarLayer[] } {
   const back: AvatarLayer[] = [];
   const front: AvatarLayer[] = [];
   const [tx, ty] = body.top;
@@ -450,7 +450,7 @@ function accessoryLayers(accessory: AvatarAccessory, body: BodyShape): { back: A
     to.push({ d, fill, stroke: 'outline', width: EDGE, sil: true });
   };
 
-  switch (accessory) {
+  switch (extra) {
     case 'none':
       break;
     case 'bow': {
@@ -576,12 +576,12 @@ const cache = new Map<string, AvatarLayer[]>();
 /** Every layer of an avatar, back to front. Results are cached; do not mutate them. */
 export function avatarLayers(spec: AvatarSpec, expression: AvatarExpression = 'idle'): AvatarLayer[] {
   const deep = isDeepColor(spec.color);
-  const key = `${spec.body}|${spec.face}|${spec.accessory}|${expression}|${deep ? 1 : 0}`;
+  const key = `${spec.body}|${spec.face}|${spec.extra}|${expression}|${deep ? 1 : 0}`;
   const hit = cache.get(key);
   if (hit) return hit;
 
   const body = BODIES[spec.body];
-  const { back, front } = accessoryLayers(spec.accessory, body);
+  const { back, front } = extraLayers(spec.extra, body);
   const layers: AvatarLayer[] = [...back];
 
   // Body: fill, a crescent of shade along the lower edge, a soft highlight, then the outline.

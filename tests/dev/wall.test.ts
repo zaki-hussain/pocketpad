@@ -201,7 +201,7 @@ class FakeClient implements BotClient {
     const me: PlayerPublic = {
       id: 'p0',
       name: 'Bot 1',
-      avatar: { color: 'cherry', body: 'round', face: 'dots', accessory: 'none' },
+      avatar: { color: 'cherry', body: 'round', face: 'dots', extra: 'none' },
       connected: true,
       session: 1,
       score: 0,

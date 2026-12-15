@@ -10,8 +10,11 @@ import { NAME_MAX_LENGTH, ROOM_CODE_LENGTH } from './limits.ts';
 import type { ScoreDelta } from './scoring.ts';
 import type { ThemeId } from './theme.ts';
 
-/** Sent in the first message of a connection. A mismatch is answered with `bad-version`. */
-export const PROTOCOL_VERSION = 1;
+/**
+ * Sent in the first message of a connection. A mismatch is answered with
+ * `bad-version`, and the page offers a reload. 2: the avatar's `accessory` became `extra`.
+ */
+export const PROTOCOL_VERSION = 2;
 
 /** Opaque, short, unique within a room, stable for the life of the room. */
 export type PlayerId = string;
@@ -112,6 +115,15 @@ export function decodeAxis(wire: number): number {
  *                              the host drops events from a screen it has replaced.
  */
 export type PhoneToHost = ['a', PartId, number, number] | ['e', PartId, PartEvent, number];
+
+/**
+ * The part id of the small joystick on the phone's lobby screen (PLAN 5.4). It
+ * travels as ordinary continuous input, ['a', LOBBY_STICK_ID, x, y], and the
+ * host's lobby playground reads it. Added after the freeze, and optional: a
+ * page that does not know it never sends it, and a host that does not know it
+ * ignores it, so that player's avatar simply stands still.
+ */
+export const LOBBY_STICK_ID: PartId = 'lobby';
 
 /**
  * Host -> phone.

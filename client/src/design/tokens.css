@@ -1,11 +1,17 @@
 /*
  * Theme tokens. The names are fixed by shared/theme.ts (THEME_TOKENS); a test
- * fails if one is missing here. Nothing outside this file hard-codes a colour,
- * font, radius or duration.
+ * fails if one is missing here or in a theme file. Nothing outside these files
+ * hard-codes a colour, font, radius or duration.
  *
- * Adding a theme: copy the block below, change its selector to
- * [data-theme='<id>'] alone, and give every token a value. The root element
- * carries data-theme; Cute doubles as the fallback when it is absent.
+ * Cute lives here and doubles as the fallback when data-theme is absent. Every
+ * other theme has its own file in themes/, loaded after this one by
+ * design/index.ts, with one block selected by [data-theme='<id>'] on the root
+ * element.
+ *
+ * Optional hooks a theme may also set (Cute sets neither; see shared/theme.ts):
+ *   --avatar-paper  avatar eye whites and face lines; defaults to --surface.
+ *   --avatar-ring   a ring colour round every canvas avatar, also used by
+ *                   ring: true; unset, no ring unless asked, in the paper colour.
  */
 
 :root,
@@ -27,6 +33,8 @@
   --good: #4f9d78;
   --bad: #b8566a;
   --warn: #c99a3c;
+  --team-1: #d9785c;
+  --team-2: #4f86b5;
   --overlay: rgba(24, 16, 48, 0.74);
 
   /* Game worlds: a pale board on the dark backdrop, so outlined players pop */
@@ -89,8 +97,10 @@
   --space-7: 48px;
 }
 
+/* Wins over every theme's motion tokens: [data-theme] raises the specificity. */
 @media (prefers-reduced-motion: reduce) {
-  :root {
+  :root,
+  :root[data-theme] {
     --dur-fast: 0ms;
     --dur: 0ms;
     --dur-slow: 0ms;

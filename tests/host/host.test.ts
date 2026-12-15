@@ -28,7 +28,7 @@ function player(id: string, name: string, color: ColorId, extra: Partial<PlayerP
   return {
     id,
     name,
-    avatar: { color, body: 'round', face: 'dots', accessory: 'none' },
+    avatar: { color, body: 'round', face: 'dots', extra: 'none' },
     connected: true,
     session: 1,
     score: 0,
@@ -150,15 +150,16 @@ describe('library', () => {
     expect(playerRange(manifest('a', 4, 4))).toBe('4');
   });
 
-  it('keeps the planned library valid, after the real games and without repeats', () => {
+  it.skipIf(DEMO_MANIFESTS.length < 2)('keeps the planned library valid, after the real games and without repeats', () => {
     for (const planned of DEMO_MANIFESTS) expect(manifestProblems(planned)).toEqual([]);
-    const real = createRegistry([{ manifest: manifest('tank-tussle', 2, 8, { name: 'Real Tanks' }), load: () => Promise.reject(new Error('unused')) }]);
+    const [first, second] = [DEMO_MANIFESTS[0]!.id, DEMO_MANIFESTS[1]!.id];
+    const real = createRegistry([{ manifest: manifest(first, 2, 12, { name: 'Real one' }), load: () => Promise.reject(new Error('unused')) }]);
     const both = demoRegistry(real);
     const list = both.list().map((entry) => entry.manifest);
-    expect(list[0]!.name).toBe('Real Tanks');
-    expect(list.filter((m) => m.id === 'tank-tussle')).toHaveLength(1);
+    expect(list[0]!.name).toBe('Real one');
+    expect(list.filter((m) => m.id === first)).toHaveLength(1);
     expect(list).toHaveLength(DEMO_MANIFESTS.length);
-    return expect(both.load('mafia')).rejects.toThrow();
+    return expect(both.load(second)).rejects.toThrow();
   });
 
   it('dims a card the room does not fit and says which way a pick went', () => {

@@ -27,7 +27,7 @@ export const AVATAR_FACES = [
 ] as const;
 
 /** Things worn on or around the head. `none` is a valid choice. */
-export const AVATAR_ACCESSORIES = [
+export const AVATAR_EXTRAS = [
   'none',
   'bow',
   'cap',
@@ -51,7 +51,7 @@ export const AVATAR_EXPRESSIONS = [
 
 export type AvatarBody = (typeof AVATAR_BODIES)[number];
 export type AvatarFace = (typeof AVATAR_FACES)[number];
-export type AvatarAccessory = (typeof AVATAR_ACCESSORIES)[number];
+export type AvatarExtra = (typeof AVATAR_EXTRAS)[number];
 export type AvatarExpression = (typeof AVATAR_EXPRESSIONS)[number];
 
 export interface AvatarSpec {
@@ -59,7 +59,7 @@ export interface AvatarSpec {
   color: ColorId;
   body: AvatarBody;
   face: AvatarFace;
-  accessory: AvatarAccessory;
+  extra: AvatarExtra;
 }
 
 function oneOf<T extends string>(list: readonly T[], value: unknown): value is T {
@@ -73,7 +73,7 @@ export function isAvatarSpec(value: unknown): value is AvatarSpec {
     isColorId(v.color) &&
     oneOf(AVATAR_BODIES, v.body) &&
     oneOf(AVATAR_FACES, v.face) &&
-    oneOf(AVATAR_ACCESSORIES, v.accessory)
+    oneOf(AVATAR_EXTRAS, v.extra)
   );
 }
 
@@ -88,7 +88,7 @@ export function cleanAvatarPatch(value: unknown): Partial<AvatarSpec> {
   if (isColorId(v.color)) out.color = v.color;
   if (oneOf(AVATAR_BODIES, v.body)) out.body = v.body;
   if (oneOf(AVATAR_FACES, v.face)) out.face = v.face;
-  if (oneOf(AVATAR_ACCESSORIES, v.accessory)) out.accessory = v.accessory;
+  if (oneOf(AVATAR_EXTRAS, v.extra)) out.extra = v.extra;
   return out;
 }
 
@@ -102,6 +102,6 @@ export function randomAvatar(color: ColorId, random: () => number = Math.random)
     color,
     body: pick(AVATAR_BODIES),
     face: pick(AVATAR_FACES),
-    accessory: pick(AVATAR_ACCESSORIES),
+    extra: pick(AVATAR_EXTRAS),
   };
 }
