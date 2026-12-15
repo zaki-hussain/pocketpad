@@ -85,6 +85,11 @@ export const TENSE_FROM_S = 10;
 export const MAX_SHARED_AWARD = 2;
 /** Shown in the empty guess box after a close guess. */
 export const CLOSE_NOTE = 'Close!';
+/** How the kit's `hintText` separates words, and the space that keeps a word on one line. */
+const WORD_SEPARATOR = '   ';
+const NO_BREAK = '\u00a0';
+/** The oldest wrong guesses in the TV's feed fade to this, and no lower: still readable in every theme. */
+export const FEED_FADE_MIN = 0.78;
 
 /**
  * Where everything goes on the TV. From seven players the score strip may wrap
@@ -141,6 +146,13 @@ export default defineGame<Saved>({
 
     const status = (part: Omit<StatusPanelPart, 'type' | 'id'>): StatusPanelPart => ({ type: 'status', id: STATUS_ID, ...part });
 
+    /** The hint in the guess box. A word's blanks never split across two lines (no-break spaces inside a word). */
+    const phoneHint = (): string =>
+      hintText(match.word(), match.shownPositions())
+        .split(WORD_SEPARATOR)
+        .map((w) => w.replaceAll(' ', NO_BREAK))
+        .join(WORD_SEPARATOR);
+
     /** Every screen is built from what the rules say this phone may know. */
     const screenFor = (player: Player): ControllerScreen => {
       const now = ctx.time.now();
@@ -157,7 +169,7 @@ export default defineGame<Saved>({
           // (playerReconnected).
           return drawScreen({ prompt: view.word, timer, pad: { aspect: BOARD_ASPECT } });
         case 'guess':
-          return guessScreen({ timer, hint: hintText(match.word(), view.shown), note: view.close ? CLOSE_NOTE : undefined, maxLength: GUESS_LENGTH });
+          return guessScreen({ timer, hint: phoneHint(), note: view.close ? CLOSE_NOTE : undefined, maxLength: GUESS_LENGTH });
         case 'got':
           return { template: 'message', timer, status: status({ icon: 'check', title: 'Got it', text: `+${view.points}`, tone: 'good', score: pointsOf(player.id) }) };
         case 'result':
@@ -185,8 +197,7 @@ export default defineGame<Saved>({
     const refreshGuess = (player: Player): void => {
       const now = ctx.time.now();
       if (match.phase !== 'draw' || match.view(player.id, now).kind !== 'guess') return;
-      const hint = hintText(match.word(), match.shownPositions());
-      ctx.controller.patch(player, TEXT_ID, guessPatch({ hint, note: match.closeNote(player.id, now) ? CLOSE_NOTE : undefined }));
+      ctx.controller.patch(player, TEXT_ID, guessPatch({ hint: phoneHint(), note: match.closeNote(player.id, now) ? CLOSE_NOTE : undefined }));
     };
 
     const showAll = (): void => {
@@ -219,8 +230,12 @@ export default defineGame<Saved>({
       return next;
     };
 
-    const onPhase = (phase: Phase): void => {
+    const onPhase = (phase: Phase, resumed: boolean): void => {
       if (dead) return;
+      // Back from a host refresh the phase carries on quietly: no sound or buzz a second time.
+      const sfx: typeof ctx.audio.sfx = (...args) => {
+        if (!resumed) ctx.audio.sfx(...args);
+      };
       const now = ctx.time.now();
       const artist = match.artist ? ctx.player(match.artist) : undefined;
       lastSecond = -1;
@@ -236,8 +251,8 @@ export default defineGame<Saved>({
           showAll();
           ctx.hud.timer({ endsAt: match.phaseEnds, totalMs: PICK_MS });
           ctx.audio.music('chill');
-          ctx.audio.sfx('whoosh');
-          if (artist) ctx.controller.buzz(artist, 'turn');
+          sfx('whoosh');
+          if (artist && !resumed) ctx.controller.buzz(artist, 'turn');
           save();
           return;
         case 'draw':
@@ -249,20 +264,23 @@ export default defineGame<Saved>({
           timer = ctx.time.timerBar(TIMER_ID, drawMs, match.leftMs(now));
           for (const player of ctx.players) show(player);
           ctx.hud.timer({ endsAt: match.phaseEnds, totalMs: drawMs });
-          ctx.audio.sfx('chime');
+          sfx('chime');
           save();
           return;
         case 'reveal':
           timer = undefined;
-          revealAt = now;
+          // Back from a refresh, the word and the list are up at once, without popping in again.
+          revealAt = resumed ? now - 3_000 : now;
           panel ??= newPanel();
           showAll();
           ctx.hud.timer(null);
           ctx.audio.music('chill');
-          ctx.audio.sfx(match.endReason === 'time' ? 'timer-end' : 'round-end');
-          ctx.time.after(500, () => {
-            if (!dead && match.phase === 'reveal') ctx.audio.sfx('reveal');
-          });
+          sfx(match.endReason === 'time' ? 'timer-end' : 'round-end');
+          if (!resumed) {
+            ctx.time.after(500, () => {
+              if (!dead && match.phase === 'reveal') ctx.audio.sfx('reveal');
+            });
+          }
           save();
           return;
         case 'over':
@@ -419,6 +437,16 @@ export default defineGame<Saved>({
 
     // --- The TV ---------------------------------------------------------------
 
+    /** "2 / 6" at the right of the artist's area. */
+    const drawTurnCount = (g: CanvasRenderingContext2D, t: ThemeTokens, area: Rect): void => {
+      const { number, total } = match.turnOf();
+      g.font = displayFont(t, 40);
+      g.fillStyle = t['on-bg-soft'];
+      g.textAlign = 'right';
+      g.textBaseline = 'middle';
+      g.fillText(`${number} / ${total}`, area.x + area.w, area.y + area.h * 0.42);
+    };
+
     const drawArtist = (g: CanvasRenderingContext2D, t: ThemeTokens, area: Rect, artist: Player, now: number): void => {
       const size = Math.min(area.h * 0.78, 112);
       const x = area.x + size * 0.62;
@@ -427,12 +455,7 @@ export default defineGame<Saved>({
       ctx.drawAvatar(g, artist, x, y + bob, size, { expression: artist.connected ? 'happy' : 'asleep', rotation: Math.sin(now / 520) * 0.05 });
       drawPencil(g, t, x + size * 0.7, y + size * 0.42, size * 0.8, Math.sin(now / 180) * 0.12);
       ctx.hud.nameTag(g, artist, x, y + size * 0.62);
-      const { number, total } = match.turnOf();
-      g.font = displayFont(t, 40);
-      g.fillStyle = t['on-bg-soft'];
-      g.textAlign = 'right';
-      g.textBaseline = 'middle';
-      g.fillText(`${number} / ${total}`, area.x + area.w, y);
+      drawTurnCount(g, t, area);
     };
 
     /** The shared name tag to the right of `x`, centred on `y`; returns where it ends. */
@@ -458,7 +481,7 @@ export default defineGame<Saved>({
         const k = pop(now, entry.at, 260, 0.6);
         const age = entries.length - 1 - i;
         g.save();
-        g.globalAlpha = Math.max(0.4, 1 - age * 0.12);
+        g.globalAlpha = Math.max(FEED_FADE_MIN, 1 - age * 0.05);
         g.translate(area.x, y);
         g.scale(k, k);
         ctx.drawAvatar(g, player, avatar / 2, 0, avatar, { expression: entry.kind === 'got' ? 'happy' : player.connected ? 'idle' : 'asleep' });
@@ -550,11 +573,12 @@ export default defineGame<Saved>({
         const lift = Math.max(0, Math.sin(now / 300 - i * 0.9)) * 14;
         drawCardBack(g, t, cx + (i - 1) * card * 0.95, sheet.y + sheet.h * 0.24 - lift, card * 0.78, card * 1.05, (i - 1) * 0.16);
       }
+      // The artist once, big on the board; beside it only the turn count.
       if (artist) {
         const size = sheet.w * 0.34;
         ctx.drawAvatar(g, artist, cx, cy + sheet.h * 0.12 + Math.sin(now / 300) * 6, size, { expression: artist.connected ? 'happy' : 'asleep' });
         ctx.hud.nameTag(g, artist, cx, cy + sheet.h * 0.12 + size * 0.66, { scale: 1.3 });
-        drawArtist(g, t, L.artist, artist, now);
+        drawTurnCount(g, t, L.artist);
       }
       panel?.render(g, L.row, 'row');
     };
@@ -591,6 +615,8 @@ export default defineGame<Saved>({
       update() {
         const now = ctx.time.now();
         match.tick(now);
+        // Picking and the reveal: the time left, so a host refresh carries on from it.
+        if ((match.phase === 'pick' || match.phase === 'reveal') && now - lastSave >= SAVE_EVERY_MS) save();
         if (match.phase !== 'draw') return;
         const second = Math.ceil(match.leftMs(now) / 1000);
         if (second !== lastSecond) {

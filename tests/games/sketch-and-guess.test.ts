@@ -14,9 +14,11 @@ vi.mock('../../client/src/games/_doodle-kit/index.ts', async (importOriginal) =>
 
 import * as kit from '../../client/src/games/_doodle-kit/index.ts';
 import { PAD_ID, PICK_ID, TEXT_ID } from '../../client/src/games/_doodle-kit/index.ts';
-import game, { BOARD_ASPECT, CLOSE_NOTE } from '../../client/src/games/sketch-and-guess/host.ts';
+import game, { BOARD_ASPECT, CLOSE_NOTE, layout } from '../../client/src/games/sketch-and-guess/host.ts';
 import type { Saved } from '../../client/src/games/sketch-and-guess/host.ts';
-import { ARTIST_AWAY_MS, GRACE_MS, PICK_MS, hintTimes } from '../../client/src/games/sketch-and-guess/rules.ts';
+import { hintLayout } from '../../client/src/games/sketch-and-guess/art.ts';
+import { ARTIST_AWAY_MS, GRACE_MS, PICK_MS, REVEAL_MS, hintTimes, judgeGuess } from '../../client/src/games/sketch-and-guess/rules.ts';
+import { SKETCH_WORDS } from '../../client/src/games/_doodle-kit/words.ts';
 import type { Drawing, FormScreen, MessageScreen } from '../../shared/controller.ts';
 import { DRAW_PAD_PAPER } from '../../shared/controller.ts';
 import { nullContext, playGame, settle } from './harness.ts';
@@ -229,9 +231,14 @@ describe('Sketch & Guess: the TV', () => {
     guess(t, b, word.toUpperCase());
     guess(t, c, `${word}s`);
     guess(t, c, `big ${word}`);
+    // Two letters dropped: not "Close!", but kept off the TV all the same.
+    const letters = [...word.replace(/[^\p{L}]/gu, '')];
+    const typo = letters.length >= 5 ? letters.filter((_, i) => i !== 1 && i !== 3).join('') : `${letters.slice(1).join('')}x`;
+    guess(t, c, typo);
     t.run(50);
     const text = t.tvText().toLowerCase();
     expect(text).not.toContain(word);
+    expect(text).not.toContain(typo);
     // The feed says who got it, never what they typed.
     expect(gotIts(t)).toBe(1);
     expect(t.hud.banners).toEqual([]);
@@ -264,6 +271,14 @@ describe('Sketch & Guess: the TV', () => {
     pick(t, ids(3));
     t.run(45_000);
     expect(t.said).toEqual([]);
+  });
+
+  it('draws the artist once while they pick', () => {
+    const t = start(4);
+    const artist = artistOf(t, ids(4));
+    t.run(100);
+    const color = t.link.players.find((p) => p.id === artist)!.avatar.color;
+    expect(t.drawn().filter((d) => d.color === color)).toHaveLength(1);
   });
 
   it('draws an artist whose phone dropped asleep', () => {
@@ -518,6 +533,60 @@ describe('Sketch & Guess: whole games', () => {
   }, 30_000);
 });
 
+describe('Sketch & Guess: every word in the list', () => {
+  const all = [...SKETCH_WORDS.easy, ...SKETCH_WORDS.medium, ...SKETCH_WORDS.hard];
+  const real = { normalize: kit.normalizeGuess, correct: kit.isCorrectGuess, close: kit.isCloseGuess };
+
+  it('fits its hint tiles on one or two lines, every letter 28 px or more, at 3 and at 12 players', () => {
+    expect(all.length).toBeGreaterThan(400);
+    for (const players of [3, 12]) {
+      const area = layout(players).hint;
+      for (const word of all) {
+        const slots = kit.hintSlots(word, [...word].map((_, i) => i));
+        const fit = hintLayout(slots, area);
+        expect(fit.lines.length, word).toBeLessThanOrEqual(2);
+        expect(fit.letterPx, `${word} at ${players}`).toBeGreaterThanOrEqual(28);
+        expect(fit.tile * Math.max(...fit.lines.map((l) => l.reduce((n, w) => n + w.length, 0) + (l.length - 1) * 0.55))).toBeLessThanOrEqual(area.w + 0.01);
+      }
+    }
+    expect(hintLayout(kit.hintSlots('rock paper scissors', []), layout(3).hint).lines).toHaveLength(2);
+  });
+
+  it('never shows a guess two letters short of the word on the TV', () => {
+    let tried = 0;
+    for (const word of all) {
+      const n = kit.normalizeGuess(word);
+      if (n.length < 4) continue;
+      for (let i = 0; i < n.length; i += 1) {
+        for (let j = i + 1; j < n.length; j += 1) {
+          const typo = n.slice(0, i) + n.slice(i + 1, j) + n.slice(j + 1);
+          if (typo.length < 3) continue;
+          tried += 1;
+          expect(judgeGuess(typo, word, real), `${typo} on ${word}`).not.toBe('wrong');
+        }
+      }
+    }
+    expect(tried).toBeGreaterThan(10_000);
+  });
+
+  it('puts the hint in the guess box with a word\'s blanks held together', () => {
+    const t = start(3, { options: { seconds: 60 } });
+    const artist = artistOf(t, ids(3));
+    const choices = choicesOf(t, artist);
+    t.link.event(artist, PICK_ID, { n: 'choose', ids: [choices[0]!] });
+    t.run(50);
+    const guesser = ids(3).find((x) => x !== artist)!;
+    const hint = (form(t, guesser).content as { placeholder?: string }).placeholder!;
+    const words = choices[0]!.split(/\s+/);
+    const parts = hint.split('   ');
+    expect(parts).toHaveLength(words.length);
+    for (const [i, part] of parts.entries()) {
+      expect(part).not.toContain(' ');
+      expect(part.split('\u00a0')).toHaveLength([...words[i]!].length);
+    }
+  });
+});
+
 describe('Sketch & Guess: checkpoints', () => {
   it('saves every finished line at once, so a refresh loses at most the one being drawn', () => {
     const t = start(3, { options: { seconds: 60 } });
@@ -679,6 +748,36 @@ describe('Sketch & Guess: checkpoints', () => {
     if (outcome.type === 'finished') expect(outcome.result.placements).toEqual(kit.placementsFromPoints(ids(3), new Map(Object.entries(saved.points))));
     // Nobody was asked to pick a word again.
     for (const id of ids(3)) expect(back.link.screensTo(id).some((x) => x.screen?.template === 'form' && x.screen.content.type === 'choice')).toBe(false);
+  });
+
+  it('comes back to a pick with the time it had left, without its sound again', () => {
+    const t = start(3);
+    t.run(6_000);
+    const saved = t.saved()!;
+    expect(saved.phase).toBe('pick');
+    expect(saved.leftMs).toBeLessThanOrEqual(PICK_MS - 5_000);
+    const back = start(3, { resume: JSON.parse(JSON.stringify(saved)) as Saved, seed: 2 });
+    back.run(100);
+    const timer = back.hud.timers.at(-1)!;
+    expect(timer.endsAt - back.ctx.time.now()).toBeLessThanOrEqual(saved.leftMs);
+    expect(timer.endsAt - back.ctx.time.now()).toBeGreaterThan(saved.leftMs - 500);
+    expect(back.sfx).not.toContain('whoosh');
+  });
+
+  it('comes back to a reveal with the time it had left, without its sounds again', () => {
+    const t = start(3, { options: { seconds: 40 } });
+    const { artist, word } = pick(t, ids(3));
+    for (const id of ids(3).filter((x) => x !== artist)) guess(t, id, word);
+    t.run(3_500);
+    const saved = t.saved()!;
+    expect(saved.phase).toBe('reveal');
+    expect(saved.leftMs).toBeLessThanOrEqual(REVEAL_MS - 2_500);
+    const back = start(3, { resume: JSON.parse(JSON.stringify(saved)) as Saved, seed: 2, options: { seconds: 40 } });
+    back.run(1_000);
+    expect(back.sfx.filter((x) => x === 'reveal' || x === 'round-end' || x === 'timer-end')).toEqual([]);
+    expect(tiles(back).join('').toLowerCase()).toBe(word.replace(/[^\p{L}]/gu, ''));
+    back.run(saved.leftMs);
+    expect(back.saved()!.phase).toBe('pick');
   });
 
   it('comes back to a pick with the same three words', () => {

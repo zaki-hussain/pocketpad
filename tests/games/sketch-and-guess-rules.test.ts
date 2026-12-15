@@ -15,6 +15,7 @@ import {
   HINT_START,
   Match,
   PICK_MS,
+  PICK_RESUME_MIN_MS,
   REVEAL_MS,
   artistPoints,
   commonRun,
@@ -72,6 +73,8 @@ function wordSource(triples: string[][] = [['giraffe', 'traffic light', 'sleepwa
 
 interface Log {
   phases: Phase[];
+  /** The phases begun as a resume. */
+  resumed: Phase[];
   hints: number[];
   got: [string, number, number][];
   close: string[];
@@ -80,9 +83,12 @@ interface Log {
 }
 
 function match(o: Partial<MatchOptions> & { log?: Log } = {}): { m: Match; log: Log } {
-  const log: Log = o.log ?? { phases: [], hints: [], got: [], close: [], wrong: [], skipped: [] };
+  const log: Log = o.log ?? { phases: [], resumed: [], hints: [], got: [], close: [], wrong: [], skipped: [] };
   const events: MatchEvents = {
-    phase: (p) => void log.phases.push(p),
+    phase: (p, resumed) => {
+      log.phases.push(p);
+      if (resumed) log.resumed.push(p);
+    },
     hint: (n) => void log.hints.push(n),
     gotIt: (id, points, gain) => void log.got.push([id, points, gain]),
     close: (id) => void log.close.push(id),
@@ -192,22 +198,49 @@ describe('Sketch & Guess rules: judging guesses', () => {
     expect(judgeGuess('snowmen', 'snowman', judge)).toBe('close');
   });
 
-  it('calls anything holding the word, or a word of it, close', () => {
+  it('calls most of the word inside the guess, the guess most of the word, or a word of it, close', () => {
     expect(judgeGuess('a giraffe', 'giraffe', judge)).toBe('close');
     expect(judgeGuess('giraffes', 'giraffe', judge)).toBe('close');
-    expect(judgeGuess('sunflower', 'sun', judge)).toBe('close');
     expect(judgeGuess('light', 'traffic light', judge)).toBe('close');
     expect(judgeGuess('traffic cone', 'traffic light', judge)).toBe('close');
     expect(judgeGuess('snow', 'snowman', judge)).toBe('close');
     expect(judgeGuess('walking', 'sleepwalking', judge)).toBe('close');
-    expect(judgeGuess('sleeping', 'sleepwalking', judge)).toBe('close');
     expect(judgeGuess('lighthouse keeper', 'lighthouse', judge)).toBe('close');
+    expect(judgeGuess('teddy', 'teddy bear', judge)).toBe('close');
+    expect(judgeGuess('dog', 'hot dog', judge)).toBe('close');
+    expect(judgeGuess('is it a cat?', 'cat', judge)).toBe('close');
+    expect(judgeGuess('jelly', 'jellyfish', judge)).toBe('close');
+  });
+
+  it('never says "Close!" for a short word that only happens to be inside the word', () => {
+    // [guess, word]: near (kept off the TV), but nothing is said to the guesser.
+    for (const [g, w] of [
+      ['ant', 'elephant'],
+      ['car', 'carrot'],
+      ['bowl', 'owl'],
+      ['pig', 'pigeon'],
+      ['lion', 'dandelion'],
+      ['sunflower', 'sun'],
+      ['dino', 'dinosaur'],
+    ] as const) {
+      expect(judgeGuess(g, w, judge), `${g} on ${w}`).toBe('near');
+    }
+  });
+
+  it('keeps two typos, or a long shared run, off the TV without calling them close', () => {
+    expect(judgeGuess('snomen', 'snowman', judge)).toBe('near');
+    expect(judgeGuess('tedy bare', 'teddy bear', judge)).toBe('near');
+    expect(judgeGuess('jiraff', 'giraffe', judge)).toBe('near');
+    expect(judgeGuess('sleeping', 'sleepwalking', judge)).toBe('near');
+    // A short word: one letter off is another word, so not "Close!", but it stays off the TV.
+    expect(judgeGuess('cot', 'cat', judge)).toBe('near');
   });
 
   it('calls a guess nowhere near the word wrong', () => {
-    for (const g of ['horse', 'zebra', 'tree', 'banana', 'car']) expect(judgeGuess(g, 'giraffe', judge)).toBe('wrong');
+    for (const g of ['horse', 'zebra', 'tree', 'banana', 'car', 'elephant']) expect(judgeGuess(g, 'giraffe', judge)).toBe('wrong');
     expect(judgeGuess('treat', 'treasure hunt', judge)).toBe('wrong');
-    expect(judgeGuess('cot', 'cat', judge)).toBe('wrong'); // a short word: one letter off is another word
+    expect(judgeGuess('dog', 'cat', judge)).toBe('wrong');
+    expect(judgeGuess('cow', 'cat', judge)).toBe('wrong');
   });
 
   it('ignores a guess with no letters or digits', () => {
@@ -300,6 +333,34 @@ describe('Sketch & Guess rules: a turn', () => {
     expect(m.feed.map((e) => e.kind)).toEqual(['got', 'got']);
     expect(JSON.stringify(m.feed)).not.toMatch(/giraffe/i);
     expect(log.wrong).toEqual([]);
+  });
+
+  it('keeps a near guess off the feed and says nothing about it', () => {
+    const { m, log, guessers } = drawing();
+    const a = guessers[0]!;
+    expect(m.guess(a, 'jiraff', 2000)).toBe('near');
+    expect(m.feed).toEqual([]);
+    expect(log.wrong).toEqual([]);
+    expect(log.close).toEqual([]);
+    expect(m.view(a, 2100)).toMatchObject({ kind: 'guess', close: false });
+  });
+
+  it('gives the artist a share of the guessers still here: one who got it and left no longer counts', () => {
+    const { m, artist, guessers } = drawing();
+    const [a, b, c] = guessers as [string, string, string];
+    m.guess(a, 'giraffe', 2000);
+    expect(m.artistGain).toBe(artistPoints(1, 3));
+    m.leave(a, 3000);
+    m.guess(b, 'giraffe', 4000);
+    // b of b and c: half, not two of three counted as everyone.
+    expect(m.artistGain).toBe(artistPoints(1, 2));
+    expect(m.phase).toBe('draw');
+    // c leaves too: everyone still here has it, so the artist gets the whole share and the turn ends.
+    m.leave(c, 5000);
+    expect(m.artistGain).toBe(artistPoints(1, 1));
+    expect(m.points.get(artist)).toBe(m.artistGain);
+    expect(m.phase).toBe('reveal');
+    expect(m.endReason).toBe('all');
   });
 
   it('lets nobody score twice, and never the artist', () => {
@@ -511,25 +572,33 @@ describe('Sketch & Guess rules: checkpoints', () => {
     expect(back.m.shownPositions()).toHaveLength(hintCount(12));
   });
 
-  it('picks up a pick with the same three words', () => {
+  it('picks up a pick with the same three words and the time it had left', () => {
     const { m } = match({ words: wordSource([['cat', 'snowman', 'campfire'], ['sun', 'lighthouse', 'treasure hunt']]) });
     m.begin(0);
-    const save = m.save(4000)!;
+    const save = m.save(9000)!;
     const back = resumeFrom(save, 0);
     expect(back.m.phase).toBe('pick');
+    expect(back.log.resumed).toEqual(['pick']);
     expect(back.m.artist).toBe(m.artist);
     expect(back.m.choices).toEqual(['cat', 'snowman', 'campfire']);
+    expect(back.m.leftMs(0)).toBe(PICK_MS - 9000);
+    // Nearly out of time: still a moment to choose.
+    expect(resumeFrom(m.save(PICK_MS - 500)!, 0).m.leftMs(0)).toBe(PICK_RESUME_MIN_MS);
   });
 
-  it('picks up the reveal, then goes on to the next turn', () => {
+  it('picks up the reveal with the time it had left, then goes on to the next turn', () => {
     const { m, guessers } = drawing();
     for (const id of guessers) m.guess(id, 'giraffe', 5000);
-    const save = m.save(6000)!;
+    const save = m.save(9000)!;
     const back = resumeFrom(save, 0);
     expect(back.m.phase).toBe('reveal');
+    expect(back.log.resumed).toEqual(['reveal']);
     expect(back.m.tvWord()).toBe('giraffe');
-    run(back.m, 0, REVEAL_MS + 100);
+    expect(back.m.leftMs(0)).toBe(REVEAL_MS - 4000);
+    run(back.m, 0, REVEAL_MS - 4000 + 100);
     expect(back.m.phase).toBe('pick');
+    // The next turn is a fresh one, not a resume.
+    expect(back.log.resumed).toEqual(['reveal']);
     expect(back.m.turnOf().number).toBe(2);
   });
 });

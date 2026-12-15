@@ -14,7 +14,7 @@
 //           guess scores by speed (guessPoints) and gives the artist a share
 //           (artistPoints); the guesser is then done for the turn. A close
 //           guess is told to that guesser alone. Wrong guesses go to the feed
-//           on the TV, unless they come close to the word in any way.
+//           on the TV, unless they come near the word in any way (judgeGuess).
 //   reveal  the word is shown on the TV, with who got it (REVEAL_MS).
 // The turn ends early when every guesser has it, when the artist leaves, or
 // when the artist's phone has been away for ARTIST_AWAY_MS.
@@ -53,6 +53,15 @@ export const ARTIST_MAX = 10;
 export const FEED_SIZE = 6;
 /** How long "Close!" stays on the guesser's phone. */
 export const CLOSE_NOTE_MS = 2_500;
+/** Back from a host refresh during a pick, the artist has at least this long to choose. */
+export const PICK_RESUME_MIN_MS = 3_000;
+/**
+ * A guess inside the word, or the word inside a guess, is "Close!" only when
+ * the shorter is at least this share of the longer and this many letters:
+ * "snow" on snowman is, "car" on carrot, "ant" on elephant and "bowl" on owl are not.
+ */
+export const CLOSE_SHARE = 0.55;
+export const CLOSE_MIN_LETTERS = 4;
 
 // ---------------------------------------------------------------------------
 // Pure helpers
@@ -101,6 +110,32 @@ export function artistPoints(got: number, guessers: number): number {
 // Judging guesses
 // ---------------------------------------------------------------------------
 
+/** Edits between two strings: letters added, dropped or changed, and neighbours swapped. */
+export function editDistance(a: string, b: string): number {
+  const x = [...a];
+  const y = [...b];
+  const rows: number[][] = Array.from({ length: x.length + 1 }, (_, i) => Array.from({ length: y.length + 1 }, (_, j) => (i === 0 ? j : j === 0 ? i : 0)));
+  for (let i = 1; i <= x.length; i += 1) {
+    for (let j = 1; j <= y.length; j += 1) {
+      const cost = x[i - 1] === y[j - 1] ? 0 : 1;
+      let d = Math.min(rows[i - 1]![j]! + 1, rows[i]![j - 1]! + 1, rows[i - 1]![j - 1]! + cost);
+      if (i > 1 && j > 1 && x[i - 1] === y[j - 2] && x[i - 2] === y[j - 1]) d = Math.min(d, rows[i - 2]![j - 2]! + 1);
+      rows[i]![j] = d;
+    }
+  }
+  return rows[x.length]![y.length]!;
+}
+
+/**
+ * Edits within which a guess is kept off the TV's feed: one for a word of up to
+ * four letters, two up to eight, then three. Two typos in a long word still
+ * read as the word on the TV ("snomen", "tedy bare").
+ */
+export function feedEdits(letters: number): number {
+  if (letters <= 4) return 1;
+  return letters <= 8 ? 2 : 3;
+}
+
 /** How guesses compare with the word: the doodle kit's wordplay, in the game. */
 export interface Judge {
   /** Lower case, no accents, letters and digits only. */
@@ -112,12 +147,16 @@ export interface Judge {
 }
 
 /**
- * `correct`: it is the word. `close`: near it in some way, so it is told to the
- * guesser alone and never shown to anyone else: a letter off, the word inside
- * the guess or the guess inside the word, a word of it, or a long enough run of
- * the same letters. `wrong`: nowhere near, safe for the TV's feed.
+ * `correct`: it is the word.
+ * `close`: nearly it, so "Close!" goes to the guesser (and nobody else): a
+ *   letter off (two in a long word), most of the word inside the guess or the
+ *   guess most of the word (CLOSE_SHARE), or a whole word of it.
+ * `near`: not close enough to say so, but too near to show on the TV: within
+ *   `feedEdits` of the word or of a word of it, inside it or holding it, or
+ *   sharing a long run of letters (`nearRun`). The guesser hears nothing.
+ * `wrong`: nowhere near, safe for the TV's feed.
  */
-export type Verdict = 'correct' | 'close' | 'wrong';
+export type Verdict = 'correct' | 'close' | 'near' | 'wrong';
 
 /** The longest run of letters two strings share. */
 export function commonRun(a: string, b: string): number {
@@ -149,15 +188,22 @@ export function judgeGuess(guess: string, word: string, judge: Judge): Verdict |
   if (judge.correct(guess, word)) return 'correct';
   const w = judge.normalize(word);
   if (judge.close(guess, word)) return 'close';
-  if (g.includes(w) || (g.length >= 3 && w.includes(g))) return 'close';
+  const [shorter, longer] = g.length <= w.length ? [g, w] : [w, g];
+  const inside = longer.includes(shorter);
+  if (inside && shorter.length >= CLOSE_MIN_LETTERS && shorter.length >= CLOSE_SHARE * longer.length) return 'close';
   const parts = (text: string): string[] =>
     text
       .split(/[\s\-_/.,]+/)
       .map((p) => judge.normalize(p))
       .filter((p) => p.length >= 3);
-  const wordParts = new Set(parts(word));
-  if (parts(guess).some((p) => wordParts.has(p))) return 'close';
-  if (commonRun(g, w) >= nearRun(w.length)) return 'close';
+  const wordParts = parts(word);
+  const guessParts = parts(guess);
+  if (guessParts.some((p) => wordParts.includes(p))) return 'close';
+  // Not "Close!", but kept off the TV.
+  if (inside && shorter.length >= 3) return 'near';
+  if (editDistance(g, w) <= feedEdits(w.length)) return 'near';
+  for (const q of wordParts) if (guessParts.some((p) => editDistance(p, q) <= feedEdits(q.length))) return 'near';
+  if (commonRun(g, w) >= nearRun(w.length)) return 'near';
   return 'wrong';
 }
 
@@ -182,15 +228,15 @@ export interface WordSource {
 }
 
 export interface MatchEvents {
-  /** A phase began (after a resume too). */
-  phase?(phase: Phase): void;
+  /** A phase began; `resumed` when it is the one carried on after a host refresh. */
+  phase?(phase: Phase, resumed: boolean): void;
   /** Another hint letter is out: `shown` letters now. */
   hint?(shown: number): void;
   /** A right guess: the guesser's points, and what the artist gained from it. */
   gotIt?(playerId: PlayerId, points: number, artistGain: number): void;
   /** A close guess: tell this guesser, and nobody else. */
   close?(playerId: PlayerId): void;
-  /** A wrong guess went into the feed. */
+  /** A wrong guess went into the feed (a near one does not). */
   wrong?(playerId: PlayerId, text: string): void;
   /** The artist's turn was skipped: they were away while picking. */
   skipped?(playerId: PlayerId): void;
@@ -412,15 +458,16 @@ export class Match {
       this.startTurn(this.turn + 1, now);
       return;
     }
+    // Each phase carries on with the time it had left, not a fresh clock.
     if (saved.phase === 'pick') {
-      // A fresh look at the same three words, with at least a few seconds to choose.
-      this.enter('pick', now, Math.max(saved.leftMs, PICK_MS / 3));
+      // The same three words, with at least a moment to choose.
+      this.enter('pick', now, Math.max(saved.leftMs, PICK_RESUME_MIN_MS), true);
     } else if (saved.phase === 'draw') {
-      this.enter('draw', now, saved.leftMs);
       this.phaseStart = now - (this.drawMs - saved.leftMs);
       this.hintAt = hintTimes(this.reveal.length, this.drawMs).map((t) => this.phaseStart + t);
+      this.enter('draw', now, saved.leftMs, true, this.phaseStart);
     } else {
-      this.enter('reveal', now, Math.max(saved.leftMs, REVEAL_MS / 2));
+      this.enter('reveal', now, saved.leftMs, true);
     }
   }
 
@@ -474,12 +521,7 @@ export class Match {
       this.guessed.set(id, points);
       this.add(this.points, id, points);
       if (!this.fastest.has(id) || elapsed < this.fastest.get(id)!) this.fastest.set(id, Math.max(0, Math.round(elapsed)));
-      const artist = this.artist!;
-      const share = Math.max(this.artistGain, artistPoints(this.guessed.size, this.guessers().length));
-      const gain = share - this.artistGain;
-      this.artistGain = share;
-      this.add(this.points, artist, gain);
-      this.add(this.drawn, artist, gain);
+      const gain = this.raiseShare();
       this.closeUntil.delete(id);
       this.pushFeed({ kind: 'got', playerId: id, at: now });
       this.events.gotIt?.(id, points, gain);
@@ -487,7 +529,7 @@ export class Match {
     } else if (verdict === 'close') {
       this.closeUntil.set(id, now + CLOSE_NOTE_MS);
       this.events.close?.(id);
-    } else {
+    } else if (verdict === 'wrong') {
       // The same wrong guess twice in a row from one player shows once.
       const last = this.feed.findLast((e) => e.playerId === id);
       if (last?.kind === 'wrong' && this.judge.normalize(last.text) === this.judge.normalize(text)) return verdict;
@@ -511,7 +553,11 @@ export class Match {
     if (this.phase === 'pick' && wasArtist) this.skip(now, false);
     else if (this.phase === 'draw') {
       if (wasArtist) this.endTurn('artist-left', now);
-      else if (this.everyoneHasIt()) this.endTurn('all', now);
+      else {
+        // The artist's share is of the guessers still here: one fewer to get it.
+        this.raiseShare();
+        if (this.everyoneHasIt()) this.endTurn('all', now);
+      }
     }
   }
 
@@ -550,6 +596,23 @@ export class Match {
     return this.guessers().every((id) => this.guessed.has(id));
   }
 
+  /**
+   * The artist's share for this turn, counting only guessers still in the
+   * game, both who got it and who could. It never goes down. Returns the gain.
+   */
+  private raiseShare(): number {
+    const artist = this.artist;
+    if (!artist) return 0;
+    const guessers = this.guessers();
+    const got = guessers.filter((id) => this.guessed.has(id)).length;
+    const share = Math.max(this.artistGain, artistPoints(got, guessers.length));
+    const gain = share - this.artistGain;
+    this.artistGain = share;
+    this.add(this.points, artist, gain);
+    this.add(this.drawn, artist, gain);
+    return gain;
+  }
+
   private add(map: Map<PlayerId, number>, id: PlayerId, points: number): void {
     if (points !== 0 && this.players.includes(id)) map.set(id, (map.get(id) ?? 0) + points);
   }
@@ -559,11 +622,11 @@ export class Match {
     if (this.feed.length > FEED_SIZE) this.feed.splice(0, this.feed.length - FEED_SIZE);
   }
 
-  private enter(phase: Phase, now: number, durationMs: number): void {
+  private enter(phase: Phase, now: number, durationMs: number, resumed = false, start = now): void {
     this.phase = phase;
-    this.phaseStart = now;
+    this.phaseStart = start;
     this.phaseEnds = now + durationMs;
-    this.events.phase?.(phase);
+    this.events.phase?.(phase, resumed);
   }
 
   private startTurn(from: number, now: number): void {

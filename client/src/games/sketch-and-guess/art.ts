@@ -57,8 +57,58 @@ export function pop(now: number, at: number, ms = 360, from = 1.35): number {
 // Hint tiles
 // ---------------------------------------------------------------------------
 
+/** How the hint tiles sit in their area: see `hintLayout`. */
+export interface HintLayout {
+  /** One or two lines, each a list of words, each a list of slot indexes. */
+  lines: number[][][];
+  /** A tile's width and height, and the margin inside it. */
+  tile: number;
+  tileH: number;
+  inset: number;
+  /** The letters' type size. */
+  letterPx: number;
+}
+
+/** Space between words, in tiles. */
+const WORD_GAP = 0.55;
+/** Space between two lines, in tile heights. */
+const LINE_GAP = 0.18;
+
 /**
- * One tile per letter of the word, in lines that break between words. `slots`
+ * The tiles for `slots` (the doodle kit's `hintSlots`) in `area`: on one line,
+ * or broken between words into two, whichever gives the bigger tiles. Never
+ * more than two lines, so the letters stay big enough to read across a room.
+ */
+export function hintLayout(slots: readonly (string | null)[], area: Rect): HintLayout {
+  // Words, as runs of slot indexes.
+  const words: number[][] = [];
+  let run: number[] = [];
+  slots.forEach((slot, i) => {
+    if (slot === ' ') {
+      if (run.length) words.push(run);
+      run = [];
+    } else run.push(i);
+  });
+  if (run.length) words.push(run);
+
+  const widthOf = (line: number[][]): number => line.reduce((n, w) => n + w.length, 0) + Math.max(0, line.length - 1) * WORD_GAP;
+  const maxTile = Math.min(92, area.h * 0.8);
+  const tileFor = (lines: number[][][]): number =>
+    Math.min(maxTile, area.w / Math.max(1, ...lines.map(widthOf)), area.h / (lines.length * (1 + LINE_GAP)) / 1.12);
+  let lines: number[][][] = [words];
+  // The best place to break, if any: the one with the narrowest longer line.
+  for (let i = 1; i < words.length; i += 1) {
+    const two = [words.slice(0, i), words.slice(i)];
+    if (tileFor(two) > tileFor(lines)) lines = two;
+  }
+  const tile = tileFor(lines);
+  const tileH = tile * 1.12;
+  const inset = Math.max(3, tile * 0.07);
+  return { lines, tile, tileH, inset, letterPx: (tileH - inset * 2) * 0.66 };
+}
+
+/**
+ * One tile per letter of the word, on one line or two (`hintLayout`). `slots`
  * is the doodle kit's `hintSlots`: a character that shows, null for a letter
  * still hidden, ' ' between words. `poppedAt` maps a slot's index to the game
  * time it was revealed, for the pop. `solved` draws every tile as found.
@@ -71,41 +121,9 @@ export function drawHintTiles(
   options: { now: number; poppedAt?: ReadonlyMap<number, number>; solved?: boolean } = { now: 0 },
 ): void {
   if (slots.length === 0) return;
-  // Words, as runs of slot indexes.
-  const words: number[][] = [];
-  let run: number[] = [];
-  slots.forEach((slot, i) => {
-    if (slot === ' ') {
-      if (run.length) words.push(run);
-      run = [];
-    } else run.push(i);
-  });
-  if (run.length) words.push(run);
-
-  const gapShare = 0.55;
-  const widthOf = (line: number[][]): number => line.reduce((n, w) => n + w.length, 0) + Math.max(0, line.length - 1) * gapShare;
-  const maxTile = Math.min(92, area.h * 0.8);
-  // One line if the tiles stay big enough, otherwise break between words.
-  let lines: number[][][] = [words];
-  if (area.w / widthOf(words) < maxTile * 0.62 && words.length > 1) {
-    lines = [];
-    let line: number[][] = [];
-    const target = widthOf(words) / 2;
-    for (const word of words) {
-      if (line.length && widthOf([...line, word]) > Math.max(target, word.length)) {
-        lines.push(line);
-        line = [];
-      }
-      line.push(word);
-    }
-    if (line.length) lines.push(line);
-  }
-  const widest = Math.max(...lines.map(widthOf));
-  const lineGap = 0.18;
-  const tile = Math.min(maxTile, area.w / widest, area.h / (lines.length * (1 + lineGap)) / 1.12);
-  const tileH = tile * 1.12;
-  const inset = Math.max(3, tile * 0.07);
-  const total = lines.length * tileH + (lines.length - 1) * tileH * lineGap;
+  const { lines, tile, tileH, inset } = hintLayout(slots, area);
+  const widthOf = (line: number[][]): number => line.reduce((n, w) => n + w.length, 0) + Math.max(0, line.length - 1) * WORD_GAP;
+  const total = lines.length * tileH + (lines.length - 1) * tileH * LINE_GAP;
   let y = area.y + (area.h - total) / 2;
   for (const line of lines) {
     let x = area.x + (area.w - widthOf(line) * tile) / 2;
@@ -143,9 +161,9 @@ export function drawHintTiles(
         }
         x += tile;
       }
-      x += tile * gapShare;
+      x += tile * WORD_GAP;
     }
-    y += tileH * (1 + lineGap);
+    y += tileH * (1 + LINE_GAP);
   }
 }
 
