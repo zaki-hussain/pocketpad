@@ -1,25 +1,26 @@
 # Crack Up: design
 
 A floor of slabs over a drop. A tile cracks the moment anyone steps on it. Step onto a crack and it gives
-way a beat later: keep moving and you get across, leaving a hole behind; stop on it, or get shoved onto it,
-and you go down with it. Shove rivals onto the cracks; last one standing wins.
+way a beat later under whoever is still on it: keep moving and you get across, and it stays cracked; stop on
+it, get shoved onto it, or get bumped there, and you go down with it. Shove rivals onto the cracks; last one
+standing wins.
 
-**Not Crumble Floor.** Nothing falls on a timer and no trail vanishes behind you: the first step only
-cracks a tile, and a crack stays up for as long as nobody steps on it again, so you can stand on your own
-crack. A crack is never a hole in disguise either: you can run over it, and it is stopping on it that
-drops you. The floor is shared, and reading the cracks (and herding rivals onto them, or bumping into them
-there) is the skill. The end is quakes, not a closing edge: holes open all over the floor at once, and
-only those who keep moving last.
+**Not Crumble Floor.** Nothing falls on a timer and no trail vanishes behind you: walking never makes a
+hole. The first step only cracks a tile, and a crack stays up for good unless someone is on it when it
+gives way, so you can stand on your own crack and run over anyone's. A crack is never a hole in disguise:
+it is stopping on it that drops you. Holes open only under a fall, and in quakes. The floor is shared, and
+reading the cracks (and herding rivals onto them, or bumping into them there) is the skill. The end is
+quakes, not a closing edge: holes open all over the floor at once, and only those who keep moving last.
 
 ## Players
 
 - 2 to 12. The floor grows with the count: 11×7 tiles for 2–3, 15×9 for 4–6, 18×10 for 7–9, 21×11 for 10–12 (about 20 to 35 tiles each).
-- 2–3 is a duel of routes and feints on a roomy floor. 10–12 is a crowd that wears the floor out in seconds; most falls come from shoves and bumps.
+- 2–3 is a duel of routes and feints on a roomy floor. 10–12 is a crowd that cracks the whole floor in seconds; most falls come from shoves and bumps.
 
 ## Rules
 
 - Free movement with the stick, top-down. Players are solid and bump each other.
-- You stand on the tile under your feet (your centre). Moving onto a whole tile cracks it, and you can stand on it. Moving onto a cracked tile makes it **give way** 0.6 s later: it breaks and drops everyone still on it. Crossing a tile at a walk takes 0.35 s straight and 0.5 s corner to corner, so anyone who keeps moving gets over, and leaves a hole. Walking into a hole or off the floor is a fall too.
+- You stand on the tile under your feet (your centre). Moving onto a whole tile cracks it, and you can stand on it. Moving onto a cracked tile makes it **give way** 0.6 s later: if anyone is still on it then, it breaks and drops them; if nobody is, it settles back, still cracked. Each new step onto it starts the beat again. Crossing a tile at a walk takes 0.35 s straight and 0.5 s corner to corner, so anyone who keeps moving gets over. Walking into a hole or off the floor is a fall too.
 - **Bump**: walking into another player shakes both your tiles, and both start to give way. Whoever stays put goes down.
 - At GO each spawn tile cracks under its player, so the tile you stand on is always cracked: you can stand there, but stepping back onto it later starts it giving.
 - **Shove** pushes everyone in front of you within reach, on a short cooldown. They slide about a tile and a half and cannot steer for a moment; every tile they slide onto counts as a step (whole cracks, cracked starts to give). A slide can carry them over a crack, but if it ends on one they cannot steer off it in time. The shover stays put.
@@ -48,7 +49,7 @@ only those who keep moving last.
 - Three tile states told apart by shape and height, not colour alone, so they read under every theme:
   - Whole: one raised slab, `world-ground` top on a `world-wall-edge` lip.
   - Cracked: sits lower with no lip, `world-ground-2` top, outlined and split into three or four shards by bold jagged lines, both in `ink` (it stands out from the ground in every theme).
-  - Giving way: sags, shrinks, darkens and shakes, harder towards the break, its cracks thickening (0.6 s).
+  - Giving way: sags, shrinks, darkens and shakes, harder towards the break, its cracks thickening (0.6 s); with nobody left on it, it settles back to cracked.
   - Broken: gone, `world-void`. Breaking: the shards drop, shrink and spin away (0.4 s).
   - Shudder: every tile jitters, harder towards the quake. Tiles the quake will break pulse a `bad` outline (it follows the players live, so stepping off yours clears it); whole tiles it will crack show hairlines.
   - Quake: the floor jolts, the doomed tiles drop together, the new cracks snap open.
@@ -72,7 +73,7 @@ Joystick, button, status. Sounds: `tap` (quiet, in the player's note) per crack,
 | Avatar | drawn 0.74 tile across; body radius 0.3 tile; name tag scale tile/100 px, 0.72 (20 px) to 1 |
 | Step-in margin | feet 0.1 tile past a border before the next tile counts, so a nudge on a border never flickers |
 | Walk | 2.6 tiles/s, grip 14/s (crisp, a touch of slide) |
-| Give way | 600 ms after a step onto a crack, or a bump |
+| Give way | 600 ms after the last step onto a crack, or a bump; breaks only with someone on it |
 | Shove | reach 1.35 tiles, arc ±55°; slide starts at 7 tiles/s, slowing 15 tiles/s² (about 1.6 tiles); no steering 450 ms (the whole slide), or until a crack it ends on gives way; cooldown 900 ms |
 | Knock-out credit | 2.5 s |
 | Quakes | from 40 s, every 7 s, shudder 1.5 s; under players from the 3rd; scatter 10, 20, 35, 50, 70, 100% |

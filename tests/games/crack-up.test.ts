@@ -229,7 +229,7 @@ describe('Crack Up rules', () => {
     expect(t.log.falls).toEqual([{ id: 'a', by: null, cause: 'crack' }]);
   });
 
-  it('lets a walker who keeps moving cross cracks, straight or corner to corner, and leaves holes behind', () => {
+  it('lets a walker who keeps moving cross cracks, straight or corner to corner, and leaves them cracked', () => {
     const t = rig();
     const a = t.world.addWalker('a', 1, 1, 0);
     t.world.cells[t.at(2, 1)] = CRACKED;
@@ -243,14 +243,17 @@ describe('Crack Up rules', () => {
     t.wait(GIVE_MS);
     expect(a.out || b.out).toBe(false);
     expect(t.log.falls).toEqual([]);
+    // Each crack gave way with nobody on it, so it settled back, cracked, for the next one.
+    expect(t.log.gives).toEqual(expect.arrayContaining([t.at(2, 1), t.at(3, 1), t.at(3, 5)]));
     for (const [c, r] of [
       [2, 1],
       [3, 1],
       [3, 5],
     ] as const) {
-      expect(t.world.cells[t.at(c, r)]).toBe(HOLE);
+      expect(t.world.cells[t.at(c, r)]).toBe(CRACKED);
+      expect(t.world.giveAt[t.at(c, r)]).toBe(Infinity);
     }
-    // Their first tiles stay cracked: nobody stepped back onto them.
+    // Their first tiles stay cracked too.
     expect(t.world.cells[t.at(1, 1)]).toBe(CRACKED);
     expect(t.world.cells[t.at(2, 4)]).toBe(CRACKED);
   });
@@ -281,6 +284,37 @@ describe('Crack Up rules', () => {
     t.world.cells[t.at(6, 1)] = HOLE;
     t.walkTo(b, 7);
     expect(t.log.falls.at(-1)).toEqual({ id: 'b', by: null, cause: 'hole' });
+  });
+
+  it('restarts the beat for each new step: two players over one crack in turn', () => {
+    const t = rig();
+    const a = t.world.addWalker('a', 1, 2, 0);
+    const b = t.world.addWalker('b', 3, 3, 0);
+    const crack = t.at(3, 2);
+    t.world.cells[crack] = CRACKED;
+    // a runs over it and on; b, just below, walks up onto it behind a, and stops in the middle.
+    a.sx = 1;
+    let aOn = -1;
+    let bOn = -1;
+    t.wait(3000, () => {
+      if (aOn < 0 && a.on === crack) aOn = t.now;
+      if (bOn < 0 && b.on === crack) bOn = t.now;
+      if (a.x > 5.5) a.sx = 0;
+      b.sy = aOn >= 0 && t.now >= aOn + 250 && b.y > 2.5 ? -1 : 0;
+      // When a's beat would have ended, b is on it, and it has not broken.
+      if (aOn >= 0 && Math.abs(t.now - (aOn + GIVE_MS + STEP)) < STEP / 2) {
+        expect(b.on).toBe(crack);
+        expect(t.world.cells[crack]).toBe(CRACKED);
+      }
+    });
+    expect(bOn - aOn).toBeGreaterThan(200);
+    expect(bOn - aOn).toBeLessThan(GIVE_MS);
+    expect(a.out).toBe(false);
+    expect(b.out).toBe(true);
+    expect(b.outAt - bOn).toBeGreaterThanOrEqual(GIVE_MS - STEP);
+    expect(b.outAt - bOn).toBeLessThan(GIVE_MS + STEP * 2);
+    expect(t.world.cells[crack]).toBe(HOLE);
+    expect(t.log.falls).toEqual([{ id: 'b', by: null, cause: 'crack' }]);
   });
 
   it('takes everyone on a giving tile down; whoever was on it already was knocked in by the one who stepped on', () => {
@@ -333,8 +367,8 @@ describe('Crack Up rules', () => {
       d.sy = d.y > 2.5 ? -1 : 0;
     });
     expect(c.out || d.out).toBe(false);
-    expect(u.world.cells[u.at(3, 3)]).toBe(HOLE);
-    expect(u.world.cells[u.at(4, 3)]).toBe(HOLE);
+    expect(u.world.cells[u.at(3, 3)]).toBe(CRACKED);
+    expect(u.world.cells[u.at(4, 3)]).toBe(CRACKED);
   });
 
   it('shoves whoever is in front about a tile and a half, cracking the tiles they slide onto', () => {
@@ -372,7 +406,7 @@ describe('Crack Up rules', () => {
     t.wait(1500);
     expect(b.out).toBe(false);
     expect(b.on).toBe(t.at(6, 3));
-    expect(t.world.cells[t.at(5, 3)]).toBe(HOLE);
+    expect(t.world.cells[t.at(5, 3)]).toBe(CRACKED);
 
     // Two cracks in a row: the slide ends on one, and steering does not get the walker off it.
     const u = rig();

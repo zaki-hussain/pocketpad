@@ -110,7 +110,7 @@ export interface FloorView {
   cells: Uint8Array;
   crackedAt: Float64Array;
   brokeAt: Float64Array;
-  /** When each cracked tile gives way, once stepped on; Infinity otherwise. */
+  /** When each cracked tile gives way, while stepped on; Infinity otherwise. */
   giveAt: Float64Array;
   /** 0 to 1 while the floor shudders before a quake; 0 otherwise. */
   shudder: number;

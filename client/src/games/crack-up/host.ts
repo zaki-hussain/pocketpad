@@ -1,7 +1,7 @@
 // Crack Up: a floor of slabs over a drop. A tile cracks the moment anyone
-// steps on it; the next time anyone does, it gives way a beat later, so the
-// floor wears away as people move, and a crack can be dashed across but not
-// stood on. Shove rivals onto the cracks. From 40 s, quakes: the floor
+// steps on it; step on a crack and it gives way a beat later under whoever is
+// still on it, so a crack can be dashed across but not stood on. Shove (or
+// bump) rivals onto the cracks. From 40 s, quakes: the floor
 // shudders, then the cracked tiles break and more of the floor cracks, until
 // nothing is left. Last one standing wins the round; points over the rounds.
 //

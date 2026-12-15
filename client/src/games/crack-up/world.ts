@@ -1,11 +1,12 @@
 // Crack Up's rules: walkers on a floor of tiles. Stepping onto a whole tile
-// cracks it. Stepping onto a cracked one makes it give way a beat later: it
-// breaks, and drops whoever is still on it, so a runner who keeps moving gets
-// across and leaves a hole behind. Walking into someone shakes both their
-// tiles: both start to give. Shove pushes whoever is in front; a walker shoved
-// onto a crack cannot steer off it in time. From 40 s, quakes break the
-// cracked tiles nobody stands on, later the ones under players too, and crack
-// a growing share of what is left, until nothing is.
+// cracks it. Stepping onto a cracked one starts it giving way: a beat later it
+// breaks if anyone is still on it, dropping them, and settles back, cracked, if
+// not. So a runner who keeps moving gets across and leaves the crack for the
+// next one; holes open only under falls and in quakes. Walking into someone
+// shakes both their tiles: both start to give. Shove pushes whoever is in
+// front; a walker shoved onto a crack cannot steer off it in time. From 40 s,
+// quakes break the cracked tiles nobody stands on, later the ones under
+// players too, and crack a growing share of what is left, until nothing is.
 //
 // No platform calls here: the host sets each walker's stick, steps the world
 // with the game clock, and hears back through `WorldEvents`. Tile units and
@@ -36,10 +37,10 @@ export const SHOVE_SPEED = 7;
 export const SLIDE_DECEL = 15;
 export const STUN_MS = 450;
 /**
- * A cracked tile gives way this long after someone steps onto it (or walks
- * into someone on it), dropping whoever is on it then. Crossing a tile at a
- * walk takes about 0.35 s straight and 0.5 s corner to corner, so anyone who
- * keeps moving gets over; a stop on it does not.
+ * A cracked tile gives way this long after the last step onto it (or a walk
+ * into someone on it): it breaks under whoever is on it then, and holds if
+ * nobody is. Crossing a tile at a walk takes about 0.35 s straight and 0.5 s
+ * corner to corner, so anyone who keeps moving gets over; a stop on it does not.
  */
 export const GIVE_MS = 600;
 /** The phone's Shove button rests this long after each press. */
@@ -97,7 +98,7 @@ export interface Walker {
 export interface WorldEvents {
   /** A step cracked a whole tile. */
   crack(walker: Walker, tile: number): void;
-  /** A cracked tile was stepped onto, or shaken by a bump: it gives way in GIVE_MS. */
+  /** A cracked tile was stepped onto (again), or shaken by a bump: it gives way in GIVE_MS, if anyone is still on it. */
   give(tile: number): void;
   /** A tile broke: it gave way, or a quake. */
   broke(tile: number): void;
@@ -117,7 +118,7 @@ export class World {
   readonly crackedAt: Float64Array;
   /** When each tile broke, for drawing it falling away. */
   readonly brokeAt: Float64Array;
-  /** When each cracked tile gives way, once someone has stepped onto it; Infinity until then. */
+  /** When each cracked tile gives way, while someone has just stepped onto it; Infinity otherwise. */
   readonly giveAt: Float64Array;
   /** The tiles giving way: since when, and who gets the knock-out for anyone already on it then. */
   private readonly giving = new Map<number, { by: string | null; start: number }>();
@@ -307,15 +308,19 @@ export class World {
       this.events.crack?.(w, tile);
       return;
     }
-    // A cracked tile: it gives way a beat from the first step onto it. A
-    // shoved walker cannot steer off it; one still sliding may slide over.
-    this.startGiving(tile, culprit ?? w, now);
+    // A cracked tile: it gives way a beat from this step, even if it was
+    // already giving. A shoved walker cannot steer off it; one still sliding
+    // may slide over.
+    this.startGiving(tile, culprit ?? w, now, true);
     if (stuck) w.held = tile;
   }
 
-  /** Starts a cracked tile's beat, unless it has started already. `by` gets the knock-out for anyone already on it. */
-  private startGiving(tile: number, by: Walker | null, now: number): void {
-    if (this.cells[tile] !== CRACKED || this.giving.has(tile)) return;
+  /**
+   * Starts a cracked tile's beat, unless it is running already and this is
+   * not a fresh step (`again`). `by` gets the knock-out for anyone already on it.
+   */
+  private startGiving(tile: number, by: Walker | null, now: number, again = false): void {
+    if (this.cells[tile] !== CRACKED || (this.giving.has(tile) && !again)) return;
     this.giveAt[tile] = now + GIVE_MS;
     this.giving.set(tile, { by: by?.id ?? null, start: now });
     this.events.give?.(tile);
@@ -346,15 +351,21 @@ export class World {
    */
   private giveWay(tile: number, now: number): void {
     const beat = this.giving.get(tile)!;
-    const riders = this.standing().filter((v) => v.on === tile);
-    this.breakTile(tile, now);
     const c = tile % this.cols;
     const r = Math.floor(tile / this.cols);
-    for (const v of riders) {
-      if (v.x < c || v.x >= c + 1 || v.y < r || v.y >= r + 1) {
-        this.stepOnto(v, this.tileAt(v.x, v.y), now);
-        continue;
-      }
+    const inside = (v: Walker): boolean => v.x >= c && v.x < c + 1 && v.y >= r && v.y < r + 1;
+    const riders = this.standing().filter((v) => v.on === tile);
+    // Feet just over a border are on the next tile.
+    for (const v of riders) if (!inside(v)) this.stepOnto(v, this.tileAt(v.x, v.y), now);
+    const left = riders.filter((v) => !v.out && v.on === tile);
+    if (left.length === 0) {
+      // Nobody on it: it settles back, cracked.
+      this.giveAt[tile] = Number.POSITIVE_INFINITY;
+      this.giving.delete(tile);
+      return;
+    }
+    this.breakTile(tile, now);
+    for (const v of left) {
       let by = this.shover(v, now);
       if (!by && v.onAt < beat.start && beat.by !== v.id) by = (beat.by && this.walkers.get(beat.by)) || null;
       this.fall(v, by, 'crack', now);
