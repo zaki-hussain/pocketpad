@@ -29,7 +29,8 @@ import { icon, setPlayerColor } from '../design/index.ts';
 import { Store } from '../net/clients.ts';
 import { h, playerChip } from '../ui/index.ts';
 import type { PlayerChipHandle } from '../ui/index.ts';
-import { Frame, needsRotation } from './geometry.ts';
+import { Frame, keyboardCut, keyboardSqueezed, needsRotation } from './geometry.ts';
+import { paintInk } from './ink.ts';
 import type { Box } from './geometry.ts';
 
 // ---------------------------------------------------------------------------
@@ -177,6 +178,16 @@ export interface ControllerRuntimeOptions {
   boxOf?: (el: Element) => Box;
   /** For tests. Default: navigator.vibrate where it exists. */
   vibrate?: (pattern: number | number[]) => void;
+  /** For tests: the visual viewport, which the on-screen keyboard shrinks. Default: window.visualViewport. */
+  viewport?: KeyboardViewport | null;
+}
+
+/** The slice of `VisualViewport` the runtime watches for the on-screen keyboard. */
+export interface KeyboardViewport {
+  readonly offsetTop: number;
+  readonly height: number;
+  addEventListener(type: 'resize' | 'scroll', listener: () => void): void;
+  removeEventListener(type: 'resize' | 'scroll', listener: () => void): void;
 }
 
 export interface ControllerRuntime {
@@ -228,6 +239,8 @@ export function createControllerRuntime(options: ControllerRuntimeOptions): Cont
   let chipHolder: HTMLElement | null = null;
   let promptEl: HTMLElement | null = null;
   let disposed = false;
+  /** Parts are being destroyed: their focus changes are not worth a layout. */
+  let clearing = false;
 
   const clientBox = (el: Element): Box => {
     if (options.boxOf) return options.boxOf(el);
@@ -471,6 +484,46 @@ export function createControllerRuntime(options: ControllerRuntimeOptions): Cont
     if (changed || fresh) for (const { handle } of mounted.values()) handle.resize?.();
   };
 
+  // ---- The on-screen keyboard ----
+
+  // While a field in the controller has focus, the controller is fitted to the
+  // part of its box the keyboard leaves in view, so the field and its button
+  // never sit under the keys. `data-keyboard` on the root says it is up.
+  const viewport =
+    options.viewport !== undefined ? options.viewport : typeof window !== 'undefined' ? (window.visualViewport ?? null) : null;
+  let cut = { top: 0, bottom: 0 };
+  /** The page itself got shorter for the keyboard (Android's resize mode): nothing to cut, still up. */
+  let squeezed = false;
+  /** The controller's box while nothing is being typed, to tell when the keyboard shrinks the page. */
+  let rest: Box | null = null;
+
+  const typing = (): boolean => {
+    const active = document.activeElement;
+    return active instanceof HTMLElement && root.contains(active) && (active.isContentEditable || active.matches('input, textarea'));
+  };
+
+  /** True when the fit changed. */
+  const fitKeyboard = (): boolean => {
+    const box = clientBox(mount);
+    const isTyping = typing();
+    if (!isTyping || !rest || Math.abs(box.width - rest.width) >= 1) rest = box;
+    const next = viewport && isTyping ? keyboardCut(box, { y: viewport.offsetTop, height: viewport.height }) : { top: 0, bottom: 0 };
+    const nextSqueezed = isTyping && keyboardSqueezed(rest, box);
+    if (next.top === cut.top && next.bottom === cut.bottom && nextSqueezed === squeezed) return false;
+    cut = next;
+    squeezed = nextSqueezed;
+    const isCut = next.top > 0 || next.bottom > 0;
+    root.style.top = isCut ? `${next.top}px` : '';
+    root.style.bottom = isCut ? `${next.bottom}px` : '';
+    if (isCut || squeezed) root.dataset.keyboard = 'up';
+    else delete root.dataset.keyboard;
+    return true;
+  };
+  const onKeyboard = (): void => {
+    // A field let go of while its screen is taken down: the next screen fits itself.
+    if (!clearing && fitKeyboard()) relayout(false);
+  };
+
   // ---- Screen changes ----
 
   const releaseHeld = (immediately: boolean): void => {
@@ -486,6 +539,7 @@ export function createControllerRuntime(options: ControllerRuntimeOptions): Cont
 
   const clear = (): void => {
     releaseHeld(false);
+    clearing = true;
     for (const { handle } of mounted.values()) {
       try {
         handle.destroy();
@@ -493,6 +547,7 @@ export function createControllerRuntime(options: ControllerRuntimeOptions): Cont
         console.error('[controller-kit] destroy failed', error);
       }
     }
+    clearing = false;
     mounted = new Map();
     currentSignature = '';
     chip = null;
@@ -534,6 +589,7 @@ export function createControllerRuntime(options: ControllerRuntimeOptions): Cont
     root.hidden = false;
     currentSignature = build(screen);
     screenStore.set(screen);
+    fitKeyboard();
     relayout(true);
   };
 
@@ -589,7 +645,10 @@ export function createControllerRuntime(options: ControllerRuntimeOptions): Cont
     releaseHeld(true);
   };
   const onLeave = (): void => releaseHeld(true);
-  const onResize = (): void => relayout(false);
+  const onResize = (): void => {
+    fitKeyboard();
+    relayout(false);
+  };
 
   const view = typeof window !== 'undefined' ? window : null;
   document.addEventListener('visibilitychange', onHidden);
@@ -597,6 +656,10 @@ export function createControllerRuntime(options: ControllerRuntimeOptions): Cont
   view?.addEventListener('blur', onLeave);
   view?.addEventListener('resize', onResize);
   view?.addEventListener('orientationchange', onResize);
+  viewport?.addEventListener('resize', onKeyboard);
+  viewport?.addEventListener('scroll', onKeyboard);
+  root.addEventListener('focusin', onKeyboard);
+  root.addEventListener('focusout', onKeyboard);
   const observer = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(onResize) : null;
   observer?.observe(area);
 
@@ -616,6 +679,8 @@ export function createControllerRuntime(options: ControllerRuntimeOptions): Cont
       view?.removeEventListener('blur', onLeave);
       view?.removeEventListener('resize', onResize);
       view?.removeEventListener('orientationchange', onResize);
+      viewport?.removeEventListener('resize', onKeyboard);
+      viewport?.removeEventListener('scroll', onKeyboard);
       observer?.disconnect();
       clear();
       root.remove();
@@ -624,12 +689,15 @@ export function createControllerRuntime(options: ControllerRuntimeOptions): Cont
 }
 
 // ---------------------------------------------------------------------------
-// Drawings, shown read-only (a prompt to copy, a card). The draw pad itself
-// arrives with the drawing games.
+// Drawings, shown read-only (a prompt to copy, a card). The draw pad is draw.ts;
+// all three paint with ink.ts.
 // ---------------------------------------------------------------------------
 
-/** A canvas showing a finished drawing. It scales with its CSS width. */
-export function drawingCanvas(drawing: Drawing, pixels = 480): HTMLCanvasElement {
+/**
+ * A canvas showing a finished drawing. It scales with its CSS width; `pixels`
+ * across is enough for a drawing a third of a dense phone's width.
+ */
+export function drawingCanvas(drawing: Drawing, pixels = 720): HTMLCanvasElement {
   const aspect = drawing.aspect > 0 ? drawing.aspect : 1;
   const canvas = h('canvas', { class: 'ppk-drawing' });
   canvas.width = pixels;
@@ -637,27 +705,9 @@ export function drawingCanvas(drawing: Drawing, pixels = 480): HTMLCanvasElement
   canvas.style.aspectRatio = String(aspect);
   const g = canvas.getContext('2d');
   if (!g) return canvas;
-  const k = pixels / 1000;
   g.fillStyle = drawing.bg;
   g.fillRect(0, 0, canvas.width, canvas.height);
-  g.lineCap = 'round';
-  g.lineJoin = 'round';
-  for (const stroke of drawing.strokes) {
-    const p = stroke.p;
-    if (p.length < 2) continue;
-    g.strokeStyle = stroke.c;
-    g.fillStyle = stroke.c;
-    g.lineWidth = Math.max(1, stroke.w * k);
-    if (p.length === 2) {
-      g.beginPath();
-      g.arc(p[0]! * k, p[1]! * k, g.lineWidth / 2, 0, Math.PI * 2);
-      g.fill();
-      continue;
-    }
-    g.beginPath();
-    g.moveTo(p[0]! * k, p[1]! * k);
-    for (let i = 2; i + 1 < p.length; i += 2) g.lineTo(p[i]! * k, p[i + 1]! * k);
-    g.stroke();
-  }
+  // The same painter as the draw pad and the TV, so a drawing looks the same everywhere.
+  paintInk(g, drawing.strokes, pixels / 1000);
   return canvas;
 }
