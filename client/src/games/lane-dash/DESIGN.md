@@ -37,7 +37,7 @@ Apart from Kart Dash: on foot, no steering, no laps and no split screen. Three f
 - **Results:** placed by total points (ties as in Rules). Awards: **Most barges** (barges that landed) and **Most boosts** (boosts grabbed), each only when above zero.
 - **Parts:** joystick, big button, status panel.
 
-**Tuning** (set by eye and by a simulated field of 1, 4 and 12 runners, until someone plays on real phones; stage pixels):
+**Tuning** (set by eye and by a simulated field of 1, 4, 8 and 12 bots, kept as `tests/games/lane-dash-field.test.ts`, until someone plays on real phones; stage pixels):
 
 | What | Start |
 |------|-------|

@@ -486,14 +486,18 @@ export default defineGame<Saved>({
 
     /**
      * Name tags under each runner, or over its head when the tag before it in
-     * the lane is in the way; never up under the score strip. A runner just
-     * across the line has its place over its head instead, and its tag under it.
+     * the lane is in the way; never up under the score strip. A runner
+     * leapfrogging someone has its tag over its head, and the one under it
+     * below; a runner just across the line has its place over its head
+     * instead, and its tag under it.
      */
     const drawTags = (g: CanvasRenderingContext2D, list: Drawn[], now: number): void => {
       const t = ctx.theme;
       const size = 28 * tagSize;
       g.save();
       g.font = `${t['weight-display']} ${size}px ${t['font-display']}`;
+      const leaping = new Set(list.filter((e) => e.r.passing).map((e) => e.r.id));
+      const under = new Set(list.map((e) => e.r.passing).filter((id) => id !== null));
       for (let lane = 0; lane < 3; lane++) {
         const inLane = list.filter((e) => e.r.lane === lane).sort((a, b) => a.x - b.x);
         let below = -Infinity;
@@ -501,7 +505,8 @@ export default defineGame<Saved>({
         for (const e of inLane) {
           const w = g.measureText(e.seat.player.name).width + size * 1.1;
           const left = e.x - w / 2;
-          const useBelow = pillShows(e.r, now) || left >= below + 6 || (left < above + 6 && below <= above);
+          const useBelow =
+            !leaping.has(e.r.id) && (under.has(e.r.id) || pillShows(e.r, now) || left >= below + 6 || (left < above + 6 && below <= above));
           e.row = useBelow ? 0 : 1;
           if (useBelow) below = e.x + w / 2;
           else above = e.x + w / 2;
