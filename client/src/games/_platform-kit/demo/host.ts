@@ -132,7 +132,7 @@ export default defineGame<Saved>({
       const ids = ctx.players.map((p) => p.id);
       if (mode === 'teams') {
         const teams = formTeams(ids, { max: 4 });
-        const views = splitViews(teams.length, demo.width / demo.height, playArea({ players: ids.length }));
+        const views = splitViews(teams.length, demo.width / demo.height, playArea({ players: ids.length, clock: true }));
         copies = teams.map((team, i) => makeCopy(demo, team, views[i]!));
       } else {
         copies = [makeCopy(mode === 'run' ? course : demo, ids, FULL_VIEW)];

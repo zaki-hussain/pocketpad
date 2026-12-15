@@ -33,9 +33,10 @@
 //   save     ctx.checkpoint({ ..., world: saveWorld(world) })  ->  createWorld(level, { state: resume.world })
 //
 // Room on the TV: PLAY_AREA is the TV-safe area under a one-row score strip.
-// From about 9 players (sooner with wide cells, such as hearts) the strip wraps
-// to more rows: use playArea({ players: ctx.players.length }) instead, for
-// splitViews or a viewport, so nothing is drawn under the strip.
+// The strip wraps to two rows at 11-12 players (at 8 with three-digit scores,
+// sooner with hearts), and the round clock reaches below its first row in the
+// top-right corner: use playArea({ players: ctx.players.length, clock: true })
+// instead, for splitViews or a viewport, so nothing is drawn under either.
 //
 // Generic pieces the kit runs itself: bodies, gravity and jumping, tiles and
 // collision, crumbling, movers, boxes, body contact, zones, links, cameras,

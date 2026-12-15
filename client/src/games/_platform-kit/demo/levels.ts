@@ -59,6 +59,8 @@ const START = [
   '################',
   '################',
 ];
+/** A flat stretch after the start, so the scroll is under way before the first gap. */
+const RUNWAY = START.map((row) => row.replaceAll('S', '.'));
 const GAP = [
   '################',
   '................',
@@ -146,7 +148,7 @@ const END = [
 
 /** The runner's course: chunks side by side. */
 export const RUN_LEVEL: LevelSource = stitchLevels(
-  [START, START, GAP, SPIKES, STEPS, ONEWAY, CRUMBLE, GAP, STEPS, SPIKES, ONEWAY, CRUMBLE, END].map((grid) => ({ grid, legend: { '%': 'slab' } })),
+  [START, RUNWAY, GAP, SPIKES, STEPS, ONEWAY, CRUMBLE, GAP, STEPS, SPIKES, ONEWAY, CRUMBLE, END].map((grid) => ({ grid, legend: { '%': 'slab' } })),
   'x',
   'run',
 );
