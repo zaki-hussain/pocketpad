@@ -280,8 +280,8 @@
   bottom: -8%;
   display: grid;
   place-items: center;
-  width: max(1.25em, 44%);
-  height: max(1.25em, 44%);
+  width: max(1.5em, 48%);
+  height: max(1.5em, 48%);
   color: var(--text);
   background: var(--surface);
   border: calc(var(--ow) * 0.8) solid var(--soft-edge);

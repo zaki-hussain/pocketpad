@@ -201,7 +201,8 @@ such as Mafia's night, and give every player the same so the silence says nothin
 Added after the freeze.
 
 Status `tone` is `'neutral' | 'good' | 'bad' | 'warn'`. Icons are the list `ICON_IDS` in
-`shared/controller.ts`.
+`shared/controller.ts`; `bounce`, `joystick`, `centre`, `pillow`, `drop`, `splash`,
+`whirlpool`, `catch` and `grab` were added after the freeze.
 
 The other parts (fields in `shared/controller.ts`; the header comment of each part's
 file in `client/src/controller-kit/` says more):
@@ -302,6 +303,10 @@ These are shared furniture, so every game looks related:
   Guard what comes after (see the round loop in section 7).
 - `nameTag(g, player, x, y, { scale?, alpha? })`: the shared name tag on the canvas.
   Draw tags after everything else, so a crowd never hides whose avatar is whose.
+- `top()`: the first stage y below the score strip and the clock, as they are now (the
+  strip keeps to two rows at any count). Keep the play area, and anything the game
+  draws near the top, below it instead of a fixed number; with neither up it is 54.
+  Added after the freeze.
 
 ### Drawing
 
