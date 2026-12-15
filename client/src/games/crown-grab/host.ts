@@ -44,6 +44,12 @@ export const FINAL_STRETCH_MS = 20_000;
 const TICK_FROM_MS = 5000;
 const BREAK_MS = 2600;
 const AVATAR_SIZE = 76;
+/** Name tags: this big up to `TAG_ROOMY` players, smaller (never under 0.72, about 20 px) in a crowd. */
+const TAG_SCALE = 0.9;
+const TAG_SCALE_CROWD = 0.8;
+const TAG_ROOMY = 6;
+/** How far below a runner's centre its name tag sits, unless that would leave the TV-safe area. */
+const TAG_DROP = 52;
 /** How long the crown takes to fly from one head to another. */
 const FLY_MS = 260;
 
@@ -51,7 +57,16 @@ interface Seat {
   player: Player;
   runner: Runner;
   /** What the phone shows now, so it is patched only when something changes. */
-  shown: { score: number; place: number; holding: boolean };
+  shown: Shown;
+}
+
+interface Shown {
+  score: number;
+  /** 0 while everyone is level: no place is shown. */
+  place: number;
+  holding: boolean;
+  /** Shove is off while dazed, so a press never spends the cooldown for nothing. */
+  dazed: boolean;
 }
 
 type Stage = 'ready' | 'playing' | 'break' | 'over';
@@ -69,7 +84,12 @@ export default defineGame<Saved>({
 
     const sorted = (): Seat[] => [...seats.values()].sort((a, b) => a.player.index - b.player.index);
     const seconds = (seat: Seat): number => Math.floor(seat.runner.points / 1000);
-    const placeOf = (seat: Seat): number => 1 + [...seats.values()].filter((s) => seconds(s) > seconds(seat)).length;
+    /** A player's place on whole seconds, or 0 while everyone is level (nobody is first then). */
+    const placeOf = (seat: Seat): number => {
+      const all = [...seats.values()];
+      if (all.every((s) => seconds(s) === seconds(seat))) return 0;
+      return 1 + all.filter((s) => seconds(s) > seconds(seat)).length;
+    };
     const note = (seat: Seat | undefined): { color: number } | undefined => (seat ? { color: colorIndex(seat.player.color.id) } : undefined);
 
     // --- What the world reports ---
@@ -99,47 +119,53 @@ export default defineGame<Saved>({
         steals: resume?.steals[player.id] ?? 0,
         longest: resume?.longest[player.id] ?? 0,
       });
-      seats.set(player.id, { player, runner, shown: { score: -1, place: -1, holding: false } });
+      seats.set(player.id, { player, runner, shown: { score: -1, place: -1, holding: false, dazed: false } });
     }
 
     // --- Phones ---
 
     const statusOf = (seat: Seat): StatusPanelPart => {
       const holding = world.crown.holder === seat.runner;
-      return { type: 'status', id: 'state', place: placeOf(seat), score: seconds(seat), ...(holding ? { icon: 'crown', tone: 'good' } : {}) };
+      const place = placeOf(seat);
+      return { type: 'status', id: 'state', score: seconds(seat), ...(place > 0 ? { place } : {}), ...(holding ? { icon: 'crown', tone: 'good' } : {}) };
     };
-    const remember = (seat: Seat): void => {
-      seat.shown = { score: seconds(seat), place: placeOf(seat), holding: world.crown.holder === seat.runner };
-    };
+    const shownNow = (seat: Seat): Shown => ({
+      score: seconds(seat),
+      place: placeOf(seat),
+      holding: world.crown.holder === seat.runner,
+      dazed: world.dazed(seat.runner, ctx.time.now()),
+    });
     const playScreen = (seat: Seat): GamepadScreen => ({
       template: 'gamepad',
       left: { type: 'joystick', id: 'move' },
-      right: [{ type: 'button', id: 'shove', label: 'Shove', icon: 'push', cooldownMs: SHOVE_COOLDOWN_MS }],
+      right: [{ type: 'button', id: 'shove', label: 'Shove', icon: 'push', cooldownMs: SHOVE_COOLDOWN_MS, ...(seat.shown.dazed ? { disabled: true } : {}) }],
       status: statusOf(seat),
     });
+    /** Between rounds: points and place, and the crown only for a sole leader. */
     const breakScreen = (seat: Seat): MessageScreen => {
       const place = placeOf(seat);
-      return { template: 'message', status: { type: 'status', id: 'state', place, score: seconds(seat), ...(place === 1 ? { icon: 'crown', tone: 'good' } : {}) } };
+      const lead = soleLeader() === seat;
+      return { template: 'message', status: { type: 'status', id: 'state', score: seconds(seat), ...(place > 0 ? { place } : {}), ...(lead ? { icon: 'crown', tone: 'good' } : {}) } };
     };
 
-    /** Patches each phone's strip when its points, place or crown change. */
+    /** Patches each phone when its points, place, crown or daze change. */
     function syncPhones(): void {
       if (stage !== 'playing') return;
       for (const seat of seats.values()) {
-        const score = seconds(seat);
-        const place = placeOf(seat);
-        const holding = world.crown.holder === seat.runner;
+        const now = shownNow(seat);
         const was = seat.shown;
-        if (score === was.score && place === was.place && holding === was.holding) continue;
-        const patch: PartPatch<StatusPanelPart> = {};
-        if (score !== was.score) patch.score = score;
-        if (place !== was.place) patch.place = place;
-        if (holding !== was.holding) {
-          patch.icon = holding ? 'crown' : null;
-          patch.tone = holding ? 'good' : null;
+        if (now.score !== was.score || now.place !== was.place || now.holding !== was.holding) {
+          const patch: PartPatch<StatusPanelPart> = {};
+          if (now.score !== was.score) patch.score = now.score;
+          if (now.place !== was.place) patch.place = now.place > 0 ? now.place : null;
+          if (now.holding !== was.holding) {
+            patch.icon = now.holding ? 'crown' : null;
+            patch.tone = now.holding ? 'good' : null;
+          }
+          ctx.controller.patch(seat.player, 'state', patch);
         }
-        ctx.controller.patch(seat.player, 'state', patch);
-        seat.shown = { score, place, holding };
+        if (now.dazed !== was.dazed) ctx.controller.patch(seat.player, 'shove', { disabled: now.dazed });
+        seat.shown = now;
       }
     }
 
@@ -169,8 +195,8 @@ export default defineGame<Saved>({
         ctx.time.now(),
       );
       for (const seat of seats.values()) {
+        seat.shown = shownNow(seat);
         ctx.controller.set(seat.player, playScreen(seat));
-        remember(seat);
       }
     };
 
@@ -195,9 +221,10 @@ export default defineGame<Saved>({
       ctx.hud.banner('Time');
       ctx.audio.sfx('round-end');
       showScores();
+      const lead = soleLeader();
       for (const seat of seats.values()) {
         ctx.controller.set(seat.player, breakScreen(seat));
-        if (placeOf(seat) === 1) ctx.controller.buzz(seat.player, 'win');
+        if (seat === lead) ctx.controller.buzz(seat.player, 'win');
       }
       ctx.time.after(BREAK_MS, () => {
         if (dead || stage !== 'break') return;
@@ -315,14 +342,15 @@ export default defineGame<Saved>({
           drawCrown(g, t, at.x, at.y, CROWN_SIZE, now, { tilt: Math.sin(now / 400) * 0.1 });
         }
 
-        const list = sorted().sort((a, b) => a.runner.y - b.runner.y);
+        // Back to front, and the holder over everyone, so a crowd never hides whose head the crown is on.
+        const list = sorted().sort((a, b) => Number(a.runner === holder) - Number(b.runner === holder) || a.runner.y - b.runner.y);
         for (const s of list) {
           const r = s.runner;
           const dazed = world.dazed(r, now);
           const lunging = world.lunging(r, now);
           const isHolder = r === holder;
-          if (lunging) drawLunge(g, t, r.x, r.y, Math.atan2(r.lungeY, r.lungeX));
-          if (isHolder && world.inGrace(now)) drawGrace(g, t, r.x, r.y, (crown.graceUntil - now) / crown.graceMs, now);
+          if (lunging) drawLunge(g, t, r.x, r.y, Math.atan2(r.lungeY, r.lungeX), s.player.color.base);
+          if (isHolder && world.inGrace(now)) drawGrace(g, t, r.x, r.y, (crown.graceUntil - now) / crown.graceMs, now, crown.boost);
           const moving = Math.hypot(r.vx, r.vy) > 40;
           const expression: AvatarExpression = !s.player.connected
             ? 'asleep'
@@ -344,7 +372,10 @@ export default defineGame<Saved>({
           });
           if (dazed) drawDaze(g, t, r.x, r.y - AVATAR_SIZE * 0.6, now);
         }
-        for (const s of list) ctx.hud.nameTag(g, s.player, s.runner.x, s.runner.y + 52, { scale: 0.68 });
+        // Tags under the feet, lifted over them at the bottom wall so they stay inside the TV-safe area.
+        const scale = list.length <= TAG_ROOMY ? TAG_SCALE : TAG_SCALE_CROWD;
+        const lowest = ctx.stage.safe.y + ctx.stage.safe.h - 21 * scale - 2;
+        for (const s of list) ctx.hud.nameTag(g, s.player, s.runner.x, Math.min(s.runner.y + TAG_DROP, lowest), { scale });
 
         // The crown goes over everything: it is the one thing everyone looks for.
         if (holder) {
@@ -353,6 +384,7 @@ export default defineGame<Saved>({
           const leader = world.leader() === holder;
           const at = flight(holder.x, holder.y - CROWN_LIFT - (size - CROWN_SIZE) * 0.35 + Math.sin(now / 220) * 3);
           drawCrown(g, t, at.x, at.y, size, now, {
+            band: seats.get(holder.id)?.player.color.base,
             rays: leader ? 1 : 0,
             pulse: leader && world.finalStretch ? 1 : 0,
             tilt: Math.sin(now / 300) * 0.08,

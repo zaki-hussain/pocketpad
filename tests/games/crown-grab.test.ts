@@ -5,6 +5,8 @@ import type { Court } from '../../client/src/games/crown-grab/courts.ts';
 import game, { FINAL_STRETCH_MS, ROUNDS, ROUND_MS } from '../../client/src/games/crown-grab/host.ts';
 import type { Saved } from '../../client/src/games/crown-grab/host.ts';
 import {
+  CROWN_LIFT,
+  CROWN_ZONE_R,
   DAZE_MS,
   DROP_PX,
   FINAL_PACE,
@@ -16,6 +18,8 @@ import {
   RUNNER_RADIUS,
   RUN_SPEED,
   SHOVE_COOLDOWN_MS,
+  TRAIL_GRACE_FULL_MS,
+  TRAIL_GRACE_MAX,
   World,
 } from '../../client/src/games/crown-grab/world.ts';
 import type { Runner } from '../../client/src/games/crown-grab/world.ts';
@@ -258,14 +262,56 @@ describe('Crown Grab world', () => {
     expect(w.world.holderPace(w.clock.now)).toBeCloseTo(FINAL_PACE);
     expect(w.world.weight(w.clock.now)).toBeCloseTo(1);
     expect(w.world.graceFor(a)).toBe(GRACE_BASE_MS / 4);
-    // A trailing holder carries it as usual.
+    // A trailing holder carries it as usual (and, far behind in the final stretch, gets a longer grace).
     w.clock.run(GRACE_BASE_MS);
     put(b, a.x - 80, a.y, 0);
     w.world.shove(b, w.clock.now);
     w.clock.run(100);
     expect(w.world.crown.holder).toBe(b);
     expect(w.world.holderPace(w.clock.now)).toBeCloseTo(HOLD_PACE, 1);
-    expect(w.world.crown.graceMs).toBe(GRACE_BASE_MS);
+    expect(w.world.crown.graceMs).toBe(GRACE_BASE_MS * TRAIL_GRACE_MAX);
+  });
+
+  it('gives a holder behind the top score a longer grace in the final stretch, growing with the gap', () => {
+    const w = makeWorld(3);
+    const [a, b, c] = w.runners as [Runner, Runner, Runner];
+    const grace = w.world.graceFor(b);
+    a.points = 10_000;
+    b.points = 0;
+    c.points = 7_000;
+    // Not before the final stretch.
+    expect(w.world.trailBoost(b)).toBe(1);
+    expect(w.world.graceFor(b)).toBe(grace);
+    w.world.finalStretch = true;
+    expect(w.world.trailBoost(b)).toBe(TRAIL_GRACE_MAX);
+    expect(w.world.trailBoost(c)).toBeCloseTo(1 + ((TRAIL_GRACE_MAX - 1) * 3000) / TRAIL_GRACE_FULL_MS);
+    expect(w.world.graceFor(b)).toBe(grace * TRAIL_GRACE_MAX);
+    // The leader's own grace is cut, not lengthened.
+    expect(w.world.graceFor(a)).toBe(grace / 4);
+    // Taking it shows the boost, for the wider ring.
+    crownTo(w, b);
+    expect(w.world.crown.boost).toBe(TRAIL_GRACE_MAX);
+    expect(w.world.crown.graceMs).toBe(grace * TRAIL_GRACE_MAX);
+  });
+
+  it('keeps everyone out from under the holder’s crown, and a shove that reaches the crown lands', () => {
+    const w = makeWorld(2);
+    const [a, b] = w.runners as [Runner, Runner];
+    crownTo(w, a);
+    w.clock.run(GRACE_BASE_MS + 100);
+    // Walking down into the crown from above: kept off it, so it never sits over another face.
+    put(b, a.x, a.y - 160);
+    w.world.steer(b, 0, 1);
+    w.clock.run(1000);
+    expect(Math.hypot(b.x - a.x, b.y - (a.y - CROWN_LIFT))).toBeGreaterThanOrEqual(RUNNER_RADIUS + CROWN_ZONE_R - 1);
+    expect(w.world.crown.holder).toBe(a);
+    // A shove from above that reaches the crown before the body takes it.
+    w.world.steer(b, 0, 0);
+    put(b, a.x, a.y - CROWN_LIFT - CROWN_ZONE_R - RUNNER_RADIUS - 5, Math.PI / 2);
+    expect(Math.hypot(b.x - a.x, b.y - a.y) - 2 * RUNNER_RADIUS).toBeGreaterThan(40);
+    w.world.shove(b, w.clock.now);
+    w.clock.run(STEP);
+    expect(w.world.crown.holder).toBe(b);
   });
 
   it('bounces two shoves that meet head on: a clash, and the crown stays', () => {
@@ -384,6 +430,12 @@ function status(t: Play, id: string): StatusPanelPart {
   return (screen.template === 'gamepad' ? (screen as GamepadScreen).status : (screen as MessageScreen).status)!;
 }
 
+function shoveButton(t: Play, id: string): GamepadScreen['right'][number] {
+  return (t.screen(id) as GamepadScreen).right[0]!;
+}
+
+const buzzes = (t: Play, id: string): unknown[] => t.link.to(id).filter((d) => d[0] === 'b').map((d) => d[1]);
+
 /** Steers a player's stick towards a point, or lets go once there. */
 function steerTo(t: Play, id: string, x: number, y: number): void {
   const a = t.avatarOf(id)!;
@@ -409,7 +461,10 @@ describe('Crown Grab', () => {
       expect(screen.left).toMatchObject({ type: 'joystick', id: 'move' });
       expect(screen.right).toHaveLength(1);
       expect(screen.right[0]).toMatchObject({ id: 'shove', label: 'Shove', icon: 'push', cooldownMs: SHOVE_COOLDOWN_MS });
-      expect(screen.status).toMatchObject({ place: 1, score: 0 });
+      expect(screen.right[0]!.disabled).toBeUndefined();
+      // Everyone level: nobody is first yet.
+      expect(screen.status).toMatchObject({ score: 0 });
+      expect(screen.status!.place).toBeUndefined();
       expect(screen.status!.icon).toBeUndefined();
     }
     expect(t.hud.scores.at(-1)).toEqual([
@@ -465,6 +520,61 @@ describe('Crown Grab', () => {
     expect(status(t, 'p1').icon).toBeUndefined();
     expect(status(t, 'p1').tone).toBeUndefined();
     expect(t.sfx).toContain('hit');
+    // The robbed holder is dazed: their Shove is off until the daze ends, so a press never spends it.
+    expect(shoveButton(t, 'p1').disabled).toBe(true);
+    expect(shoveButton(t, 'p2').disabled).toBeFalsy();
+    t.run(ROBBED_DAZE_MS + 100);
+    expect(shoveButton(t, 'p1').disabled).toBe(false);
+  });
+
+  it('draws the holder over everyone, and keeps name tags inside the TV-safe area', async () => {
+    const t = start({ players: 4 });
+    const tags: { y: number; scale: number }[] = [];
+    (t.ctx.hud as { nameTag: unknown }).nameTag = (_g: unknown, _p: unknown, _x: number, y: number, o: { scale: number }) => void tags.push({ y, scale: o.scale });
+    await t.runUntil(() => {
+      p1Grabs(t);
+      return status(t, 'p1').icon === 'crown';
+    }, 5000);
+    t.run(50);
+    expect(t.drawn().at(-1)!.options.expression).toBe('happy');
+    expect(t.drawn().at(-1)!.color).toBe(t.link.players[0]!.avatar.color);
+    // Everyone runs down to the bottom wall.
+    for (const id of ['p1', 'p2', 'p3', 'p4']) t.link.axis(id, 'move', 0, 1);
+    t.run(3000);
+    const safe = t.ctx.stage.safe;
+    const last = tags.slice(-4);
+    expect(last).toHaveLength(4);
+    for (const tag of last) {
+      expect(tag.scale).toBeGreaterThanOrEqual(0.72);
+      expect(tag.y + 21 * tag.scale).toBeLessThanOrEqual(safe.y + safe.h);
+    }
+  });
+
+  it('gives no place, crown or win buzz at a round end where everyone is level', async () => {
+    const t = start({ players: 3 });
+    await t.runUntil(() => t.hud.banners.includes('Time'), ROUND_MS + 1000);
+    for (const id of ['p1', 'p2', 'p3']) {
+      expect(t.screen(id)!.template).toBe('message');
+      expect(status(t, id).place).toBeUndefined();
+      expect(status(t, id).icon).toBeUndefined();
+      expect(buzzes(t, id)).not.toContain('win');
+    }
+    expect(t.hud.interstitials).toEqual([]);
+  });
+
+  it('crowns the sole leader at a round end, with the win buzz', async () => {
+    const t = start({ players: 3 });
+    await t.runUntil(() => {
+      p1Grabs(t);
+      return t.hud.banners.includes('Time');
+    }, ROUND_MS + 1000);
+    expect(status(t, 'p1')).toMatchObject({ place: 1, icon: 'crown', tone: 'good' });
+    expect(buzzes(t, 'p1')).toContain('win');
+    for (const id of ['p2', 'p3']) {
+      expect(status(t, id)).toMatchObject({ place: 2, score: 0 });
+      expect(status(t, id).icon).toBeUndefined();
+      expect(buzzes(t, id)).not.toContain('win');
+    }
   });
 
   it('plays three rounds in three courtyards, then ranks by crown time', async () => {

@@ -1,6 +1,7 @@
 // Crown Grab's drawing: the courtyard, the crown, the little effects and the
 // library card. Every colour that is not a player's comes from the theme.
 
+import { playerColor } from '../../../../shared/palette.ts';
 import type { ThemeTokens } from '../../../../shared/theme.ts';
 import { drawAvatar } from '../../avatar/index.ts';
 import { TAU } from '../../sdk/helpers.ts';
@@ -11,7 +12,7 @@ import type { Burst } from './world.ts';
 type G = CanvasRenderingContext2D;
 
 /** How wide the crown is drawn at rest. It grows with its weight. */
-export const CROWN_SIZE = 46;
+export const CROWN_SIZE = 54;
 
 // ---------------------------------------------------------------------------
 // The courtyard
@@ -220,6 +221,8 @@ export interface CrownLook {
   /** Radians of tilt. */
   tilt?: number;
   alpha?: number;
+  /** A band round the crown in this colour (the holder's), keylined, so it reads on any floor. */
+  band?: string;
 }
 
 /** A crown centred on (x, y), `size` px wide. */
@@ -269,10 +272,21 @@ export function drawCrown(g: G, t: ThemeTokens, x: number, y: number, size: numb
   g.lineTo(w / 2, top + h * 0.12);
   g.lineTo(w / 2, base);
   g.closePath();
+  const edge = Math.max(2, t['outline-width'] * (s / 46));
+  g.lineJoin = 'round';
+  if (look.band) {
+    // The band sits outside the crown's own outline, with a keyline outside it.
+    const ring = Math.max(4, s * 0.11);
+    g.lineWidth = edge + ring * 2 + edge * 2;
+    g.strokeStyle = t.outline;
+    g.stroke();
+    g.lineWidth = edge + ring * 2;
+    g.strokeStyle = look.band;
+    g.stroke();
+  }
   g.fillStyle = t.warn;
   g.fill();
-  g.lineJoin = 'round';
-  g.lineWidth = Math.max(2, t['outline-width'] * (s / 46));
+  g.lineWidth = edge;
   g.strokeStyle = t.outline;
   g.stroke();
   // The band, darker, and a shine.
@@ -327,13 +341,18 @@ export function drawSpotlight(g: G, t: ThemeTokens, x: number, y: number, size: 
   g.globalAlpha = 1;
 }
 
-/** The grace: a ring round the holder that drains, with a sparkle running round it. */
-export function drawGrace(g: G, t: ThemeTokens, x: number, y: number, left: number, now: number): void {
-  const r = 50;
+/**
+ * The grace: a ring round the holder that drains, with sparkles running round it.
+ * `boost` (1 or more) is how many times the usual grace it is: a holder far
+ * behind in the final stretch gets a wider ring with more sparkles.
+ */
+export function drawGrace(g: G, t: ThemeTokens, x: number, y: number, left: number, now: number, boost = 1): void {
+  const more = Math.max(0, boost - 1);
+  const r = 50 + 10 * more;
   const end = -Math.PI / 2 + TAU * Math.max(0, Math.min(1, left));
   g.save();
   g.lineCap = 'round';
-  g.lineWidth = 7;
+  g.lineWidth = 7 + 5 * more;
   g.strokeStyle = t.warn;
   g.globalAlpha = 0.25;
   g.beginPath();
@@ -344,10 +363,14 @@ export function drawGrace(g: G, t: ThemeTokens, x: number, y: number, left: numb
   g.arc(x, y, r, -Math.PI / 2, end);
   g.stroke();
   g.fillStyle = t['world-item'];
-  for (let i = 0; i < 3; i++) {
-    const a = now / 180 + (i * TAU) / 3;
-    g.globalAlpha = 0.8;
-    sparkle(g, x + Math.cos(a) * r, y + Math.sin(a) * r, 7);
+  g.strokeStyle = t.outline;
+  g.lineWidth = 1.5;
+  const count = 3 + Math.round(more * 2);
+  for (let i = 0; i < count; i++) {
+    const a = now / 180 + (i * TAU) / count;
+    g.globalAlpha = 0.9;
+    sparkle(g, x + Math.cos(a) * r, y + Math.sin(a) * r, 7 + 3 * more);
+    g.stroke();
   }
   g.restore();
 }
@@ -367,23 +390,27 @@ export function drawDaze(g: G, t: ThemeTokens, x: number, y: number, now: number
   g.restore();
 }
 
-/** Streaks behind a lunging runner, `dir` the way it lunges. */
-export function drawLunge(g: G, t: ThemeTokens, x: number, y: number, dir: number): void {
+/** Streaks behind a lunging runner in its own colour, keylined, `dir` the way it lunges. */
+export function drawLunge(g: G, t: ThemeTokens, x: number, y: number, dir: number, color: string): void {
   g.save();
-  g.strokeStyle = t['world-item'];
   g.lineCap = 'round';
-  g.lineWidth = 6;
-  g.globalAlpha = 0.85;
   const bx = -Math.cos(dir);
   const by = -Math.sin(dir);
-  for (const side of [-18, 0, 18]) {
-    const sx = x + bx * 36 - by * side;
-    const sy = y + by * 36 + bx * side;
-    const len = side === 0 ? 40 : 26;
-    g.beginPath();
-    g.moveTo(sx, sy);
-    g.lineTo(sx + bx * len, sy + by * len);
-    g.stroke();
+  for (const [width, ink] of [
+    [10, t.outline],
+    [6, color],
+  ] as const) {
+    g.lineWidth = width;
+    g.strokeStyle = ink;
+    for (const side of [-18, 0, 18]) {
+      const sx = x + bx * 36 - by * side;
+      const sy = y + by * 36 + bx * side;
+      const len = side === 0 ? 40 : 26;
+      g.beginPath();
+      g.moveTo(sx, sy);
+      g.lineTo(sx + bx * len, sy + by * len);
+      g.stroke();
+    }
   }
   g.restore();
 }
@@ -470,7 +497,7 @@ export function drawCard(g: G, width: number, height: number, t: ThemeTokens): v
   g.save();
   g.translate(cx, cy);
   g.scale(1.3, 1.3);
-  drawLunge(g, t, 0, 0, 0);
+  drawLunge(g, t, 0, 0, 0, playerColor('sky').base);
   g.restore();
   drawAvatar(g, { color: 'sky', body: 'bean', face: 'cheeky', extra: 'cap' }, cx, cy, 104, { expression: 'idle', scaleX: 1.14, scaleY: 0.9 });
   // The holder in the middle, crowned and lit.
@@ -478,7 +505,7 @@ export function drawCard(g: G, width: number, height: number, t: ThemeTokens): v
   const hy = 124;
   drawSpotlight(g, t, hx, hy + 38, 66);
   drawAvatar(g, { color: 'honey', body: 'round', face: 'beam', extra: 'none' }, hx, hy, 116, { expression: 'happy' });
-  drawCrown(g, t, hx, hy - 86, 64, 0, { rays: 1, tilt: 0.1 });
+  drawCrown(g, t, hx, hy - 86, 64, 0, { rays: 1, tilt: 0.1, band: playerColor('honey').base });
   // More on their way.
   drawAvatar(g, { color: 'cherry', body: 'drop', face: 'wide', extra: 'none' }, W * 0.73, 132, 98, { expression: 'idle', flip: true });
   drawAvatar(g, { color: 'clover', body: 'square', face: 'dots', extra: 'bow' }, W * 0.85, 140, 86, { expression: 'idle', flip: true });
