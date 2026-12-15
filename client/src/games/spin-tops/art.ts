@@ -312,6 +312,41 @@ export function drawSpark(g: G, t: ThemeTokens, s: Spark, now: number): void {
 // Words
 // ---------------------------------------------------------------------------
 
+/** Relative luminance of a `#rgb`, `#rrggbb` or `rgb()` colour; null for any other form. */
+function luminance(color: string): number | null {
+  const text = color.trim();
+  let rgb: number[] | null = null;
+  const hex = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(text)?.[1];
+  if (hex) {
+    const full = hex.length === 3 ? [...hex].map((c) => c + c).join('') : hex;
+    rgb = [0, 2, 4].map((i) => Number.parseInt(full.slice(i, i + 2), 16));
+  } else {
+    const parts = /^rgba?\(([^)]+)\)$/i.exec(text)?.[1]?.split(/[\s,/]+/).filter(Boolean);
+    if (parts && parts.length >= 3) rgb = parts.slice(0, 3).map(Number);
+  }
+  if (!rgb || rgb.some((v) => !Number.isFinite(v))) return null;
+  const [r, g, b] = rgb.map((v) => {
+    const c = v / 255;
+    return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  }) as [number, number, number];
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
+/**
+ * The plain fill for a word inside the theme's outline: whichever of the
+ * theme's pale colours stands out from it most (a dark theme's surface is dark,
+ * so it would vanish there).
+ */
+export function wordFill(t: ThemeTokens): string {
+  const edge = luminance(t.outline);
+  if (edge === null) return t.surface;
+  const contrast = (c: string): number => {
+    const l = luminance(c);
+    return l === null ? 0 : (Math.max(l, edge) + 0.05) / (Math.min(l, edge) + 0.05);
+  };
+  return [t.surface, t['on-bg'], t['world-item']].reduce((best, c) => (contrast(c) > contrast(best) ? c : best));
+}
+
 /**
  * A word in the display font, centred on (x, y): `fill` inside a thick outline,
  * like the countdown's numbers. Shrunk to fit `maxWidth`; `scale` grows it about its middle.

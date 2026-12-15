@@ -19,7 +19,7 @@ import type { PlayerId } from '../../../../shared/protocol.ts';
 import { defineGame } from '../../sdk/game.ts';
 import { clamp, createRandom, ease } from '../../sdk/helpers.ts';
 import type { Player } from '../../sdk/types.ts';
-import { RIM_WIDTH, RING_RADIUS, RING_WIDTH, SPARK_MS, drawBowl, drawSpark, drawSpinRing, drawTop, drawWord, wobbleOffset } from './art.ts';
+import { RIM_WIDTH, RING_RADIUS, RING_WIDTH, SPARK_MS, drawBowl, drawSpark, drawSpinRing, drawTop, drawWord, wobbleOffset, wordFill } from './art.ts';
 import type { Scrape, Spark } from './art.ts';
 import { manifest } from './manifest.ts';
 import { BOOST_COOLDOWN_MS, CX, CY, DASH_SPEED, OUT_SHOW_MS, SPIN_MAX, WOBBLE_BELOW, World, bowlRadius, spawnSpots } from './world.ts';
@@ -143,8 +143,8 @@ type Stage = 'ready' | 'calm' | 'fighting' | 'break' | 'over';
 /** A word on the bowl's floor: Wind down, or the round's result. */
 interface FloorWord {
   text: string;
-  /** A player's colour, or a theme token. */
-  fill: string | 'warn' | 'surface';
+  /** A player's colour, `warn`, or `plain` (the theme's pale word colour). */
+  fill: string | 'warn' | 'plain';
   at: number;
   until: number;
 }
@@ -384,7 +384,7 @@ export default defineGame<Saved>({
         ctx.controller.buzz(winner.player, 'win');
         word = { text: `${winner.player.name} wins`, fill: winner.player.color.base, at: now, until: Infinity };
       } else {
-        word = { text: 'Draw', fill: 'surface', at: now, until: Infinity };
+        word = { text: 'Draw', fill: 'plain', at: now, until: Infinity };
       }
       for (const seat of seats.values()) {
         if (seat === winner || !seat.top) continue;
@@ -535,7 +535,7 @@ export default defineGame<Saved>({
         // A word on the floor, under the tops, so it never hides one.
         if (word && now < word.until) {
           const fade = Math.min((now - word.at) / 180, (word.until - now) / 400, 1);
-          const fill = word.fill === 'warn' ? t.warn : word.fill === 'surface' ? t.surface : word.fill;
+          const fill = word.fill === 'warn' ? t.warn : word.fill === 'plain' ? wordFill(t) : word.fill;
           drawWord(g, t, word.text, cx, cy + radius * 0.46, 92, fill, { alpha: fade, scale: 0.85 + 0.15 * ease.outBack(clamp((now - word.at) / 260, 0, 1)), maxWidth: radius * 1.45 });
         }
 
@@ -597,10 +597,10 @@ export default defineGame<Saved>({
         // Rounds 2 on: our own Ready while the tops land, then GO. Nothing moves under them.
         if (stage === 'calm' && ownGo) {
           const k = clamp((now - droppedAt) / 260, 0, 1);
-          drawWord(g, t, 'Ready', cx, cy, 150, t.surface, { alpha: k, scale: 1.5 - 0.5 * ease.outBack(k) });
+          drawWord(g, t, 'Ready', cx, cy, 150, wordFill(t), { alpha: k, scale: 1.5 - 0.5 * ease.outBack(k) });
         } else if (goAt >= 0 && now - goAt < GO_SHOW_MS) {
           const k = (now - goAt) / GO_SHOW_MS;
-          drawWord(g, t, 'GO', cx, cy, 220, t.surface, { alpha: 1 - ease.inQuad(k), scale: 0.7 + 0.5 * ease.outBack(Math.min(1, k * 2.5)) });
+          drawWord(g, t, 'GO', cx, cy, 220, wordFill(t), { alpha: 1 - ease.inQuad(k), scale: 0.7 + 0.5 * ease.outBack(Math.min(1, k * 2.5)) });
         }
       },
 

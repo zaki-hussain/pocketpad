@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { RING_RADIUS } from '../../client/src/games/spin-tops/art.ts';
+import { RING_RADIUS, wordFill } from '../../client/src/games/spin-tops/art.ts';
+import type { ThemeTokens } from '../../shared/theme.ts';
 import game, {
   CALM_MS,
   CLOCK_LEFT,
@@ -397,6 +398,13 @@ describe('Spin Tops layout', () => {
     }
     // Up to ten players nothing changes from the design's sizes.
     for (let n = 2; n <= 10; n++) expect(Math.min(bowlRadius(n), bowlPlace(n, 5).maxRadius)).toBe(bowlRadius(n));
+  });
+
+  it('draws its words in a fill that stands out from the outline, in a dark theme too', () => {
+    const theme = (surface: string, onBg: string): ThemeTokens => ({ outline: '#05070a', surface, 'on-bg': onBg, 'world-item': '#808080' }) as unknown as ThemeTokens;
+    // A light theme: its paper-pale surface. A dark one: its surface is dark, so the pale text colour.
+    expect(wordFill(theme('#fff8ec', '#2a2140'))).toBe('#fff8ec');
+    expect(wordFill(theme('#10131a', '#e7eaf1'))).toBe('#e7eaf1');
   });
 
   it('draws name tags full size in a small game, never under 0.72 in a big one', () => {
