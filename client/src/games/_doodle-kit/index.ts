@@ -41,8 +41,12 @@
 //
 // And Sketch & Guess: WordDealer + pickWordScreen for the artist, drawScreen
 // (live) with the secret word as the prompt, LiveDrawings on the TV through
-// drawSheet, guessScreen for everyone else with isCorrectGuess and hintText,
+// drawSheet, guessScreen for everyone else with isCorrectGuess and hintText
+// (new letters go out with guessPatch, a patch, so no guess in flight is lost),
 // DonePanel in its `row` layout as the feed of who got it.
+//
+// One rule for every screen here: while a player is answering, change their
+// phone with ctx.controller.patch, never set (screens.ts explains why).
 //
 // The phone parts (draw pad, text input, choice list, private card) are built
 // separately; the kit only describes screens with them.

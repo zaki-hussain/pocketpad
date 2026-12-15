@@ -5,6 +5,7 @@
 
 import { createRegistry } from '../sdk/game.ts';
 import { manifest as crumbleFloor } from './crumble-floor/manifest.ts';
+import { manifest as doodleDemo } from './doodle-demo/manifest.ts';
 import { manifest as flipRun } from './flip-run/manifest.ts';
 import { manifest as bumperBoats } from './bumper-boats/manifest.ts';
 import { manifest as boomToss } from './boom-toss/manifest.ts';
@@ -53,6 +54,8 @@ export const games = createRegistry([
   // left out of the library in a real build.
   ...(import.meta.env?.DEV ? [{ manifest: playground, load: () => import('./playground/host.ts') }] : []),
   { manifest: crumbleFloor, load: () => import('./crumble-floor/host.ts') },
+  // The doodle kit's demo (client/src/games/_doodle-kit/): development only.
+  ...(import.meta.env?.DEV ? [{ manifest: doodleDemo, load: () => import('./doodle-demo/host.ts') }] : []),
   { manifest: wallHop, load: () => import('./wall-hop/host.ts') },
   { manifest: crackUp, load: () => import('./crack-up/host.ts') },
   { manifest: crownGrab, load: () => import('./crown-grab/host.ts') },
