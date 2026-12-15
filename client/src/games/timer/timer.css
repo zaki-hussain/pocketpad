@@ -71,8 +71,8 @@
 }
 
 .tmr__preset[aria-checked='true'] {
-  color: var(--ink);
-  background: var(--surface);
+  color: var(--on-accent);
+  background: var(--accent);
 }
 
 .tmr__preset:focus-visible {

@@ -127,7 +127,7 @@ describe('SDK version 1', () => {
       'check', 'cross', 'pencil', 'eraser', 'undo', 'trash', 'send', 'dice',
       'moon', 'sun', 'eye', 'eye-closed', 'tv', 'phone', 'rotate', 'lock', 'sound', 'mute', 'arrow-left', 'arrow-right',
       // Added after the freeze: additions only go on the end.
-      'triple',
+      'triple', 'bounce', 'joystick', 'centre', 'pillow', 'drop', 'splash', 'whirlpool', 'catch', 'grab',
     ]);
   });
 

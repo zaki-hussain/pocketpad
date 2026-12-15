@@ -60,6 +60,23 @@ const ICONS: Record<IconId, string> = {
   'arrow-right': `<path stroke-width="3.2" d="M4.5 12H19M13 5.5l6.5 6.5-6.5 6.5"/>`,
   // three shots at once, as the triple-shot pickup shows them
   triple: `${dot(12, 6.6, 3.7)}${dot(6.4, 16, 3.7)}${dot(17.6, 16, 3.7)}`,
+  // a ball's hops, getting smaller, ending in the ball
+  bounce: `<path d="M2.6 20c1.6-11 5.8-11 7.4 0 1.2-6.6 4.4-6.6 5.6 0"/><path stroke-width="2" d="M2.5 21.4h19"/>${dot(19.4, 16.6, 2.8)}`,
+  // a stick on its base
+  joystick: `<path d="M12 17V9.6"/>${dot(12, 7, 4)}<rect x="3.5" y="16.6" width="17" height="4.6" rx="2.3" ${S}/>`,
+  // the middle: a ring with a dot and four ticks
+  centre: `<circle cx="12" cy="12" r="7"/>${dot(12, 12, 2.6)}<path d="M12 1.8v3.2M12 19v3.2M1.8 12H5M19 12h3.2"/>`,
+  // a puffy cushion with pinched corners
+  pillow: `<path ${S} d="M3.8 6.2C7 4.8 17 4.8 20.2 6.2c1.4 3.9 1.4 7.7 0 11.6-3.2 1.4-13.2 1.4-16.4 0-1.4-3.9-1.4-7.7 0-11.6z"/>`,
+  drop: `<path ${S} d="M12 2.8c3.8 4.6 6.4 8.2 6.4 11.6a6.4 6.4 0 0 1-12.8 0c0-3.4 2.6-7 6.4-11.6z"/>`,
+  // three jets and their drops, off a water line
+  splash: `<path d="M8.4 20.2c0-2.6-1.1-4.6-3.3-6.6M15.6 20.2c0-2.6 1.1-4.6 3.3-6.6M12 20.2v-7.4"/><path stroke-width="2" d="M2.8 20.6h18.4"/>${dot(3.6, 10, 1.7)}${dot(20.4, 10, 1.7)}${dot(12, 8.2, 1.9)}`,
+  // a spiral that winds in: a pull to the middle
+  whirlpool: `<path d="M10.5 12.8a1.5 1.5 0 0 1 3 0 3 3 0 0 1-6 0 4.5 4.5 0 0 1 9 0 6 6 0 0 1-12 0 7.5 7.5 0 0 1 15 0"/>`,
+  // a ball dropping into a cupped hand
+  catch: `${dot(12, 6.4, 3.4)}<path d="M3.6 11.8c0 5.4 3.6 8.8 8.4 8.8s8.4-3.4 8.4-8.8"/><path stroke-width="2" d="M3.6 11.8h2.6M17.8 11.8h2.6"/>`,
+  // a claw closing on something
+  grab: `<rect x="5" y="2.6" width="14" height="5.4" rx="2.2" ${S}/><path d="M7.4 8c-2.6 3.4-2.6 7 .2 10.4M16.6 8c2.6 3.4 2.6 7-.2 10.4M12 8v5.2"/>${dot(12, 18, 2.6)}`,
 };
 
 export interface IconOptions {
