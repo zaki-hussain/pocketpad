@@ -557,9 +557,8 @@ export function caveSource(cave: number, seed: number): LevelSource {
   return stitchLevels(caveSections(cave, seed).map(sectionSource), 'x', `Cave ${cave}`);
 }
 
-/** Cave length in world units, and how far the camera scrolls (all but the last screen). */
+/** Cave length in world units. The camera scrolls all but its last view (Dive.travel). */
 export const CAVE_WIDTH = (CAVE_SECTIONS[0]!.length + 2) * SECTION_COLS * TILE_SIZE;
-export const CAVE_TRAVEL = CAVE_WIDTH - SECTION_COLS * TILE_SIZE;
 
 /** Rows of every section, for the tests: WATER_ROWS. */
 export const SECTION_ROWS = WATER_ROWS;

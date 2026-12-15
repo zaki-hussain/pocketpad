@@ -4,14 +4,18 @@
 import { describe, expect, it } from 'vitest';
 
 import { teleport } from '../../client/src/games/_platform-kit/bodies.ts';
-import { cameraBounds } from '../../client/src/games/_platform-kit/camera.ts';
-import { CAVE_TRAVEL } from '../../client/src/games/bubble-dive/caves.ts';
-import { Dive, clamPearlY } from '../../client/src/games/bubble-dive/dive.ts';
+import { cameraBounds, playArea, viewOf } from '../../client/src/games/_platform-kit/camera.ts';
+import { Dive, caveViewport, clamPearlY } from '../../client/src/games/bubble-dive/dive.ts';
 import type { DiveEvent, DiverStart } from '../../client/src/games/bubble-dive/dive.ts';
+import { TAG_LIFT, tagScale } from '../../client/src/games/bubble-dive/host.ts';
 import {
   CLAM_CYCLE_MS,
-  EDGE_MARGIN,
+  DIVER_BOX,
+  DIVER_DRAWN,
+  EDGE_BACK,
+  EDGE_FRONT,
   HOVER_MS,
+  MAX_VERTICAL,
   SAFE_MS,
   SPILL,
   SPILL_GRAB_MS,
@@ -23,7 +27,7 @@ import {
   clamOpen,
   streamFlow,
 } from '../../client/src/games/bubble-dive/rules.ts';
-import { STEP_MS } from '../../client/src/sdk/helpers.ts';
+import { STAGE_HEIGHT, STAGE_WIDTH, STEP_MS, worldToStage } from '../../client/src/sdk/helpers.ts';
 
 const SEED = 4242;
 const starts = (n: number, pearls = 0): DiverStart[] =>
@@ -34,6 +38,12 @@ function run(dive: Dive, ms: number, holding: (id: string) => boolean = () => fa
   const out: DiveEvent[] = [];
   for (let t = 0; t < ms; t += STEP_MS) out.push(...dive.step(holding));
   return out;
+}
+
+/** Where a world point is drawn on the stage. */
+function onStage(dive: Dive, x: number, y: number): { x: number; y: number } {
+  const view = viewOf(dive.camera);
+  return worldToStage(view.camera, view.viewport, { x, y });
 }
 
 /** World centre of the first cell holding this tile type. */
@@ -82,7 +92,7 @@ describe('Bubble Dive: a cave', () => {
     run(dive, 1000, rhythm);
     const home = screenX();
     const body = dive.body('p1')!;
-    teleport(body, cameraBounds(dive.camera).x + EDGE_MARGIN + 40, body.y);
+    teleport(body, cameraBounds(dive.camera).x + dive.margin.back + 40, body.y);
     run(dive, 6000, rhythm);
     expect(Math.abs(screenX() - home)).toBeLessThan(30);
   });
@@ -116,7 +126,9 @@ describe('Bubble Dive: a cave', () => {
     const events = run(dive, STEP_MS * 2);
     const pop = events.find((e) => e.type === 'pop');
     expect(pop).toMatchObject({ type: 'pop', diver: 'p1', reason: 'sting', spilled: SPILL });
-    expect(dive.diver('p1')!.pearls).toBe(5 - SPILL);
+    // Less what it spilled, plus any pearl it touched by the urchin.
+    const took = events.filter((e) => e.type === 'pearl' && e.diver === 'p1').length;
+    expect(dive.diver('p1')!.pearls).toBe(5 - SPILL + took);
     expect(dive.pearls.filter((p) => p.spilledBy === 'p1')).toHaveLength(SPILL);
     // Still touching it: no second pop while safe.
     teleport(body, urchin.x, urchin.y);
@@ -188,14 +200,14 @@ describe('Bubble Dive: a cave', () => {
     expect(pinned).toBeDefined();
     const body = dive.body('p1')!;
     const view = cameraBounds(dive.camera);
-    expect(body.x).toBeGreaterThanOrEqual(view.x + EDGE_MARGIN - TILE_SIZE);
+    expect(body.x).toBeGreaterThanOrEqual(view.x + dive.margin.back - TILE_SIZE);
   });
 
   it('never lets anyone fall behind, and ends when the cave has scrolled by', () => {
     const dive = new Dive(1, SEED, starts(4));
     let flip = 0;
     let ended = 0;
-    const ms = caveSeconds(1, CAVE_TRAVEL) * 1000;
+    const ms = caveSeconds(1, dive.travel) * 1000;
     for (let t = 0; t < ms + 3000 && !ended; t += STEP_MS) {
       flip += 1;
       const events = dive.step((id) => (flip + Number(id.slice(1)) * 40) % 160 < 70);
@@ -251,6 +263,117 @@ describe('Bubble Dive: a cave', () => {
     expect(dive.diver('p2')).toBeUndefined();
     expect(dive.body('p2')).toBeUndefined();
     run(dive, 500);
+  });
+
+  it('pushes at x 100 on screen and holds divers back at x 1720', () => {
+    for (const n of [1, 12]) {
+      const dive = new Dive(1, SEED, starts(n));
+      run(dive, HOVER_MS + 100);
+      const ahead = dive.body('p1')!;
+      const behind = dive.body(n === 1 ? 'p1' : 'p2')!;
+      const view = cameraBounds(dive.camera);
+      teleport(ahead, view.x + view.w - 10, 700);
+      run(dive, STEP_MS);
+      expect(onStage(dive, ahead.x + ahead.w / 2, ahead.y).x).toBeCloseTo(STAGE_WIDTH - EDGE_FRONT, 0);
+      if (n > 1) {
+        teleport(behind, cameraBounds(dive.camera).x + 5, 820);
+        run(dive, STEP_MS);
+        expect(onStage(dive, behind.x - behind.w / 2, behind.y).x).toBeCloseTo(EDGE_BACK, 0);
+      }
+    }
+  });
+
+  it('draws the cave under the score strip and the clock at every count, ceiling divers and their tags included', () => {
+    for (let n = 1; n <= 12; n++) {
+      const area = playArea({ players: n, clock: true });
+      const viewport = caveViewport(n);
+      // Its rock reaches the top of the stage, and its floor the bottom.
+      expect(viewport.y).toBeLessThanOrEqual(0);
+      expect(viewport.y + viewport.h).toBeCloseTo(STAGE_HEIGHT, 6);
+      expect(viewport.w).toBe(STAGE_WIDTH);
+      const dive = new Dive(1, SEED, starts(n));
+      expect(dive.camera.viewport).toEqual(viewport);
+      // Everyone holds and rises to the ceiling of the opening.
+      run(dive, 3000, () => true);
+      const zoom = dive.zoom;
+      expect(zoom).toBeGreaterThan(0.85);
+      expect(zoom).toBeLessThan(1);
+      let top = Infinity;
+      for (const d of dive.list()) {
+        const body = dive.body(d.id)!;
+        top = Math.min(top, body.y);
+        const at = onStage(dive, body.x, body.y);
+        // The bubble at its most swollen, and the name tag over it (its pill is 1.5 times its 28 px text, plus its edge).
+        expect(at.y - (DIVER_DRAWN / 2) * 1.06 * zoom).toBeGreaterThanOrEqual(area.y);
+        const tagTop = at.y - TAG_LIFT * zoom - (28 * tagScale(zoom) * 1.5) / 2 - 2;
+        expect(tagTop).toBeGreaterThanOrEqual(area.y);
+        // Name tags keep the kit's 20 px floor.
+        expect(28 * tagScale(zoom)).toBeGreaterThanOrEqual(20);
+      }
+      expect(top).toBeCloseTo(WATER_TOP + DIVER_BOX / 2, 0);
+    }
+  });
+
+  it('takes and spills nothing once the cave has ended, though divers drift on', () => {
+    const dive = new Dive(2, SEED, starts(2, 5));
+    const urchin = firstTile(dive, 'urchin')!;
+    run(dive, HOVER_MS + 100);
+    dive.rest();
+    expect(dive.rested).toBe(true);
+    teleport(dive.body('p1')!, urchin.x, urchin.y);
+    const pearl = dive.pearls.find((p) => !p.taken)!;
+    teleport(dive.body('p2')!, pearl.x, pearl.y);
+    const events = run(dive, 1000);
+    expect(events.filter((e) => e.type === 'pop' || e.type === 'pearl')).toEqual([]);
+    expect(pearl.taken).toBe(false);
+    expect(dive.diver('p1')!.pearls).toBe(5);
+    expect(dive.diver('p2')!.pearls).toBe(5);
+    expect(dive.over).toBe(false);
+  });
+
+  it('wakes a diver hovering where it is, like everyone else, once the cave has ended', () => {
+    const dive = new Dive(1, SEED, starts(2));
+    run(dive, HOVER_MS + 500);
+    dive.setAsleep('p1', true);
+    run(dive, 2000);
+    dive.rest();
+    run(dive, 500);
+    dive.setAsleep('p1', false);
+    const body = dive.body('p1')!;
+    const y = body.y;
+    expect(dive.diver('p1')!.hovering).toBe(true);
+    run(dive, 2500);
+    expect(Math.abs(body.y - y)).toBeLessThan(15);
+    expect(Math.abs(dive.body('p2')!.vy)).toBeLessThan(30);
+    // Woken mid-cave instead, it sinks unless held.
+    const mid = new Dive(1, SEED, starts(2));
+    run(mid, HOVER_MS + 500);
+    mid.setAsleep('p1', true);
+    run(mid, 1000);
+    mid.setAsleep('p1', false);
+    expect(mid.diver('p1')!.hovering).toBe(false);
+  });
+
+  it('caps a rise at the most a diver may rise, even holding in a vent', () => {
+    const dive = new Dive(2, SEED, starts(1));
+    const vent = dive.world.state.zones.find((z) => z.tag === 'vent')!;
+    expect(vent).toBeDefined();
+    run(dive, HOVER_MS + 100);
+    // Bring the camera to the vent, so the screen's edges leave the diver in it.
+    dive.camera.x = vent.x + vent.w / 2;
+    dive.camera.px = dive.camera.x;
+    const body = dive.body('p1')!;
+    let fastest = 0;
+    teleport(body, vent.x + vent.w / 2, vent.y + vent.h - TILE_SIZE / 2);
+    for (let i = 0; i < 90 && body.y > vent.y + TILE_SIZE; i++) {
+      // Kept in the vent's column while it rises.
+      body.x = vent.x + vent.w / 2;
+      body.px = body.x;
+      dive.step(() => true);
+      fastest = Math.max(fastest, -body.vy);
+    }
+    expect(fastest).toBeGreaterThan(400);
+    expect(fastest).toBeLessThanOrEqual(MAX_VERTICAL + 1e-6);
   });
 
   it('leaves crowd pearls out for a small group', () => {

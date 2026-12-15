@@ -6,13 +6,17 @@
 //
 // No ctx: the host says who is holding, steps it once per update, and hears
 // back through the events each step returns. Tests build and step it directly.
+//
+// The cave is drawn into caveViewport(): its water starts under the kit's play
+// area (clear of the score strip however it wraps, and of the clock), so it is
+// drawn a little smaller than 1:1, and its rock reaches up behind the strip.
 
 import type { PlayerId } from '../../../../shared/protocol.ts';
-import { STEP_MS, clamp } from '../../sdk/helpers.ts';
+import { STAGE_HEIGHT, STAGE_WIDTH, STEP_MS, clamp } from '../../sdk/helpers.ts';
 import type { Rect } from '../../sdk/helpers.ts';
 import { addBody, addForce, getBody, removeBody, teleport } from '../_platform-kit/bodies.ts';
 import type { Body } from '../_platform-kit/bodies.ts';
-import { cameraBounds, createCamera, holdInView, shakeCamera, updateCamera } from '../_platform-kit/camera.ts';
+import { cameraBounds, createCamera, holdInView, playArea, shakeCamera, updateCamera } from '../_platform-kit/camera.ts';
 import type { CameraState } from '../_platform-kit/camera.ts';
 import { parseLevel, thingsOf } from '../_platform-kit/level.ts';
 import type { Level } from '../_platform-kit/level.ts';
@@ -22,8 +26,10 @@ import type { CurrentKind } from './caves.ts';
 import { caveSource, caveTileset } from './caves.ts';
 import {
   BIG_PEARL_VALUE,
+  CEILING_ROOM,
   DIVER_BOX,
-  EDGE_MARGIN,
+  EDGE_BACK,
+  EDGE_FRONT,
   HOLD_LIFT,
   HOME_MAX,
   HOME_PULL,
@@ -33,6 +39,7 @@ import {
   PEARL_VALUE,
   POP_KNOCK_X,
   POP_KNOCK_Y,
+  ROCK_BOTTOM_ROWS,
   SAFE_MS,
   SINK,
   SPILL,
@@ -41,6 +48,7 @@ import {
   WAKE_SAFE_MS,
   WATER_BOTTOM,
   WATER_DRAG,
+  WATER_ROWS,
   WATER_TOP,
   clamOpen,
   inCrowd,
@@ -81,7 +89,7 @@ export interface Diver {
   holding: boolean;
   /** Waiting at GO for a first hold. */
   hovering: boolean;
-  /** Where it hovers at GO, and its column on screen (stage x) it drifts back to. */
+  /** Where it hovers (at GO, and once the cave has ended), and its column on screen (world units from the view's left) it drifts back to. */
   homeY: number;
   homeX: number;
   asleep: boolean;
@@ -109,6 +117,21 @@ const LOST_BEHIND = 200;
 /** How long the camera shakes, in world units, when someone pops. */
 const POP_SHAKE = 5;
 
+/**
+ * The stage rectangle a cave with `players` divers is drawn into, as wide as
+ * the stage: the water starts CEILING_ROOM under the kit's play area (below the
+ * score strip, however many rows it wraps to, and the round clock), and the
+ * floor's last row ends at the bottom of the stage. The scroll camera fits the
+ * level's height into it, so the rock above the water reaches up behind the
+ * strip to the top of the stage (or past it).
+ */
+export function caveViewport(players: number): Rect {
+  const water = playArea({ players, clock: true }).y + CEILING_ROOM;
+  const zoom = (STAGE_HEIGHT - water) / ((WATER_ROWS + ROCK_BOTTOM_ROWS) * TILE_SIZE);
+  const y = water - WATER_TOP * zoom;
+  return { x: 0, y, w: STAGE_WIDTH, h: STAGE_HEIGHT - y };
+}
+
 const isCurrent = (tag: string): tag is CurrentKind => tag === 'forward' || tag === 'back' || tag === 'vent' || tag === 'draft';
 
 export class Dive {
@@ -120,15 +143,19 @@ export class Dive {
   readonly pearls: Pearl[] = [];
   readonly clams: Clam[] = [];
   private readonly divers = new Map<PlayerId, Diver>();
+  /** World units inside the screen's trailing and leading edges where they push and hold divers. */
+  readonly margin: { back: number; front: number };
   private nextPearl = 1;
   private ended = false;
   private resting = false;
 
-  constructor(cave: number, seed: number, starts: readonly DiverStart[]) {
+  /** `viewport`: the stage rectangle it is drawn into; caveViewport() for this many divers by default. */
+  constructor(cave: number, seed: number, starts: readonly DiverStart[], viewport: Rect = caveViewport(starts.length)) {
     this.cave = cave;
     this.level = parseLevel(caveSource(cave, seed), caveTileset());
     this.world = createWorld(this.level, { seed, tuning: { bodyContact: 'soft' } });
-    this.camera = createCamera(this.world, { mode: 'scroll', axis: 'x', dir: 1, speed: paceStart(cave), accel: PACE_ACCEL, lead: 1 });
+    this.camera = createCamera(this.world, { mode: 'scroll', axis: 'x', dir: 1, speed: paceStart(cave), accel: PACE_ACCEL, lead: 1, viewport });
+    this.margin = { back: EDGE_BACK / this.camera.zoom, front: EDGE_FRONT / this.camera.zoom };
 
     for (const thing of thingsOf(this.level, 'pearl')) {
       if (!inCrowd(thing.props, starts.length)) continue;
@@ -151,7 +178,7 @@ export class Dive {
         h: DIVER_BOX,
         kind: 'player',
         control: 'free',
-        tune: { gravity: SINK, fallGravity: 1, maxFall: MAX_VERTICAL, drag: WATER_DRAG, maxSpeed: 0 },
+        tune: { gravity: SINK, fallGravity: 1, maxFall: MAX_VERTICAL, maxRise: MAX_VERTICAL, drag: WATER_DRAG, maxSpeed: 0 },
       });
       this.divers.set(s.id, {
         id: s.id,
@@ -193,6 +220,21 @@ export class Dive {
     return this.ended;
   }
 
+  /** The cave has ended and its divers are resting: nothing more is taken or lost. */
+  get rested(): boolean {
+    return this.resting;
+  }
+
+  /** Stage px per world unit. */
+  get zoom(): number {
+    return this.camera.zoom;
+  }
+
+  /** How far the camera scrolls before the cave ends: all of it but the last view. */
+  get travel(): number {
+    return this.level.width - cameraBounds(this.camera).w;
+  }
+
   diver(id: PlayerId): Diver | undefined {
     return this.divers.get(id);
   }
@@ -224,7 +266,8 @@ export class Dive {
   /**
    * Asleep: the bubble floats mid-water with the cave, through rock, and can
    * neither pop nor take pearls. Awake again: it carries on where it is, safe
-   * for a moment, moved out to open water if rock is in the way.
+   * for a moment, moved out to open water if rock is in the way; at GO or once
+   * the cave has ended it hovers there like everyone else.
    */
   setAsleep(id: PlayerId, asleep: boolean): void {
     const d = this.divers.get(id);
@@ -241,12 +284,13 @@ export class Dive {
     body.active = true;
     body.vx = this.pace;
     body.vy = 0;
-    d.hovering = false;
     d.safeUntil = this.time + WAKE_SAFE_MS;
     if (overlapsSolid(this.world, body)) this.floatOut(body);
+    d.hovering = this.resting || this.time < HOVER_MS;
+    d.homeY = body.y;
   }
 
-  /** The cave is over: the camera stops and everyone bobs where they are. */
+  /** The cave is over: the camera stops, everyone bobs where they are, and nobody takes or spills a pearl. */
   rest(): void {
     this.resting = true;
     this.camera.speed = 0;
@@ -294,14 +338,17 @@ export class Dive {
       .filter((d) => !d.asleep)
       .map((d) => getBody(this.world, d.id))
       .filter((b): b is Body => !!b);
-    const pinned = holdInView(this.camera, this.world, awake, { push: true, hold: true, margin: EDGE_MARGIN });
+    const pinned = holdInView(this.camera, this.world, awake, { push: true, hold: true, margin: this.margin });
     const later = this.time;
 
     this.drift(dt);
-    this.noticeCurrents(out);
-    this.pops(events, pinned, later, out);
+    // Once the cave has ended its totals are kept: nothing more is taken or lost.
+    if (!this.resting) {
+      this.noticeCurrents(out);
+      this.pops(events, pinned, later, out);
+    }
     this.moveSpills(dt);
-    this.pickups(later, out);
+    if (!this.resting) this.pickups(later, out);
 
     const view = cameraBounds(this.camera);
     if (!this.ended && !this.resting && view.x + view.w >= this.level.width) {
@@ -321,7 +368,7 @@ export class Dive {
       if (!body) continue;
       body.px = body.x;
       body.py = body.y;
-      body.x = clamp(body.x + this.pace * dt, view.x + EDGE_MARGIN, view.x + view.w - EDGE_MARGIN);
+      body.x = clamp(body.x + this.pace * dt, view.x + this.margin.back, view.x + view.w - this.margin.front);
       body.y += (mid - body.y) * Math.min(1, SLEEP_DRIFT * dt);
     }
   }
@@ -395,7 +442,7 @@ export class Dive {
       y + half <= WATER_BOTTOM &&
       !overlapsSolid(this.world, body, { x: x - half, y: y - half, w: body.w, h: body.h }) &&
       !overlapsSolid(this.world, body, { x: x + TILE_SIZE - half, y: y - half, w: body.w, h: body.h });
-    const baseX = Math.max(body.x, view.x + EDGE_MARGIN + half);
+    const baseX = Math.max(body.x, view.x + this.margin.back + half);
     let best: { x: number; y: number } | null = null;
     let bestD = Infinity;
     for (let dx = 0; dx <= 8; dx++) {

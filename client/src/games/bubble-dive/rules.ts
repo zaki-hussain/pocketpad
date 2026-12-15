@@ -3,8 +3,9 @@
 // divers start, and the final placements and awards. Plain data and functions,
 // no ctx and no kit at run time, so they are tested directly.
 //
-// World units are stage pixels: the cave is 18 tiles of 60 tall, which fills
-// the 1080 stage at zoom 1, so a world y is a stage y.
+// Numbers are world units (a tile is 60) unless they say stage px. The cave is
+// drawn a little smaller than 1:1 (about 0.9), so its water starts under the
+// score strip and the clock at every player count: dive.ts, caveViewport().
 
 import type { PlayerId } from '../../../../shared/protocol.ts';
 import { STEP_MS } from '../../sdk/helpers.ts';
@@ -15,8 +16,11 @@ import { STEP_MS } from '../../sdk/helpers.ts';
 
 export const CAVES = 3;
 export const TILE_SIZE = 60;
-/** Rock rows above the water (under the score strip) and below it. */
-export const ROCK_TOP_ROWS = 3;
+/**
+ * Rock rows above the water and below it. The rows above are drawn behind the
+ * score strip, up to the top of the stage (dive.ts, caveViewport()).
+ */
+export const ROCK_TOP_ROWS = 6;
 export const ROCK_BOTTOM_ROWS = 1;
 /** Rows of water a section is written with. */
 export const WATER_ROWS = 14;
@@ -37,8 +41,9 @@ export const HOLD_LIFT = 2300;
 /** Water drag on both axes, per second. */
 export const WATER_DRAG = 2.5;
 /**
- * Fastest fall (the kit's maxFall caps only the way gravity pulls). Sinking
- * tops out lower by itself (SINK / WATER_DRAG = 400); a down-draft reaches it.
+ * Fastest rise and fall (the kit's maxRise and maxFall). Sinking tops out lower
+ * by itself (SINK / WATER_DRAG = 400), a down-draft reaches it; holding in a
+ * vent reaches the rise cap.
  */
 export const MAX_VERTICAL = 520;
 /** How hard a diver's own swimming pulls it to the cave's pace, per second. */
@@ -106,8 +111,14 @@ export const DIVER_BOX = 48;
 export const DIVER_DRAWN = 88;
 /** A pearl is taken when it is this close to a diver's centre. */
 export const PEARL_REACH = 44;
-/** The screen's edges push and hold divers this far in. */
-export const EDGE_MARGIN = 120;
+/** Stage px: the screen's trailing edge pushes divers at x 100, and the leading edge holds them back at x 1720. */
+export const EDGE_BACK = 100;
+export const EDGE_FRONT = 200;
+/**
+ * Stage px from the top of the kit's play area (under the score strip, however
+ * it wraps, and the clock) down to the water: room for a ceiling diver's tag.
+ */
+export const CEILING_ROOM = 56;
 /**
  * Each diver drifts back to its own column on screen (where it started), this
  * many px/s per px away, at most HOME_MAX px/s: a stream or a knock moves it

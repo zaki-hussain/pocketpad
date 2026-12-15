@@ -206,6 +206,21 @@ export function drawGain(g: CanvasRenderingContext2D, t: ThemeTokens, text: stri
   });
 }
 
+/** A diver's haul at a cave's end, left-aligned at (x, y) in its colour, outlined so it reads on any water. */
+export function drawHaul(g: CanvasRenderingContext2D, t: ThemeTokens, text: string, color: string, x: number, y: number, size: number, alpha = 1): void {
+  faded(g, alpha, () => {
+    g.font = `${t['weight-display']} ${Math.round(size)}px ${t['font-display']}`;
+    g.textAlign = 'left';
+    g.textBaseline = 'middle';
+    g.lineJoin = 'round';
+    g.lineWidth = t['outline-width'] * 2.5;
+    g.strokeStyle = t.outline;
+    g.strokeText(text, x, y);
+    g.fillStyle = color;
+    g.fillText(text, x, y);
+  });
+}
+
 // ---------------------------------------------------------------------------
 // The cave's things
 // ---------------------------------------------------------------------------

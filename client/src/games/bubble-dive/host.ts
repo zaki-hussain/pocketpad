@@ -4,19 +4,20 @@
 // grab. Three caves; most pearls wins. Nobody is ever knocked out.
 //
 // The rules of one cave are in dive.ts on the platform kit; this file runs the
-// caves, the phones, the HUD and the sound, and draws the scene. Each cave
-// starts from a checkpoint: a host refresh replays it with earlier caves' pearls kept.
+// caves, the phones, the HUD and the sound, and draws the scene. A checkpoint
+// is saved at each cave's start and at its end (naming the next cave): a host
+// refresh replays the cave being dived, goes on to the next one from a break,
+// or to the results from the last break, with the pearls kept so far.
 
 import type { ControllerScreen } from '../../../../shared/controller.ts';
 import { colorIndex } from '../../../../shared/palette.ts';
 import type { PlayerId } from '../../../../shared/protocol.ts';
 import { defineGame } from '../../sdk/game.ts';
-import { clamp, withCamera, worldToStage } from '../../sdk/helpers.ts';
+import { STAGE_WIDTH, clamp, withCamera, worldToStage } from '../../sdk/helpers.ts';
 import type { Player } from '../../sdk/types.ts';
 import { viewOf } from '../_platform-kit/camera.ts';
-import { drawTiles, drawZones } from '../_platform-kit/draw.ts';
-import { drawBubbleBack, drawBubbleFront, drawBurst, drawClam, drawFizz, drawGain, drawJelly, drawPearl, drawUrchin, drawWater } from './art.ts';
-import { CAVE_TRAVEL } from './caves.ts';
+import { TAG_MIN_SCALE, drawTiles, drawZones } from '../_platform-kit/draw.ts';
+import { drawBubbleBack, drawBubbleFront, drawBurst, drawClam, drawFizz, drawGain, drawHaul, drawJelly, drawPearl, drawUrchin, drawWater } from './art.ts';
 import { Dive } from './dive.ts';
 import type { DiveEvent, Diver } from './dive.ts';
 import { manifest } from './manifest.ts';
@@ -25,6 +26,8 @@ import {
   DIVER_DRAWN,
   SAFE_MS,
   TILE_SIZE,
+  WATER_BOTTOM,
+  WATER_TOP,
   awards,
   caveSeconds,
   clamOpenness,
@@ -33,7 +36,7 @@ import {
 import type { Tally } from './rules.ts';
 
 export interface Saved {
-  /** The cave to play, from 1. */
+  /** The cave to play, from 1; CAVES + 1 once the last one is over (a refresh goes to the results). */
   cave: number;
   /** Orders the sections of every cave. */
   seed: number;
@@ -49,11 +52,23 @@ export const BREAK_MS = 2600;
 export const TENSE_MS = 10_000;
 /** The zone's part id on every phone. */
 export const SWIM = 'swim';
+/** Name tags: this far above a diver's centre (world units, so it scales with the cave), at this scale or smaller, never below the kit's floor. */
+export const TAG_LIFT = DIVER_DRAWN * 0.68;
+export const TAG_SCALE = 0.8;
+
+/** The tag scale for a cave drawn at `zoom`: as the kit draws tags, never under its 20 px floor. */
+export function tagScale(zoom: number): number {
+  return clamp(TAG_SCALE * zoom, TAG_MIN_SCALE, TAG_SCALE);
+}
 
 const GAIN_MS = 900;
 const BURST_MS = 450;
 const FIZZ_EVERY_MS = 80;
 const FIZZ_MS = 700;
+/** The hauls at a cave's end: at most this tall a line (stage px), each line this long after the one before. */
+const HAUL_LINE = 66;
+const HAUL_STAGGER_MS = 70;
+const HAUL_IN_MS = 220;
 
 type Stage = 'ready' | 'diving' | 'break' | 'over';
 
@@ -74,7 +89,9 @@ interface Look {
 export default defineGame<Saved>({
   manifest,
   create(ctx, resume) {
-    let cave = clamp(resume?.cave ?? 1, 1, CAVES);
+    let cave = clamp(resume?.cave ?? 1, 1, CAVES + 1);
+    /** Refreshed in the last break: every cave is played, and start() goes to the results. */
+    const played = cave > CAVES;
     const seed = resume?.seed ?? ctx.random.int(1, 2 ** 31 - 1);
     const seats = new Map<PlayerId, Seat>();
     for (const player of ctx.players) {
@@ -90,6 +107,7 @@ export default defineGame<Saved>({
     let dive: Dive | null = null;
     let caveStart = 0;
     let caveMs = 0;
+    let breakAt = 0;
     let tense = false;
     let dead = false;
     const gains: { text: string; color: string; x: number; y: number; at: number; size: number }[] = [];
@@ -101,11 +119,11 @@ export default defineGame<Saved>({
 
     // --- Phones ---
 
-    /** `between`: the next cave's number while waiting for it; the zone is off. */
-    const diveScreen = (s: Seat, between?: number): ControllerScreen => ({
+    /** `off`: between caves, the zone is off and the title names the next cave (none after the last). */
+    const diveScreen = (s: Seat, off?: { next: number | null }): ControllerScreen => ({
       template: 'tap',
-      zone: between ? { type: 'tap', id: SWIM, label: 'Hold', disabled: true } : { type: 'tap', id: SWIM, label: 'Hold' },
-      status: between ? { type: 'status', id: 'state', title: `Cave ${between}`, score: pearlsOf(s) } : { type: 'status', id: 'state', score: pearlsOf(s) },
+      zone: off ? { type: 'tap', id: SWIM, label: 'Hold', disabled: true } : { type: 'tap', id: SWIM, label: 'Hold' },
+      status: off?.next ? { type: 'status', id: 'state', title: `Cave ${off.next}`, score: pearlsOf(s) } : { type: 'status', id: 'state', score: pearlsOf(s) },
     });
 
     const showScores = (): void => {
@@ -114,10 +132,10 @@ export default defineGame<Saved>({
 
     // --- Caves ---
 
-    /** A fresh cave with everyone at the start, hovering. */
+    /** A fresh cave with everyone at the start, hovering. Drawn under the score strip for this many divers. */
     const setUpCave = (): void => {
       dive = new Dive(
-        cave,
+        Math.min(cave, CAVES),
         seed,
         sorted().map((s) => ({ id: s.player.id, index: s.player.index, pearls: s.pearls, clams: s.clams, thefts: s.thefts, asleep: !s.player.connected })),
       );
@@ -132,11 +150,16 @@ export default defineGame<Saved>({
     const record = <K extends 'pearls' | 'clams' | 'thefts'>(key: K): Record<PlayerId, number> =>
       Object.fromEntries(sorted().map((s) => [s.player.id, s[key]]));
 
+    /** The cave to play next (CAVES + 1: none) and the totals kept so far. */
+    const save = (): void => {
+      ctx.checkpoint({ cave, seed, pearls: record('pearls'), clams: record('clams'), thefts: record('thefts') });
+    };
+
     const beginCave = (): void => {
       stage = 'diving';
       caveStart = ctx.time.now();
-      caveMs = caveSeconds(cave, CAVE_TRAVEL) * 1000;
-      ctx.checkpoint({ cave, seed, pearls: record('pearls'), clams: record('clams'), thefts: record('thefts') });
+      caveMs = caveSeconds(cave, dive!.travel) * 1000;
+      save();
       ctx.hud.timer({ endsAt: caveStart + caveMs, totalMs: caveMs });
       showScores();
     };
@@ -155,20 +178,22 @@ export default defineGame<Saved>({
     const finishCave = (): void => {
       if (stage !== 'diving' || !dive) return;
       stage = 'break';
+      breakAt = ctx.time.now();
       dive.rest();
       keep();
       ctx.hud.timer(null);
       ctx.audio.sfx('round-end');
-      const next = cave < CAVES ? cave + 1 : undefined;
-      for (const s of seats.values()) ctx.controller.set(s.player, diveScreen(s, next));
+      // Saved now: a refresh in the break goes on to the next cave, or to the results.
+      cave += 1;
+      save();
+      for (const s of seats.values()) ctx.controller.set(s.player, diveScreen(s, { next: cave <= CAVES ? cave : null }));
       showScores();
       ctx.time.after(BREAK_MS, () => {
         if (dead) return;
-        if (cave >= CAVES) {
+        if (cave > CAVES) {
           finishGame();
           return;
         }
-        cave += 1;
         // The card runs on real time: the game may have been quit while it showed.
         void ctx.hud.interstitial(`Cave ${cave}`).then(() => {
           if (dead || stage !== 'break') return;
@@ -233,6 +258,11 @@ export default defineGame<Saved>({
     ctx.on('playerReconnected', (player) => dive?.setAsleep(player.id, false));
 
     setUpCave();
+    if (played) {
+      // A refresh in the last break: the caves are played; the results come at start().
+      dive!.rest();
+      for (const s of seats.values()) ctx.controller.set(s.player, diveScreen(s, { next: null }));
+    }
 
     // --- The frame ---
 
@@ -258,9 +288,34 @@ export default defineGame<Saved>({
       drawBubbleFront(g, t, s.player.color.base, x, y, r, { alpha: fade, wobble: look.swell, time: now + s.player.index * 97 });
     };
 
+    /**
+     * Each diver's haul for the cave just ended, one line per diver (avatar and
+     * +N, most first), popping in one after another on the side of the screen
+     * away from the pack, so bunched divers can't hide them.
+     */
+    const drawHauls = (g: CanvasRenderingContext2D, divers: readonly { s: Seat; d: Diver; x: number }[], top: number, bottom: number, now: number): void => {
+      if (divers.length === 0) return;
+      const t = ctx.theme;
+      const lines = divers.slice().sort((a, b) => b.d.cavePearls - a.d.cavePearls || a.d.index - b.d.index);
+      const line = Math.min(HAUL_LINE, (bottom - top - HAUL_LINE / 2) / lines.length);
+      const packX = divers.reduce((sum, v) => sum + v.x, 0) / divers.length;
+      const x = packX < STAGE_WIDTH / 2 ? STAGE_WIDTH * 0.66 : STAGE_WIDTH * 0.2;
+      const y0 = (top + bottom) / 2 - (line * (lines.length - 1)) / 2;
+      lines.forEach(({ s, d }, i) => {
+        const k = clamp((now - breakAt - i * HAUL_STAGGER_MS) / HAUL_IN_MS, 0, 1);
+        if (k <= 0) return;
+        const pop = 0.7 + 0.3 * k;
+        const y = y0 + i * line;
+        const text = d.cavePearls < 0 ? `${d.cavePearls}` : `+${d.cavePearls}`;
+        ctx.drawAvatar(g, s.player, x, y, line * 0.78 * pop, { expression: d.cavePearls > 0 ? 'happy' : 'idle', alpha: k });
+        drawHaul(g, t, text, s.player.color.base, x + line * 0.55, y, line * 0.62 * pop, k);
+      });
+    };
+
     return {
       start() {
-        beginCave();
+        if (played) finishGame();
+        else beginCave();
       },
 
       update() {
@@ -332,25 +387,19 @@ export default defineGame<Saved>({
           }
           for (const b of bursts) drawBurst(g, t, b.color, b.x, b.y, DIVER_DRAWN / 2, (now - b.at) / BURST_MS);
           for (const gain of gains) drawGain(g, t, gain.text, gain.color, gain.x, gain.y, (now - gain.at) / GAIN_MS, gain.size);
-          // Each diver's haul for the cave, beside its bubble (clear of the name tag), while the cave's result is shown.
-          if (stage === 'break') {
-            for (const d of order) {
-              const body = dive!.body(d.id);
-              const s = seats.get(d.id);
-              if (!body || !s) continue;
-              const text = d.cavePearls < 0 ? `${d.cavePearls}` : `+${d.cavePearls}`;
-              // At k 0.3 a gain has risen 38 px: start that far down so it sits level with the bubble.
-              drawGain(g, t, text, s.player.color.base, body.x + DIVER_DRAWN * 1.05, body.y + 38, 0.3, 56);
-            }
-          }
         });
+        const zoom = view.camera.zoom;
+        const scale = tagScale(zoom);
+        const atStage: { s: Seat; d: Diver; x: number; y: number }[] = [];
         for (const d of order) {
           const body = dive.body(d.id);
           const s = seats.get(d.id);
           if (!body || !s) continue;
           const at = worldToStage(view.camera, view.viewport, { x: body.px + (body.x - body.px) * alpha, y: body.py + (body.y - body.py) * alpha });
-          ctx.hud.nameTag(g, s.player, at.x, at.y - DIVER_DRAWN * 0.68, { scale: 0.8, alpha: d.asleep ? 0.6 : 1 });
+          atStage.push({ s, d, x: at.x, y: at.y });
+          ctx.hud.nameTag(g, s.player, at.x, at.y - TAG_LIFT * zoom, { scale, alpha: d.asleep ? 0.6 : 1 });
         }
+        if (stage === 'break') drawHauls(g, atStage, view.viewport.y + WATER_TOP * zoom, view.viewport.y + WATER_BOTTOM * zoom, now);
       },
 
       destroy() {

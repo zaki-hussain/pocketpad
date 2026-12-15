@@ -86,9 +86,12 @@ describe('Bubble Dive', () => {
     expect(status(t, 'p1').text).toBeUndefined();
   });
 
-  it('ends a cave with the zone off and the next named, saves it, and a refresh replays it with pearls kept', async () => {
+  it('ends a cave with the zone off and the next named, and saves the next cave then: a refresh in the break goes on to it with the pearls kept', async () => {
     const t = start({ players: 2 });
     expect(t.saved()).toMatchObject({ cave: 1, pearls: { p1: 0, p2: 0 } });
+    // A refresh mid-cave replays it.
+    t.run(5000);
+    expect(t.saved()).toMatchObject({ cave: 1 });
     let step = 0;
     await t.runUntil(() => {
       step += 1;
@@ -98,17 +101,101 @@ describe('Bubble Dive', () => {
     }, 70_000);
     expect(status(t, 'p1').title).toBe('Cave 2');
     expect(t.sfx).toContain('round-end');
-    await t.runUntil(() => t.hud.interstitials.length > 0, BREAK_MS + 1000);
-    expect(t.hud.interstitials).toEqual(['Cave 2']);
-    await t.runUntil(() => screen(t, 'p1').zone.disabled !== true, 2000);
+    // Saved as the break begins, before the card.
     const saved = t.saved()!;
     expect(saved.cave).toBe(2);
     expect(saved.pearls.p1! + saved.pearls.p2!).toBeGreaterThan(0);
+    const strip = new Map(t.hud.scores.at(-1)!.map((e) => [e.playerId, Number(e.value)]));
+    expect(saved.pearls).toEqual({ p1: strip.get('p1'), p2: strip.get('p2') });
+    await t.runUntil(() => t.hud.interstitials.length > 0, BREAK_MS + 1000);
+    expect(t.hud.interstitials).toEqual(['Cave 2']);
+    await t.runUntil(() => screen(t, 'p1').zone.disabled !== true, 2000);
+    expect(t.saved()).toEqual(saved);
 
     const back = start({ players: 2, resume: saved });
-    expect(back.saved()).toMatchObject({ cave: 2, seed: saved.seed, pearls: saved.pearls });
+    expect(screen(back, 'p1').zone.disabled).toBeUndefined();
     expect(status(back, 'p1').score).toBe(saved.pearls.p1);
+    expect(back.saved()).toMatchObject({ cave: 2, seed: saved.seed, pearls: saved.pearls });
     expect(back.hud.scores.at(-1)!.find((s) => s.playerId === 'p2')?.value).toBe(saved.pearls.p2);
+    expect(back.hud.interstitials).toEqual([]);
+  }, 30_000);
+
+  it('keeps the zone off with no title after the last cave, saves the end, and a refresh then goes to the results', async () => {
+    const pearls = { p1: 4, p2: 9 };
+    const zero = { p1: 0, p2: 0 };
+    const t = start({ players: 2, resume: { cave: CAVES, seed: 99, pearls, clams: zero, thefts: zero } });
+    await t.runUntil(() => screen(t, 'p1').zone.disabled === true, 60_000);
+    expect(status(t, 'p1').title).toBeUndefined();
+    const saved = t.saved()!;
+    expect(saved.cave).toBe(CAVES + 1);
+    const strip = new Map(t.hud.scores.at(-1)!.map((e) => [e.playerId, Number(e.value)]));
+    expect(saved.pearls).toEqual({ p1: strip.get('p1'), p2: strip.get('p2') });
+    // The zone stays off all through the break.
+    await t.runUntil(() => {
+      for (const id of ['p1', 'p2']) {
+        const s = screen(t, id);
+        if (s?.template === 'tap') expect(s.zone.disabled).toBe(true);
+      }
+      return t.ended.length > 0;
+    }, BREAK_MS + 1000);
+    expect(t.hud.interstitials).toEqual([]);
+
+    // Refreshed in that break: straight to the results, with the saved totals.
+    const back = start({ players: 2, resume: saved });
+    await settle();
+    expect(back.hud.timers).toEqual([]);
+    const outcome = back.ended[0]!;
+    expect(outcome.type).toBe('finished');
+    if (outcome.type !== 'finished') return;
+    const first = saved.pearls.p1! > saved.pearls.p2! ? 'p1' : 'p2';
+    if (saved.pearls.p1 === saved.pearls.p2) expect(outcome.result.placements).toEqual([['p1', 'p2']]);
+    else expect(outcome.result.placements[0]).toEqual([first]);
+  }, 30_000);
+
+  it('takes no pearls in the break, so the totals shown at a cave\'s end are the ones the next cave starts from', async () => {
+    // Eight divers holding at random, as the checker's probe did: in this game some coast onto pearls in the break.
+    const n = 8;
+    const t = start({ players: n, seed: 1 });
+    let r = 10;
+    const rand = (): number => (r = (r * 16807) % 2147483647) / 2147483647;
+    const held = new Map<string, boolean>();
+    let step = 0;
+    await t.runUntil(() => {
+      step += 1;
+      if (step % 20 === 0) {
+        for (const id of ids(n)) {
+          const h = rand() < 0.5;
+          if (h !== held.get(id)) (h ? hold : letGo)(t, id);
+          held.set(id, h);
+        }
+      }
+      return screen(t, 'p1').zone.disabled === true;
+    }, 70_000);
+    const stripOf = (k: number): Map<string, number> => new Map(t.hud.scores[k]!.map((e) => [e.playerId, Number(e.value)]));
+    const at = t.hud.scores.length - 1;
+    const atBreak = stripOf(at);
+    const phones = ids(n).map((id) => status(t, id).score);
+    const sounds = t.sfx.length;
+    await t.runUntil(() => screen(t, 'p1').zone.disabled !== true, BREAK_MS + 2000);
+    expect(t.sfx.slice(sounds).filter((x) => x === 'pickup' || x === 'score' || x === 'hit')).toEqual([]);
+    for (let k = at; k < t.hud.scores.length; k++) expect(stripOf(k)).toEqual(atBreak);
+    expect(ids(n).map((id) => status(t, id).score)).toEqual(phones);
+    expect(t.saved()!.pearls).toEqual(Object.fromEntries(atBreak));
+  }, 30_000);
+
+  it('wakes a phone that comes back in the break hovering with the rest', async () => {
+    const zero = { p1: 0, p2: 0 };
+    const t = start({ players: 2, resume: { cave: CAVES, seed: 5, pearls: zero, clams: zero, thefts: zero } });
+    t.run(HOVER_MS + 1000);
+    t.link.disconnect('p1');
+    await t.runUntil(() => screen(t, 'p2').zone.disabled === true, 60_000);
+    t.run(300);
+    t.link.reconnect('p1');
+    t.run(100);
+    const y = t.avatarOf('p1')!.y;
+    t.run(1500);
+    expect(t.avatarOf('p1')!.options.expression).not.toBe('asleep');
+    expect(Math.abs(t.avatarOf('p1')!.y - y)).toBeLessThan(15);
   }, 30_000);
 
   for (const n of [1, 12]) {

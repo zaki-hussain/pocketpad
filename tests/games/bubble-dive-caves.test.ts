@@ -3,7 +3,6 @@ import { describe, expect, it } from 'vitest';
 import {
   ALL_SECTIONS,
   CAVE_SECTIONS,
-  CAVE_TRAVEL,
   CAVE_WIDTH,
   JELLY_TILES,
   JOIN_ROWS,
@@ -16,7 +15,8 @@ import {
   sectionSource,
 } from '../../client/src/games/bubble-dive/caves.ts';
 import type { Section } from '../../client/src/games/bubble-dive/caves.ts';
-import { DIVER_BOX, LEVEL_ROWS, SECTION_COLS, TILE_SIZE, WATER_ROWS, caveSeconds, startSlots } from '../../client/src/games/bubble-dive/rules.ts';
+import { Dive } from '../../client/src/games/bubble-dive/dive.ts';
+import { DIVER_BOX, LEVEL_ROWS, ROCK_TOP_ROWS, SECTION_COLS, TILE_SIZE, WATER_ROWS, caveSeconds, startSlots } from '../../client/src/games/bubble-dive/rules.ts';
 
 const KNOWN = new Set('.#*o23CJKfbudFBUD');
 const blocked = (ch: string): boolean => ch === '#' || ch === '*';
@@ -99,8 +99,8 @@ describe('Bubble Dive caves', () => {
       for (const slot of startSlots(n)) {
         const col0 = Math.floor((slot.x - DIVER_BOX / 2) / TILE_SIZE);
         const col1 = Math.floor((slot.x + DIVER_BOX / 2 - 1) / TILE_SIZE);
-        const row0 = Math.floor((slot.y - DIVER_BOX / 2) / TILE_SIZE) - 3;
-        const row1 = Math.floor((slot.y + DIVER_BOX / 2 - 1) / TILE_SIZE) - 3;
+        const row0 = Math.floor((slot.y - DIVER_BOX / 2) / TILE_SIZE) - ROCK_TOP_ROWS;
+        const row1 = Math.floor((slot.y + DIVER_BOX / 2 - 1) / TILE_SIZE) - ROCK_TOP_ROWS;
         for (let r = row0; r <= row1; r++) for (let c = col0; c <= col1; c++) expect(blocked(at(OPENING, r, c))).toBe(false);
         // And no pearl right where a diver starts.
         for (let r = row0; r <= row1; r++) for (let c = col0; c <= col1; c++) expect('o23'.includes(at(OPENING, r, c))).toBe(false);
@@ -151,7 +151,7 @@ describe('Bubble Dive caves', () => {
     expect(source.grid.join('').split('o').length - 1).toBe(count(fork, 'oF'));
     const zones = source.things!;
     expect(zones).toHaveLength(1);
-    expect(zones[0]).toMatchObject({ type: 'zone', at: [8, 13], size: [18, 3], props: currentProps('forward') });
+    expect(zones[0]).toMatchObject({ type: 'zone', at: [8, 10 + ROCK_TOP_ROWS], size: [18, 3], props: currentProps('forward') });
     expect(new Set(sectionSource(CAVE_SECTIONS[1]![0]!).things!.map((t) => t.id)).size).toBe(3);
   });
 
@@ -169,11 +169,18 @@ describe('Bubble Dive caves', () => {
     expect(all).toHaveLength(7);
   });
 
-  it('lasts about 48 seconds a cave, a little less each time', () => {
+  it('lasts about 48 seconds a cave, a little less each time, at any player count', () => {
     expect(CAVE_WIDTH).toBe(7 * SECTION_COLS * TILE_SIZE);
-    expect(CAVE_TRAVEL).toBe(6 * SECTION_COLS * TILE_SIZE);
-    expect(caveSeconds(1, CAVE_TRAVEL)).toBeCloseTo(48, 0);
-    expect(caveSeconds(3, CAVE_TRAVEL)).toBeLessThan(caveSeconds(1, CAVE_TRAVEL));
-    expect(caveSeconds(3, CAVE_TRAVEL)).toBeGreaterThan(38);
+    for (const n of [1, 8, 12]) {
+      const starts = Array.from({ length: n }, (_, i) => ({ id: `p${i + 1}`, index: i, pearls: 0, clams: 0, thefts: 0 }));
+      const travel = new Dive(1, 1, starts).travel;
+      // All but the last view, which shows a little more than one section.
+      expect(travel).toBeGreaterThan(5.8 * SECTION_COLS * TILE_SIZE);
+      expect(travel).toBeLessThan(6 * SECTION_COLS * TILE_SIZE);
+      expect(caveSeconds(1, travel)).toBeGreaterThan(46);
+      expect(caveSeconds(1, travel)).toBeLessThan(49);
+      expect(caveSeconds(3, travel)).toBeLessThan(caveSeconds(1, travel));
+      expect(caveSeconds(3, travel)).toBeGreaterThan(38);
+    }
   });
 });
