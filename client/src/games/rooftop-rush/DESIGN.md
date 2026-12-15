@@ -1,6 +1,6 @@
 # Rooftop Rush — design
 
-Everyone auto-runs along one shared skyline. Tap to hop, hold to leap; gaps, steps and low bridges ask for one or the other, and the camera speeds up. Apart from Flip Run: normal gravity, two jump sizes, an open skyline with gaps to fall into, nobody is knocked out, and the pack's order on screen is the ranking.
+Everyone auto-runs along one shared skyline. Tap to hop, hold to leap; gaps, steps and low billboards ask for one or the other, and the camera speeds up. Apart from Flip Run: normal gravity, two jump sizes, an open skyline with gaps to fall into, nobody is knocked out, and the pack's order on screen is the ranking.
 
 ## Players
 - 1–12. Solo is a score run. With more, the pack spreads across the left half of the screen; it gets tighter as the count grows.
@@ -54,8 +54,8 @@ Everyone auto-runs along one shared skyline. Tap to hop, hold to leap; gaps, ste
 
 ## Kit use
 - **Level format and tiles:** the skyline is built from short hand-made chunks (rooftop runs as tile data) in `chunks.ts`, each tagged with a tier. A seeded picker (`skyline.ts`) strings one run's worth (about 520 tiles) together at run start, getting harder with each speed step. Tiles: roof, wall, chimney, tank, billboard, street; drawn from theme tokens, with windows and details, in `art.ts`.
-- **Gravity, jumping, tile collision:** landing on roofs, blocked by walls, bonked by bridges, plus coyote time and a jump buffer. The hop-to-leap upgrade sets the runner's upward speed, in my folder.
+- **Gravity, jumping, tile collision:** landing on roofs, blocked by walls, bonked by billboards, plus coyote time and a jump buffer. The hop-to-leap upgrade sets the runner's upward speed, in my folder.
 - **Moving platforms:** window-cleaner cradles riding up and down in the widest gaps.
 - **Camera:** horizontal auto-scroll at a speed the game sets, not following anyone.
-- **My folder adds:** chunks and picker, run pacing, pack slots and catch-up, fall and umbrella respawn (no collisions while floating), streak scoring, parallax skyline, art.
+- **My folder adds:** chunks and picker, run pacing, pack slots and catch-up, fall and umbrella respawn (no collisions while floating), streak scoring, art (the parallax city behind is the kit's `city` backdrop).
 - **Needs from the kit:** bodies whose velocity I can set each step; grounded, wall and ceiling contact flags; runners that do not collide with each other; a level built in code from chunks.

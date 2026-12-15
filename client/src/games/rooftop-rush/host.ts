@@ -197,7 +197,8 @@ export default defineGame<Saved>({
     };
 
     const showScores = (): void => {
-      ctx.hud.scores(seated().map((r) => ({ playerId: r.player.id, value: r.tally.points, out: r.state !== 'run' })));
+      // Dimmed while off the roofs, during a run only: a fall cut short by the end of a run is not "out".
+      ctx.hud.scores(seated().map((r) => ({ playerId: r.player.id, value: r.tally.points, out: stage === 'running' && r.state !== 'run' })));
     };
 
     // --- The pack ---

@@ -329,6 +329,7 @@ describe('Rooftop Rush', () => {
       return t.screen('p1')?.template === 'message';
     }, RUN_MS + 1000);
     expect(status(t, 'p2')).toMatchObject({ place: 1, icon: 'crown', tone: 'good' });
+    expect(t.hud.scores.at(-1)!.every((s) => !s.out)).toBe(true);
     expect(status(t, 'p1')).toMatchObject({ place: 2 });
     expect(t.hud.banners.at(-1)).toMatch(/leads$/);
   });
