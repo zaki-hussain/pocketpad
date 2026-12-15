@@ -10,7 +10,9 @@
 // A sharp turn is the exception: the pad thins a straight run down to its two
 // ends, and midpoint curves would melt a square into a blob, so a turn sharper
 // than SHARP_TURN is rounded off only CORNER_REACH either side of its point,
-// blending in from SMOOTH_TURN.
+// blending in from SMOOTH_TURN. And no curve strays more than MAX_BULGE from the
+// corner it rounds, so a gentle bend between two long straight runs (a house's
+// roof, thinned to its corners) stays a bend, as it was drawn, not a dome.
 //
 //   paintInk(g, drawing, canvas.width / 1000);              // fill a canvas
 //   g.translate(box.x, box.y);
@@ -27,6 +29,9 @@ export const CORNER_REACH = 16;
 export const SMOOTH_TURN = 50;
 /** Turns sharper than this (degrees) keep their corner, rounded off by CORNER_REACH. */
 export const SHARP_TURN = 80;
+
+/** The furthest (drawing units) a curve may pass from the corner point it rounds. */
+export const MAX_BULGE = 10;
 
 const SMOOTH = (SMOOTH_TURN * Math.PI) / 180;
 const SHARP = (SHARP_TURN * Math.PI) / 180;
@@ -50,6 +55,9 @@ export function curveCorner(ax: number, ay: number, cx: number, cy: number, bx: 
       const t = Math.min(1, (turn - SMOOTH) / (SHARP - SMOOTH));
       r -= t * (r - Math.min(r, CORNER_REACH));
     }
+    // The curve passes the corner at a quarter of r times the change of direction.
+    const bend = 2 * Math.sin(turn / 2);
+    if (bend > 0) r = Math.min(r, (4 * MAX_BULGE) / bend);
   }
   const k1 = into > 0 ? r / into : 0;
   const k2 = out > 0 ? r / out : 0;

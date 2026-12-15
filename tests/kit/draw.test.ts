@@ -6,7 +6,7 @@ import type { ControllerScreen, Drawing, DrawPadPart, PartEvent, PartId, Stroke 
 import { MAX_DRAWING_POINTS, MAX_DRAWING_STROKES, MAX_PHONE_MESSAGE_BYTES } from '../../shared/limits.ts';
 import type { HostToPhone, PlayerPublic, RoomSnapshot } from '../../shared/protocol.ts';
 import { CLEAR_HOLD_MS, InkLine, LIVE_BATCH_MS, MIN_STEP, REPAIR_BURST, REPAIR_RATE, STRAIGHT_TOLERANCE, drawPad } from '../../client/src/controller-kit/draw.ts';
-import { CORNER_REACH, paintInk, paintStroke } from '../../client/src/controller-kit/ink.ts';
+import { CORNER_REACH, MAX_BULGE, paintInk, paintStroke } from '../../client/src/controller-kit/ink.ts';
 import { Frame, createControllerRuntime, drawingCanvas } from '../../client/src/controller-kit/index.ts';
 import type { Box, ControllerClient, ControllerRuntime, PartContext } from '../../client/src/controller-kit/index.ts';
 import { Bot } from '../../client/src/dev/wall-bots.ts';
@@ -1244,6 +1244,24 @@ describe('draw pad: painting', () => {
     const reach = 400 - x!;
     expect(reach).toBeGreaterThan(CORNER_REACH);
     expect(reach).toBeLessThan(200);
+  });
+
+  it('never rounds a bend between long runs into a dome', () => {
+    // A house thinned to its corners: the roof's shoulders turn about 54 degrees, its top about 72.
+    const { path, g } = recording();
+    const p = [250, 620, 250, 380, 500, 200, 750, 380, 750, 620];
+    paintStroke(g, { c: '#000000', w: 10, p });
+    const curves = path.filter(([k]) => k === 'quadraticCurveTo');
+    const starts = path.filter(([k]) => k === 'lineTo');
+    expect(curves).toHaveLength(3);
+    for (let i = 0; i < curves.length; i++) {
+      const [cx, cy, ex, ey] = curves[i]![1];
+      const [sx, sy] = starts[i]![1];
+      // The curve's middle, against the corner it rounds.
+      const mx = (sx! + 2 * cx! + ex!) / 4;
+      const my = (sy! + 2 * cy! + ey!) / 4;
+      expect(Math.hypot(mx - cx!, my - cy!)).toBeLessThanOrEqual(MAX_BULGE + 0.01);
+    }
   });
 
   it('paints a whole drawing at a scale, never thinner than a pixel, and leaves the context as it was', () => {

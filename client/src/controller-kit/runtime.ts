@@ -693,8 +693,11 @@ export function createControllerRuntime(options: ControllerRuntimeOptions): Cont
 // all three paint with ink.ts.
 // ---------------------------------------------------------------------------
 
-/** A canvas showing a finished drawing. It scales with its CSS width. */
-export function drawingCanvas(drawing: Drawing, pixels = 480): HTMLCanvasElement {
+/**
+ * A canvas showing a finished drawing. It scales with its CSS width; `pixels`
+ * across is enough for a drawing a third of a dense phone's width.
+ */
+export function drawingCanvas(drawing: Drawing, pixels = 720): HTMLCanvasElement {
   const aspect = drawing.aspect > 0 ? drawing.aspect : 1;
   const canvas = h('canvas', { class: 'ppk-drawing' });
   canvas.width = pixels;

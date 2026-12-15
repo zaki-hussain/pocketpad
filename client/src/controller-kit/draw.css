@@ -365,24 +365,80 @@
   grid-area: foot;
 }
 
-/* A drawing to copy goes left of the pad, as big as the height allows. */
+/* A drawing to copy and the pad side by side in two equal columns, the tools
+ * beside them: the timer joins the name's row to give both the height. The
+ * pad and its tools join the form's grid (display: contents), so the columns
+ * can be shared out evenly. */
 .ppk-stage[data-shape='wide'] .ppk-form:has(> .ppk-form__content > .ppk-draw):has(> .ppk-prompt .ppk-drawing) {
   grid-template:
-    'strip strip' auto
-    'timer timer' auto
-    'prompt content' minmax(0, 1fr)
-    'foot foot' auto / auto minmax(0, 1fr);
+    'strip timer timer' auto
+    'prompt well tools' minmax(0, 1fr)
+    'foot foot foot' auto / minmax(0, 1fr) minmax(0, 1fr) auto;
 }
 
+.ppk-stage[data-shape='wide'] .ppk-form:has(> .ppk-form__content > .ppk-draw):has(> .ppk-prompt .ppk-drawing) > .ppk-timer {
+  align-self: center;
+}
+
+.ppk-stage[data-shape='wide'] .ppk-form:has(> .ppk-form__content > .ppk-draw):has(> .ppk-prompt .ppk-drawing) > .ppk-form__content,
+.ppk-stage[data-shape='wide'] .ppk-form:has(> .ppk-form__content > .ppk-draw):has(> .ppk-prompt .ppk-drawing) > .ppk-form__content > .ppk-draw {
+  display: contents;
+}
+
+.ppk-stage[data-shape='wide'] .ppk-form:has(> .ppk-form__content > .ppk-draw):has(> .ppk-prompt .ppk-drawing) .ppk-draw__well {
+  grid-area: well;
+}
+
+.ppk-stage[data-shape='wide'] .ppk-form:has(> .ppk-form__content > .ppk-draw):has(> .ppk-prompt .ppk-drawing) .ppk-draw__tools {
+  grid-area: tools;
+}
+
+/* Beside a drawing to copy, up to four brushes: a narrower column of tools,
+ * taller, with Done on a row of its own, so both pictures get the width. */
+.ppk-stage[data-shape='wide'] .ppk-form:has(> .ppk-form__content > .ppk-draw):has(> .ppk-prompt .ppk-drawing):not(:has(.ppk-draw__size:nth-child(5))) .ppk-draw__tools {
+  grid-template:
+    'inks inks inks' auto
+    'sizes sizes sizes' auto
+    'undo clear .' auto
+    'done done done' auto / auto auto minmax(0, 1fr);
+  align-content: center;
+  gap: 0.55em;
+  width: 10.7em;
+}
+
+.ppk-stage[data-shape='wide'] .ppk-form:has(> .ppk-form__content > .ppk-draw):has(> .ppk-prompt .ppk-drawing):not(:has(.ppk-draw__size:nth-child(5))) .ppk-draw__inks {
+  display: grid;
+  grid-template-columns: repeat(4, 2.2em);
+  gap: 0.45em;
+}
+
+/* Its words on one line above it (the empty ::after breaks the line), the
+ * drawing as big as its column allows. */
 .ppk-stage[data-shape='wide'] .ppk-form:has(> .ppk-form__content > .ppk-draw) > .ppk-prompt:has(.ppk-drawing) {
-  flex-direction: column;
+  flex-flow: row wrap;
   justify-content: center;
+  align-content: center;
   align-self: stretch;
+  gap: 0 0.4em;
+  min-width: 0;
+  min-height: 0;
+}
+
+.ppk-stage[data-shape='wide'] .ppk-form:has(> .ppk-form__content > .ppk-draw) > .ppk-prompt:has(.ppk-drawing)::after {
+  content: '';
+  order: 1;
+  flex-basis: 100%;
 }
 
 .ppk-stage[data-shape='wide'] .ppk-form:has(> .ppk-form__content > .ppk-draw) > .ppk-prompt .ppk-drawing {
-  /* em here is the prompt's own. Never as big as the pad beside it: a share of the width too. */
-  height: clamp(3em, min(58cqh, 20cqw), 10em);
+  /* Its own size (as a canvas) held to the column, keeping its shape. em here is the prompt's own. */
+  order: 2;
+  flex: none;
+  width: auto;
+  height: auto;
+  max-width: 100%;
+  max-height: calc(100% - 1.6em);
+  margin-top: 0.25em;
 }
 
 .ppk-stage[data-shape='wide'] .ppk-draw {

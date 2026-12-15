@@ -31,6 +31,22 @@ const ROBOT: Drawing = {
   ],
 };
 
+/** A 4:3 drawing to copy, as Copycat deals one. */
+const CAT: Drawing = {
+  v: 1,
+  aspect: 4 / 3,
+  bg: '#ffffff',
+  strokes: [
+    { c: '#2b2140', w: 18, p: [300, 560, 270, 420, 290, 250, 380, 330, 500, 310, 620, 330, 710, 250, 730, 420, 700, 560, 500, 640, 300, 560] },
+    { c: '#2b2140', w: 40, p: [420, 450] },
+    { c: '#2b2140', w: 40, p: [580, 450] },
+    { c: '#f0353d', w: 18, p: [480, 520, 520, 520, 500, 545, 480, 520] },
+    { c: '#8a5522', w: 8, p: [400, 540, 220, 510] },
+    { c: '#8a5522', w: 8, p: [600, 540, 780, 510] },
+    { c: '#12a446', w: 18, p: [60, 700, 940, 700] },
+  ],
+};
+
 /** What the pretend host holds for the draw sample on show. */
 interface Held {
   /** The drawing sent on Done: the pad is then locked and shows it. */
@@ -121,6 +137,13 @@ export const drawSamples: KitSamples = {
           submitLabel: 'Send',
         },
         { prompt: { text: 'Chalk' }, timer: timer(30_000, 45_000) },
+      ),
+    // Copycat: copy a 4:3 drawing on a pad of the same shape, live, against a short clock.
+    'draw-copy': () =>
+      inForm(
+        'draw-copy',
+        { type: 'draw', id: 'pad', live: true, aspect: CAT.aspect },
+        { prompt: { text: 'Copy it', icon: 'eye', drawing: CAT }, timer: timer(18_000, 25_000) },
       ),
     // A tall page, nothing else on the screen.
     'draw-tall': () => inForm('draw-tall', { type: 'draw', id: 'pad', aspect: 3 / 4 }),
