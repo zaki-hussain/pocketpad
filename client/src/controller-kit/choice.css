@@ -273,6 +273,26 @@
   border: calc(var(--ow) * 0.8) solid var(--player);
 }
 
+/* A person's icon (a role, say): a badge on the face's other corner from the tick. */
+.ppk-choice__badge {
+  position: absolute;
+  left: -12%;
+  bottom: -8%;
+  display: grid;
+  place-items: center;
+  width: max(1.25em, 44%);
+  height: max(1.25em, 44%);
+  color: var(--text);
+  background: var(--surface);
+  border: calc(var(--ow) * 0.8) solid var(--soft-edge);
+  border-radius: 50%;
+}
+
+.ppk-choice__badge > .pp-icon {
+  width: 66%;
+  height: 66%;
+}
+
 /* ---- Others' picks: small avatars on the option ---- */
 
 .ppk-choice__peers {
