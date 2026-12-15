@@ -3,9 +3,12 @@
 // each needs at least one lever or plate from each side: tests/games/
 // light-and-shadow-levels.test.ts solves every one by script and plays it with
 // the kit's physics, and light-and-shadow-solo.test.ts searches every one with
-// the real physics, each side in turn doing no puzzle work, and finds no way
-// through. Mind ledges above a gap: a jump off a ledge carries far further
-// than one off the floor.
+// the real physics, each side in turn doing no puzzle work (awake or asleep),
+// and finds no way through. Mind ledges above a gap: a jump off a ledge
+// carries far further than one off the floor. A side that must never throw a
+// lever has nowhere to stand within a tile (64 px) of its reach, and the
+// first spot a lever can be thrown from is on stone, so a flip never drops
+// its own thrower off a glow block.
 //
 // Legend (shared by every level):
 //   #  stone: solid for everyone, stops light
@@ -62,7 +65,7 @@ export const FIRST_LIGHT = level(
     '#......................#',
     '#......................#',
     '#......................#',
-    '#.s.m.......a......b.UM#',
+    '#.s.m.......a.......bUM#',
     '######+++++###+++++#####',
     '######.....###.....#####',
     '######.....###.....#####',
@@ -138,7 +141,7 @@ export const CROSSING = level(
     '#......................#',
     '#.+..e............g..+.#',
     '#.+..+............++.+.#',
-    '#U+...m.c......d.s...+M#',
+    '#U+...mc.......d.s...+M#',
     '#########+++++##########',
     '#########.....##########',
     '#########.....##########',
@@ -185,18 +188,18 @@ export const SEESAW = level(
   [
     '########################',
     '#......................#',
-    '#.......A.......B......#',
+    '#.C.....A.......B......#',
     '#......................#',
     '#......................#',
     '#......................#',
     '#.a.........b..........#',
-    '#C++#.......+..........#',
+    '#.++........+..........#',
     '#..m.s..............UM.#',
     '######+++++###+++++#####',
     '######.....###.....#####',
     '######.....###.....#####',
   ],
-  { A: { width: 5, on: true }, B: { width: 5, on: false }, C: { dir: 'right', on: true } },
+  { A: { width: 5, on: true }, B: { width: 5, on: false }, C: { width: 2, on: true } },
   [
     ['a', 'A'],
     ['a', 'B'],

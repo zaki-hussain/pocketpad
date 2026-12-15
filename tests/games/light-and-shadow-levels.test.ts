@@ -10,12 +10,14 @@ import { makeTileset } from '../../client/src/games/_platform-kit/tiles.ts';
 import { overlapsSolid } from '../../client/src/games/_platform-kit/world.ts';
 import { requestJump, teleport } from '../../client/src/games/_platform-kit/bodies.ts';
 import type { Body } from '../../client/src/games/_platform-kit/bodies.ts';
-import { FIRST_LIGHT, LEVELS, LIGHT_TILES, THING_TYPES } from '../../client/src/games/light-and-shadow/levels.ts';
+import type { LevelSource } from '../../client/src/games/_platform-kit/level.ts';
+import { BODY_SIZE } from '../../client/src/games/_platform-kit/tuning.ts';
+import { FIRST_LIGHT, HOLD_ON, LEVELS, LIGHT_TILES, THING_TYPES } from '../../client/src/games/light-and-shadow/levels.ts';
 import { buildRig } from '../../client/src/games/light-and-shadow/light.ts';
 import type { Role } from '../../client/src/games/light-and-shadow/light.ts';
 import { solveLevel } from '../../client/src/games/light-and-shadow/solve.ts';
 import type { SolveStep } from '../../client/src/games/light-and-shadow/solve.ts';
-import { bodyOf, createPlay, everyoneHome, memberOf, now, stepPlay } from '../../client/src/games/light-and-shadow/play.ts';
+import { bodyOf, clears, createPlay, everyoneHome, memberOf, now, stepPlay } from '../../client/src/games/light-and-shadow/play.ts';
 import type { Play, PlayEvent } from '../../client/src/games/light-and-shadow/play.ts';
 import { GHOST_MS } from '../../client/src/games/light-and-shadow/rules.ts';
 
@@ -126,7 +128,7 @@ describe('Light & Shadow levels', () => {
           }
         }
         expect(problems).toEqual([]);
-        expect(everyoneHome(play, () => true)).toBe(true);
+        expect(everyoneHome(play)).toBe(true);
       });
     });
   }
@@ -160,5 +162,68 @@ describe('Light & Shadow squish', () => {
     expect(moon.active).toBe(true);
     expect(overlapsSolid(play.world, moon)).toBe(false);
     expect(memberOf(play, ID.shadow)!.caught).toBe(false);
+  });
+});
+
+describe('Light & Shadow sleepers', () => {
+  const settled = (source: LevelSource): Play => {
+    const play = createPlay(parseLevel(source, TILES), 7, [
+      { id: ID.light, role: 'light' },
+      { id: ID.shadow, role: 'shadow' },
+    ]);
+    for (let t = 0; t < GHOST_MS + 200; t += STEP_MS) stepPlay(play, [], STEP_MS);
+    return play;
+  };
+  /** Stands a player on the floor of the cell a thing is in, and lets the world run a moment. */
+  const standAt = (play: Play, id: string, thing: { x: number; y: number }): void => {
+    teleport(bodyOf(play, id)!, thing.x, thing.y + play.rig.tile / 2 - BODY_SIZE / 2 - 1);
+    for (let t = 0; t < 300; t += STEP_MS) stepPlay(play, [], STEP_MS);
+  };
+  const sleep = (play: Play, id: string, asleep: boolean): void => {
+    memberOf(play, id)!.asleep = asleep;
+    stepPlay(play, [], STEP_MS);
+  };
+
+  it('clears only with an awake player of each side home, and every awake player home', () => {
+    const p = (role: Role, awake: boolean, home: boolean): { role: Role; awake: boolean; home: boolean } => ({ role, awake, home });
+    expect(clears([p('light', true, true), p('shadow', true, true)])).toBe(true);
+    // The only Light sleeps, at the door or not: the team waits.
+    expect(clears([p('light', false, true), p('shadow', true, true)])).toBe(false);
+    expect(clears([p('light', false, false), p('shadow', true, true)])).toBe(false);
+    // Another Light is awake and home: the sleeper is not needed.
+    expect(clears([p('light', false, false), p('light', true, true), p('shadow', true, true)])).toBe(true);
+    expect(clears([p('light', true, false), p('light', true, true), p('shadow', true, true)])).toBe(false);
+  });
+
+  it('a sleeper on a plate no longer holds it down (Hold On, plate 1)', () => {
+    const play = settled(HOLD_ON);
+    standAt(play, ID.shadow, play.rig.plates[0]!.thing);
+    expect(play.pressed[0]).toBe(true);
+    sleep(play, ID.shadow, true);
+    expect(play.pressed[0]).toBe(false);
+    sleep(play, ID.shadow, false);
+    expect(play.pressed[0]).toBe(true);
+  });
+
+  it('a sleeper throws no lever (First Light, lever a)', () => {
+    const play = settled(FIRST_LIGHT);
+    standAt(play, ID.light, play.rig.levers[0]!.thing);
+    sleep(play, ID.light, true);
+    stepPlay(play, [ID.light], STEP_MS);
+    expect(play.levers[0]).toBe(false);
+    sleep(play, ID.light, false);
+    stepPlay(play, [ID.light], STEP_MS);
+    expect(play.levers[0]).toBe(true);
+  });
+
+  it('a team waits at the doors while its only Light sleeps, and clears when Light wakes', () => {
+    const play = settled(FIRST_LIGHT);
+    standAt(play, ID.light, play.rig.doors.light);
+    standAt(play, ID.shadow, play.rig.doors.shadow);
+    expect(everyoneHome(play)).toBe(true);
+    sleep(play, ID.light, true);
+    expect(everyoneHome(play)).toBe(false);
+    sleep(play, ID.light, false);
+    expect(everyoneHome(play)).toBe(true);
   });
 });

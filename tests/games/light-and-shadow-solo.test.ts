@@ -10,14 +10,23 @@
 // or let go mid-air, and jumps that go up first and across after. Each body
 // then settles as the game would (lifted, sent home, or falling) once the
 // lamps change. The search is breadth-first over every state it reaches, and
-// a level passes when neither barred side reaches both doors. A barred
-// player standing on a plate does not hold it down. About a minute in all:
-// the scripts share their common starts, and a level's two searches share
-// the moves they find.
+// a level passes when no state it reaches clears by the game's own rule
+// (play.ts `clears`). A barred player standing on a plate does not hold it
+// down. About a minute in all: the scripts share their common starts, and a
+// level's two searches share the moves they find.
+//
+// Phones that sleep are part of it. The active side may sleep and wake where
+// it stands (a sleeper's body holds no plate down), and the barred side may
+// sleep at any time, so the goal covers "the other side asleep": one side
+// home while the other sleeps, which the clear rule must refuse.
 //
 // It is shown to be strong enough to trust: on the old Hold On, it finds the
 // route a checker found by hand (Shadow jumps late off the wall's top, in the
-// coyote window, across the lit gap Light was meant to darken).
+// coyote window, across the lit gap Light was meant to darken); and under the
+// old sleep rule (a sleeper keeps its plate down and is not needed at a door)
+// it finds the routes a checker played on the wall: Shadow holds plate 1 and
+// sleeps while Light crosses Hold On; Light throws First Light's lever a and
+// sleeps while Shadow walks home.
 
 import { describe, expect, it } from 'vitest';
 import { STEP_MS } from '../../client/src/sdk/helpers.ts';
@@ -28,11 +37,11 @@ import { overlapsSolid, stepWorld } from '../../client/src/games/_platform-kit/w
 import type { Body } from '../../client/src/games/_platform-kit/bodies.ts';
 import { bodyRect, requestJump, teleport } from '../../client/src/games/_platform-kit/bodies.ts';
 import { BODY_SIZE } from '../../client/src/games/_platform-kit/tuning.ts';
-import { HOLD_ON, LEVELS, LIGHT_TILES } from '../../client/src/games/light-and-shadow/levels.ts';
+import { FIRST_LIGHT, HOLD_ON, LEVELS, LIGHT_TILES } from '../../client/src/games/light-and-shadow/levels.ts';
 import type { Rig, Role } from '../../client/src/games/light-and-shadow/light.ts';
 import { lampsOn, litCells } from '../../client/src/games/light-and-shadow/light.ts';
 import type { Play } from '../../client/src/games/light-and-shadow/play.ts';
-import { bodyOf, createPlay } from '../../client/src/games/light-and-shadow/play.ts';
+import { bodyOf, clears, createPlay } from '../../client/src/games/light-and-shadow/play.ts';
 import { NUDGE, REACH_X, REACH_Y } from '../../client/src/games/light-and-shadow/rules.ts';
 
 const TILES = makeTileset(LIGHT_TILES);
@@ -218,25 +227,35 @@ interface State {
   w: number;
   wx: number;
   bits: number;
+  /** 1 while the active side's phone sleeps. */
+  z: number;
 }
 
+/**
+ * 'now': the game's rule (a sleeper holds nothing down; `clears` decides).
+ * 'old': the rule before, to show the search finds what it closed: a sleeper's
+ * body keeps its plate down and one side home is enough while the other sleeps.
+ */
+type SleepRule = 'now' | 'old';
+type Search = (barred: Role, rule?: SleepRule) => string[] | null;
+
 /** What the searches of one level share: its bodies, and the moves found from each place under each light. */
-const searchers = new Map<LevelSource, (barred: Role) => string[] | null>();
+const searchers = new Map<LevelSource, Search>();
 
 /**
  * Searches a level with one side barred from puzzle work. The route as lines
- * of text if both reach their doors, else null.
+ * of text if it reaches a state that clears, else null.
  */
-function soloRoute(source: LevelSource, barred: Role): string[] | null {
+function soloRoute(source: LevelSource, barred: Role, rule: SleepRule = 'now'): string[] | null {
   let search = searchers.get(source);
   if (!search) {
     search = searcher(source);
     searchers.set(source, search);
   }
-  return search(barred);
+  return search(barred, rule);
 }
 
-function searcher(source: LevelSource): (barred: Role) => string[] | null {
+function searcher(source: LevelSource): Search {
   const level = parseLevel(source, TILES);
   const sims: Record<Role, Sim> = { light: new Sim(level, 'light'), shadow: new Sim(level, 'shadow') };
   const rig: Rig = sims.light.play.rig;
@@ -339,14 +358,14 @@ function searcher(source: LevelSource): (barred: Role) => string[] | null {
     return Math.floor(cell / cols) === d.row && Math.abs((cell % cols) - d.col) <= 1;
   };
 
-  return (barred) => {
+  return (barred, rule = 'now') => {
     const active: Role = barred === 'light' ? 'shadow' : 'light';
-    /** Both settle once the levers are `bits` and they stand where they moved to. */
-    const settleBoth = (bits: number, a: number, ax: number, w: number, wx: number): State => {
+    /** Both settle once the levers are `bits` and they stand where they moved to (an asleep active side holds no plate). */
+    const settleBoth = (bits: number, a: number, ax: number, w: number, wx: number, z: number): State => {
       let A = { cell: a, x: ax };
       let B = { cell: w, x: wx };
       for (let pass = 0; pass < 4; pass += 1) {
-        const lamps = lampsFor(bits, A.cell);
+        const lamps = lampsFor(bits, z ? -1 : A.cell);
         sims[active].lamps(lamps.on, lamps.lit);
         const ra = sims[active].settle(A.x, Math.floor(A.cell / cols));
         sims[barred].lamps(lamps.on, lamps.lit);
@@ -358,38 +377,58 @@ function searcher(source: LevelSource): (barred: Role) => string[] | null {
         B = nw;
         if (still) break;
       }
-      return { a: A.cell, ax: A.x, w: B.cell, wx: B.x, bits };
+      return { a: A.cell, ax: A.x, w: B.cell, wx: B.x, bits, z };
     };
 
     const states = 1 << rig.levers.length;
-    const enc = (s: State): number => (s.a * n + s.w) * states + s.bits;
+    const enc = (s: State): number => ((s.a * n + s.w) * states + s.bits) * 2 + s.z;
+    // Does this state clear? The barred side may be awake or asleep, as it likes.
+    const won = (s: State): boolean => {
+      const a = atDoor(active, s.a);
+      const w = atDoor(barred, s.w);
+      if (rule === 'old') return a || w;
+      return [true, false].some((awake) =>
+        clears([
+          { role: active, awake: s.z === 0, home: a },
+          { role: barred, awake, home: w },
+        ]),
+      );
+    };
     const fmt = (cell: number): string => `(${cell % cols},${Math.floor(cell / cols)})`;
     const startLamps = lampsFor(0, -1);
     sims[active].lamps(startLamps.on, startLamps.lit);
     const sa = sims[active].home();
     sims[barred].lamps(startLamps.on, startLamps.lit);
     const sw = sims[barred].home();
-    const first: State = { a: cellOf(sa.x, sa.y), ax: sa.x, w: cellOf(sw.x, sw.y), wx: sw.x, bits: 0 };
+    const first: State = { a: cellOf(sa.x, sa.y), ax: sa.x, w: cellOf(sw.x, sw.y), wx: sw.x, bits: 0, z: 0 };
     const seen = new Map<number, { from: number; how: string } | null>([[enc(first), null]]);
     const queue: State[] = [first];
     let goal = -1;
     const push = (from: number, next: State, how: string): void => {
       const k = enc(next);
       if (seen.has(k)) return;
-      seen.set(k, { from, how: `${how} -> ${active} ${fmt(next.a)}, ${barred} ${fmt(next.w)}, levers ${next.bits}` });
+      seen.set(k, { from, how: `${how} -> ${active} ${fmt(next.a)}${next.z ? ' asleep' : ''}, ${barred} ${fmt(next.w)}, levers ${next.bits}` });
       queue.push(next);
-      if (goal < 0 && atDoor(active, next.a) && atDoor(barred, next.w)) goal = k;
+      if (goal < 0 && won(next)) goal = k;
     };
 
     for (let h = 0; h < queue.length && goal < 0; h += 1) {
       const st = queue[h]!;
       const from = enc(st);
+      if (st.z) {
+        // Asleep where it stands: its plate is up. The barred side moves; the active side may wake.
+        for (const [cell, x] of moves(barred, st.w, lampsFor(st.bits, -1))) push(from, settleBoth(st.bits, st.a, st.ax, cell, x, 1), `${barred} to ${fmt(cell)}`);
+        push(from, settleBoth(st.bits, st.a, st.ax, st.w, st.wx, 0), `${active} wakes`);
+        continue;
+      }
       // The active side moves: any plate it stood on comes up.
-      for (const [cell, x] of moves(active, st.a, lampsFor(st.bits, -1))) push(from, settleBoth(st.bits, cell, x, st.w, st.wx), `${active} to ${fmt(cell)}`);
+      for (const [cell, x] of moves(active, st.a, lampsFor(st.bits, -1))) push(from, settleBoth(st.bits, cell, x, st.w, st.wx, 0), `${active} to ${fmt(cell)}`);
       // The barred side moves while the active side holds still (on a plate, if it stands on one).
+      // Under the old rule a sleeper did the same, so only the rule of now needs the sleeping states.
       const held = lampsFor(st.bits, st.a);
-      for (const [cell, x] of moves(barred, st.w, held)) push(from, settleBoth(st.bits, st.a, st.ax, cell, x), `${barred} to ${fmt(cell)}`);
-      for (const i of flips(active, st.a, held)) push(from, settleBoth(st.bits ^ (1 << i), st.a, st.ax, st.w, st.wx), `${active} flips ${rig.levers[i]!.thing.id}`);
+      for (const [cell, x] of moves(barred, st.w, held)) push(from, settleBoth(st.bits, st.a, st.ax, cell, x, 0), `${barred} to ${fmt(cell)}`);
+      for (const i of flips(active, st.a, held)) push(from, settleBoth(st.bits ^ (1 << i), st.a, st.ax, st.w, st.wx, 0), `${active} flips ${rig.levers[i]!.thing.id}`);
+      if (rule === 'now') push(from, settleBoth(st.bits, st.a, st.ax, st.w, st.wx, 1), `${active} sleeps`);
     }
     if (goal < 0) return null;
     const route: string[] = [];
@@ -404,9 +443,16 @@ describe('Light & Shadow: no level is finished by one side alone (real physics)'
     expect(route).not.toBeNull();
   });
 
+  it('finds the routes the old sleep rule let through', { timeout: 120_000 }, () => {
+    // Shadow holds plate 1 (5,8) and sleeps; Light crosses.
+    expect(soloRoute(HOLD_ON, 'light', 'old')).toContainEqual(expect.stringMatching(/^shadow to \(5,8\)/));
+    // Light throws lever a and sleeps; Shadow walks home.
+    expect(soloRoute(FIRST_LIGHT, 'shadow', 'old')).toContainEqual(expect.stringMatching(/^light flips a/));
+  });
+
   for (const source of LEVELS) {
     for (const barred of ['light', 'shadow'] as const) {
-      it(`${source.name}: no way through with ${barred === 'light' ? 'Light' : 'Shadow'} doing no puzzle work`, { timeout: 180_000 }, () => {
+      it(`${source.name}: no way through with ${barred === 'light' ? 'Light' : 'Shadow'} doing no puzzle work, awake or asleep`, { timeout: 180_000 }, () => {
         expect(soloRoute(source, barred)).toBeNull();
       });
     }

@@ -499,7 +499,7 @@ describe('Light & Shadow', () => {
     expect(t.avatarOf('p2')!.options.expression).not.toBe('asleep');
   });
 
-  it('does not need a sleeping player at the door', () => {
+  it('lets the one awake player reset alone while the other sleeps', () => {
     const t = start({ players: 2 });
     t.link.disconnect('p2');
     t.run(600);
@@ -509,4 +509,29 @@ describe('Light & Shadow', () => {
     t.run(100);
     expect(t.sfx).toContain('crumble');
   });
+
+  it('waits at the doors while the only player of a side sleeps, and clears once they wake', async () => {
+    const t = start({ players: 2 });
+    const script = new Script(t);
+    const last = SOLUTIONS[0]!.at(-1)!;
+    let roles: Map<string, Role> | null = null;
+    const home = (id: string): boolean => {
+      const p = bodyAt(t, id);
+      return roles !== null && p !== null && cellAt(p) === (roles.get(id) === 'light' ? last.light : last.shadow);
+    };
+    await play(t, script, 5_000, () => ids(t).every((id) => pad(t, id)));
+    roles = new Map(ids(t).map((id) => [id, roleOf(t, id)]));
+    // The first one home sleeps there; the other walks home.
+    await play(t, script, 60_000, () => ids(t).some(home));
+    const first = ids(t).find(home)!;
+    const other = ids(t).find((id) => id !== first)!;
+    t.link.disconnect(first);
+    await play(t, script, 60_000, () => home(other));
+    t.run(3000);
+    expect(t.saved()!.level).toBe(0);
+    expect(t.hud.interstitials).toHaveLength(0);
+    t.link.reconnect(first);
+    await t.runUntil(() => t.saved()!.level === 1, 5000);
+    expect(t.saved()!.tallies[first]!.stars).toBeGreaterThan(0);
+  }, 60_000);
 });

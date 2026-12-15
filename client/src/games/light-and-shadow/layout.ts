@@ -9,8 +9,10 @@ import { playArea, splitViews } from '../_platform-kit/camera.ts';
 
 /** Stars reach 12 at most (two a level): the strip is laid out for two digits from the start. */
 export const STAR_DIGITS = 2;
-/** The band over each copy holding its team tag, in stage pixels. */
-export const TAG_BAND = 46;
+/** The team tag's text size in stage pixels: no smaller than the SDK's name tags. */
+export const TEAM_TAG_PX = 28;
+/** The band over each copy holding its team tag, in stage pixels: the tag's pill (1.5 times its text) and a gap. */
+export const TAG_BAND = 48;
 
 export interface CopyPlace {
   /** The level is fitted inside this. */

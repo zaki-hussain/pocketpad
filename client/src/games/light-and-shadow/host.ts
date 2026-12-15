@@ -30,7 +30,7 @@ import { AVATAR_MIN_PX, AVATAR_SCALE, TAG_MIN_SCALE, drawBodies, drawTiles } fro
 import { readPad } from '../_platform-kit/pad.ts';
 import { formTeams } from '../_platform-kit/teams.ts';
 import { drawAura, drawBadge, drawBeam, drawBurst, drawDoor, drawGlowBlock, drawLamp, drawLever, drawPlate, drawWire, lightColors } from './art.ts';
-import { placeCopies } from './layout.ts';
+import { TEAM_TAG_PX, placeCopies } from './layout.ts';
 import { LEVELS, LIGHT_TILES } from './levels.ts';
 import type { Role } from './light.ts';
 import { ROLES, isGlow, stopsLight } from './light.ts';
@@ -520,6 +520,8 @@ export default defineGame<Saved>({
       for (const m of play.members) {
         const body = bodyOf(play, m.id);
         const seat = seats.get(m.id);
+        // A sleeping phone is out of play: no plates, no levers, not needed at a door.
+        m.asleep = !(ctx.player(m.id)?.connected ?? false);
         if (!body || !seat) continue;
         if (playing && m.respawnAt === null) {
           readPad(ctx.input, seat.player, body);
@@ -542,7 +544,7 @@ export default defineGame<Saved>({
           if (playing) ctx.controller.patch(seat.player, 'flip', { disabled: can ? null : true });
         }
       }
-      if (playing && everyoneHome(play, (id) => ctx.player(id)?.connected ?? false)) clearCopy(copy);
+      if (playing && everyoneHome(play)) clearCopy(copy);
     };
 
     if (finished) {
@@ -615,9 +617,10 @@ export default defineGame<Saved>({
         rig.plates.forEach((plate, i) => drawPlate(g, t, colors, plate.thing.x, plate.thing.y + tile / 2, tile, play.pressed[i] ? 1 : 0));
         for (const role of ROLES) {
           const door = rig.doors[role];
-          const side = play.members.filter((m) => m.role === role);
-          const home = side.filter((m) => m.homeSince !== null).length;
-          drawDoor(g, t, colors, role, door.x, door.y + tile / 2, tile, home, side.length, copy.cleared ? 1 : 0);
+          // Pips for the awake (a sleeper is not needed), but one at least: a side all asleep is waited for.
+          const awake = play.members.filter((m) => m.role === role && !m.asleep);
+          const home = awake.filter((m) => m.homeSince !== null).length;
+          drawDoor(g, t, colors, role, door.x, door.y + tile / 2, tile, home, Math.max(1, awake.length), copy.cleared ? 1 : 0);
         }
         // Auras behind the avatars, the avatars, then the role badges on top.
         // The kit stands each avatar on its box's floor, `size` tall.
@@ -641,7 +644,7 @@ export default defineGame<Saved>({
         const ready = new Set<number>();
         for (const m of play.members) {
           const body = bodyOf(play, m.id);
-          const i = body ? leverInReach(play, body) : -1;
+          const i = body && !m.asleep ? leverInReach(play, body) : -1;
           if (i >= 0) ready.add(i);
         }
         rig.levers.forEach((lever, i) => {
@@ -740,9 +743,9 @@ export default defineGame<Saved>({
       const t = ctx.theme;
       const stars = Math.max(0, ...copy.play.members.map((m) => starsOf(m.id)));
       const text = `${copy.name}  ★ ${stars}`;
-      const h = band.h - 6;
+      const h = TEAM_TAG_PX * 1.5;
       g.save();
-      g.font = font(26);
+      g.font = font(TEAM_TAG_PX);
       const w = g.measureText(text).width + 36;
       g.beginPath();
       g.roundRect(band.x, band.y, w, h, t['radius-pill']);

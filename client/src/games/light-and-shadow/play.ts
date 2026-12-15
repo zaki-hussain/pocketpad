@@ -7,7 +7,8 @@
 //   const play = createPlay(level, seed, [{ id: 'p1', role: 'light' }, { id: 'p2', role: 'shadow' }]);
 //   readPad(ctx.input, player, bodyOf(play, player.id)!);
 //   for (const e of stepPlay(play, flips, STEP_MS)) { ... 'flip', 'lamp', 'fall', 'back', 'home', 'jump' ... }
-//   if (everyoneHome(play, (id) => connected(id))) clear();
+//   memberOf(play, id)!.asleep = !connected(id);   // a sleeping phone is out of play
+//   if (everyoneHome(play)) clear();
 //
 // Times are the world's clock (ms since the level began), which stops with
 // the game.
@@ -20,7 +21,7 @@ import type { Body } from '../_platform-kit/bodies.ts';
 import { addBody, bodyRect, getBody, overlaps, removeBody, teleport } from '../_platform-kit/bodies.ts';
 import { BODY_SIZE, TILE, jumpFor } from '../_platform-kit/tuning.ts';
 import type { Rig, Role } from './light.ts';
-import { buildRig, glowSolid, isGlow, lampsOn, litCells } from './light.ts';
+import { ROLES, buildRig, glowSolid, isGlow, lampsOn, litCells } from './light.ts';
 import { FLIP_COOLDOWN_MS, GHOST_MS, NUDGE, REACH_X, REACH_Y, RESPAWN_MS } from './rules.ts';
 
 /** A full jump rises this many tiles: two-tile steps yes, three no. */
@@ -40,6 +41,11 @@ export interface Member {
   caught: boolean;
   /** World time they reached their door; null while away from it. */
   homeSince: number | null;
+  /**
+   * Their phone is asleep: out of play. Their body stays where it is, but it
+   * holds no plate down, throws no lever, and does not count at a door.
+   */
+  asleep: boolean;
 }
 
 export interface Play {
@@ -140,7 +146,7 @@ export function placeAtStart(play: Play, id: string): Body | undefined {
 }
 
 export function addMember(play: Play, id: string, role: Role): Member {
-  const m: Member = { id, role, respawnAt: null, ghostUntil: now(play) + GHOST_MS, caught: false, homeSince: null };
+  const m: Member = { id, role, respawnAt: null, ghostUntil: now(play) + GHOST_MS, caught: false, homeSince: null, asleep: false };
   play.members.push(m);
   placeAtStart(play, id);
   return m;
@@ -176,10 +182,19 @@ export function leverInReach(play: Play, body: Body): number {
   return best;
 }
 
-/** Everyone in play is at their own door, standing (`awake` leaves out sleeping phones). At least one must be awake. */
-export function everyoneHome(play: Play, awake: (id: string) => boolean): boolean {
-  const counted = play.members.filter((m) => awake(m.id));
-  return counted.length > 0 && counted.every((m) => m.homeSince !== null);
+/**
+ * The rule for a clear: every awake member is at their own door, and each
+ * side has at least one awake member there. A sleeper is not needed, but a
+ * side whose members are all asleep is waited for (or kicked).
+ */
+export function clears(members: readonly { role: Role; awake: boolean; home: boolean }[]): boolean {
+  const awake = members.filter((m) => m.awake);
+  return awake.every((m) => m.home) && ROLES.every((role) => awake.some((m) => m.role === role && m.home));
+}
+
+/** The team's copy clears now (see `clears`). */
+export function everyoneHome(play: Play): boolean {
+  return clears(play.members.map((m) => ({ role: m.role, awake: !m.asleep, home: m.homeSince !== null })));
 }
 
 /** Levers back, plates up, everyone at the start. */
@@ -271,14 +286,17 @@ export function stepPlay(play: Play, flips: readonly string[], dtMs: number): Pl
   for (const id of flips) {
     const m = memberOf(play, id);
     const body = getBody(play.world, id);
-    if (!m || !body || m.respawnAt !== null) continue;
+    if (!m || !body || m.respawnAt !== null || m.asleep) continue;
     const i = leverInReach(play, body);
     if (i < 0 || t - play.leverAt[i]! < FLIP_COOLDOWN_MS) continue;
     play.levers[i] = !play.levers[i];
     play.leverAt[i] = t;
     events.push({ type: 'flip', id, lever: i });
   }
-  play.pressed = play.rig.plates.map((plate) => bodiesIn(play.world, thingRect(plate.thing)).some((b) => b.kind === 'player' && b.ground));
+  // Only an awake player holds a plate down.
+  play.pressed = play.rig.plates.map((plate) =>
+    bodiesIn(play.world, thingRect(plate.thing)).some((b) => b.kind === 'player' && b.ground && memberOf(play, b.id)?.asleep === false),
+  );
   if (relight(play, events)) squish(play, events);
   for (const m of play.members) {
     if (!m.caught || t < m.ghostUntil) continue;
