@@ -5,8 +5,10 @@
 // Pickups now and then: a shield, triple shot, speed. First to three round wins.
 //
 // The rules live in world.ts; this file deals with the platform: phones, the
-// score strip, rounds, checkpoints and drawing. Each round is a checkpoint with
-// the arena's seed, so a host refresh replays the round in the same arena.
+// score strip, rounds, checkpoints and drawing. Each round starts with a
+// checkpoint holding the arena's seed, so a host refresh replays the round in the
+// same arena; each round's end saves the wins and the next round's seed, so a
+// refresh in the break plays on from the next round (or goes to the results).
 
 import { colorIndex } from '../../../../shared/palette.ts';
 import type { ControllerScreen, IconId, MessageScreen } from '../../../../shared/controller.ts';
@@ -176,6 +178,20 @@ export default defineGame<Saved>({
 
     // --- Rounds ---
 
+    /** The totals so far, to play on from round `next` in the arena `nextSeed` makes. */
+    const save = (next: number, nextSeed: number): Saved => ({
+      round: next,
+      seed: nextSeed,
+      wins: Object.fromEntries(sorted().map((s) => [s.player.id, s.wins])),
+      hits: Object.fromEntries(sorted().map((s) => [s.player.id, s.hits])),
+      tricks: Object.fromEntries(sorted().map((s) => [s.player.id, s.tricks])),
+    });
+    /** No more rounds: someone has won enough, the rounds ran out, or too few are left. */
+    const gameOver = (): boolean => {
+      const top = Math.max(0, ...[...seats.values()].map((s) => s.wins));
+      return seats.size < 2 || top >= WIN_ROUNDS || round > MAX_ROUNDS;
+    };
+
     const beginRound = (): void => {
       if (seats.size < 2) {
         finishGame();
@@ -194,13 +210,7 @@ export default defineGame<Saved>({
       roundStart = ctx.time.now();
       roundSize = seats.size;
       nextPickupAt = roundStart + PICKUP_FIRST_MS;
-      ctx.checkpoint({
-        round,
-        seed,
-        wins: Object.fromEntries(sorted().map((s) => [s.player.id, s.wins])),
-        hits: Object.fromEntries(sorted().map((s) => [s.player.id, s.hits])),
-        tricks: Object.fromEntries(sorted().map((s) => [s.player.id, s.tricks])),
-      });
+      ctx.checkpoint(save(round, seed));
       for (const seat of seats.values()) ctx.controller.set(seat.player, driveScreen(seat));
       showScores();
     };
@@ -222,15 +232,17 @@ export default defineGame<Saved>({
       }
       ctx.audio.sfx('round-end');
       showScores();
+      // A refresh in the break plays on from the next round, in the arena it will have.
+      const nextSeed = ctx.random.int(1, 2 ** 31 - 1);
+      ctx.checkpoint(save(round + 1, nextSeed));
       ctx.time.after(BREAK_MS, () => {
-        if (dead) return;
-        const top = Math.max(0, ...[...seats.values()].map((s) => s.wins));
-        if (seats.size < 2 || top >= WIN_ROUNDS || round >= MAX_ROUNDS) {
+        if (dead || stage !== 'break') return;
+        round += 1;
+        if (gameOver()) {
           finishGame();
           return;
         }
-        round += 1;
-        seed = ctx.random.int(1, 2 ** 31 - 1);
+        seed = nextSeed;
         // The card runs on real time, so the game may have been quit meanwhile.
         void ctx.hud.interstitial(`Round ${round}`).then(() => {
           if (!dead && stage === 'break') beginRound();
@@ -284,7 +296,9 @@ export default defineGame<Saved>({
 
     return {
       start() {
-        beginRound();
+        // Refreshed after the deciding round: straight to the results.
+        if (gameOver()) finishGame();
+        else beginRound();
       },
 
       update(dt) {

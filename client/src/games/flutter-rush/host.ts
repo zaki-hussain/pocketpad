@@ -5,8 +5,10 @@
 // winning a round is worth three more.
 //
 // Everyone shares one world at the same horizontal position, so the towers are
-// the same for all and nobody can bump anyone else. Each round starts from a
-// checkpoint; a host refresh replays the round with the earlier rounds' points kept.
+// the same for all and nobody can bump anyone else. Each round starts with a
+// checkpoint, so a host refresh replays the round with the earlier rounds' points
+// kept; each round's end saves its points too, so a refresh in the break plays on
+// from the next round (or goes to the results).
 
 import { colorIndex } from '../../../../shared/palette.ts';
 import type { PlayerId } from '../../../../shared/protocol.ts';
@@ -187,6 +189,14 @@ export default defineGame<Saved>({
       });
     };
 
+    /** The totals so far, to play on from round `next` (past the last round: straight to the results). */
+    const save = (next: number): Saved => ({
+      round: next,
+      points: Object.fromEntries(sorted().map((f) => [f.player.id, f.points])),
+      towers: Object.fromEntries(sorted().map((f) => [f.player.id, f.towers])),
+      flaps: Object.fromEntries(sorted().map((f) => [f.player.id, f.flaps])),
+    });
+
     const beginRound = (): void => {
       setUpRound();
       stage = 'flying';
@@ -194,12 +204,7 @@ export default defineGame<Saved>({
       roundSize = flyers.size;
       // The first tower comes in from the right edge; later ones follow at a fixed spacing.
       spawnTower(ctx.stage.width + 40);
-      ctx.checkpoint({
-        round,
-        points: Object.fromEntries(sorted().map((f) => [f.player.id, f.points])),
-        towers: Object.fromEntries(sorted().map((f) => [f.player.id, f.towers])),
-        flaps: Object.fromEntries(sorted().map((f) => [f.player.id, f.flaps])),
-      });
+      ctx.checkpoint(save(round));
       for (const f of flyers.values()) ctx.controller.set(f.player, flyScreen(f));
       showScores();
     };
@@ -232,12 +237,15 @@ export default defineGame<Saved>({
         f.towers += f.roundTowers - (winners.includes(f) ? WIN_BONUS : 0);
         f.roundTowers = 0;
       }
+      // A refresh in the break plays on from the next round, the points kept.
+      ctx.checkpoint(save(round + 1));
       showScores();
       ctx.audio.sfx('round-end');
       if (winners.length === 1) ctx.hud.banner(`${winners[0]!.player.name} wins`, { player: winners[0]!.player, tone: 'good' });
       else if (winners.length > 1) ctx.hud.banner('Shared win', { tone: 'good' });
       else if (alone) ctx.hud.banner(soloTowers === 1 ? '1 tower' : `${soloTowers} towers`, { player: alone.player });
       ctx.time.after(BREAK_MS, () => {
+        if (dead || stage !== 'break') return;
         if (round >= ROUNDS) {
           finishGame();
           return;
@@ -353,7 +361,9 @@ export default defineGame<Saved>({
 
     return {
       start() {
-        beginRound();
+        // Refreshed after the last round: straight to the results.
+        if (round > ROUNDS) finishGame();
+        else beginRound();
       },
 
       update(dt) {
