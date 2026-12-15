@@ -482,7 +482,7 @@ shots and the arena with no `ctx` at all. The host feeds it stick input and the 
 clock, and hears back through a small events interface (`knockOut`, `ammo`, `sound`).
 The rules can then be tested directly and exactly (`tests/games/tank-tussle.test.ts`).
 
-**The round loop** (Crown Grab's `host.ts`):
+**The round loop** (Crown Grab's `host.ts`; Tank Tussle and Flutter Rush do the same):
 
 ```ts
 let round = resume?.round ?? 1;
