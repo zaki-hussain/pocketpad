@@ -11,9 +11,10 @@ import type { Rect } from '../../sdk/helpers.ts';
 import { TAU, clamp } from '../../sdk/helpers.ts';
 import { AVATAR_SIZE, arcAt, leapFor } from './tuning.ts';
 
-/** The left edge's shadow: how wide (stage px), and coats of the shadow token at the edge. */
+/** The left edge's shadow: how wide (stage px), and faint layers of the shadow token, most at the edge. */
 const EDGE_SHADOW_BAND = 90;
-const EDGE_SHADOW_COATS = 3;
+const EDGE_SHADOW_LAYERS = 30;
+const EDGE_SHADOW_ALPHA = 0.12;
 
 /** Which ends of a run of cells get round corners. */
 export interface Ends {
@@ -231,13 +232,9 @@ export function drawChargeDots(g: CanvasRenderingContext2D, t: ThemeTokens, x: n
 export function drawEdgeShadow(g: CanvasRenderingContext2D, t: ThemeTokens, x: number, top: number, bottom: number): void {
   g.save();
   g.fillStyle = t['world-shadow'];
-  // Thin strips, each a touch fainter: no step shows. The token is see-through, so each strip goes on a few times.
-  const strips = 30;
-  const w = EDGE_SHADOW_BAND / strips;
-  for (let i = 0; i < strips; i++) {
-    g.globalAlpha = (1 - (i + 0.5) / strips) ** 1.5;
-    for (let n = 0; n < EDGE_SHADOW_COATS; n++) g.fillRect(x + i * w, top, w, bottom - top);
-  }
+  g.globalAlpha = EDGE_SHADOW_ALPHA;
+  // Faint layers all from the edge, each a little narrower: darkest at the edge, no seams between them.
+  for (let i = 0; i < EDGE_SHADOW_LAYERS; i++) g.fillRect(x, top, EDGE_SHADOW_BAND * (1 - i / EDGE_SHADOW_LAYERS), bottom - top);
   g.restore();
 }
 
