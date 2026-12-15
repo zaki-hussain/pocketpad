@@ -29,7 +29,8 @@ import { icon, setPlayerColor } from '../design/index.ts';
 import { Store } from '../net/clients.ts';
 import { h, playerChip } from '../ui/index.ts';
 import type { PlayerChipHandle } from '../ui/index.ts';
-import { Frame, keyboardCut, needsRotation } from './geometry.ts';
+import { Frame, keyboardCut, keyboardSqueezed, needsRotation } from './geometry.ts';
+import { paintInk } from './ink.ts';
 import type { Box } from './geometry.ts';
 
 // ---------------------------------------------------------------------------
@@ -58,14 +59,22 @@ export type PartSlot =
 /** Everything a part may use. It never touches the network or the page directly. */
 export interface PartContext {
   readonly slot: PartSlot;
-  /** Sends a discrete event from this part, tagged with the screen's revision. */
-  emit(event: PartEvent): void;
+  /**
+   * Sends a discrete event from this part, tagged with the screen's revision.
+   * False when it could not go (the phone's link is down): don't show it as sent.
+   */
+  emit(event: PartEvent): boolean;
   /** Reports this part's stick value, each axis from -1 to 1. Rate limiting is handled for you. */
   axis(x: number, y: number): void;
   /** The thumb lifted: back to (0, 0). */
   releaseAxis(): void;
   /** The server's clock in ms, for anything timed. */
   now(): number;
+  /**
+   * How long, in ms, the game has stood still so far (paused, or the big screen
+   * away). The game's own clock stops then, so a cooldown counts only the rest.
+   */
+  stoppedMs?(): number;
   /** The current stage frame. It changes on resize and rotation, so read it when needed, never keep it. */
   frame(): Frame;
   /** An element's box in stage coordinates, correct whether or not the stage is drawn rotated. */
@@ -86,6 +95,12 @@ export interface PartHandle<P extends ControllerPart = ControllerPart> {
   update(part: P): void;
   /** Let go of anything held: the page was hidden or the screen is going away. */
   release?(): void;
+  /**
+   * The same screen came again as a new revision: the host may have lost track
+   * of what is held in a drop. Say again what is still pressed, as
+   * `{ n: 'down', again: true }`, never as a new press.
+   */
+  resync?(): void;
   /** The stage changed size or orientation. */
   resize?(): void;
   /** The room changed (names, avatars, scores), for parts that show people. */
@@ -99,7 +114,7 @@ const registry = new Map<PartType, PartFactory>();
 
 /**
  * Makes a part type available to every screen. Registering a type again
- * replaces the earlier factory (the real tilt part replaces the stand-in).
+ * replaces the earlier factory.
  */
 export function registerPart<T extends PartType>(type: T, factory: PartFactory<PartOf<T>>): void {
   registry.set(type, factory as unknown as PartFactory);
@@ -255,14 +270,30 @@ export function createControllerRuntime(options: ControllerRuntimeOptions): Cont
     }
   };
 
+  // The game's clock stands still while the room is paused or the big screen is
+  // away; cooldowns on the phone stand still with it, so they end when the
+  // game's do.
+  const pageNow = (): number => (typeof performance !== 'undefined' ? performance.now() : Date.now());
+  let stoppedSince: number | null = null;
+  let stoppedTotal = 0;
+  const stoppedMs = (): number => stoppedTotal + (stoppedSince === null ? 0 : pageNow() - stoppedSince);
+  const noteStopped = (snapshot: RoomSnapshot | null): void => {
+    const stopped = snapshot !== null && snapshot.phase !== 'lobby' && (snapshot.paused || !snapshot.hostConnected);
+    if (stopped && stoppedSince === null) stoppedSince = pageNow();
+    if (!stopped && stoppedSince !== null) {
+      stoppedTotal += pageNow() - stoppedSince;
+      stoppedSince = null;
+    }
+  };
+  noteStopped(client.room.get());
+
   const contextFor = (partId: PartId, slot: PartSlot): PartContext => ({
     slot,
-    emit: (event) => {
-      client.sendEvent(partId, event, rev);
-    },
+    emit: (event) => client.sendEvent(partId, event, rev),
     axis: (x, y) => client.inputs.set(partId, x, y),
     releaseAxis: () => client.inputs.release(partId),
     now: () => client.serverNow(),
+    stoppedMs,
     frame: () => frame,
     boxOf: (el) => frame.boxToLocal(clientBox(el)),
     point: (event) => frame.toLocal(event.clientX, event.clientY),
@@ -461,6 +492,10 @@ export function createControllerRuntime(options: ControllerRuntimeOptions): Cont
   const viewport =
     options.viewport !== undefined ? options.viewport : typeof window !== 'undefined' ? (window.visualViewport ?? null) : null;
   let cut = { top: 0, bottom: 0 };
+  /** The page itself got shorter for the keyboard (Android's resize mode): nothing to cut, still up. */
+  let squeezed = false;
+  /** The controller's box while nothing is being typed, to tell when the keyboard shrinks the page. */
+  let rest: Box | null = null;
 
   const typing = (): boolean => {
     const active = document.activeElement;
@@ -469,13 +504,18 @@ export function createControllerRuntime(options: ControllerRuntimeOptions): Cont
 
   /** True when the fit changed. */
   const fitKeyboard = (): boolean => {
-    const next = viewport && typing() ? keyboardCut(clientBox(mount), { y: viewport.offsetTop, height: viewport.height }) : { top: 0, bottom: 0 };
-    if (next.top === cut.top && next.bottom === cut.bottom) return false;
+    const box = clientBox(mount);
+    const isTyping = typing();
+    if (!isTyping || !rest || Math.abs(box.width - rest.width) >= 1) rest = box;
+    const next = viewport && isTyping ? keyboardCut(box, { y: viewport.offsetTop, height: viewport.height }) : { top: 0, bottom: 0 };
+    const nextSqueezed = isTyping && keyboardSqueezed(rest, box);
+    if (next.top === cut.top && next.bottom === cut.bottom && nextSqueezed === squeezed) return false;
     cut = next;
-    const up = next.top > 0 || next.bottom > 0;
-    root.style.top = up ? `${next.top}px` : '';
-    root.style.bottom = up ? `${next.bottom}px` : '';
-    if (up) root.dataset.keyboard = 'up';
+    squeezed = nextSqueezed;
+    const isCut = next.top > 0 || next.bottom > 0;
+    root.style.top = isCut ? `${next.top}px` : '';
+    root.style.bottom = isCut ? `${next.bottom}px` : '';
+    if (isCut || squeezed) root.dataset.keyboard = 'up';
     else delete root.dataset.keyboard;
     return true;
   };
@@ -530,12 +570,14 @@ export function createControllerRuntime(options: ControllerRuntimeOptions): Cont
     // its screen): keep the parts, so a held stick or button is not dropped.
     const placed = slotsOf(screen);
     if (currentSignature !== '' && signature(screen, placed) === currentSignature) {
+      const again = nextRev !== rev;
       rev = nextRev;
       for (const [part] of placed) {
         const entry = mounted.get(part.id);
         if (!entry) continue;
         entry.part = part;
         entry.handle.update(part);
+        if (again) entry.handle.resync?.();
       }
       if (screen.template === 'form') renderPrompt(screen.prompt);
       screenStore.set(screen);
@@ -587,6 +629,7 @@ export function createControllerRuntime(options: ControllerRuntimeOptions): Cont
   let hostWasConnected = client.room.get()?.hostConnected ?? true;
   const offRoom = client.room.subscribe((snapshot) => {
     if (disposed) return;
+    noteStopped(snapshot);
     if (snapshot) {
       if (snapshot.hostConnected && !hostWasConnected) client.inputs.resync();
       hostWasConnected = snapshot.hostConnected;
@@ -646,12 +689,15 @@ export function createControllerRuntime(options: ControllerRuntimeOptions): Cont
 }
 
 // ---------------------------------------------------------------------------
-// Drawings, shown read-only (a prompt to copy, a card). The draw pad itself
-// arrives with the drawing games.
+// Drawings, shown read-only (a prompt to copy, a card). The draw pad is draw.ts;
+// all three paint with ink.ts.
 // ---------------------------------------------------------------------------
 
-/** A canvas showing a finished drawing. It scales with its CSS width. */
-export function drawingCanvas(drawing: Drawing, pixels = 480): HTMLCanvasElement {
+/**
+ * A canvas showing a finished drawing. It scales with its CSS width; `pixels`
+ * across is enough for a drawing a third of a dense phone's width.
+ */
+export function drawingCanvas(drawing: Drawing, pixels = 720): HTMLCanvasElement {
   const aspect = drawing.aspect > 0 ? drawing.aspect : 1;
   const canvas = h('canvas', { class: 'ppk-drawing' });
   canvas.width = pixels;
@@ -659,27 +705,9 @@ export function drawingCanvas(drawing: Drawing, pixels = 480): HTMLCanvasElement
   canvas.style.aspectRatio = String(aspect);
   const g = canvas.getContext('2d');
   if (!g) return canvas;
-  const k = pixels / 1000;
   g.fillStyle = drawing.bg;
   g.fillRect(0, 0, canvas.width, canvas.height);
-  g.lineCap = 'round';
-  g.lineJoin = 'round';
-  for (const stroke of drawing.strokes) {
-    const p = stroke.p;
-    if (p.length < 2) continue;
-    g.strokeStyle = stroke.c;
-    g.fillStyle = stroke.c;
-    g.lineWidth = Math.max(1, stroke.w * k);
-    if (p.length === 2) {
-      g.beginPath();
-      g.arc(p[0]! * k, p[1]! * k, g.lineWidth / 2, 0, Math.PI * 2);
-      g.fill();
-      continue;
-    }
-    g.beginPath();
-    g.moveTo(p[0]! * k, p[1]! * k);
-    for (let i = 2; i + 1 < p.length; i += 2) g.lineTo(p[i]! * k, p[i + 1]! * k);
-    g.stroke();
-  }
+  // The same painter as the draw pad and the TV, so a drawing looks the same everywhere.
+  paintInk(g, drawing.strokes, pixels / 1000);
   return canvas;
 }

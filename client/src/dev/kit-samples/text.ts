@@ -5,9 +5,10 @@
 //   text-describe  Doodle Telephone: describe the drawing in the prompt
 //   text-locked    what a phone shows after a reconnect once the text is in
 //
-// The pretend host answers like the games would: a right guess (or every fourth
-// one) buzzes `win`; a prompt or description is patched back as `value` with
-// `locked`, so a reconnect shows it. While a text sample shows, it also patches
+// The pretend host answers like the games would: a right guess ("house")
+// buzzes `win` and closes the box (`locked`, no value, as Sketch & Guess does),
+// and every fourth guess buzzes too; a prompt or description is patched back as
+// `value` with `locked`, so a reconnect shows it. While a text sample shows, it also patches
 // the timer every few seconds, as a host keeping clocks in step would: what is
 // being typed must survive that.
 
@@ -75,7 +76,10 @@ export const textSamples: KitSamples = {
     if (!TEXT_SAMPLES.has(api.current()) || event.n !== 'text') return;
     if (part === 'guess') {
       guesses += 1;
-      if (event.text.toLowerCase() === ANSWER || guesses % 4 === 0) api.buzz('win');
+      const right = event.text.toLowerCase() === ANSWER;
+      if (right || guesses % 4 === 0) api.buzz('win');
+      // Guessed it: the box closes, showing the guess.
+      if (right && api.current() === 'text-guess') api.patch(part, { locked: true });
       return;
     }
     // A prompt or a description is in: the game keeps it, so a reconnect shows it locked.

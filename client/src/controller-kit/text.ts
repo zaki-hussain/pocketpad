@@ -7,6 +7,14 @@
 // (a timer, a reconnect) never wipes it. Only a new `value` from the game does.
 // After a send the part locks itself until the game answers; the game keeps it
 // locked by patching `{ locked: true, value }` (which a reconnect then shows).
+// The same screen sent again without `locked` reopens it, the text still in
+// it: the platform sends every screen again when an answer may have been lost
+// (at GO, after practising; when the host's link returns). A send that could
+// not go at all (`emit` false) never locks: the field shakes and keeps the text.
+//
+// Characters are counted as the host counts them, in code points, so an emoji
+// is one; the limit never splits what reads as one character (an emoji with
+// its joins and skin tone), it refuses the whole of it.
 //
 // The on-screen keyboard: while the field has focus the runtime fits the
 // controller into what the keyboard leaves visible (`keyboardCut` in
@@ -31,12 +39,40 @@ export function textLimit(part: Pick<TextInputPart, 'maxLength'>): number {
   return Number.isFinite(n) ? Math.max(0, Math.min(n, MAX_TEXT_INPUT_LENGTH)) : MAX_TEXT_INPUT_LENGTH;
 }
 
+/** Characters as the host counts them: code points, so 😀 is one. */
+export function countChars(text: string): number {
+  let n = 0;
+  for (const _ of text) n += 1;
+  return n;
+}
+
+const graphemes: Intl.Segmenter | null =
+  typeof Intl !== 'undefined' && typeof Intl.Segmenter === 'function' ? new Intl.Segmenter(undefined, { granularity: 'grapheme' }) : null;
+
+/**
+ * `text` cut to at most `limit` characters, never inside what reads as one (an
+ * emoji with its joins and skin tone): that is left out whole.
+ */
+export function cutChars(text: string, limit: number): string {
+  if (countChars(text) <= limit) return text;
+  const pieces = graphemes ? Array.from(graphemes.segment(text), (s) => s.segment) : [...text];
+  let out = '';
+  let n = 0;
+  for (const piece of pieces) {
+    const size = countChars(piece);
+    if (n + size > limit) break;
+    out += piece;
+    n += size;
+  }
+  return out;
+}
+
 /**
  * What a send carries: runs of spaces and line breaks made one space, trimmed,
  * and cut to the limit in characters, the same way the host tidies it.
  */
 export function cleanText(raw: string, limit: number): string {
-  return [...raw.replace(/\s+/g, ' ').trim()].slice(0, Math.max(0, limit)).join('').trim();
+  return cutChars(raw.replace(/\s+/g, ' ').trim(), Math.max(0, limit)).trim();
 }
 
 /** Restarts a one-shot CSS animation. */
@@ -46,19 +82,27 @@ function replay(el: HTMLElement, cls: string): void {
   el.classList.add(cls);
 }
 
+/** The second UTF-16 half of a character: a cut just before it would break the character. */
+const isLowHalf = (code: number): boolean => code >= 0xdc00 && code <= 0xdfff;
+
 export const textInput: PartFactory<TextInputPart> = (initial, ctx) => {
   let part = initial;
   /** The `value` last taken from the game. The same one again keeps what is being typed. */
   let given: string | undefined;
   /** What was sent, once a send has locked the part (no `repeat`). */
   let sent: string | null = null;
-  /** The last text sent, so a lock from the game can show it as sent. */
+  /** The last text that went, so a lock from the game can show it as sent. */
   let lastSent: string | null = null;
   const recent: string[] = [];
+  /** The field's text as last let through, to tell what an edit added. */
+  let kept = '';
+  /** An input method is building a character: leave the field alone until it is done. */
+  let composing = false;
 
   const field = h('textarea', {
     class: 'ppk-text__field',
     rows: 1,
+    dir: 'auto',
     autocomplete: 'off',
     autocorrect: 'off',
     spellcheck: 'false',
@@ -69,7 +113,8 @@ export const textInput: PartFactory<TextInputPart> = (initial, ctx) => {
   const box = h('label', { class: 'ppk-text__box' }, field, left);
   const mark = h('span', { class: 'ppk-text__mark', 'aria-hidden': 'true' });
   const shownText = h('span', { class: 'ppk-text__shown-text' });
-  const shown = h('div', { class: 'ppk-text__shown' }, mark, shownText);
+  // `auto`: Arabic or Hebrew reads from the right, the mark on that side too.
+  const shown = h('div', { class: 'ppk-text__shown', dir: 'auto' }, mark, shownText);
   const sendLabel = h('span', { class: 'ppk-btn__label' });
   const send = h(
     'button',
@@ -89,10 +134,45 @@ export const textInput: PartFactory<TextInputPart> = (initial, ctx) => {
     if (needed > 0) field.style.height = `${needed}px`;
   };
 
+  /** Sets the field's text from here (not typed): nothing to check against the limit. */
+  const setField = (text: string): void => {
+    field.value = text;
+    kept = text;
+  };
+
+  /**
+   * Keeps the field within the limit after an edit: what was there stays, and
+   * of what the edit added only whole characters that fit. True when it cut.
+   */
+  const fit = (): boolean => {
+    const limit = textLimit(part);
+    const value = field.value;
+    if (countChars(value) <= limit) {
+      kept = value;
+      return false;
+    }
+    const old = kept;
+    let start = 0;
+    while (start < old.length && start < value.length && old[start] === value[start]) start += 1;
+    if (start > 0 && start < value.length && isLowHalf(value.charCodeAt(start))) start -= 1;
+    let end = 0;
+    while (end < old.length - start && end < value.length - start && old[old.length - 1 - end] === value[value.length - 1 - end]) end += 1;
+    if (end > 0 && isLowHalf(value.charCodeAt(value.length - end))) end -= 1;
+    const head = value.slice(0, start);
+    const tail = value.slice(value.length - end);
+    const room = limit - countChars(head) - countChars(tail);
+    const added = cutChars(value.slice(start, value.length - end), Math.max(0, room));
+    field.value = head + added + tail;
+    const at = head.length + added.length;
+    field.setSelectionRange(at, at);
+    kept = field.value;
+    return true;
+  };
+
   /** Everything that follows from the text in the field. */
   const sync = (): void => {
     const limit = textLimit(part);
-    const remaining = limit - field.value.length;
+    const remaining = limit - countChars(field.value);
     const near = remaining <= Math.max(3, Math.ceil(limit * 0.2));
     left.textContent = near ? String(Math.max(0, remaining)) : '';
     left.hidden = !near;
@@ -104,15 +184,21 @@ export const textInput: PartFactory<TextInputPart> = (initial, ctx) => {
     autosize();
   };
 
+  let trailShows = '';
+  /** The last few guesses. Locked, the one shown as sent is left out of them. */
   const renderTrail = (fresh: boolean): void => {
+    const skip = locked() && recent.length > 0 && shownText.textContent === recent[0];
+    const list = skip ? recent.slice(1) : recent;
+    const key = list.join('\n');
+    if (key === trailShows && !fresh) return;
+    trailShows = key;
     trail.replaceChildren(
-      ...recent.map((text, i) => h('span', { class: i === 0 && fresh ? 'ppk-text__sent is-new' : 'ppk-text__sent' }, text)),
+      ...list.map((text, i) => h('span', { class: i === 0 && fresh ? 'ppk-text__sent is-new' : 'ppk-text__sent', dir: 'auto' }, text)),
     );
   };
 
   const render = (): void => {
     const limit = textLimit(part);
-    field.maxLength = limit;
     field.placeholder = part.placeholder ?? '';
     field.setAttribute('aria-label', part.placeholder || part.submitLabel || 'Text');
     // A guess is a word or two: no capital to surprise anyone. Sentences start with one.
@@ -126,12 +212,15 @@ export const textInput: PartFactory<TextInputPart> = (initial, ctx) => {
     // Disabled, so a locked field can never be focused and bring the keyboard up.
     field.disabled = isLocked;
     if (isLocked) {
-      const text = sent ?? part.value ?? cleanText(field.value, limit);
+      // A guessing box clears after each send: its last guess is what it shows.
+      const typed = cleanText(field.value, limit);
+      const text = sent ?? part.value ?? (part.repeat ? (lastSent ?? typed) : typed);
       shownText.textContent = text;
       const done = text !== '' && (text === lastSent || Boolean(part.value));
       mark.replaceChildren(icon(done ? 'check' : 'lock'));
       mark.dataset.mark = done ? 'done' : 'locked';
     }
+    renderTrail(false);
     sync();
   };
 
@@ -141,12 +230,12 @@ export const textInput: PartFactory<TextInputPart> = (initial, ctx) => {
     if (first || next.value !== given) {
       // The game set the text on purpose: show it, whatever was being typed.
       given = next.value;
-      field.value = (next.value ?? '').replace(/[\r\n]+/g, ' ');
+      setField((next.value ?? '').replace(/[\r\n]+/g, ' '));
     }
     // A send locks the part only until the game says otherwise. A game that kept
-    // the text sends it back `locked`; a screen sent again without that may mean
-    // the send was lost to a dropped connection, so the field opens again with
-    // the text still in it, ready to send.
+    // the text sends it back `locked`; the same screen again without that means
+    // the send did not count (practice before GO, or the host away), so the
+    // field opens again with the text still in it, ready to send.
     if (!first) sent = null;
     render();
   };
@@ -163,19 +252,37 @@ export const textInput: PartFactory<TextInputPart> = (initial, ctx) => {
       nudge();
       return;
     }
-    ctx.emit({ n: 'text', text });
+    // Taken as sent before it goes: the game's answer can come back at once (a
+    // right guess closing the box) and must find it.
+    const raw = field.value;
+    const before = { lastSent, recent: [...recent] };
     lastSent = text;
+    if (part.repeat) {
+      setField('');
+      recent.unshift(text);
+      recent.length = Math.min(recent.length, TRAIL);
+    } else {
+      sent = text;
+    }
+    if (ctx.emit({ n: 'text', text }) === false) {
+      // It could not go (the phone's link is down): nothing shows as sent, and
+      // the text stays for another try.
+      lastSent = before.lastSent;
+      recent.splice(0, recent.length, ...before.recent);
+      sent = null;
+      setField(raw);
+      render();
+      nudge();
+      ctx.vibrate([40, 50, 40]);
+      return;
+    }
     ctx.vibrate(12);
     if (part.repeat) {
       ctx.sfx('whoosh');
-      field.value = '';
-      recent.unshift(text);
-      recent.length = Math.min(recent.length, TRAIL);
-      renderTrail(true);
+      renderTrail(!locked());
       sync();
     } else {
       ctx.sfx('confirm');
-      sent = text;
       render();
       replay(el, 'is-sent');
     }
@@ -190,9 +297,20 @@ export const textInput: PartFactory<TextInputPart> = (initial, ctx) => {
       submit();
       return;
     }
-    // Typing past the limit: the field refuses it, and the count says why.
-    const full = field.value.length >= field.maxLength && field.selectionStart === field.selectionEnd;
-    if (full && event.inputType.startsWith('insert')) replay(left, 'is-bumped');
+    // Typing past the limit: refused, and the count says why.
+    const full = countChars(field.value) >= textLimit(part) && field.selectionStart === field.selectionEnd;
+    if (full && event.inputType.startsWith('insert') && event.inputType !== 'insertCompositionText' && event.cancelable) {
+      event.preventDefault();
+      replay(left, 'is-bumped');
+    }
+  });
+  field.addEventListener('compositionstart', () => {
+    composing = true;
+  });
+  field.addEventListener('compositionend', () => {
+    composing = false;
+    if (fit()) replay(left, 'is-bumped');
+    sync();
   });
   field.addEventListener('input', (event) => {
     // A pasted line break becomes a space, as it would on the way out anyway.
@@ -201,6 +319,7 @@ export const textInput: PartFactory<TextInputPart> = (initial, ctx) => {
       field.value = field.value.replace(/[\r\n]+/g, ' ');
       if (typeof at === 'number') field.setSelectionRange(at, at);
     }
+    if (!composing && !(event as InputEvent).isComposing && fit()) replay(left, 'is-bumped');
     sync();
     if (isBreak((event as InputEvent).inputType)) submit();
   });
