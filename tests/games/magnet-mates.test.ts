@@ -10,7 +10,7 @@ import game from '../../client/src/games/magnet-mates/host.ts';
 import type { Saved } from '../../client/src/games/magnet-mates/host.ts';
 import { LEVELS, LEVEL_COUNT, TILES } from '../../client/src/games/magnet-mates/levels.ts';
 import { MINUS_SIGN } from '../../client/src/games/magnet-mates/phone.ts';
-import { CLEARED_MS, LEVEL_CARD_MS, LEVEL_MS, RESET_HOLD_MS } from '../../client/src/games/magnet-mates/tuning.ts';
+import { CLEARED_MS, LEVEL_CARD_MS, LEVEL_MS, RESET_HOLD_MS, SAVE_EVERY_MS } from '../../client/src/games/magnet-mates/tuning.ts';
 import type { ButtonPart, GamepadScreen, MessageScreen } from '../../shared/controller.ts';
 import { playGame, settle } from './harness.ts';
 
@@ -78,6 +78,29 @@ describe.skipIf(!kitReady)('Magnet Mates', () => {
     t.run(CLEARED_MS + 100);
     expect((t.screen('p1') as GamepadScreen).template).toBe('gamepad');
     expect((t.saved() as Saved).teams[0]!.level).toBe(1);
+  });
+
+  it('checkpoints during a level, and as soon as a level is left', () => {
+    const t = playGame(game, { players: 2 });
+    t.go();
+    t.run(LEVEL_CARD_MS + SAVE_EVERY_MS + 500);
+    expect((t.saved() as Saved).elapsed).toBeGreaterThanOrEqual(SAVE_EVERY_MS);
+    t.run(LEVEL_MS - SAVE_EVERY_MS + 100);
+    // On the Time card, before the next level begins: a refresh now starts level 2.
+    expect((t.screen('p1') as MessageScreen).status.title).toBe('Time');
+    expect((t.saved() as Saved).teams[0]!.level).toBe(1);
+  });
+
+  it('gives a race down to one team the shared clock', () => {
+    const t = playGame(game, { players: 5 });
+    t.go();
+    t.run(LEVEL_CARD_MS + 200);
+    expect(t.hud.timers.at(-1) ?? null).toBeNull();
+    const pair = (t.saved() as Saved).teams.find((team) => team.members.length === 2)!;
+    t.link.remove(pair.members[0]!);
+    t.run(50);
+    expect((t.saved() as Saved).teams).toHaveLength(1);
+    expect(t.hud.timers.at(-1)).toMatchObject({ totalMs: LEVEL_MS });
   });
 
   for (const n of [2, 12]) {

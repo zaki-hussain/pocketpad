@@ -15,7 +15,7 @@ import { defineGame } from '../../sdk/game.ts';
 import { STAGE_HEIGHT, STAGE_WIDTH, worldToStage } from '../../sdk/helpers.ts';
 import type { Rect } from '../../sdk/helpers.ts';
 import type { CameraState, TileType, View } from '../_platform-kit/index.ts';
-import { BODY_SIZE, PLAY_AREA, createCamera, drawMarker, drawScene, formTeams, splitViews, thingRect, viewOf } from '../_platform-kit/index.ts';
+import { BODY_SIZE, createCamera, drawMarker, drawScene, formTeams, splitViews, thingRect, viewOf } from '../_platform-kit/index.ts';
 import {
   drawClockBar,
   drawCopyCard,
@@ -28,6 +28,8 @@ import {
   drawPlate,
   drawPoleBadge,
   drawPoleRing,
+  drawPuff,
+  drawVoteMark,
 } from './art.ts';
 import { LEVELS, LEVEL_COUNT, poleOfTag } from './levels.ts';
 import { manifest } from './manifest.ts';
@@ -47,7 +49,11 @@ import {
   LEVEL_ROWS,
   MAGNET_RANGE,
   MIN_AVATAR_PX,
+  PUFF_MS,
+  RACE_AREA,
   RESET_HOLD_MS,
+  SAVE_EVERY_MS,
+  SINGLE_AREA,
 } from './tuning.ts';
 
 export type { Saved } from './race.ts';
@@ -66,6 +72,8 @@ interface Copy {
   camera: CameraState | null;
   /** The viewport the camera was made for. */
   viewport: Rect | null;
+  /** Where kicked members vanished, in the room's world, and the room's time then. */
+  puffs: { x: number; y: number; at: number }[];
 }
 
 /** The kit's avatar size for a camera zoom: never under MIN_AVATAR_PX on screen. */
@@ -97,8 +105,9 @@ export default defineGame<Saved>({
     let lastCallEndsAt: number | null = resume?.lastCallEndsAt ?? null;
     let over = false;
     let lastDoneAt = -1;
+    let savedAt = 0;
 
-    const copies: Copy[] = teams.map((team) => ({ team, room: null, stage: 'card', stageAt: 0, endsAt: 0, camera: null, viewport: null }));
+    const copies: Copy[] = teams.map((team) => ({ team, room: null, stage: 'card', stageAt: 0, endsAt: 0, camera: null, viewport: null, puffs: [] }));
     const copyOf = (id: PlayerId): Copy | undefined => copies.find((c) => c.team.members.includes(id));
     const single = (): boolean => copies.length === 1;
 
@@ -144,6 +153,7 @@ export default defineGame<Saved>({
     };
 
     const save = (): void => {
+      savedAt = elapsed();
       ctx.checkpoint({
         teams: teams.map((t) => ({ ...t, members: [...t.members], cleared: [...t.cleared] })),
         stats: Object.fromEntries(Object.entries(stats).map(([id, s]) => [id, { ...s }])),
@@ -166,6 +176,7 @@ export default defineGame<Saved>({
       }
       copy.room = new Room(copy.team.level, copy.team.members, ctx.random.int(1, 2 ** 31 - 1));
       copy.camera = null;
+      copy.puffs = [];
       copy.stage = 'card';
       copy.stageAt = now;
       copy.endsAt = now + LEVEL_CARD_MS + LEVEL_MS;
@@ -190,6 +201,8 @@ export default defineGame<Saved>({
       for (const id of copy.team.members) ctx.controller.buzz(id, cleared ? 'win' : 'lose');
       phonesFor(copy);
       showScores();
+      // The clear is kept even if the host refreshes during the card.
+      save();
     };
 
     const onTeamThrough = (): void => {
@@ -265,6 +278,8 @@ export default defineGame<Saved>({
 
     ctx.on('playerLeft', (player) => {
       const before = copyOf(player.id);
+      const body = before?.room?.body(player.id);
+      if (before?.room && body) before.puffs.push({ x: body.x, y: body.y, at: before.room.now });
       before?.room?.remove(player.id);
       const out = leaveTeam(teams, player.id);
       if (out.moved) {
@@ -283,7 +298,13 @@ export default defineGame<Saved>({
         handle(before, [{ type: 'votes', votes: before.team.members.filter((m) => before.room!.votes.has(m)).length, needed: votesNeeded(before.team.members.filter((m) => reader.awake(m)).length) }]);
       }
       showScores();
+      // A race down to one copy: its level clock moves to the shared HUD timer.
+      const last = copies[0];
+      if (out.closed !== null && single() && last?.stage === 'play' && lastCallEndsAt === null) {
+        ctx.hud.timer({ endsAt: last.endsAt - base, totalMs: LEVEL_MS });
+      }
       if (copies.length > 0 && copies.every((c) => c.stage === 'done')) lastDoneAt = elapsed();
+      if (!over) save();
     });
 
     // --- Phones are ready before GO ---
@@ -301,14 +322,19 @@ export default defineGame<Saved>({
 
     const aspect = LEVEL_COLS / LEVEL_ROWS;
 
-    /** The viewports for the copies now, and the spare cell of a 2 x 2 grid with three copies. */
+    /**
+     * The viewports for the copies now, all clear of the score strip and the
+     * clock: one copy under a one-row strip and beside the clock; two side by
+     * side, or three in a 2 x 2 grid with the race board in the fourth cell,
+     * under a strip of two rows.
+     */
     const layout = (): { views: Rect[]; spare: Rect | null } => {
-      const views = splitViews(copies.length, aspect);
-      let spare: Rect | null = null;
-      if (copies.length === 3 && views.length === 3 && views[2]!.y > views[0]!.y && views[1]!.y === views[0]!.y) {
-        spare = { x: views[1]!.x, y: views[2]!.y, w: views[1]!.w, h: views[2]!.h };
+      if (copies.length <= 1) return { views: splitViews(1, aspect, SINGLE_AREA), spare: null };
+      if (copies.length === 3) {
+        const grid = splitViews(4, aspect, RACE_AREA);
+        return { views: grid.slice(0, 3), spare: grid[3] ?? null };
       }
-      return { views, spare };
+      return { views: splitViews(copies.length, aspect, RACE_AREA), spare: null };
     };
 
     const cameraFor = (copy: Copy, viewport: Rect): CameraState | null => {
@@ -387,7 +413,9 @@ export default defineGame<Saved>({
             const y = lerp(b.py, b.y) + b.h / 2 - size / 2;
             drawPoleRing(gg, t, x, y, size * 0.56, Math.max(5 * px, size * 0.07), pole, 0.9);
             drawPoleBadge(gg, t, x + size * 0.42, y - size * 0.42, Math.max(15 * px, size * 0.2), pole);
+            if (room.votes.has(id)) drawVoteMark(gg, t, x - size * 0.42, y - size * 0.42, Math.max(15 * px, size * 0.2));
           }
+          for (const p of copy.puffs) drawPuff(gg, t, p.x, p.y, size * 0.6, (time - p.at) / PUFF_MS);
         },
         bodies: {
           size: AVATAR_SCALE,
@@ -487,6 +515,8 @@ export default defineGame<Saved>({
           }
         }
         if (copies.length === 0) return;
+        // A long level is saved now and then too, so a refresh keeps the awards earned in it.
+        if (now - savedAt >= SAVE_EVERY_MS) save();
         if (copies.every((c) => c.stage === 'done')) {
           if (now - lastDoneAt >= CLEARED_MS) finishGame();
         } else if (lastCallEndsAt !== null && now >= lastCallEndsAt) {
@@ -501,7 +531,7 @@ export default defineGame<Saved>({
         if (copies.length === 0) return;
         const { views, spare } = layout();
         copies.forEach((copy, i) => {
-          const viewport = views[i] ?? PLAY_AREA;
+          const viewport = views[i] ?? SINGLE_AREA;
           const camera = cameraFor(copy, viewport);
           if (!camera || !copy.room) return;
           const view = viewOf(camera, alpha);

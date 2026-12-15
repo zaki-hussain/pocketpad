@@ -83,9 +83,24 @@ export const RESPAWN_MS = 1000;
 export const CRATE_RESPAWN_MS = 2000;
 /** The ring a flip sends out lasts this long. */
 export const FLIP_RING_MS = 600;
+/** A kicked player's puff lasts this long. */
+export const PUFF_MS = 500;
+/** A level in play is checkpointed this often, besides at every level's start and end. */
+export const SAVE_EVERY_MS = 10_000;
 
 /** A mate carried this far by one push counts as a launch, by one pull as a tow (for the awards). */
 export const CREDIT_DISTANCE = 2 * TILE;
+
+// --- The TV ---
+
+/**
+ * Stage rectangles the copies are fitted into. One copy (2-4 players, so a
+ * one-row score strip) starts under the round clock in the top-right corner;
+ * a race starts under a score strip of two rows (it reaches y 226 at 7-8
+ * players) and the clock. Both end at the TV-safe bottom.
+ */
+export const SINGLE_AREA = { x: 96, y: 206, w: 1728, h: 820 } as const;
+export const RACE_AREA = { x: 96, y: 240, w: 1728, h: 786 } as const;
 
 /** On screen, in stage pixels: no avatar smaller than this, so a copy reads across a room. */
 export const MIN_AVATAR_PX = 58;

@@ -24,6 +24,8 @@ import {
 import type { Stats, TeamProgress } from '../../client/src/games/magnet-mates/race.ts';
 import { GRAVITY, HOP_HEIGHT, HOP_SPEED, LEVEL_COLS, LEVEL_ROWS, MAGNET_FORCE, MAGNET_RANGE, RUN_SPEED } from '../../client/src/games/magnet-mates/tuning.ts';
 import { avatarScale } from '../../client/src/games/magnet-mates/host.ts';
+import { RACE_AREA, SINGLE_AREA } from '../../client/src/games/magnet-mates/tuning.ts';
+import { splitViews } from '../../client/src/games/_platform-kit/index.ts';
 
 const player = (id: string, x: number, y: number, pole: 1 | -1, free = true): Magnet => ({ id, x, y, pole, mass: 1, free });
 
@@ -297,5 +299,21 @@ describe('Magnet Mates: sizes on the TV', () => {
   it('never draws an avatar under about 56 px, and keeps the usual size when there is room', () => {
     for (const zoom of [0.4, 0.555, 0.7, 1, 1.125]) expect(48 * zoom * avatarScale(zoom)).toBeGreaterThanOrEqual(56);
     expect(avatarScale(1.125)).toBeCloseTo(1.3);
+  });
+
+  it('keeps every copy clear of the round clock and of a score strip of two rows', () => {
+    // The clock's ring ends about y 198 at the top right; a two-row strip about y 226.
+    const [one] = splitViews(1, 2, SINGLE_AREA);
+    expect(one!.y).toBeGreaterThan(200);
+    expect(one!.w / LEVEL_COLS).toBeGreaterThan(64);
+    for (const n of [2, 4]) {
+      for (const v of splitViews(n, 2, RACE_AREA)) {
+        expect(v.y).toBeGreaterThan(232);
+        expect(v.y + v.h).toBeLessThanOrEqual(1026);
+        // Small copies still draw avatars at about 56 px or more.
+        const zoom = v.w / (LEVEL_COLS * TILE);
+        expect(48 * zoom * avatarScale(zoom)).toBeGreaterThanOrEqual(56);
+      }
+    }
   });
 });

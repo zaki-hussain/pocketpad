@@ -73,6 +73,56 @@ export function drawFlipRing(g: CanvasRenderingContext2D, t: ThemeTokens, x: num
   g.restore();
 }
 
+/** A reset vote over a voter: a disc with a curled-back arrow. */
+export function drawVoteMark(g: CanvasRenderingContext2D, t: ThemeTokens, x: number, y: number, r: number): void {
+  g.save();
+  g.beginPath();
+  g.arc(x, y, r, 0, Math.PI * 2);
+  g.fillStyle = t.warn;
+  g.fill();
+  g.lineWidth = Math.max(r * 0.2, 1);
+  g.strokeStyle = t.outline;
+  g.stroke();
+  // The arrow: most of a ring, with its head at the top-left end.
+  const a = r * 0.5;
+  g.lineWidth = Math.max(r * 0.2, 1);
+  g.lineCap = 'round';
+  g.lineJoin = 'round';
+  g.strokeStyle = t['on-accent'];
+  g.beginPath();
+  g.arc(x, y + r * 0.05, a, Math.PI * 1.15, Math.PI * 0.85 + Math.PI * 2 - Math.PI * 0.3);
+  g.stroke();
+  const hx = x + Math.cos(Math.PI * 1.15) * a;
+  const hy = y + r * 0.05 + Math.sin(Math.PI * 1.15) * a;
+  g.beginPath();
+  g.moveTo(hx - r * 0.32, hy - r * 0.05);
+  g.lineTo(hx, hy);
+  g.lineTo(hx + r * 0.08, hy - r * 0.34);
+  g.stroke();
+  g.restore();
+}
+
+/** A kicked player's puff: a ring of little clouds spreading and fading. `k` runs 0..1. */
+export function drawPuff(g: CanvasRenderingContext2D, t: ThemeTokens, x: number, y: number, r: number, k: number): void {
+  if (k < 0 || k >= 1) return;
+  const ease = 1 - (1 - k) * (1 - k);
+  g.save();
+  g.globalAlpha *= 1 - k;
+  g.fillStyle = t['world-item'];
+  g.strokeStyle = t.outline;
+  g.lineWidth = Math.max(r * 0.06, 1);
+  for (let i = 0; i < 7; i++) {
+    const angle = (i / 7) * Math.PI * 2;
+    const d = r * (0.3 + ease * 0.9);
+    const s = r * (0.34 - 0.18 * k);
+    g.beginPath();
+    g.arc(x + Math.cos(angle) * d, y + Math.sin(angle) * d, s, 0, Math.PI * 2);
+    g.fill();
+    g.stroke();
+  }
+  g.restore();
+}
+
 /** A fixed plate tile: a slab in its tint with the symbol, so a run of them reads as one magnet. */
 export function drawPlate(g: CanvasRenderingContext2D, t: ThemeTokens, cell: Rect, pole: Pole): void {
   const inset = cell.w * 0.04;
