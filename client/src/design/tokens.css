@@ -7,6 +7,11 @@
  * other theme has its own file in themes/, loaded after this one by
  * design/index.ts, with one block selected by [data-theme='<id>'] on the root
  * element.
+ *
+ * Optional hooks a theme may also set (Cute sets neither; see shared/theme.ts):
+ *   --avatar-paper  avatar eye whites and face lines; defaults to --surface.
+ *   --avatar-ring   a ring colour round every canvas avatar, also used by
+ *                   ring: true; unset, no ring unless asked, in the paper colour.
  */
 
 :root,
