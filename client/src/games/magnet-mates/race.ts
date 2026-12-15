@@ -28,9 +28,13 @@ export interface Stats {
   /**
    * Levels cleared while on a team, and the game ms of the last: the player's
    * own record, so one who changes team keeps theirs and takes no one else's.
+   * Each level counts once: one merged into a team behind them replays levels
+   * for nothing, so nobody passes LEVEL_COUNT.
    */
   levels: number;
   lastClearAt: number;
+  /** Which levels (by index) they have cleared. Absent in saves from before it was kept. */
+  done?: number[];
 }
 
 /** A player left alone in a race with no team to join: they wait for one. */
@@ -56,11 +60,17 @@ export function newStats(): Stats {
   return { launches: 0, tows: 0, flips: 0, levels: 0, lastClearAt: -1 };
 }
 
-/** Every member of a team that clears a level is credited with it. */
+/** Every member of a team that clears its level is credited with it, once: a level they had already cleared counts for nothing. */
 export function creditClear(stats: Record<PlayerId, Stats>, team: TeamProgress, at: number): void {
+  const level = team.level;
+  if (level < 0 || level >= LEVEL_COUNT) return;
   for (const id of team.members) {
     const s = (stats[id] ??= newStats());
-    s.levels += 1;
+    // A record from before levels were kept by index: levels go in order, so take the first ones.
+    const done = (s.done ??= Array.from({ length: Math.min(s.levels, LEVEL_COUNT) }, (_v, i) => i));
+    if (done.includes(level) || s.levels >= LEVEL_COUNT) continue;
+    done.push(level);
+    s.levels = Math.min(LEVEL_COUNT, s.levels + 1);
     s.lastClearAt = at;
   }
 }

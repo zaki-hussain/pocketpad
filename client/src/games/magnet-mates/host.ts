@@ -174,7 +174,11 @@ export default defineGame<Saved>({
       // A save from before players kept their own record: their team's is theirs.
       const team = resume?.teams.find((t) => t.members.includes(p.id));
       const own = team ? { levels: clearedCount(team), lastClearAt: team.lastClearAt } : {};
-      stats[p.id] = { ...newStats(), ...own, ...(resume?.stats[p.id] ?? {}) };
+      const s: Stats = { ...newStats(), ...own, ...(resume?.stats[p.id] ?? {}) };
+      // Older saves kept only a count: take their team's cleared levels as theirs.
+      s.done ??= team ? team.cleared.flatMap((c, i) => (c ? [i] : [])) : [];
+      s.levels = Math.min(LEVEL_COUNT, s.levels);
+      stats[p.id] = s;
     }
     const levelsOf = (id: PlayerId): number => stats[id]?.levels ?? 0;
     let lastCallEndsAt: number | null = resume?.lastCallEndsAt ?? null;
@@ -369,7 +373,7 @@ export default defineGame<Saved>({
         return;
       }
       const before = copyOf(player.id);
-      const body = before?.room?.body(player.id);
+      const body = before?.room?.body(player.id) ?? before?.room?.ghost(player.id);
       if (before?.room && body) before.puffs.push({ x: body.x, y: body.y, at: before.room.now });
       before?.room?.remove(player.id);
       const out = leaveTeam(teams, player.id);
@@ -516,6 +520,9 @@ export default defineGame<Saved>({
         bodies: {
           size: AVATAR_SCALE,
           minPx: MIN_AVATAR_PX,
+          // A sleeper stays where they dropped, ghosted (the kit fades a switched-off body), out of play.
+          inactive: true,
+          show: (body) => body.active || room.asleep.has(body.id),
           expression: (body) => (room.inside.has(body.id) ? 'happy' : undefined),
         },
       });

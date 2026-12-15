@@ -418,11 +418,11 @@ const SOLVES: Solve[] = [
     const onA = [...up].sort((a, b) => x(b) - x(a));
     // All - like the one hanging, so those still on the ledge push them on, never pull them back.
     poles(run, onA, -1);
-    onA.forEach((i, k) => hang(run, i, 1, 10.5, 14.9, 18.4 - k * 0.8));
+    onA.forEach((i, k) => hang(run, i, 1, 9.5, 13.9, 17.4 - k * 0.8));
     const onB = [...onA];
-    wallBoost(run, onB, onB[1]!, onB[0]!, 19, 19.9);
+    wallBoost(run, onB, onB[1]!, onB[0]!, 20, 20.9);
     const top = [onB[0]!];
-    onB.slice(1).forEach((i, k) => tow(run, top, onB.filter((j) => !top.includes(j)), i, 18.6, 1, 22.6 - k * 0.8));
+    onB.slice(1).forEach((i, k) => tow(run, top, onB.filter((j) => !top.includes(j)), i, 19.6, 1, 22.6 - k * 0.8));
     allHome(run, n, 21.5);
   },
 ];

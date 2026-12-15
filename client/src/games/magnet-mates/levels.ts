@@ -156,20 +156,24 @@ export const HEAVY_LIFT = level(
   [['pad1', 'gate1']],
 );
 
-/** Up and across: a boost and a tow, a hang under + plates over a gap, then a last boost and tow. */
+/**
+ * Up and across: a boost and a tow, a hang under + plates over a gap, then a
+ * last boost and tow. The plates end six tiles short of the exit shelf's wall,
+ * so a push off the end of the run never carries anyone up onto it.
+ */
 export const TOWER = level('Tower', [
   '########################',
   '#......................#',
-  '#.........+++++........#',
+  '#........+++++.........#',
   '#...................EEE#',
   '#...................EEE#',
-  '#..................#####',
-  '#..................#####',
-  '#........F.......F.#####',
-  '#.....#####....#########',
-  '#.....#####....#########',
-  '#SSSS.#####....#########',
-  '###########....#########',
+  '#...................####',
+  '#...................####',
+  '#........F.......F..####',
+  '#.....####....##########',
+  '#.....####....##########',
+  '#SSSS.####....##########',
+  '##########....##########',
 ]);
 
 export const LEVELS: readonly LevelSource[] = [STEP_UP, WIDE_GAP, MONKEY_BARS, CRATE_LIFT, HEAVY_LIFT, TOWER];

@@ -6,6 +6,7 @@
 
 import type { PlayerId } from '../../../../shared/protocol.ts';
 import { STEP_MS } from '../../sdk/helpers.ts';
+import type { Rect } from '../../sdk/helpers.ts';
 import type { Body, Level, Thing, World, WorldEvent } from '../_platform-kit/index.ts';
 import {
   BODY_SIZE,
@@ -41,6 +42,7 @@ import {
   HOP_STICK,
   MAGNET_FORCE,
   MAGNET_RANGE,
+  PLAYING_MS,
   RESPAWN_MS,
   STICK_DEAD_ZONE,
   VOTE_MS,
@@ -116,6 +118,12 @@ export class Room {
   private landing = new Set<string>();
   /** Players held by an anchor's pull this step (DESIGN.md "Rules"). */
   held = new Set<string>();
+  /**
+   * Members asleep (disconnected): out of play where they were. Their bodies
+   * are switched off: no magnet, nothing to stand on, shove or carry, no fall
+   * and so no respawn anywhere. Drawn ghosted.
+   */
+  asleep = new Set<PlayerId>();
   /** Standing in the exit now. */
   inside = new Set<PlayerId>();
   /** Reset votes: who, and the world ms the vote runs out. */
@@ -135,6 +143,8 @@ export class Room {
   private gateOpen = new Map<string, boolean>();
   private padDown = new Map<string, boolean>();
   private hopHeld = new Map<PlayerId, boolean>();
+  /** When each member last touched their stick or a button, in world ms. */
+  private touchedAt = new Map<PlayerId, number>();
   private respawnAt = new Map<string, number>();
   private crateStart = new Map<string, { x: number; y: number }>();
   private flights = new Map<PlayerId, Flight>();
@@ -205,6 +215,7 @@ export class Room {
     if (last !== undefined && this.now - last < FLIP_COOLDOWN_MS) return false;
     this.poles[id] = flipped(this.poles[id]!);
     this.flippedAt[id] = this.now;
+    this.touchedAt.set(id, this.now);
     return true;
   }
 
@@ -212,6 +223,7 @@ export class Room {
   vote(id: PlayerId, reader: StickReader): RoomEvent[] {
     if (!this.members.includes(id) || this.cleared) return [];
     this.votes.set(id, this.now + VOTE_MS);
+    this.touchedAt.set(id, this.now);
     return this.countVotes(reader);
   }
 
@@ -244,12 +256,14 @@ export class Room {
     copy.standing = new Set(this.standing);
     copy.landing = new Set(this.landing);
     copy.held = new Set(this.held);
+    copy.asleep = new Set(this.asleep);
     copy.inside = new Set(this.inside);
     copy.votes = new Map(this.votes);
     copy.field = { ...this.field };
     copy.gateOpen = new Map(this.gateOpen);
     copy.padDown = new Map(this.padDown);
     copy.hopHeld = new Map(this.hopHeld);
+    copy.touchedAt = new Map(this.touchedAt);
     copy.respawnAt = new Map(this.respawnAt);
     copy.crateStart = new Map(this.crateStart);
     const sums = (m: Map<string, { x: number; y: number }>) => new Map([...m].map(([k, v]) => [k, { ...v }]));
@@ -268,6 +282,9 @@ export class Room {
     this.respawnAt.clear();
     this.flights.clear();
     this.hopHeld.clear();
+    this.touchedAt.clear();
+    // The new world has everyone awake at the start: sleepers drop off again on the next step.
+    this.asleep.clear();
     this.homeSince = null;
     this.links = [];
     this.world = this.build();
@@ -281,6 +298,7 @@ export class Room {
     this.inside.delete(id);
     this.standing.delete(id);
     this.flights.delete(id);
+    this.asleep.delete(id);
     removeBody(this.world, id);
   }
 
@@ -298,6 +316,7 @@ export class Room {
   update(reader: StickReader, dtMs = STEP_MS): RoomEvent[] {
     const out: RoomEvent[] = [];
     if (this.cleared) return out;
+    this.sleepAndWake(reader, out);
 
     // Sticks onto bodies: walk, and hop on the stick's up edge.
     for (const id of this.members) {
@@ -306,6 +325,7 @@ export class Room {
       const stick = reader.awake(id) ? reader.stick(id) : { x: 0, y: 0 };
       const up = stick.y < -HOP_STICK;
       body.move = Math.abs(stick.x) > STICK_DEAD_ZONE ? stick.x : 0;
+      if (body.move !== 0 || up) this.touchedAt.set(id, this.now);
       body.jumpHeld = up;
       if (up && !this.hopHeld.get(id)) requestJump(body);
       this.hopHeld.set(id, up);
@@ -332,6 +352,52 @@ export class Room {
     return out;
   }
 
+  /** Members who dropped go out of play where they are; members back come in again there. */
+  private sleepAndWake(reader: StickReader, out: RoomEvent[]): void {
+    for (const id of this.members) {
+      const awake = reader.awake(id);
+      if (awake === !this.asleep.has(id)) continue;
+      const body = getBody(this.world, id);
+      if (!awake) {
+        this.asleep.add(id);
+        this.flights.delete(id);
+        this.standing.delete(id);
+        this.hopHeld.delete(id);
+        if (body) {
+          body.vx = 0;
+          body.vy = 0;
+          body.move = 0;
+          body.jumpHeld = false;
+          body.active = false;
+        }
+        if (this.inside.delete(id)) out.push({ type: 'home', id, inside: false });
+      } else {
+        this.asleep.delete(id);
+        // Back where they dropped (or still waiting to pop back after a fall).
+        if (body && !this.respawnAt.has(id)) body.active = true;
+      }
+    }
+  }
+
+  /** In a flight they took off on their own stick, or touched their stick or a button a moment ago. */
+  private playing(id: PlayerId): boolean {
+    if (this.flights.get(id)?.own === true) return true;
+    const at = this.touchedAt.get(id);
+    return at !== undefined && this.now - at < PLAYING_MS;
+  }
+
+  private ghostIn(rect: Rect): boolean {
+    return [...this.asleep].some((id) => {
+      const b = getBody(this.world, id);
+      return !!b && overlaps(b, rect);
+    });
+  }
+
+  /** A sleeping member's body, where they dropped: drawn ghosted, out of play. */
+  ghost(id: PlayerId): Body | undefined {
+    return this.asleep.has(id) ? getBody(this.world, id) : undefined;
+  }
+
   /** The kit's forces hook: every magnet pushes and pulls, by the one rule. */
   private forces(world: World): void {
     const magnets: Magnet[] = [];
@@ -343,6 +409,9 @@ export class Room {
         if (!pole) continue;
         const standing = b.ground || this.landing.has(b.id);
         if (standing) this.standing.add(b.id);
+        // In the air, a player who is not playing (DESIGN.md "Idle") is out of the field: no
+        // magnet moves them and they move nothing, so a mate never carries them home.
+        if (!standing && !this.playing(b.id)) continue;
         magnets.push({ id: b.id, x: b.x, y: b.y, pole, mass: b.mass, free: !standing, on: b.support === 'body' ? b.supportId : null });
       } else if (b.kind === 'box') {
         const pole = poleOfTag(b.tag);
@@ -409,7 +478,8 @@ export class Room {
       if (!spot) continue;
       teleport(body, spot.x, spot.y);
       this.landing.add(id);
-      body.active = true;
+      // A sleeper who fell just before dropping waits at the flag, still out of play.
+      body.active = !this.asleep.has(id);
       out.push({ type: 'sound', name: 'whoosh', ...(body.kind === 'player' ? { who: id } : {}) });
     }
   }
@@ -484,7 +554,8 @@ export class Room {
       const open = linksTo(this.level, gate.id).some((p) => this.padDown.get(p) === true);
       const was = this.gateOpen.get(gate.id) ?? false;
       if (open === was) continue;
-      if (!open && bodiesIn(this.world, thingRect(gate)).length > 0) continue;
+      // Nor on a sleeper's ghost: they would wake inside it.
+      if (!open && (bodiesIn(this.world, thingRect(gate)).length > 0 || this.ghostIn(thingRect(gate)))) continue;
       fillTiles(this.world, gate, open ? 'gate-open' : 'gate');
       this.gateOpen.set(gate.id, open);
       if (open) out.push({ type: 'sound', name: 'reveal' });
@@ -512,8 +583,9 @@ export class Room {
       } else this.inside.delete(id);
       out.push({ type: 'home', id, inside: now });
     }
+    // Every awake member home; and a team never clears on one player while the rest sleep: it waits for them.
     const awake = this.members.filter((m) => reader.awake(m));
-    const all = awake.length > 0 && awake.every((m) => this.inside.has(m));
+    const all = awake.length >= Math.min(2, this.members.length) && awake.every((m) => this.inside.has(m));
     if (!all) {
       this.homeSince = null;
       return;

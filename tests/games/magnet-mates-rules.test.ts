@@ -230,13 +230,55 @@ describe('Magnet Mates: teams and results', () => {
     const stats: Record<string, Stats> = { s1: newStats(), s2: newStats(), s3: newStats(), bot: newStats() };
     const sam = newTeam(['s1', 's2', 's3']);
     const bots = newTeam(['bot']);
-    creditClear(stats, bots, 20_000);
-    creditClear(stats, bots, 40_000);
-    for (let i = 0; i < LEVEL_COUNT; i++) creditClear(stats, sam, 10_000 * (i + 1));
+    // As the host does it: credit the level, then move on.
+    const clear = (team: TeamProgress, at: number): void => {
+      creditClear(stats, team, at);
+      finishLevel(team, true, at);
+    };
+    clear(bots, 20_000);
+    clear(bots, 40_000);
+    for (let i = 0; i < LEVEL_COUNT; i++) clear(sam, 10_000 * (i + 1));
     sam.members.push('bot');
     expect(standings(['s1', 's2', 's3', 'bot'], stats)).toEqual([['s1', 's2', 's3'], ['bot']]);
     // Team-mates all game long share a place; nobody cleared anything: one shared place.
     expect(standings(['x', 'y'], { x: newStats(), y: newStats() })).toEqual([['x', 'y']]);
+  });
+
+  it('credits each level once: one merged into a team behind them gains nothing for levels they replay', () => {
+    const stats: Record<string, Stats> = {};
+    const clear = (team: TeamProgress, at: number): void => {
+      creditClear(stats, team, at);
+      finishLevel(team, true, at);
+    };
+    // A pair ahead clears levels 1 to 4; a trio behind clears level 1.
+    const pair = newTeam(['p1', 'p2']);
+    const trio = newTeam(['p3', 'p4', 'p5']);
+    for (let i = 0; i < 4; i++) clear(pair, 50_000 * (i + 1));
+    clear(trio, 90_000);
+    // p2 leaves; p1 is merged into the trio, back at level 2, which then clears the rest.
+    const left = leaveTeam([pair, trio], 'p2');
+    expect(left.moved?.id).toBe('p1');
+    expect(trio.members).toContain('p1');
+    let at = 300_000;
+    while (!isThrough(trio)) clear(trio, (at += 60_000));
+    // p1 cleared levels 1 to 4 with the pair and only 5 and 6 with the trio: six, never more.
+    expect(stats.p1!.levels).toBe(LEVEL_COUNT);
+    expect(stats.p3!.levels).toBe(LEVEL_COUNT);
+    expect(Object.values(stats).every((s) => s.levels <= LEVEL_COUNT)).toBe(true);
+    // p1 finished level 6 with the trio, so shares their place.
+    expect(standings(['p1', 'p3', 'p4', 'p5'], stats)).toEqual([['p1', 'p3', 'p4', 'p5']]);
+    // A replayed level leaves the last-clear time alone: a merged player who had
+    // cleared all six already keeps the earlier time, and so the place they had.
+    const solo: Record<string, Stats> = {};
+    const ahead = newTeam(['a', 'b']);
+    for (let i = 0; i < LEVEL_COUNT; i++) {
+      creditClear(solo, ahead, 1000 * (i + 1));
+      finishLevel(ahead, true, 1000 * (i + 1));
+    }
+    const behind = newTeam(['a', 'c']);
+    creditClear(solo, behind, 99_000);
+    expect(solo.a).toMatchObject({ levels: LEVEL_COUNT, lastClearAt: LEVEL_COUNT * 1000 });
+    expect(solo.c).toMatchObject({ levels: 1, lastClearAt: 99_000 });
   });
 
   it('merges teams left with one player after a refresh, never past four', () => {

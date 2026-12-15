@@ -296,15 +296,69 @@ describe('Magnet Mates: a room', () => {
     room.poles = { p1: 1, p2: -1 };
     const d = driver(room);
     d.run(100);
+    // In the air on their own stick (magnets move only a player who is playing).
+    const leap = (x: number): void => {
+      teleport(getBody(room.world, 'p1')!, x * TILE, 7.6 * TILE);
+      d.sticks.set('p1', { x: 0.5, y: 0 });
+      d.run(STEP_MS);
+      d.sticks.delete('p1');
+    };
     // Just past the end of the bars (columns 4 to 13), in the air under where they would be.
-    teleport(getBody(room.world, 'p1')!, 14.6 * TILE, 7.6 * TILE);
+    leap(14.6);
     d.run(50);
     expect(room.held.has('p1')).toBe(false);
     d.run(1500, () => at(room, 'p1').ground);
     expect(at(room, 'p1').ground).toBe(true);
     // Under them: held.
-    teleport(getBody(room.world, 'p1')!, 12 * TILE, 7.6 * TILE);
+    leap(12);
     d.run(50);
     expect(room.held.has('p1')).toBe(true);
+  });
+
+  it('moves nobody who is not playing: an idle mate knocked into the air just falls', () => {
+    const room = new Room(MONKEY_BARS, ['p1', 'p2'], 1);
+    room.poles = { p1: 1, p2: 1 };
+    const d = driver(room);
+    d.run(100);
+    // Under the Minus bars as Plus, off their feet without touching the stick: not pulled up, not held.
+    teleport(getBody(room.world, 'p2')!, 12 * TILE, 7.6 * TILE);
+    d.run(50);
+    expect(room.held.has('p2')).toBe(false);
+    d.run(1500, () => !room.body('p2') || at(room, 'p2').ground || at(room, 'p2').y > 11);
+    expect(!room.body('p2') || at(room, 'p2').y > 10).toBe(true);
+  });
+
+  it('takes a sleeper out of play where they dropped: no magnet, nothing to shove or stand on, and the exit waits for them', () => {
+    const room = new Room(STEP_UP, ['p1', 'p2'], 1);
+    const d = driver(room);
+    standAt(room, 'p1', 9, 10);
+    standAt(room, 'p2', 11, 10);
+    room.poles = { p1: 1, p2: -1 };
+    d.run(100);
+    d.asleep.add('p2');
+    d.run(100);
+    const where = room.ghost('p2')!;
+    expect(where).toBeDefined();
+    expect(room.body('p2')).toBeUndefined();
+    const x0 = where.x;
+    // Walk into and through them: they stay put.
+    d.sticks.set('p1', { x: 1, y: 0 });
+    d.run(1200);
+    expect(room.ghost('p2')!.x).toBe(x0);
+    expect(at(room, 'p1').x).toBeGreaterThan(x0 / TILE);
+    // No pull from them: nothing links to them.
+    expect(room.links.some((l) => l.a === 'p2' || l.b === 'p2')).toBe(false);
+    // Back awake: in play again where they were.
+    d.asleep.delete('p2');
+    d.sticks.delete('p1');
+    d.run(50);
+    expect(room.body('p2')?.x).toBe(x0);
+    // One awake player in the exit while the only mate sleeps: the team waits.
+    d.asleep.add('p2');
+    const exit = room.exit!;
+    standAt(room, 'p1', exit.col, exit.row + exit.rows - 1);
+    d.run(EXIT_HOLD_MS * 3);
+    expect(room.inside.has('p1')).toBe(true);
+    expect(room.cleared).toBe(false);
   });
 });

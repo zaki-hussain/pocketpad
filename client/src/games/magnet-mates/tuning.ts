@@ -81,6 +81,12 @@ export const RESET_HOLD_MS = 1000;
 export const VOTE_MS = 10_000;
 export const RESPAWN_MS = 1000;
 export const CRATE_RESPAWN_MS = 2000;
+/**
+ * Magnets move a player in the air only while they are playing: in a flight
+ * they took off on their own stick, or within this long of touching the stick
+ * or a button. One who never touches their phone falls like a stone.
+ */
+export const PLAYING_MS = 1500;
 /** The ring a flip sends out lasts this long. */
 export const FLIP_RING_MS = 600;
 /** A kicked player's puff lasts this long. */
