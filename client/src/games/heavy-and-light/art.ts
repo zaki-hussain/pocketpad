@@ -309,7 +309,10 @@ export interface CrewCard {
   total: number;
 }
 
-/** A crew beside its room (two crews): big avatars with their role badges and names, and the points. */
+/** Left column of a crew panel: the label, points and rooms. */
+const PANEL_SIDE = 260;
+
+/** A crew under its room (two crews): the label, points and rooms on the left, big avatars with their role badges and names on the right. */
 export function drawCrewPanel(g: G, art: Art, r: Rect, card: CrewCard): void {
   const t = art.theme;
   g.save();
@@ -324,22 +327,21 @@ export function drawCrewPanel(g: G, art: Art, r: Rect, card: CrewCard): void {
   g.font = font(t, 40);
   g.textAlign = 'left';
   g.textBaseline = 'middle';
-  g.fillText(card.label, r.x + 32, r.y + 48);
-  star(g, t, r.x + r.w - 120, r.y + 48, 22);
-  g.textAlign = 'left';
-  g.fillStyle = t.ink;
-  g.fillText(String(card.points), r.x + r.w - 88, r.y + 50);
+  const top = r.y + r.h / 2 - 90;
+  g.fillText(card.label, r.x + 32, top);
+  star(g, t, r.x + 56, top + 74, 24);
+  g.fillText(String(card.points), r.x + 92, top + 76);
+  drawRoomDots(g, t, r.x + 32, top + 150, card);
   const n = card.members.length;
-  const slot = (r.w - 40) / Math.max(1, n);
+  const slot = (r.w - PANEL_SIDE - 20) / Math.max(1, n);
+  const foot = r.y + r.h - 72;
   card.members.forEach((m, i) => {
-    const x = r.x + 20 + slot * (i + 0.5);
-    const size = m.role === 'heavy' ? 150 : 100;
-    const foot = r.y + r.h - 96;
+    const x = r.x + PANEL_SIDE + slot * (i + 0.5);
+    const size = m.role === 'heavy' ? 132 : 92;
     art.drawAvatar(g, m.player, x, foot - size / 2, size, { expression: m.player.connected ? 'idle' : 'asleep' });
     drawBadge(g, t, m.role, x - size / 2 + 4, foot - size + 10, 38);
-    art.hud.nameTag(g, m.player, x, foot + 34, { scale: 0.8 });
+    art.hud.nameTag(g, m.player, x, foot + 32, { scale: 0.8 });
   });
-  drawRoomDots(g, t, r.x + 32, r.y + 100, card);
   g.restore();
 }
 

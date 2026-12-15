@@ -107,7 +107,11 @@ export default defineGame<Saved>({
     let steps = 0;
     /** The rooms are built for `roomIndex` (false in the pause before the next room is set up). */
     let ready = true;
+    /** GO has been given. */
+    let started = false;
     let dead = false;
+    /** A refresh after the last room's end: nothing is left to play. */
+    const finished = roomIndex >= roomCount;
 
     const here = (id: PlayerId): boolean => !!ctx.player(id);
     const crewOf = (id: PlayerId): Crew | undefined => crews.find((c) => c.ids.includes(id));
@@ -183,10 +187,11 @@ export default defineGame<Saved>({
       ctx.hud.scores(crews.flatMap((c) => c.ids.map((id) => ({ playerId: id, value: points.get(id) ?? 0, out: !c.room }))));
     };
 
-    const save = (): void => {
+    /** Saves the game as it stands, to go on from the start of room `room`. */
+    const save = (room = roomIndex): void => {
       const rec = <T>(m: Map<PlayerId, T>): Record<PlayerId, T> => Object.fromEntries([...m].filter(([id]) => here(id)));
       ctx.checkpoint({
-        room: roomIndex,
+        room,
         seed,
         crews: crews.map((c) => [...c.ids]),
         points: rec(points),
@@ -236,6 +241,9 @@ export default defineGame<Saved>({
       ctx.hud.timer(null);
       ctx.audio.music('chill');
       showScores();
+      // The room's result is kept: a refresh in the break goes on with the next room.
+      seed = ctx.random.int(1, 2 ** 31 - 1);
+      save(roomIndex + 1);
       ctx.time.after(BREAK_MS, () => {
         if (dead) return;
         if (roomIndex + 1 >= roomCount) {
@@ -243,7 +251,6 @@ export default defineGame<Saved>({
           return;
         }
         roomIndex += 1;
-        seed = ctx.random.int(1, 2 ** 31 - 1);
         formCrews(crews.map((c) => c.ids));
         buildRooms();
         ready = true;
@@ -402,7 +409,7 @@ export default defineGame<Saved>({
         const i = crews.indexOf(crew);
         buildCrewRoom(crew);
         crew.cam = crew.room ? createCamera(crew.room.world, { mode: 'fit', viewport: layout.rooms[i]! }) : null;
-        if (stage === 'playing') sendPlay(crew);
+        if (stage === 'playing' || !started) sendPlay(crew);
         else for (const id of crew.ids) ctx.controller.set(id, crew.room ? roleScreen(roleOf(id), roomIndex + 1) : waitingScreen());
       }
       showScores();
@@ -412,8 +419,13 @@ export default defineGame<Saved>({
     // --- Start ---
 
     formCrews(resume ? resume.crews : null);
-    buildRooms();
-    for (const crew of crews) sendPlay(crew);
+    if (finished) {
+      crews = [];
+      for (const p of ctx.players) ctx.controller.set(p.id, doneScreen(null, points.get(p.id) ?? 0));
+    } else {
+      buildRooms();
+      for (const crew of crews) sendPlay(crew);
+    }
 
     // --- Drawing ---
 
@@ -470,7 +482,9 @@ export default defineGame<Saved>({
 
     return {
       start() {
-        startRoom();
+        started = true;
+        if (finished) finishGame();
+        else startRoom();
       },
 
       update() {

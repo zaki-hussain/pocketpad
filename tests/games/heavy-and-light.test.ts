@@ -9,7 +9,7 @@ import { TILE, formTeams } from '../../client/src/games/_platform-kit/index.ts';
 import { MAX_CREW, heaviesIn, mergeLoners, rolesFor, votesNeeded } from '../../client/src/games/heavy-and-light/crews.ts';
 import game, { MIN_AVATAR_PX, ROOM_MS } from '../../client/src/games/heavy-and-light/host.ts';
 import type { Saved } from '../../client/src/games/heavy-and-light/host.ts';
-import { AREA, layoutFor } from '../../client/src/games/heavy-and-light/layout.ts';
+import { SOLO_AREA, SPLIT_AREA, layoutFor } from '../../client/src/games/heavy-and-light/layout.ts';
 import { ROOMS } from '../../client/src/games/heavy-and-light/levels.ts';
 import { buildRoom } from '../../client/src/games/heavy-and-light/room.ts';
 import { awardsFrom, emptyStats, placementsFor, pointsForClear } from '../../client/src/games/heavy-and-light/scoring.ts';
@@ -149,17 +149,29 @@ describe('Heavy & Light layout', () => {
   it('keeps every room the same shape, inside the play area, side by side for crews', () => {
     for (const count of [1, 2, 3, 4]) {
       const layout = layoutFor(count);
+      const area = count === 1 ? SOLO_AREA : SPLIT_AREA;
       expect(layout.rooms).toHaveLength(count);
-      for (const r of layout.rooms) {
-        expect(r.x).toBeGreaterThanOrEqual(AREA.x);
-        expect(r.y).toBeGreaterThanOrEqual(AREA.y);
-        expect(r.x + r.w).toBeLessThanOrEqual(AREA.x + AREA.w + 0.5);
-        expect(r.y + r.h).toBeLessThanOrEqual(AREA.y + AREA.h + 0.5);
-        expect(r.w / r.h).toBeCloseTo(2, 1);
+      for (const r of [...layout.rooms, ...layout.panels.filter((p) => p !== null), ...(layout.board ? [layout.board] : [])]) {
+        expect(r.x).toBeGreaterThanOrEqual(area.x);
+        expect(r.y).toBeGreaterThanOrEqual(area.y);
+        expect(r.x + r.w).toBeLessThanOrEqual(area.x + area.w + 0.5);
+        expect(r.y + r.h).toBeLessThanOrEqual(area.y + area.h + 0.5);
       }
+      for (const r of layout.rooms) expect(r.w / r.h).toBeCloseTo(2, 1);
     }
-    expect(layoutFor(2).panels).toHaveLength(2);
+    const two = layoutFor(2);
+    expect(two.panels).toHaveLength(2);
+    expect(two.rooms[0]!.y).toBe(two.rooms[1]!.y);
+    expect(two.panels[0]!.y).toBeGreaterThan(two.rooms[0]!.y + two.rooms[0]!.h);
     expect(layoutFor(3).board).not.toBeNull();
+  });
+
+  it('starts under the round clock alone, and under two rows of the score strip when crews race', () => {
+    // The clock reaches about y 190; two rows of full-size strip cells reach y 226.
+    expect(layoutFor(1).rooms[0]!.y).toBeGreaterThanOrEqual(200);
+    for (const count of [2, 3, 4]) for (const r of layoutFor(count).rooms) expect(r.y).toBeGreaterThanOrEqual(236);
+    expect(SOLO_AREA.y + SOLO_AREA.h).toBeLessThanOrEqual(1026);
+    expect(SPLIT_AREA.y + SPLIT_AREA.h).toBeLessThanOrEqual(1026);
   });
 });
 
@@ -190,9 +202,12 @@ const roleOf = (t: Play, id: string): 'Heavy' | 'Light' => status(t, id).title a
 const xOf = (t: Play, id: string): number => t.avatarOf(id)!.x;
 const ids = (n: number) => Array.from({ length: n }, (_, i) => `p${i + 1}`);
 
+/** Rooms started so far: each start puts the room's clock on the TV. */
+const roomsStarted = (t: Play): number => t.hud.timers.filter((x) => x?.totalMs === ROOM_MS).length;
+
 /** Runs a room out on the clock and on into the next room's start. */
 async function runRoomOut(t: Play, room: number): Promise<void> {
-  await t.runUntil(() => t.saved()?.room === room + 1 || t.session.state === 'ended', ROOM_MS + 30_000);
+  await t.runUntil(() => roomsStarted(t) >= room + 2 || t.session.state === 'ended', ROOM_MS + 30_000);
 }
 
 describe('Heavy & Light', () => {
@@ -219,8 +234,9 @@ describe('Heavy & Light', () => {
     t.run(100);
     const crews = t.saved()!.crews;
     expect(crews.map((c) => c.length)).toEqual([4, 4, 4]);
-    // A split room is 852 by 426 on the stage, for a 1280 by 640 level.
-    const zoom = Math.min(852 / (ROOMS[0]!.source.grid[0]!.length * TILE), 426 / (ROOMS[0]!.source.grid.length * TILE));
+    // A split room on the stage, for a 1280 by 640 level.
+    const r = layoutFor(3).rooms[0]!;
+    const zoom = Math.min(r.w / (ROOMS[0]!.source.grid[0]!.length * TILE), r.h / (ROOMS[0]!.source.grid.length * TILE));
     // The rooms' avatars first, then the race board's.
     const drawn = t.drawn().slice(0, 12);
     expect(t.drawn().length).toBeGreaterThanOrEqual(12);
@@ -271,9 +287,11 @@ describe('Heavy & Light', () => {
     }, 15_000);
     expect(t.sfx).toContain('goal');
     expect(status(t, heavy)).toMatchObject({ title: 'Done', score: 1 });
-    await t.runUntil(() => t.saved()?.room === 1, 30_000);
+    // The result is saved at once, for a refresh in the break.
+    expect(t.saved()!.room).toBe(1);
     expect(t.saved()!.points).toEqual({ [heavy]: 1, [light]: 1 });
     expect(t.saved()!.cleared[heavy]).toEqual([true]);
+    await runRoomOut(t, 0);
     expect(t.hud.interstitials).toContain('Room 2');
     // Roles swap for the next room.
     expect(roleOf(t, heavy)).toBe('Light');
@@ -338,6 +356,46 @@ describe('Heavy & Light', () => {
     const back = start({ players: 3, resume: saved });
     expect(back.saved()).toEqual(saved);
     for (const id of ids(3)) expect(roleOf(back, id)).toBe(roleOf(t, id));
+  });
+
+  it('goes on with the next room after a refresh in the break, the last room\'s result kept', async () => {
+    const t = start({ players: 2 });
+    const roles = new Map(ids(2).map((id) => [id, roleOf(t, id)]));
+    await t.runUntil(() => t.hud.banners.includes('Time'), ROOM_MS + 1000);
+    t.run(100);
+    const saved = t.saved()!;
+    expect(saved.room).toBe(1);
+    expect(saved.ms).toEqual({ p1: ROOM_MS, p2: ROOM_MS });
+    expect(saved.cleared).toEqual({ p1: [false], p2: [false] });
+    const back = start({ players: 2, resume: saved });
+    expect(back.saved()!.room).toBe(1);
+    expect(back.saved()!.ms).toEqual(saved.ms);
+    // Room 2's roles: swapped.
+    for (const id of ids(2)) expect(roleOf(back, id)).not.toBe(roles.get(id));
+    expect(back.hud.timers.at(-1)).toMatchObject({ totalMs: ROOM_MS });
+  });
+
+  it('ends at once on a refresh after the last room, ranked by points', async () => {
+    const saved: Saved = {
+      room: 3,
+      seed: 5,
+      crews: [['p1', 'p2'], ['p3', 'p4', 'p5']],
+      points: { p1: 4, p2: 4, p3: 7, p4: 7, p5: 7 },
+      ms: Object.fromEntries(ids(5).map((id) => [id, 300_000])),
+      cleared: Object.fromEntries(ids(5).map((id) => [id, [true, true, true]])),
+      stats: Object.fromEntries(ids(5).map((id) => [id, emptyStats()])),
+    };
+    const t = playGame(game, { players: 5, options: { rooms: '3' }, resume: saved });
+    active.push(t);
+    expect(status(t, 'p1')).toMatchObject({ title: 'Done', score: 4 });
+    t.go();
+    await settle();
+    const outcome = t.ended[0]!;
+    if (outcome.type !== 'finished') throw new Error('not finished');
+    expect(outcome.result.placements.map((g) => [...g].sort())).toEqual([
+      ['p3', 'p4', 'p5'],
+      ['p1', 'p2'],
+    ]);
   });
 
   it('ranks by points at the end of a resumed game', async () => {
