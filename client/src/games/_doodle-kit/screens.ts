@@ -90,7 +90,14 @@ export interface PadOptions {
   sizes?: number[];
   /** Paper; omit for the pad's own. */
   bg?: string;
-  /** What the pad starts with, e.g. the picture so far after a host refresh. */
+  /**
+   * What the pad starts with: only for a phone that comes back (a reload, a new
+   * phone) to the picture it had, as the host has it, whole and never thinned
+   * (`compactDrawing`). Never on a host refresh: the pad still has its own
+   * picture and sends it again at GO, and a value with strokes it never drew
+   * replaces that picture, newer strokes and all. `drawingPhase` does this for
+   * you (its `restore`).
+   */
   value?: Drawing;
   /** Default the pad's own ("Done"). */
   submitLabel?: string;
@@ -233,30 +240,57 @@ export function chainTitle(chain: Chain): string {
 }
 
 /**
+ * Who the players in a choice list are, for `chainOptions` and `entryOptions`.
+ * The phones draw a player by face and name only while they are in the room; a
+ * player who has left is gone from every phone, and their option would be a
+ * blank row. Pass this and such a player is shown by name instead, with
+ * GONE_ICON for a face.
+ */
+export interface OptionPlayers {
+  /** The room now: pass `ctx`. A player it does not have has left. */
+  ctx: { player(id: PlayerId): unknown };
+  /** Everyone who played, gone or not (the game's saved cast, as the album's `player`): the name of one who left. Default "?". */
+  known?: (id: PlayerId) => { name: string } | null | undefined;
+}
+
+/** The face of a player who has left, in a choice list: asleep, as the TV draws them. */
+export const GONE_ICON: IconId = 'zzz';
+
+/** An option showing `author`: their face and name, or, gone from the room, the name `players` knows. */
+function authorOption(id: string, author: PlayerId, players: OptionPlayers | undefined, extra: Partial<ChoiceOption> = {}): ChoiceOption {
+  if (!players || players.ctx.player(author)) return { id, playerId: author, ...extra };
+  return { id, label: players.known?.(author)?.name || '?', icon: GONE_ICON };
+}
+
+/**
  * Options for voting on chains: one per chain, `id` the chain's id, labelled
  * with `chainTitle` (or the owner's avatar and name when it has no title).
- * The viewer's own chain (they own it) is left out.
+ * The viewer's own chain (they own it) is left out. Pass `players` so an owner
+ * who has left is shown by name (see OptionPlayers).
  */
-export function chainOptions(chains: readonly Chain[], viewer?: PlayerId): ChoiceOption[] {
+export function chainOptions(chains: readonly Chain[], viewer?: PlayerId, players?: OptionPlayers): ChoiceOption[] {
   return chains
     .filter((chain) => viewer === undefined || chain.owner !== viewer)
     .map((chain) => {
       const title = chainTitle(chain);
       if (title) return { id: chain.id, label: title };
-      return chain.owner ? { id: chain.id, playerId: chain.owner } : { id: chain.id, label: chain.id };
+      return chain.owner ? authorOption(chain.id, chain.owner, players) : { id: chain.id, label: chain.id };
     });
 }
 
 /**
  * Options for liking the entries of one chain: one per entry written or drawn
  * by a player, shown as that player (avatar and name), `id` the entry's index
- * as a string. The viewer's own entries and the game's (author null) are left out.
+ * as a string. The viewer's own entries and the game's (author null) are left
+ * out. Pass `players` so an author who has left is shown by name (see OptionPlayers):
+ *
+ *   entryOptions(chain, p.id, { ctx, known: (id) => everyone.get(id) })
  */
-export function entryOptions(chain: Chain, viewer?: PlayerId): ChoiceOption[] {
+export function entryOptions(chain: Chain, viewer?: PlayerId, players?: OptionPlayers): ChoiceOption[] {
   const options: ChoiceOption[] = [];
   chain.entries.forEach((entry, index) => {
     if (entry.author === null || entry.author === viewer) return;
-    options.push(entry.kind === 'drawing' ? { id: String(index), playerId: entry.author, icon: 'pencil' } : { id: String(index), playerId: entry.author });
+    options.push(authorOption(String(index), entry.author, players, entry.kind === 'drawing' ? { icon: 'pencil' } : {}));
   });
   return options;
 }

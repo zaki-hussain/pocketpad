@@ -31,7 +31,7 @@
 //     style: 'reveal',
 //     holdMs: null,                                   // wait for the likes
 //     onChainShown: (i) => {
-//       for (const p of ctx.players) ctx.controller.set(p, likeScreen({ options: entryOptions(chains[i]!, p.id), timer }));
+//       for (const p of ctx.players) ctx.controller.set(p, likeScreen({ options: entryOptions(chains[i]!, p.id, { ctx, known: (id) => everyone.get(id) }), timer }));
 //       ctx.time.after(12_000, () => album.next());
 //     },
 //     onDone: finish,
