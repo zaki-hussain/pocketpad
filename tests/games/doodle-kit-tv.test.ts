@@ -284,6 +284,27 @@ describe('private phases', () => {
     expect(got!.get('p2')!.strokes).toHaveLength(1);
   });
 
+  it('keeps the whole picture when time runs out in the middle of a resend', () => {
+    const t = room(2);
+    let got: Map<string, Drawing> | null = null;
+    const phase = drawingPhase(t.ctx, { durationMs: 10_000, screen: (_p, timer) => drawScreen({ prompt: 'x', timer }), onEnd: (d) => (got = d) });
+    phase.start();
+    const picture = Array.from({ length: 150 }, (_, i) => ({ c: INK, w: 8, p: [10 + (i % 30) * 30, 10 + Math.floor(i / 30) * 150, 30 + (i % 30) * 30, 80 + Math.floor(i / 30) * 150] }));
+    const asEvents = (list: typeof picture): PartEvent[] =>
+      list.flatMap((s): PartEvent[] => [{ n: 'stroke-start', c: s.c, w: s.w, x: s.p[0]!, y: s.p[1]! }, { n: 'stroke-add', p: s.p.slice(2) }, { n: 'stroke-end' }]);
+    strokes(t, 'p1', asEvents(picture));
+    t.run(9_500);
+    // The phone comes back and sends its picture again, as the pad paces it:
+    // 80 events at once, then about one every 10 ms. Time runs out half-way.
+    const resend: PartEvent[] = [{ n: 'clear' }, ...asEvents(picture)];
+    for (let i = 0; i < resend.length && got === null; i++) {
+      strokes(t, 'p1', [resend[i]!]);
+      if (i >= 80 && i % 2 === 0) t.run(1000 / 60);
+    }
+    expect(got).not.toBeNull();
+    expect(got!.get('p1')!.strokes).toEqual(picture);
+  });
+
   it('puts the picture so far back on a pad after a reconnect', () => {
     const t = room(2);
     const phase = drawingPhase(t.ctx, { durationMs: 30_000, screen: (_p, timer) => drawScreen({ prompt: 'x', timer }), onEnd: () => {} });
@@ -450,6 +471,47 @@ describe('the album', () => {
       // The players' own inks are drawn as they are.
       expect(rec.styles()).toContain(INK);
       album.destroy();
+    }
+  });
+
+  it('puts the author and the likes under the sheet, never over it, in any cell', () => {
+    const t = room(12);
+    const tags: { x: number; y: number; scale: number }[] = [];
+    t.ctx.hud.nameTag = (_g, _p, x, y, o) => void tags.push({ x, y, scale: o?.scale ?? 1 });
+    const author = t.ctx.player('p12')!;
+    // Cells as the replay grid and the album make them, from 1 to 12 players, and odd shapes.
+    const cells = [
+      { x: 96, y: 170, w: 1700, h: 820 },
+      { x: 110, y: 184, w: 832, h: 792 },
+      { x: 110, y: 184, w: 548, h: 400 },
+      { x: 110, y: 184, w: 402, h: 380 },
+      { x: 110, y: 184, w: 260, h: 260 },
+      { x: 110, y: 184, w: 323, h: 281 },
+      { x: 0, y: 0, w: 600, h: 180 },
+      { x: 0, y: 0, w: 160, h: 520 },
+    ];
+    for (const cell of cells) {
+      for (const entry of [drawn('p12'), text('a dragon eating pizza', 'p12')]) {
+        t.stage.onBegin?.();
+        tags.length = 0;
+        const rec = recorder();
+        const sheet = drawEntry(t.ctx, rec.g, entry, cell, { author, marks: ['p1', 'p2', 'p3'] });
+        const bottom = sheet.y + sheet.h;
+        const avatar = t.drawn().at(-1)!;
+        // The avatar's box (hat included) starts under the sheet; its feet (0.34 below its middle) stay in the cell.
+        expect(avatar.y - avatar.size * 0.58).toBeGreaterThanOrEqual(bottom);
+        expect(avatar.y + avatar.size * 0.36).toBeLessThanOrEqual(cell.y + cell.h + 1);
+        expect(avatar.x - avatar.size * 0.34).toBeGreaterThanOrEqual(cell.x - 1);
+        const tag = tags.at(-1)!;
+        expect(tag.y - 21 * tag.scale).toBeGreaterThan(bottom);
+        expect(tag.y + 21 * tag.scale).toBeLessThanOrEqual(cell.y + cell.h + 1);
+        expect(tag.scale).toBeGreaterThanOrEqual(0.72);
+        // The heart and its count are under the sheet too.
+        const boxes = rec.log.filter((e) => e.op === 'roundRect').map((e) => e.args[1] as number);
+        expect(boxes.some((y) => y >= bottom)).toBe(true);
+        // Everything else drawn as a box is the sheet itself (its shadow, paper and edge).
+        for (const y of boxes) expect(y <= sheet.y + 25 || y >= bottom).toBe(true);
+      }
     }
   });
 

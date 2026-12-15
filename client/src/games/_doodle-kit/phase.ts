@@ -280,9 +280,10 @@ export interface DrawingPhaseOptions extends Omit<PrivatePhaseOptions<Drawing>, 
   partId?: PartId;
   /**
    * Builds the pictures from the live strokes, for the fallback. Default: a
-   * new `LiveDrawings` with `aspect` and `bg`. Pass your own to read them too;
-   * the phase feeds it (do not also `listen` with it) and starts each
-   * player's page afresh when it hands out their screen.
+   * new `LiveDrawings` with `aspect`, `bg` and the game clock. Pass your own
+   * (with `time: ctx.time`) to read them too; the phase feeds it (do not also
+   * `listen` with it) and starts each player's page afresh when it hands out
+   * their screen.
    */
   live?: LiveDrawings;
   /** The pad's aspect and paper, as on the screens. Defaults as in `LiveOptions`. */
@@ -303,7 +304,7 @@ export interface DrawingPhaseOptions extends Omit<PrivatePhaseOptions<Drawing>, 
  * nothing (check with `isBlankDrawing` if that matters).
  */
 export function drawingPhase(ctx: KitContext, options: DrawingPhaseOptions): PrivatePhase<Drawing> {
-  const live = options.live ?? new LiveDrawings({ aspect: options.aspect, bg: options.bg });
+  const live = options.live ?? new LiveDrawings({ aspect: options.aspect, bg: options.bg, time: ctx.time });
   const partId = options.partId ?? PAD_ID;
   const resumed = new Set(Object.keys(options.resume?.answers ?? {}));
   const phase = new PrivatePhase<Drawing>(ctx, {

@@ -7,7 +7,8 @@
 // What comes from where:
 //   - the ink and the paper are the player's art and stay exactly as drawn
 //     (`stroke.c`, `drawing.bg`); a paper that is not a hex colour is shown as
-//     the pad's own, DRAW_PAD_PAPER;
+//     the pad's own, DRAW_PAD_PAPER; the ink is painted by the pad's own
+//     painter (controller-kit/ink.ts), so curves look as they did on the phone;
 //   - everything around it comes from the theme: the outline (`outline`,
 //     `outline-width`), the corners (`radius-s`), the shadow (`world-shadow`),
 //     the glow (`glow`), a hand-drawn edge (`wobble`), and for text cards the
@@ -33,6 +34,7 @@
 import { DRAW_COORD_MAX, DRAW_PAD_PAPER } from '../../../../shared/controller.ts';
 import type { Drawing } from '../../../../shared/controller.ts';
 import type { ThemeTokens } from '../../../../shared/theme.ts';
+import { paintInk } from '../../controller-kit/ink.ts';
 import type { Rect } from '../../sdk/helpers.ts';
 import { drawingHeight } from './drawing.ts';
 import { partialDrawing } from './replay.ts';
@@ -114,41 +116,19 @@ export function drawSheet(g: CanvasRenderingContext2D, theme: ThemeTokens, drawi
 
 /**
  * Only the ink: the strokes scaled into `rect` (which should already have the
- * drawing's aspect), with round ends and joins, no paper and no frame.
- * `progress` as in SheetStyle. For thumbnails and custom frames.
+ * drawing's aspect), no paper and no frame. `progress` as in SheetStyle. For
+ * thumbnails and custom frames. Painted by the draw pad's own painter
+ * (controller-kit/ink.ts), so a picture has the same curves, dots, round ends
+ * and one-pixel minimum on the TV as on the phone that drew it.
  */
 export function drawInk(g: CanvasRenderingContext2D, drawing: Drawing, rect: Rect, progress = 1): void {
   const shown = progress >= 1 ? drawing : partialDrawing(drawing, progress);
+  const strokes = shown.strokes.filter((s) => isHexColor(s.c));
+  if (strokes.length === 0) return;
   const { scale, x0, y0 } = inkFrame(drawing, rect);
   g.save();
-  g.lineCap = 'round';
-  g.lineJoin = 'round';
-  for (const stroke of shown.strokes) {
-    const p = stroke.p;
-    if (p.length < 2 || !isHexColor(stroke.c)) continue;
-    const width = Math.max(1, stroke.w * scale);
-    let moved = false;
-    for (let i = 2; i + 1 < p.length; i += 2) {
-      if (p[i] !== p[0] || p[i + 1] !== p[1]) {
-        moved = true;
-        break;
-      }
-    }
-    if (!moved) {
-      // A dot: a zero-length line draws nothing in some browsers.
-      g.beginPath();
-      g.arc(x0 + p[0]! * scale, y0 + p[1]! * scale, width / 2, 0, Math.PI * 2);
-      g.fillStyle = stroke.c;
-      g.fill();
-      continue;
-    }
-    g.beginPath();
-    g.moveTo(x0 + p[0]! * scale, y0 + p[1]! * scale);
-    for (let i = 2; i + 1 < p.length; i += 2) g.lineTo(x0 + p[i]! * scale, y0 + p[i + 1]! * scale);
-    g.lineWidth = width;
-    g.strokeStyle = stroke.c;
-    g.stroke();
-  }
+  g.translate(x0, y0);
+  paintInk(g, strokes, scale);
   g.restore();
 }
 

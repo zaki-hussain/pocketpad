@@ -6,13 +6,32 @@
 // Copycat and Doodle Telephone (through `drawingPhase`, so a time-out keeps
 // what was drawn). The kit's draw screens turn `live` on for this.
 //
-// The pad (DrawPadPart with `live: true`) sends, in order:
+// The pad (DrawPadPart with `live: true`, controller-kit/draw.ts) sends, in order:
 //   stroke-start {c, w, x, y}   pen down: a new stroke with this ink and width
 //   stroke-add {p}              more points for the open stroke
 //   stroke-end                  pen up
 //   undo                        the last stroke goes
 //   clear                       every stroke goes
 //   drawing {drawing}           Done: the whole picture
+//
+// A resend. When the host may have missed part of the stream (the phone's link
+// dropped, the screen came again at GO, after a reconnect or when the host came
+// back), the pad sends its whole picture again as live events: `clear`, then
+// every stroke (stroke-start, its points in one or more stroke-adds, stroke-end),
+// the one under the finger last and left open, so the next stroke-adds carry
+// on with it. It is paced (80 events at once, then 100 a second), so a big
+// picture takes a second or two. It never sends `drawing` for this: that is
+// Done, and only Done marks a player finished.
+//
+// Given the game clock (`time`, as `drawingPhase` does), the board keeps
+// showing the picture it had through a resend, rather than blinking to a blank
+// page and filling in again, and a time-out in the middle of one keeps the whole
+// picture: after a `clear`, while the strokes coming in are the ones it had, in
+// order, `drawing()` is what it had, with whatever has come in since. It lets go
+// as soon as the resend has caught up, when a stroke comes in that it did not
+// have (a new picture), on an undo or Done, or when the player has sent nothing
+// for RESEND_QUIET_MS (the resend stopped short: strokes undone offline). A
+// `clear` with no strokes after it is the player clearing: the page is blank at once.
 //
 // How it copes when the stream is not perfect:
 //   - a stroke-add with no open stroke (its start was lost, say to a screen
@@ -28,13 +47,12 @@
 //     good one, widths are clamped and points are kept on the page;
 //   - the caps in shared/limits.ts hold: past MAX_DRAWING_STROKES strokes or
 //     MAX_DRAWING_POINTS points, further ink is ignored;
-//   - the final `drawing` (Done, or a phone sending its whole picture after a
-//     reconnect) is sanitised and replaces everything. The player is then
-//     finished: later live events are ignored until `reset`.
-// An `undo` that arrives twice cannot be told from two undos; the final
-// `drawing` puts that right.
+//   - the final `drawing` (Done) is sanitised and replaces everything. The
+//     player is then finished: later live events are ignored until `reset`.
+// An `undo` that arrives twice cannot be told from two undos; the next resend,
+// or the final `drawing`, puts that right.
 //
-//   const live = new LiveDrawings({ aspect: 4 / 3 });
+//   const live = new LiveDrawings({ aspect: 4 / 3, time: ctx.time });
 //   live.listen(ctx.input, PAD_ID, (player) => { if (live.finished(player.id)) artistDone(); });
 //   ctx.on('playerLeft', (p) => live.remove(p.id));
 //   ...
@@ -47,9 +65,16 @@ import { DRAW_PAD_INKS, DRAW_PAD_PAPER } from '../../../../shared/controller.ts'
 import type { Drawing, PartEvent, PartId, Stroke } from '../../../../shared/controller.ts';
 import type { PlayerId } from '../../../../shared/protocol.ts';
 import { MAX_DRAWING_POINTS, MAX_DRAWING_STROKES } from '../../../../shared/limits.ts';
-import type { GameInput, Player } from '../../sdk/types.ts';
+import type { GameInput, GameTime, Player } from '../../sdk/types.ts';
 import { blankDrawing, countPoints, drawingHeight } from './drawing.ts';
 import { clampAspect, clampWidth, cleanPoints, isHexColor, sanitizeDrawing } from './sanitize.ts';
+
+/**
+ * A resend that has gone this long (ms of game time) without an event from the
+ * player is over: the picture is what has come in. The pad sends a resend's
+ * events 10 ms apart, so this only has to outlast a slow link.
+ */
+export const RESEND_QUIET_MS = 1000;
 
 export interface LiveOptions {
   /** The pad's aspect, as given to the draw pad. Default 1. */
@@ -58,6 +83,12 @@ export interface LiveOptions {
   bg?: string;
   /** Ink for a stroke whose start was lost before any ink was seen. Default the pad's first, DRAW_PAD_INKS[0]. */
   ink?: string;
+  /**
+   * The game clock, `ctx.time`. With it the board holds a picture through a
+   * resend (see the header); without it a resend blanks the page and fills it
+   * in again.
+   */
+  time?: Pick<GameTime, 'now'>;
 }
 
 /** Where the pen is on a stroke that is still being drawn. */
@@ -71,6 +102,7 @@ export interface PenTip {
 
 /** One player's pad, as the host knows it. */
 interface Pad {
+  /** What has come in since the last clear: the strokes, the open one last. */
   drawing: Drawing;
   /** The stroke the pen is on, which is also the last of `drawing.strokes`. */
   open: Stroke | null;
@@ -82,6 +114,14 @@ interface Pad {
   points: number;
   finished: boolean;
   version: number;
+  /** The picture before a `clear` that may start a resend (see the header); null when not holding. */
+  held: Stroke[] | null;
+  /** A stroke has come in that `held` has, in its place: a resend is under way and `held` is on show. */
+  resending: boolean;
+  /** Game time of the player's last event. */
+  heardAt: number;
+  /** What `drawing()` gives: `drawing`, or while resending, `drawing` with what `held` still adds. */
+  shown: Drawing;
 }
 
 /** Every player's picture so far, fed by draw-pad events. */
@@ -101,10 +141,14 @@ export class LiveDrawings {
    */
   apply(playerId: PlayerId, event: PartEvent): boolean {
     const pad = this.pad(playerId);
+    const quiet = this.settle(playerId, pad);
+    pad.heardAt = this.now();
     if (event.n === 'drawing') {
       const drawing = sanitizeDrawing(event.drawing, { bg: this.paper() });
-      if (!drawing) return false;
+      if (!drawing) return quiet;
+      this.letGo(pad);
       pad.drawing = drawing;
+      pad.shown = drawing;
       pad.open = null;
       pad.lastAdd = null;
       pad.points = countPoints(drawing);
@@ -116,33 +160,42 @@ export class LiveDrawings {
       pad.finished = true;
       return this.changed(playerId, pad);
     }
-    if (pad.finished) return false;
+    if (pad.finished) return quiet;
     switch (event.n) {
       case 'stroke-start':
-        return this.start(playerId, pad, event.c, event.w, event.x, event.y);
+        return this.start(playerId, pad, event.c, event.w, event.x, event.y) || quiet;
       case 'stroke-add':
-        return this.add(playerId, pad, event.p);
+        return this.add(playerId, pad, event.p) || quiet;
       case 'stroke-end':
         pad.open = null;
         pad.lastAdd = null;
-        return false;
+        return quiet;
       case 'undo': {
         pad.open = null;
         pad.lastAdd = null;
+        // Never part of a resend: the player's own undo, on what has come in.
+        const wasShowing = pad.resending;
+        this.letGo(pad);
         const gone = pad.drawing.strokes.pop();
-        if (!gone) return false;
+        if (!gone) return wasShowing ? this.changed(playerId, pad) : quiet;
         pad.points -= Math.floor(gone.p.length / 2);
         return this.changed(playerId, pad);
       }
-      case 'clear':
+      case 'clear': {
         pad.open = null;
         pad.lastAdd = null;
-        if (pad.drawing.strokes.length === 0) return false;
+        // What is on show may be what a resend is about to send again: hold it.
+        const before = pad.held !== null && !pad.resending ? pad.held : pad.shown.strokes;
+        this.letGo(pad);
+        if (before.length > 0 && this.options.time) pad.held = [...before];
+        // Resending always has strokes in, so an empty page here was already on show.
+        if (pad.drawing.strokes.length === 0) return quiet;
         pad.drawing.strokes = [];
         pad.points = 0;
         return this.changed(playerId, pad);
+      }
       default:
-        return false;
+        return quiet;
     }
   }
 
@@ -159,11 +212,13 @@ export class LiveDrawings {
 
   /**
    * The player's picture so far, the open stroke included; a blank page if they
-   * have drawn nothing. This is the live object: it changes as events arrive,
-   * so draw it each frame but `cloneDrawing` it to keep it.
+   * have drawn nothing. Draw it each frame, as it may be a new object after any
+   * event (and it may change in place), and `cloneDrawing` it to keep it.
    */
   drawing(playerId: PlayerId): Drawing {
-    return this.pad(playerId).drawing;
+    const pad = this.pad(playerId);
+    this.settle(playerId, pad);
+    return pad.shown;
   }
 
   /** True once the player's whole picture has arrived (Done). */
@@ -173,20 +228,27 @@ export class LiveDrawings {
 
   /** Goes up by one on every change to the player's picture: for caching a rendering. */
   version(playerId: PlayerId): number {
+    const pad = this.pads.get(playerId);
+    if (pad) this.settle(playerId, pad);
     return this.versions.get(playerId) ?? 0;
   }
 
-  /** The pen on the stroke being drawn, or null while the pen is up. */
+  /** The pen on the stroke being drawn, or null while the pen is up (or a resend is coming in). */
   tip(playerId: PlayerId): PenTip | null {
-    const open = this.pads.get(playerId)?.open;
-    if (!open || open.p.length < 2) return null;
+    const pad = this.pads.get(playerId);
+    if (!pad) return null;
+    this.settle(playerId, pad);
+    const open = pad.open;
+    if (!open || open.p.length < 2 || pad.resending) return null;
     return { x: open.p[open.p.length - 2]!, y: open.p[open.p.length - 1]!, c: open.c, w: open.w };
   }
 
   /** Replaces a player's picture, e.g. to put back a saved one after a host refresh. Not finished. */
   set(playerId: PlayerId, drawing: Drawing): void {
     const pad = this.pad(playerId);
+    this.letGo(pad);
     pad.drawing = sanitizeDrawing(drawing, { bg: this.paper() }) ?? this.blank();
+    pad.shown = pad.drawing;
     pad.open = null;
     pad.lastAdd = null;
     pad.points = countPoints(pad.drawing);
@@ -210,6 +272,10 @@ export class LiveDrawings {
 
   // -------------------------------------------------------------------------
 
+  private now(): number {
+    return this.options.time?.now() ?? 0;
+  }
+
   private paper(): string {
     return isHexColor(this.options.bg) ? this.options.bg : DRAW_PAD_PAPER;
   }
@@ -221,7 +287,21 @@ export class LiveDrawings {
   private pad(playerId: PlayerId): Pad {
     let pad = this.pads.get(playerId);
     if (!pad) {
-      pad = { drawing: this.blank(), open: null, lastAdd: null, ink: null, width: null, points: 0, finished: false, version: 0 };
+      const drawing = this.blank();
+      pad = {
+        drawing,
+        open: null,
+        lastAdd: null,
+        ink: null,
+        width: null,
+        points: 0,
+        finished: false,
+        version: 0,
+        held: null,
+        resending: false,
+        heardAt: this.now(),
+        shown: drawing,
+      };
       this.pads.set(playerId, pad);
     }
     return pad;
@@ -232,6 +312,44 @@ export class LiveDrawings {
     this.versions.set(playerId, version);
     pad.version = version;
     return true;
+  }
+
+  /** Stops holding: what has come in is the picture. */
+  private letGo(pad: Pad): void {
+    pad.held = null;
+    pad.resending = false;
+    pad.shown = pad.drawing;
+  }
+
+  /** A hold the player has gone quiet on is over. True when that changed the picture. */
+  private settle(playerId: PlayerId, pad: Pad): boolean {
+    if (pad.held === null || this.now() - pad.heardAt < RESEND_QUIET_MS) return false;
+    const was = pad.resending;
+    this.letGo(pad);
+    return was ? this.changed(playerId, pad) : false;
+  }
+
+  /**
+   * After a stroke came in while holding: carries on holding while the strokes
+   * since the clear are the held ones in order (the last may still be coming),
+   * and lets go once they are all in or one differs.
+   */
+  private follow(pad: Pad): void {
+    const held = pad.held;
+    if (held === null) return;
+    const got = pad.drawing.strokes;
+    const i = got.length - 1;
+    if (i < 0) return;
+    // A new stroke closes the one before it: that one must be the held one too.
+    const agree = i < held.length && sameSoFar(got[i]!, held[i]!) && (i === 0 || sameSoFar(got[i - 1]!, held[i - 1]!));
+    if (!agree || (i === held.length - 1 && got[i]!.p.length >= held[i]!.p.length)) {
+      this.letGo(pad);
+      return;
+    }
+    pad.resending = true;
+    // On show: each stroke at its longest, then the held strokes still to come.
+    const strokes = held.map((h, k) => (k < got.length && got[k]!.p.length >= h.p.length ? got[k]! : h));
+    pad.shown = { v: 1, aspect: pad.drawing.aspect, bg: pad.drawing.bg, strokes };
   }
 
   private fallbackInk(pad: Pad): string {
@@ -256,6 +374,7 @@ export class LiveDrawings {
     pad.drawing.strokes.push(stroke);
     pad.open = stroke;
     pad.points += 1;
+    this.follow(pad);
     return this.changed(playerId, pad);
   }
 
@@ -277,6 +396,15 @@ export class LiveDrawings {
     }
     for (const v of kept) pad.open.p.push(v);
     pad.points += kept.length / 2;
+    this.follow(pad);
     return this.changed(playerId, pad);
   }
+}
+
+/** Same ink and width, and the same points as far as the shorter of the two goes. */
+function sameSoFar(a: Stroke, b: Stroke): boolean {
+  if (a.c !== b.c || a.w !== b.w) return false;
+  const n = Math.min(a.p.length, b.p.length);
+  for (let k = 0; k < n; k++) if (a.p[k] !== b.p[k]) return false;
+  return true;
 }
