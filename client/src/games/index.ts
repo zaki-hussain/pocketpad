@@ -23,6 +23,7 @@ import { manifest as tankTussle } from './tank-tussle/manifest.ts';
 import { manifest as pillowBrawl } from './pillow-brawl/manifest.ts';
 import { manifest as timer } from './timer/manifest.ts';
 import { manifest as sketchAndGuess } from './sketch-and-guess/manifest.ts';
+import { manifest as tugOfWar } from './tug-of-war/manifest.ts';
 import { manifest as dodgeball } from './dodgeball/manifest.ts';
 import { manifest as lightAndShadow } from './light-and-shadow/manifest.ts';
 import { manifest as wallHop } from './wall-hop/manifest.ts';
@@ -44,6 +45,7 @@ export const games = createRegistry([
   { manifest: timer, load: () => import('./timer/host.ts') },
   { manifest: flutterRush, load: () => import('./flutter-rush/host.ts') },
   { manifest: tankTussle, load: () => import('./tank-tussle/host.ts') },
+  { manifest: tugOfWar, load: () => import('./tug-of-war/host.ts') },
   { manifest: paintBrawl, load: () => import('./paint-brawl/host.ts') },
   { manifest: kartDash, load: () => import('./kart-dash/host.ts') },
   { manifest: kickabout, load: () => import('./kickabout/host.ts') },
