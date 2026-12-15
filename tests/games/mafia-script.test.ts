@@ -99,13 +99,12 @@ describe('Mafia pacing', () => {
       expect(Number.isInteger(ms), key).toBe(true);
       expect(ms, key).toBeGreaterThan(0);
     }
-    expect(PACING.emptyStepMinMs).toBeLessThan(PACING.emptyStepMaxMs);
     expect(PACING.discussBaseMs).toBeLessThan(PACING.discussMaxMs);
   });
 
-  it('never makes an empty Doctor or Detective step outlast a real one', () => {
-    expect(PACING.emptyStepMaxMs).toBeLessThanOrEqual(PACING.doctorPickMs);
-    expect(PACING.emptyStepMaxMs).toBeLessThanOrEqual(PACING.detectivePickMs);
+  it('draws a Doctor or Detective step from a range that fits inside its timer', () => {
+    expect(PACING.roleStepMinMs).toBeLessThan(PACING.doctorPickMs);
+    expect(PACING.roleStepMinMs).toBeLessThan(PACING.detectivePickMs);
   });
 
   // A rough model of a typical game: 8 players, 2 Mafia, Doctor and Detective on,

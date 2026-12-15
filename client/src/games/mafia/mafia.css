@@ -1,0 +1,169 @@
+/*
+ * Mafia's words and badges on the TV, on the game stage's overlay: lengths are
+ * stage pixels (1920 x 1080), nothing under 28px, everything inside the 5%
+ * margin. Players are drawn on the canvas beneath; this layer only adds the
+ * narrator's few words and small icons beside them. Theme tokens only.
+ */
+
+.maf {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  color: var(--ink);
+  transition: color var(--dur-slow) var(--ease-out);
+}
+
+.maf[data-scene='night'] {
+  color: var(--on-bg);
+}
+
+/* ---- What the narrator is saying, in the middle of the square ---- */
+
+.maf__head {
+  position: absolute;
+  left: 960px;
+  top: 582px;
+  width: 1000px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  transform: translate(-50%, -50%);
+  text-align: center;
+  transition: top var(--dur-slow) var(--ease-out);
+}
+
+.maf__head[data-at='top'] {
+  top: 168px;
+}
+
+.maf__head[hidden] {
+  display: none;
+}
+
+.maf__head .pp-icon {
+  width: 88px;
+  height: 88px;
+}
+
+.maf__show {
+  font-family: var(--font-display);
+  font-weight: var(--weight-display);
+  font-size: 104px;
+  line-height: 1.05;
+  overflow-wrap: anywhere;
+}
+
+.maf__head.is-new {
+  animation: maf-pop var(--dur-slow) var(--ease-spring) both;
+}
+
+@keyframes maf-pop {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(0.82);
+  }
+}
+
+/* ---- Badges beside the players, counts, and the replay's icons and words ---- */
+
+.maf__mark {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  transform: translate(-50%, -50%);
+  animation: maf-badge var(--dur) var(--ease-spring) both;
+}
+
+@keyframes maf-badge {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(0.5);
+  }
+}
+
+.maf__mark[data-kind='badge'] {
+  width: 60px;
+  height: 60px;
+  color: var(--ink);
+  background: var(--surface);
+  border: var(--ow) solid var(--outline);
+  border-radius: 50%;
+}
+
+.maf__mark[data-kind='badge'] .pp-icon {
+  width: 38px;
+  height: 38px;
+}
+
+.maf__mark[data-kind='count'] {
+  min-width: 64px;
+  height: 64px;
+  padding: 0 16px;
+  font-family: var(--font-display);
+  font-weight: var(--weight-display);
+  font-size: 44px;
+  line-height: 1;
+  color: var(--ink);
+  background: var(--surface);
+  border: var(--ow) solid var(--outline);
+  border-radius: var(--radius-pill);
+}
+
+.maf__mark[data-kind='icon'] .pp-icon {
+  width: 84px;
+  height: 84px;
+}
+
+/* The replay's word (Saved, Town, Mafia): ink on a card with a side-coloured rim and icon, readable on day or night in every theme. */
+.maf__mark[data-kind='word'] {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 24px 8px 16px;
+  font-family: var(--font-display);
+  font-weight: var(--weight-display);
+  font-size: 44px;
+  line-height: 1;
+  white-space: nowrap;
+  color: var(--ink);
+  background: var(--surface);
+  border: calc(var(--ow) * 2) solid var(--outline);
+  border-radius: var(--radius-pill);
+}
+
+.maf__mark[data-kind='word'] .pp-icon {
+  width: 44px;
+  height: 44px;
+}
+
+.maf__mark[data-tone='good'] .pp-icon {
+  color: var(--good);
+}
+
+.maf__mark[data-tone='bad'] .pp-icon {
+  color: var(--bad);
+}
+
+.maf__mark[data-kind='word'][data-tone='good'] {
+  border-color: var(--good);
+}
+
+.maf__mark[data-kind='word'][data-tone='bad'] {
+  border-color: var(--bad);
+}
+
+.maf__mark[data-kind='badge'][data-tone='good'] {
+  border-color: var(--good);
+}
+
+.maf__mark[data-kind='badge'][data-tone='bad'] {
+  border-color: var(--bad);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .maf__head.is-new,
+  .maf__mark {
+    animation: none;
+  }
+}

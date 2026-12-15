@@ -635,6 +635,43 @@ describe('Copycat: refreshes, leavers and latecomers', () => {
     expect(byP1()).toHaveLength(1);
   });
 
+  for (const refresh of [false, true]) {
+    it(`keeps the drawings of a player kicked mid-drawing and of one who left after Done${refresh ? ', over a host refresh in the same step' : ''}`, async () => {
+      const t = start({ players: 5 });
+      const pad0 = padOf(t.screen('p1'))!.content.id;
+      // p4 draws without pressing Done, and is kicked.
+      const ink = '#2456ec';
+      t.link.event('p4', pad0, { n: 'stroke-start', c: ink, w: 18, x: 100, y: 100 });
+      t.link.event('p4', pad0, { n: 'stroke-add', p: [200, 150, 300, 220] });
+      t.link.event('p4', pad0, { n: 'stroke-end' });
+      t.run(100);
+      t.link.remove('p4');
+      t.run(100);
+      // p5 hands in, then leaves.
+      t.link.event('p5', pad0, { n: 'drawing', drawing: scribble(inkOf('p5', 0)) });
+      t.run(100);
+      t.link.remove('p5');
+      t.run(100);
+      let game = t;
+      if (refresh) {
+        const saved = JSON.parse(JSON.stringify(t.saved())) as Saved;
+        expect(Object.keys(saved.phase!.answers).sort()).toEqual(['p4', 'p5']);
+        game = start({ players: seats(3).map((id) => player(id)), resume: saved });
+        game.run(100);
+      }
+      for (const id of seats(3)) game.link.event(id, padId(0), { n: 'drawing', drawing: scribble(inkOf(id, 0)) });
+      await playUntil(game, 'draw', 1);
+      // Step 0 drew each player's own chain: the leavers' drawings are on theirs.
+      const chains = game.saved()!.chains;
+      const drawn = (owner: string): DrawingEntry[] => drawingEntries(chains.find((c) => c.owner === owner)!);
+      expect(drawn('p4').map((e) => [e.author, e.drawing.strokes.map((s) => s.c)])).toEqual([['p4', [ink]]]);
+      expect(drawn('p5').map((e) => [e.author, e.drawing.strokes.map((s) => s.c)])).toEqual([['p5', [inkOf('p5', 0)]]]);
+      // The three still in carry on; the leavers are given nothing more.
+      for (const id of seats(3)) expect(padOf(game.screen(id))!.content.id).toBe(padId(1));
+      expect(game.screen('p4')).toBeNull();
+    });
+  }
+
   it('keeps a late joiner out as a spectator', async () => {
     const t = start({ players: 3 });
     t.link.join(player('p9', { spectating: true }));

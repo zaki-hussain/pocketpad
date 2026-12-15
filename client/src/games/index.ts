@@ -12,6 +12,7 @@ import { manifest as bumperBoats } from './bumper-boats/manifest.ts';
 import { manifest as boomToss } from './boom-toss/manifest.ts';
 import { manifest as flutterRush } from './flutter-rush/manifest.ts';
 import { manifest as paintBrawl } from './paint-brawl/manifest.ts';
+import { manifest as mafia } from './mafia/manifest.ts';
 import { manifest as kartDash } from './kart-dash/manifest.ts';
 import { manifest as kickabout } from './kickabout/manifest.ts';
 import { manifest as plankPanic } from './plank-panic/manifest.ts';
@@ -24,11 +25,13 @@ import { manifest as rooftopRush } from './rooftop-rush/manifest.ts';
 import { manifest as tankTussle } from './tank-tussle/manifest.ts';
 import { manifest as pillowBrawl } from './pillow-brawl/manifest.ts';
 import { manifest as timer } from './timer/manifest.ts';
+import { manifest as doodleTelephone } from './doodle-telephone/manifest.ts';
 import { manifest as sketchAndGuess } from './sketch-and-guess/manifest.ts';
 import { manifest as tugOfWar } from './tug-of-war/manifest.ts';
 import { manifest as copycat } from './copycat/manifest.ts';
 import { manifest as dodgeball } from './dodgeball/manifest.ts';
 import { manifest as lightAndShadow } from './light-and-shadow/manifest.ts';
+import { manifest as blockBuilders } from './block-builders/manifest.ts';
 import { manifest as wallHop } from './wall-hop/manifest.ts';
 import { manifest as crackUp } from './crack-up/manifest.ts';
 import { manifest as crownGrab } from './crown-grab/manifest.ts';
@@ -50,6 +53,7 @@ export const games = createRegistry([
   { manifest: tankTussle, load: () => import('./tank-tussle/host.ts') },
   { manifest: tugOfWar, load: () => import('./tug-of-war/host.ts') },
   { manifest: paintBrawl, load: () => import('./paint-brawl/host.ts') },
+  { manifest: mafia, load: () => import('./mafia/host.ts') },
   { manifest: kartDash, load: () => import('./kart-dash/host.ts') },
   { manifest: kickabout, load: () => import('./kickabout/host.ts') },
   { manifest: plankPanic, load: () => import('./plank-panic/host.ts') },
@@ -61,12 +65,14 @@ export const games = createRegistry([
   // left out of the library in a real build.
   ...(import.meta.env?.DEV ? [{ manifest: playground, load: () => import('./playground/host.ts') }] : []),
   { manifest: escapeCrew, load: () => import('./escape-crew/host.ts') },
+  { manifest: doodleTelephone, load: () => import('./doodle-telephone/host.ts') },
   { manifest: sketchAndGuess, load: () => import('./sketch-and-guess/host.ts') },
   { manifest: crumbleFloor, load: () => import('./crumble-floor/host.ts') },
   { manifest: copycat, load: () => import('./copycat/host.ts') },
   // The doodle kit's demo (client/src/games/_doodle-kit/): development only.
   ...(import.meta.env?.DEV ? [{ manifest: doodleDemo, load: () => import('./doodle-demo/host.ts') }] : []),
   { manifest: lightAndShadow, load: () => import('./light-and-shadow/host.ts') },
+  { manifest: blockBuilders, load: () => import('./block-builders/host.ts') },
   { manifest: wallHop, load: () => import('./wall-hop/host.ts') },
   { manifest: crackUp, load: () => import('./crack-up/host.ts') },
   { manifest: crownGrab, load: () => import('./crown-grab/host.ts') },

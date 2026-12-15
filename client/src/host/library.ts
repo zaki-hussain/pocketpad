@@ -27,11 +27,8 @@ export function playerRange(manifest: GameManifest): string {
  * be loaded. A game drops out of this list once it is registered.
  */
 export const DEMO_MANIFESTS: readonly GameManifest[] = [
-  { id: 'mafia', name: 'Mafia', pitch: 'Find them before nightfall', category: 'party', minPlayers: 5, maxPlayers: 12, minutes: 20, parts: ['card', 'choice'], howTo: [] },
-  { id: 'doodle-telephone', name: 'Doodle Telephone', pitch: 'Draw it, describe it, repeat', category: 'drawing', minPlayers: 4, maxPlayers: 12, minutes: 10, parts: ['draw', 'text'], howTo: [] },
   { id: 'colour-gates', name: 'Colour Gates', pitch: 'Open the way for each other', category: 'puzzle', minPlayers: 2, maxPlayers: 12, minutes: 10, parts: ['joystick', 'button'], howTo: [] },
   { id: 'escape-crew', name: 'Escape Crew', pitch: 'Share clues, beat the clock', category: 'puzzle', minPlayers: 2, maxPlayers: 8, minutes: 15, parts: ['card', 'choice'], howTo: [] },
-  { id: 'block-builders', name: 'Block Builders', pitch: 'Build it before the flood', category: 'puzzle', minPlayers: 2, maxPlayers: 12, minutes: 8, parts: ['joystick', 'button'], howTo: [] },
 ];
 
 /** Stand-in manifests, by identity: their cards say Soon. */
