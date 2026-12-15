@@ -315,7 +315,9 @@ export function createControllerRuntime(options: ControllerRuntimeOptions): Cont
       chip = null;
       return;
     }
-    const state = { name: me.name, avatar: me.avatar, score: me.score };
+    // Name and face only: during a game the score that counts is the game's own, on its
+    // status part. The session's score is on the phone's own screens and the leaderboard.
+    const state = { name: me.name, avatar: me.avatar };
     if (chip) chip.update(state);
     else {
       chip = playerChip({ ...state, size: 's' });

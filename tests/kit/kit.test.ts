@@ -499,14 +499,15 @@ describe('controller runtime', () => {
     expect(h.buzzes).toEqual([60, [30, 60, 30, 60, 90]]);
   });
 
-  it('follows the room: the header shows the new name and score', () => {
+  it('follows the room: the header shows the new name, and never the session score', () => {
     const h = start();
     h.host(['s', TANKS, 1]);
     const renamed = snapshot();
     renamed.players[0] = { ...renamed.players[0]!, name: 'Sammy', score: 19 };
     h.room.set(renamed);
     expect(q(h, '.ppk-who').textContent).toContain('Sammy');
-    expect(q(h, '.ppk-who').textContent).toContain('19');
+    // During a game the score that counts is the game's own, on its status part.
+    expect(q(h, '.ppk-who').textContent).not.toContain('19');
   });
 
   it('sends held input again when the big screen comes back', () => {

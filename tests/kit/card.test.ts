@@ -7,7 +7,7 @@ import type { ControllerScreen, Drawing, PartEvent, PartId, PrivateCardPart } fr
 import type { HostToPhone, PlayerPublic, RoomSnapshot } from '../../shared/protocol.ts';
 import { createControllerRuntime, isPartRegistered } from '../../client/src/controller-kit/index.ts';
 import type { Box, ControllerClient, ControllerRuntime } from '../../client/src/controller-kit/index.ts';
-import { textSize } from '../../client/src/controller-kit/card.ts';
+import { CARD_NAMES_MAX, textSize } from '../../client/src/controller-kit/card.ts';
 import { Store } from '../../client/src/net/clients.ts';
 
 // ---------------------------------------------------------------------------
@@ -286,6 +286,21 @@ describe('private card: what it shows', () => {
     expect(textSize('A very long phrase indeed to draw')).toBe('s');
   });
 
+  it('shows a crowd of players as faces only, each named for a screen reader', () => {
+    const crowd = Array.from({ length: 11 }, (_, i) => player(`c${i}`, `Longername${i}`));
+    const h = start();
+    h.room.set(snapshot([...ROOM, ...crowd]));
+    h.host(['s', form({ text: 'Crew', players: crowd.map((p) => p.id) }), 1]);
+    expect(h.mount.querySelectorAll('.ppk-card__players .pp-chip')).toHaveLength(0);
+    const faces = [...h.mount.querySelectorAll('.ppk-card__players.is-faces .ppk-card__person')];
+    expect(faces).toHaveLength(11);
+    expect(faces[0]!.getAttribute('aria-label')).toBe('Longername0');
+    expect(faces[0]!.querySelector('.pp-avatar')).not.toBeNull();
+    // Four or fewer keep their name chips.
+    h.host(['s', form({ text: 'Crew', players: crowd.slice(0, CARD_NAMES_MAX).map((p) => p.id) }), 2]);
+    expect(h.mount.querySelectorAll('.ppk-card__players .pp-chip')).toHaveLength(CARD_NAMES_MAX);
+  });
+
   it('changes with a patch, and loses a prop patched to null', () => {
     const h = start();
     h.host(['s', form({ title: 'You are', text: 'Mafia', icon: 'skull', tone: 'bad', players: ['p1'] }), 1]);
@@ -329,6 +344,22 @@ describe('private card: hold to reveal', () => {
     expectNoSecret(h);
     expect(h.mount.innerHTML).not.toContain('Mafia');
     expect(h.mount.innerHTML).not.toContain('skull');
+  });
+
+  it('has one name and a role while covered, whatever it hides, and reads as its words when open', () => {
+    const h = start();
+    h.host(['s', form(ROLE), 1]);
+    const card = q(h, '.ppk-card');
+    expect(card.getAttribute('role')).toBe('button');
+    expect(card.getAttribute('aria-label')).toBe('Hold to see');
+    pointer(card, 'pointerdown', 1);
+    expect(card.hasAttribute('role')).toBe(false);
+    expect(card.hasAttribute('aria-label')).toBe(false);
+    pointer(card, 'pointerup', 1);
+    expect(card.getAttribute('aria-label')).toBe('Hold to see');
+    // A card that is always open is just its words.
+    h.host(['s', form({ text: 'Open' }), 2]);
+    expect(q(h, '.ppk-card').hasAttribute('role')).toBe(false);
   });
 
   it('looks exactly the same whatever the secret', () => {

@@ -833,6 +833,7 @@ describe('the host screen and the lobby sticks', () => {
       root,
       rooms,
       connection,
+      client,
       startGame,
       shell: () => shell!,
       lobby,
@@ -886,6 +887,34 @@ describe('the host screen and the lobby sticks', () => {
     expect(lobby.floor.running).toBe(false);
     lobby.setView('floor');
     expect(lobby.floor.running).toBe(true);
+  });
+
+  it('tells the phones when the floor stops and starts, and each phone that joins or comes back', async () => {
+    const host = mount();
+    await host.opened();
+    const send = host.client.send as unknown as ReturnType<typeof vi.fn>;
+    const stickNews = (): unknown[][] => send.mock.calls.filter((c) => (c[1] as unknown[])[0] === 'p' && (c[1] as unknown[])[1] === LOBBY_STICK_ID);
+    // On the floor: everyone hears it runs.
+    expect(stickNews().at(-1)).toEqual(['*', ['p', LOBBY_STICK_ID, { disabled: false }, 0]]);
+    const lobby = host.lobby();
+    lobby.setView('library');
+    expect(stickNews().at(-1)).toEqual(['*', ['p', LOBBY_STICK_ID, { disabled: true }, 0]]);
+    const before = stickNews().length;
+    // The same view again says nothing; a phone that joins (or reloads) hears where the floor is.
+    lobby.setView('library');
+    host.rooms.set(room({ players: [player('p0', 'Sam', 'cherry'), player('p1', 'Priya', 'teal'), player('p2', 'Jo', COLOR_IDS[2]!)] }));
+    expect(stickNews().slice(before)).toEqual([['p2', ['p', LOBBY_STICK_ID, { disabled: true }, 0]]]);
+    host.rooms.set(room({ players: [player('p0', 'Sam', 'cherry', { session: 2 }), player('p1', 'Priya', 'teal'), player('p2', 'Jo', COLOR_IDS[2]!)] }));
+    expect(stickNews().at(-1)).toEqual(['p0', ['p', LOBBY_STICK_ID, { disabled: true }, 0]]);
+    // Back on the floor: running.
+    lobby.setView('floor');
+    expect(stickNews().at(-1)).toEqual(['*', ['p', LOBBY_STICK_ID, { disabled: false }, 0]]);
+    // The big screen's own link comes back: said again, in case it was missed.
+    host.connection.set({ status: 'reconnecting' });
+    const count = stickNews().length;
+    host.connection.set({ status: 'open' });
+    expect(stickNews().length).toBe(count + 1);
+    host.dispose();
   });
 
   it('comes back on the floor when a game ended by itself', async () => {

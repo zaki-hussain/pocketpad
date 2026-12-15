@@ -216,7 +216,8 @@ such as Mafia's night, and give every player the same so the silence says nothin
 Added after the freeze.
 
 Status `tone` is `'neutral' | 'good' | 'bad' | 'warn'`. Icons are the list `ICON_IDS` in
-`shared/controller.ts`.
+`shared/controller.ts`; `bounce`, `joystick`, `centre`, `pillow`, `drop`, `splash`,
+`whirlpool`, `catch` and `grab` were added after the freeze.
 
 The other parts (fields in `shared/controller.ts`; the header comment of each part's
 file in `client/src/controller-kit/` says more):
@@ -325,6 +326,10 @@ These are shared furniture, so every game looks related:
   Draw tags after everything else, so a crowd never hides whose avatar is whose.
   At `scale` 1 its text is 28 px. Never go below 0.72 (about 20 px): tags are the one
   exception to the 28 px rule for TV text.
+- `top()`: the first stage y below the score strip and the clock, as they are now (the
+  strip keeps to two rows at any count). Keep the play area, and anything the game
+  draws near the top, below it instead of a fixed number; with neither up it is 54.
+  Added after the freeze.
 
 **Where the HUD sits** (measured on the TV under every theme; `runner.css`):
 
