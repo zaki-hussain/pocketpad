@@ -316,6 +316,8 @@ export interface CrewCard {
   /** Rooms so far: true for cleared. */
   rooms: boolean[];
   total: number;
+  /** Reset votes standing now, of those needed; null when there are none. */
+  votes: { filled: number; total: number } | null;
 }
 
 /** Left column of a crew panel: the label, points and rooms. */
@@ -341,6 +343,7 @@ export function drawCrewPanel(g: G, art: Art, r: Rect, card: CrewCard): void {
   star(g, t, r.x + 56, top + 74, 24);
   g.fillText(String(card.points), r.x + 92, top + 76);
   drawRoomDots(g, t, r.x + 32, top + 150, card);
+  if (card.votes) drawVotes(g, t, r.x + 32, top + 206, card.votes);
   const n = card.members.length;
   const slot = (r.w - PANEL_SIDE - 20) / Math.max(1, n);
   const foot = r.y + r.h - 72;
@@ -351,6 +354,37 @@ export function drawCrewPanel(g: G, art: Art, r: Rect, card: CrewCard): void {
     drawBadge(g, t, m.role, x - size / 2 + 4, foot - size + 10, 38);
     art.hud.nameTag(g, m.player, x, foot + 32, { scale: 0.8 });
   });
+  g.restore();
+}
+
+/** A crew's reset votes: a back-arrow and a pip per vote needed, filled for those cast. */
+function drawVotes(g: G, t: ThemeTokens, x: number, y: number, votes: { filled: number; total: number }): void {
+  g.save();
+  g.strokeStyle = t.ink;
+  g.fillStyle = t.ink;
+  g.lineWidth = 5;
+  g.lineCap = 'round';
+  g.beginPath();
+  g.arc(x + 16, y, 13, Math.PI * 1.15, Math.PI * 0.85, false);
+  g.stroke();
+  // The arrowhead, on the arc's start.
+  const ax = x + 16 + Math.cos(Math.PI * 1.15) * 13;
+  const ay = y + Math.sin(Math.PI * 1.15) * 13;
+  g.beginPath();
+  g.moveTo(ax - 9, ay - 2);
+  g.lineTo(ax + 3, ay - 9);
+  g.lineTo(ax + 4, ay + 5);
+  g.closePath();
+  g.fill();
+  for (let i = 0; i < votes.total; i++) {
+    g.beginPath();
+    g.arc(x + 54 + i * 30, y, 10, 0, TAU);
+    g.fillStyle = i < votes.filled ? t.warn : t['world-shadow'];
+    g.fill();
+    g.lineWidth = 3;
+    g.strokeStyle = t.outline;
+    g.stroke();
+  }
   g.restore();
 }
 

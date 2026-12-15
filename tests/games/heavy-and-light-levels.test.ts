@@ -5,7 +5,7 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { TILE, getBody, requestJump, validateLevel } from '../../client/src/games/_platform-kit/index.ts';
+import { TILE, getBody, requestJump, teleport, thingRect, validateLevel } from '../../client/src/games/_platform-kit/index.ts';
 import type { Body } from '../../client/src/games/_platform-kit/index.ts';
 import { HL_THING_TYPES, ROOMS, ROOM_COLS, ROOM_ROWS, levelFor } from '../../client/src/games/heavy-and-light/levels.ts';
 import { TILESET, buildRoom, stepRoom } from '../../client/src/games/heavy-and-light/room.ts';
@@ -173,6 +173,30 @@ describe('Heavy & Light rooms', () => {
     expect(four.links!.some(([from]) => from === 'b')).toBe(true);
     // The other characters stay put.
     expect(two.grid[8]!.indexOf('a')).toBe(four.grid[8]!.indexOf('a'));
+  });
+
+  it('clears a room only with every awake member in the door, never one alone', () => {
+    for (const i of ROOMS.keys()) {
+      const room = buildRoom(i, crew('H', 'L', 'L'), 1);
+      const d = thingRect(room.door);
+      const put = (id: string): void => {
+        const b = getBody(room.world, id)!;
+        teleport(b, d.x + d.w / 2, d.y + d.h - b.h / 2 - 1);
+      };
+      const run = (awake: (id: string) => boolean, ms = 300): void => {
+        for (let t = 0; t < ms; t += STEP_MS) stepRoom(room, STEP_MS, awake);
+      };
+      put('L1');
+      run(() => true);
+      expect(room.inside.has('L1')).toBe(true);
+      expect(room.cleared).toBe(false);
+      put('H1');
+      run(() => true);
+      expect(room.cleared).toBe(false);
+      // L2's phone has gone: the door doesn't wait for a sleeper.
+      run((id) => id !== 'L2');
+      expect(room.cleared).toBe(true);
+    }
   });
 
   it('keeps plates at least two cells apart, so one Heavy never presses two', () => {

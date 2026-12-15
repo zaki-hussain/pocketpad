@@ -25,10 +25,10 @@ A side-view puzzle game set in a toy workshop, played together. Every crew has b
   - After clearing: **Done**, with the place, tone good. A crew left with one player: **Waiting**, busy.
 - **TV:**
   - 1 crew: the room fills the stage under the score strip.
-  - 2 crews: two rooms, one above the other. Beside each room is that crew's panel: large avatars with role badges, points and reset dots.
+  - 2 crews: two rooms side by side. Under each room is that crew's panel: large avatars with role badges, points, rooms cleared and the crew's live reset votes.
   - 3 crews: a 2×2 grid. The fourth cell is the race board: each crew's members, roles, points and rooms cleared.
   - 4 crews: can't happen (12 players make three crews of four). If it ever did, the grid would hold all four, with the race board folded into each room's corner.
-  - Heavies are drawn big and wide, with a weight badge; Lights small, with a feather badge. Avatars are drawn 1.1 times their body's box, and never under 56 px on screen (the kit's floor): in split views a Heavy is about 75 px and a Light 56 px, about 1.6 times its body, so it pokes out of a vent a little. The badges are drawn on the stage at a fixed 34 px, beside the name tag, whatever the zoom. At the start of each room every avatar drops in at the start door, with its role word under it for 2 s.
+  - Heavies are drawn big and wide, with a weight badge; Lights small, with a feather badge. Avatars are drawn 1.1 times their body's box, and never under 56 px on screen (the kit's floor): in split views a Heavy is about 75 px (two crews) or 69 px (three) and a Light 56 px, about twice its body, so it pokes out of a vent. The badges are drawn on the stage at a fixed 34 px, beside the name tag, whatever the zoom. At the start of each room every avatar drops in at the start door, with the role words in a row along the floor under them for 2 s (pushed apart so they never overlap, each inside the floor tile).
   - A pressed plate or switch makes its wires glow all the way to the lamps they light, so cause and effect read at a glance.
   - A crew that clears gets a `good` frame round its room, with its place stamped on it.
   - The score strip lists everyone, grouped by crew, valued by crew points. The shared timer shows the room's clock. When the first crew clears, a "Hurry" banner shows and the music turns from chill to tense.
@@ -39,7 +39,7 @@ A side-view puzzle game set in a toy workshop, played together. Every crew has b
   - Awards, only when earned: **Plate holder** (most seconds on plates), **Floor breaker** (most cracks broken), **Switch holder** (most seconds on switches) and **First in** (first through the door most often).
 - **Parts:** joystick, big button (two), status panel.
 - **Tuning:**
-  - Rooms are 20×10 tiles: 86 px a tile with one crew, 43 px split.
+  - Rooms are 20×10 tiles: about 82 px a tile with one crew, 43 px for two crews side by side and 39 px for three. The play area is the kit's playArea(), under the round clock and the score strip: from y 210, or y 218 when 11 or 12 players wrap the strip to two rows.
   - Heavy: body 1.4×1.6 tiles (too big for a one-tile gap either way), runs 4.5 tiles/s, jumps 1.3 tiles (a one-tile step, never two), quick to land.
   - Light: body 0.7×0.7 tiles, runs 6 tiles/s, jumps 3.4 tiles (three-tile ledges, never four; five from a Heavy's head), floatier.
   - A big body reaches far in a running jump, so pits that must stop Heavies are six tiles wide, with spikes.
@@ -51,7 +51,7 @@ A side-view puzzle game set in a toy workshop, played together. Every crew has b
   - A kicked player is removed at once. Their crew's room restarts in the version for its new size, and roles are dealt again.
   - A crew left with one player shows that player **Waiting** until the next room. Then crews are re-formed from everyone left, keeping crews together where possible.
   - A disconnected player stands still, asleep, and still has their weight: an asleep Heavy keeps a plate down. The door doesn't wait for them, and they count as in when their crew clears. Reconnecting wakes them where they are.
-  - A host refresh replays the room from its start, for every crew. The checkpoint, saved at every room start, holds the room, crews, role rotation, points, times, award stats and seed.
+  - A host refresh replays the room from its start, for every crew. The checkpoint, saved at every room start and end, holds the room, crews, role rotation, points, times, award stats and seed: a refresh in the break between rooms goes on with the next room, results kept, and one after the last room goes straight to the results.
 - **Secrets:** none; everything is on the TV.
 - **Kit use:**
   - From the kit: tiles and tile collisions, the level format, and gravity and jumping, with each body's size, speed, jump and gravity set separately (Heavy against Light). Moving platforms carry the lifts, and Heavies' heads as platforms that Lights ride. The kit draws the tiles from theme tokens.

@@ -9,7 +9,7 @@ import { TILE, formTeams } from '../../client/src/games/_platform-kit/index.ts';
 import { MAX_CREW, heaviesIn, mergeLoners, rolesFor, votesNeeded } from '../../client/src/games/heavy-and-light/crews.ts';
 import game, { MIN_AVATAR_PX, ROOM_MS } from '../../client/src/games/heavy-and-light/host.ts';
 import type { Saved } from '../../client/src/games/heavy-and-light/host.ts';
-import { SOLO_AREA, SPLIT_AREA, layoutFor, spreadRow } from '../../client/src/games/heavy-and-light/layout.ts';
+import { areaFor, layoutFor, spreadRow } from '../../client/src/games/heavy-and-light/layout.ts';
 import { ROOMS } from '../../client/src/games/heavy-and-light/levels.ts';
 import { buildRoom } from '../../client/src/games/heavy-and-light/room.ts';
 import { awardsFrom, emptyStats, placementsFor, pointsForClear } from '../../client/src/games/heavy-and-light/scoring.ts';
@@ -147,9 +147,9 @@ describe('Heavy & Light points', () => {
 
 describe('Heavy & Light layout', () => {
   it('keeps every room the same shape, inside the play area, side by side for crews', () => {
-    for (const count of [1, 2, 3, 4]) {
-      const layout = layoutFor(count);
-      const area = count === 1 ? SOLO_AREA : SPLIT_AREA;
+    for (const [count, players] of [[1, 4], [2, 8], [3, 12], [4, 12]] as const) {
+      const area = areaFor(count, players);
+      const layout = layoutFor(count, area);
       expect(layout.rooms).toHaveLength(count);
       for (const r of [...layout.rooms, ...layout.panels.filter((p) => p !== null), ...(layout.board ? [layout.board] : [])]) {
         expect(r.x).toBeGreaterThanOrEqual(area.x);
@@ -159,11 +159,11 @@ describe('Heavy & Light layout', () => {
       }
       for (const r of layout.rooms) expect(r.w / r.h).toBeCloseTo(2, 1);
     }
-    const two = layoutFor(2);
+    const two = layoutFor(2, areaFor(2, 6));
     expect(two.panels).toHaveLength(2);
     expect(two.rooms[0]!.y).toBe(two.rooms[1]!.y);
     expect(two.panels[0]!.y).toBeGreaterThan(two.rooms[0]!.y + two.rooms[0]!.h);
-    expect(layoutFor(3).board).not.toBeNull();
+    expect(layoutFor(3, areaFor(3, 9)).board).not.toBeNull();
   });
 
   it('lays the role words out in a row without overlaps, each as near its avatar as it can be', () => {
@@ -179,12 +179,18 @@ describe('Heavy & Light layout', () => {
     expect(Math.min(...spreadRow(items, 80, 1000, 6)) - 50).toBeCloseTo(80, 6);
   });
 
-  it('starts under the round clock alone, and under two rows of the score strip when crews race', () => {
-    // The clock reaches about y 190; two rows of full-size strip cells reach y 226.
-    expect(layoutFor(1).rooms[0]!.y).toBeGreaterThanOrEqual(200);
-    for (const count of [2, 3, 4]) for (const r of layoutFor(count).rooms) expect(r.y).toBeGreaterThanOrEqual(236);
-    expect(SOLO_AREA.y + SOLO_AREA.h).toBeLessThanOrEqual(1026);
-    expect(SPLIT_AREA.y + SPLIT_AREA.h).toBeLessThanOrEqual(1026);
+  it('keeps every room under the round clock, and under the score strip when it wraps to two rows', () => {
+    for (let players = 2; players <= 12; players++) {
+      const crews = Math.ceil(players / 4);
+      const layout = layoutFor(crews, areaFor(crews, players));
+      for (const r of [...layout.rooms, ...layout.panels.filter((p) => p !== null), ...(layout.board ? [layout.board] : [])]) {
+        // The clock, measured on the wall, reaches y 186 (its drop shadow a little more).
+        expect(r.y).toBeGreaterThanOrEqual(198);
+        expect(r.y + r.h).toBeLessThanOrEqual(1026.5);
+      }
+      // 11 and 12 players: two rows of small cells, which reach y 202.
+      if (players >= 11) for (const r of layout.rooms) expect(r.y).toBeGreaterThanOrEqual(212);
+    }
   });
 });
 
@@ -248,7 +254,7 @@ describe('Heavy & Light', () => {
     const crews = t.saved()!.crews;
     expect(crews.map((c) => c.length)).toEqual([4, 4, 4]);
     // A split room on the stage, for a 1280 by 640 level.
-    const r = layoutFor(3).rooms[0]!;
+    const r = layoutFor(3, areaFor(3, 12)).rooms[0]!;
     const zoom = Math.min(r.w / (ROOMS[0]!.source.grid[0]!.length * TILE), r.h / (ROOMS[0]!.source.grid.length * TILE));
     // The rooms' avatars first, then the race board's.
     const drawn = t.drawn().slice(0, 12);

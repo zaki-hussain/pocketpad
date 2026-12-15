@@ -20,7 +20,7 @@ import type { CrewCard } from './art.ts';
 import { drawBadge } from './card.ts';
 import { RESET_HOLD_MS, liveVotes, mergeLoners, rolesFor, votesNeeded } from './crews.ts';
 import type { Role } from './crews.ts';
-import { layoutFor, spreadRow } from './layout.ts';
+import { areaFor, layoutFor, spreadRow } from './layout.ts';
 import type { Layout } from './layout.ts';
 import { ROOMS } from './levels.ts';
 import { manifest } from './manifest.ts';
@@ -99,7 +99,7 @@ export default defineGame<Saved>({
     }
 
     let crews: Crew[] = [];
-    let layout: Layout = layoutFor(1);
+    let layout: Layout = layoutFor(1, areaFor(1, ctx.players.length));
     let stage: Stage = 'break';
     let roomStart = 0;
     let deadline = 0;
@@ -148,7 +148,7 @@ export default defineGame<Saved>({
     /** Each crew's room for `roomIndex`, with roles dealt for it. */
     const buildRooms = (): void => {
       for (const crew of crews) buildCrewRoom(crew);
-      layout = layoutFor(crews.length);
+      layout = layoutFor(crews.length, areaFor(crews.length, ctx.players.length));
       crews.forEach((crew, i) => {
         if (crew.room) crew.cam = createCamera(crew.room.world, { mode: 'fit', viewport: layout.rooms[i]! });
       });
@@ -486,6 +486,7 @@ export default defineGame<Saved>({
         points: Math.max(0, ...crew.ids.map((id) => points.get(id) ?? 0)),
         rooms: lead ? [...(cleared.get(lead) ?? [])] : [],
         total: roomCount,
+        votes: crew.room && !crew.room.cleared && crew.shownVotes > 0 ? { filled: crew.shownVotes, total: votesNeeded(crew.ids.length) } : null,
       };
     };
 
