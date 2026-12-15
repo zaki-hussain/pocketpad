@@ -74,6 +74,8 @@ export default defineGame<Saved>({
     const size = sizeFor(ctx.players.length);
     const geo = geometry(size);
     const s = geo.tile;
+    /** Name tags: never under 20 px, bigger with the tiles. */
+    const TAG_SCALE = Math.min(1, Math.max(0.72, s / 100));
     let round = resume?.round ?? 1;
     let seed = resume?.seed ?? ctx.random.int(1, 2 ** 31 - 1);
     const seats = new Map<PlayerId, Seat>();
@@ -132,8 +134,10 @@ export default defineGame<Saved>({
         const seat = seats.get(w.id);
         if (seat) ctx.audio.sfx('tap', { ...note(seat), gain: 0.3 });
       },
-      give() {
+      give(tile) {
         ctx.audio.sfx('crumble', { gain: 0.35 });
+        // A light buzz for everyone on it: keep moving.
+        for (const seat of standing()) if (seat.walker!.on === tile) ctx.controller.buzz(seat.player, 'tap');
       },
       broke() {},
       fall(w, by, cause) {
@@ -405,7 +409,7 @@ export default defineGame<Saved>({
           if (p >= 0 && p < 1) drawShovePuff(g, x, y - s * 0.1, s, w.face, p, seat.player.color);
         }
         g.restore();
-        for (const seat of alive) ctx.hud.nameTag(g, seat.player, px(seat.walker!.x), py(seat.walker!.y) - s * 0.86, { scale: 0.72 });
+        for (const seat of alive) ctx.hud.nameTag(g, seat.player, px(seat.walker!.x), py(seat.walker!.y) - s * 0.86, { scale: TAG_SCALE });
       },
 
       destroy() {
