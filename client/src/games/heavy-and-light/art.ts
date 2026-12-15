@@ -22,6 +22,36 @@ export function font(t: ThemeTokens, size: number): string {
   return `${t['weight-display']} ${size}px ${t['font-display']}`;
 }
 
+/** Relative luminance of a '#rgb' or '#rrggbb' colour; null for anything else. */
+function luminance(color: string): number | null {
+  const m = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(color.trim());
+  if (!m) return null;
+  const hex = m[1]!.length === 3 ? [...m[1]!].map((c) => c + c).join('') : m[1]!;
+  const [r, g, b] = [0, 2, 4].map((i) => {
+    const v = parseInt(hex.slice(i, i + 2), 16) / 255;
+    return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!;
+}
+
+/** Of the theme's own colours, the one that reads best on `bg`. */
+export function legibleOn(bg: string, choices: readonly string[]): string {
+  const lb = luminance(bg);
+  if (lb === null) return choices[0]!;
+  let best = choices[0]!;
+  let bestRatio = 0;
+  for (const c of choices) {
+    const lc = luminance(c);
+    if (lc === null) continue;
+    const ratio = (Math.max(lb, lc) + 0.05) / (Math.min(lb, lc) + 0.05);
+    if (ratio > bestRatio) {
+      bestRatio = ratio;
+      best = c;
+    }
+  }
+  return best;
+}
+
 // ---------------------------------------------------------------------------
 // The room's furniture, in world coordinates (the kit's `under` layer)
 // ---------------------------------------------------------------------------
@@ -134,7 +164,7 @@ function drawSwitch(g: G, t: ThemeTokens, x: number, floor: number, tile: number
   g.restore();
 }
 
-/** A lift: rails up the whole of its run, then the car, with an arrow for the way it goes. */
+/** A lift: guide rails up the whole of its run, a pulley at the top with its cable down to the car, and an arrow on the car for the way it goes. */
 function drawLift(g: G, t: ThemeTokens, p: Platform, alpha: number, on: boolean): void {
   const ys = p.stops.map((s) => s.y);
   const top = Math.min(...ys);
@@ -151,17 +181,29 @@ function drawLift(g: G, t: ThemeTokens, p: Platform, alpha: number, on: boolean)
     g.lineTo(rx, bottom);
     g.stroke();
   }
-  // Rungs between the rails, a tile apart.
-  g.lineWidth = line;
-  for (let y = top + p.h / 2; y < bottom; y += p.h) {
-    g.beginPath();
-    g.moveTo(p.x + p.w * 0.12, y);
-    g.lineTo(p.x + p.w * 0.88, y);
-    g.stroke();
-  }
   g.globalAlpha = 1;
   const x = p.px + (p.x - p.px) * alpha;
   const y = p.py + (p.y - p.py) * alpha;
+  // The pulley over the run, and the cable down to the car.
+  const px = p.x + p.w / 2;
+  const py = top - p.h * 0.45;
+  const pr = p.h * 0.26;
+  g.beginPath();
+  g.moveTo(px, py);
+  g.lineTo(x + p.w / 2, y);
+  g.strokeStyle = t['world-wall-edge'];
+  g.lineWidth = line;
+  g.stroke();
+  g.beginPath();
+  g.arc(px, py, pr, 0, TAU);
+  g.fillStyle = t['world-wall'];
+  g.fill();
+  g.lineWidth = line;
+  g.stroke();
+  g.beginPath();
+  g.arc(px, py, pr * 0.3, 0, TAU);
+  g.fillStyle = t['world-wall-edge'];
+  g.fill();
   // The car: a deck on a frame.
   g.beginPath();
   g.roundRect(x + line / 2, y + line / 2, p.w - line, p.h - line, t['radius-s']);
@@ -460,7 +502,7 @@ export function drawRoomFrame(g: G, t: ThemeTokens, r: Rect, label: string | nul
     g.lineWidth = 3;
     g.strokeStyle = t.outline;
     g.stroke();
-    g.fillStyle = t['on-accent'];
+    g.fillStyle = legibleOn(t.warn, [t.outline, t.surface, t['on-accent'], t.ink]);
     g.textAlign = 'center';
     g.textBaseline = 'middle';
     g.fillText('Hurry', x + w / 2, y + h / 2 + 1);
