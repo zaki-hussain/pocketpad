@@ -64,8 +64,8 @@ export const LIFT = 0.08;
 /** Name tags: full size on tiles this big (in pixels) or more, smaller with the tiles down to TAG_MIN. */
 const TAG_FULL_PX = 90;
 export const TAG_MIN = 0.72;
-/** A comet tail: where a player was over this many steps. */
-const TAIL_STEPS = 9;
+/** A comet tail: where a player was over this many steps (about a tile behind at a walk). */
+const TAIL_STEPS = 18;
 /** Closing in shows on the floor this long. */
 const WORD_MS = 2600;
 

@@ -56,7 +56,7 @@ status shows the player's points. Knocked in: `message`, **Out**, the round plac
   3:1 against the void, so holes read across a room.
 - A thin ring in your colour on the tile that is yours, so everyone sees what goes when you move.
 - Trails: a tile just left shakes, filled with the leaver's light colour, then drops with a few chips. A
-  moving player drags a short comet tail of dots in their own light colour; a standing one has none.
+  moving player drags a short comet tail of dots in their own colour; a standing one has none.
 - The next edge ring blinks in the warn colour before it falls; **Closing in** written along the top
   edge the first time.
 - Shove: a squash-and-lunge with a puff, and the hit face on whoever it hits. A fall: the avatar shrinks

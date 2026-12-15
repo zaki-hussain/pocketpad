@@ -78,8 +78,9 @@ export interface Runner {
   lungeY: number;
   /** When they last lunged, for drawing. */
   lungedAt: number;
-  /** The tile they lunged from. */
+  /** The tile they lunged from, and since when it was theirs. */
   lungeFrom: number;
+  lungeFromSince: number;
   /** Who this lunge has already hit. */
   hit: Set<string>;
   readyAt: number;
@@ -217,6 +218,7 @@ export class World {
       lungeY: 0,
       lungedAt: -Infinity,
       lungeFrom: -1,
+      lungeFromSince: 0,
       hit: new Set(),
       readyAt: 0,
       stunUntil: -Infinity,
@@ -282,6 +284,7 @@ export class World {
     runner.lungeUntil = now + LUNGE_MS;
     runner.lungedAt = now;
     runner.lungeFrom = runner.tile;
+    runner.lungeFromSince = runner.tileSince;
     runner.readyAt = now + SHOVE_COOLDOWN_MS;
     runner.hit.clear();
     this.events.sound('push', runner);
@@ -518,7 +521,7 @@ export class World {
       this.credit[to] = null;
     }
     r.tile = to;
-    r.tileSince = now;
+    r.tileSince = to === r.lungeFrom ? r.lungeFromSince : now;
   }
 
   /** A clash's recoil stops at the edge of the runner's own tile; it ends when they come to rest. */

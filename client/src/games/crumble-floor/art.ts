@@ -267,12 +267,13 @@ export function drawTail(g: G, v: View, path: readonly { x: number; y: number }[
   if (length < 0.08) return;
   const n = path.length;
   for (let i = 0; i < n - 1; i++) {
+    // Most of it shows from behind the avatar, so it is strong all the way and fades only at the very end.
     const k = (i + 1) / n;
     const at = toStage(v, path[i]!.x, path[i]!.y);
-    g.globalAlpha = 0.55 * k * Math.min(1, length / 0.4);
+    g.globalAlpha = 0.7 * Math.min(1, k * 2.5) * Math.min(1, length / 0.4);
     g.beginPath();
-    g.arc(at.x, at.y, v.px * 0.24 * k, 0, TAU);
-    g.fillStyle = color.light;
+    g.arc(at.x, at.y, v.px * (0.08 + 0.2 * Math.sqrt(k)), 0, TAU);
+    g.fillStyle = color.base;
     g.fill();
   }
   g.globalAlpha = 1;
