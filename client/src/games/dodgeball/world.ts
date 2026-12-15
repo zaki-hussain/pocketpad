@@ -10,6 +10,10 @@
 //   late side   a ball that lands uncaught sticks to the player for `lateMs`, and a
 //               press arriving in that time still catches it; then they are out.
 // A full-charge throw has a narrower window than a tap (and a shorter cue ring).
+// The late side is always longer than the worst lag, so a press made on the phone
+// at the moment of impact counts at any lag; the early side is short, and a press
+// locks Catch for two seconds, so catching is timing, not mashing. The numbers
+// are set by simulated players (tests/games/dodgeball-catch.test.ts).
 
 import type { SfxName } from '../../audio/index.ts';
 import { STEP_MS, angleDelta, clamp, lerp, separateCircles } from '../../sdk/helpers.ts';
@@ -46,14 +50,21 @@ export const WALL_BOUNCE = 0.5;
 export const REBOUND_SPEED = 260;
 
 /** Catch window, early side: a tap, and a full charge. */
-export const EARLY_TAP_MS = 280;
-export const EARLY_FULL_MS = 200;
-/** Catch window, late side (how long an uncaught ball sticks before it counts). */
-export const LATE_TAP_MS = 250;
-export const LATE_FULL_MS = 180;
-/** The cue ring round a player starts this long before impact. */
-export const CUE_TAP_MS = 500;
-export const CUE_FULL_MS = 300;
+export const EARLY_TAP_MS = 60;
+export const EARLY_FULL_MS = 40;
+/**
+ * Catch window, late side (how long an uncaught ball sticks before it counts).
+ * Over the worst lag (150 ms), so a press on the phone at impact always counts.
+ */
+export const LATE_TAP_MS = 180;
+export const LATE_FULL_MS = 160;
+/**
+ * The cue ring round a player starts this long before impact. Short: a player
+ * pressing as it appears lands about on impact for a tap, and about half the
+ * time in the window for a full charge.
+ */
+export const CUE_TAP_MS = 240;
+export const CUE_FULL_MS = 210;
 /** How long the mitts are up after a press, and how long a press waits for a ball. */
 export const STANCE_MS = EARLY_TAP_MS;
 /**
@@ -63,9 +74,12 @@ export const STANCE_MS = EARLY_TAP_MS;
 export const JUDGE_SLACK_MS = STEP_MS;
 /** Rounding room for the clock's sums, always in the player's favour. */
 const EPS = 1e-6;
-/** The phone locks Catch for CATCH_LOCK_MS after a press; the host only refuses presses closer than CATCH_GAP_MS, so lag jitter never eats a fair press. */
-export const CATCH_LOCK_MS = 1000;
-export const CATCH_GAP_MS = 850;
+/**
+ * The phone locks Catch for CATCH_LOCK_MS after a press, the cost of a miss; the
+ * host only refuses presses closer than CATCH_GAP_MS, so lag jitter never eats a fair press.
+ */
+export const CATCH_LOCK_MS = 2000;
+export const CATCH_GAP_MS = 1850;
 
 /** From a catch (or the spare) to being back on court. */
 export const RETURN_MS = 1200;

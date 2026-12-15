@@ -131,18 +131,19 @@ function tryCatch(charge: number, impact: number, pressMs: number, lagMs: number
 const band = (charge: number): [number, number] => [-(earlyMs(charge) + 50), lateMs(charge) - 150];
 
 describe('Dodgeball catch timing', () => {
-  it('narrows the window from a tap to a full charge, and always keeps at least 250 ms that counts at any lag', () => {
+  it('narrows the window from a tap to a full charge, and always counts a press at impact, at any lag', () => {
     expect(earlyMs(0)).toBe(EARLY_TAP_MS);
     expect(lateMs(0)).toBe(LATE_TAP_MS);
     expect(earlyMs(1)).toBe(EARLY_FULL_MS);
     expect(lateMs(1)).toBe(LATE_FULL_MS);
-    expect(band(0)).toEqual([-330, 100]);
-    expect(band(1)).toEqual([-250, 30]);
+    expect(band(0)).toEqual([-110, 30]);
+    expect(band(1)).toEqual([-90, 10]);
     for (let c = 0; c <= 1; c += 0.1) {
       const [from, to] = band(c);
-      expect(to - from).toBeGreaterThanOrEqual(250);
+      // At least 100 ms that counts whatever the lag, with the moment of impact inside it.
+      expect(to - from).toBeGreaterThanOrEqual(100 - 1e-9);
       expect(from).toBeLessThan(0);
-      expect(to).toBeGreaterThanOrEqual(0);
+      expect(to).toBeGreaterThanOrEqual(10 - 1e-9);
     }
   });
 
@@ -192,17 +193,17 @@ describe('Dodgeball catch timing', () => {
   it('gives a full charge less time than a tap on both sides', () => {
     const tap = impactStep(0);
     const full = impactStep(1);
-    // 240 ms early and 200 ms late (arrival) catch a tap but not a full charge.
-    expect(tryCatch(0, tap, -240 - 50, 50)).toBe('caught');
-    expect(tryCatch(1, full, -240 - 50, 50)).toBe('out');
-    expect(tryCatch(0, tap, 200 - 50, 50)).toBe('caught');
-    expect(tryCatch(1, full, 200 - 50, 50)).toBe('out');
+    // Arriving 55 ms early or 175 ms late catches a tap but not a full charge.
+    expect(tryCatch(0, tap, -55 - 50, 50)).toBe('caught');
+    expect(tryCatch(1, full, -55 - 50, 50)).toBe('out');
+    expect(tryCatch(0, tap, 175 - 50, 50)).toBe('caught');
+    expect(tryCatch(1, full, 175 - 50, 50)).toBe('out');
   });
 
   it('lets a press already waiting catch a ball the moment it lands', () => {
     const { world, log, clock, a, b } = duel();
     world.throwBall(a, 0, clock.now);
-    for (let i = 0; i < 300 && world.cues(clock.now).every((c) => c.leftMs > 100); i++) clock.tick();
+    for (let i = 0; i < 300 && world.cues(clock.now).every((c) => c.leftMs > EARLY_TAP_MS - 20); i++) clock.tick();
     expect(world.press(b, clock.now)).toBe(true);
     for (let i = 0; i < 60 && log.caught.length === 0; i++) clock.tick();
     expect(log.caught).toEqual([{ catcher: 'b', thrower: 'a' }]);
@@ -501,7 +502,7 @@ describe('Dodgeball world', () => {
     // Stepping out of the path clears it.
     const { world, clock, a, b } = duel();
     world.throwBall(a, 0, clock.now);
-    clock.wait(200);
+    for (let i = 0; i < 200 && !world.cues(clock.now).some((c) => c.dodger === b); i++) clock.tick();
     expect(world.cues(clock.now).some((c) => c.dodger === b)).toBe(true);
     b.y -= 150;
     expect(world.cues(clock.now).some((c) => c.dodger === b)).toBe(false);

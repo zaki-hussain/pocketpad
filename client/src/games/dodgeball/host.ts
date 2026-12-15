@@ -455,7 +455,7 @@ export default defineGame<Saved>({
             scaleX: 1 - bob,
             alpha: safe ? 0.45 + 0.45 * (Math.sin(now / 45) > 0 ? 1 : 0) : 1,
           });
-          if (world.inStance(d, now)) drawMitts(g, t, d.x, d.y, s.player.color, clamp((now - d.pressAt) / 90, 0, 1));
+          if (world.inStance(d, now)) drawMitts(g, t, d.x, d.y, s.player.color, clamp((now - d.pressAt) / 30, 0, 1));
           const ball = d.ball;
           if (ball) {
             const held = now - ball.heldAt;
