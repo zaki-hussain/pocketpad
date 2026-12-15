@@ -68,7 +68,7 @@ None. Everything is on the TV.
 - Adds in its own folder: gates, plates, lift links, the exit, crews and marks, the reset vote, the race and scoring, the mark art, and the levels as data (the kit's format plus a legend: gates and plates per crew slot, lifts tied to a slot, start spots, exit).
 
 ## Levels
-Each level is hand-built three times, for crews of 2, 3 and 4. Teams are the crews above; every crew plays the same version for its size. A scripted test solves every version. A search on the real rules and physics (tests/games/colour-gates-need.test.ts) shows, for every version and member, that some crew-mate cannot reach the exit unless that member holds a plate, and that a member left alone can still finish.
+Each level is hand-built three times, for crews of 2, 3 and 4. Teams are the crews above; every crew plays the same version for its size. A scripted test solves every version. A search on the real rules and physics (`search.ts`, run by tests/games/colour-gates-need*.test.ts) shows, for every version and member, that some crew-mate cannot reach the exit unless that member holds a plate, and that a member left alone can still finish.
 1. **Leapfrog**: a row of gates, one per member, each member's plate just past the next member's gate. Teaches gates and plates.
 2. **Lift**: the exit is on a high shelf; plates on the floor lift the others up, and a plate on the shelf brings the last one up.
 3. **Trapdoors**: floors made of gates; each owner drops through their own floor into the hall below while the others cross on top, and a lift brings them back. Each stretch is too wide to jump (7 tiles, for 2) or 3 tiles under a brick roof one tile up (for 3 and 4), so its owner cannot help dropping.
