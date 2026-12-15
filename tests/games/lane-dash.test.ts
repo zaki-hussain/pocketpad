@@ -75,7 +75,7 @@ describe('Lane Dash', () => {
       expect(screen.template).toBe('gamepad');
       expect(screen.left).toMatchObject({ type: 'joystick', id: 'move' });
       expect(screen.right).toHaveLength(1);
-      expect(screen.right[0]).toMatchObject({ id: 'boost', label: 'Boost', icon: 'boost', pips: { filled: START_BOOSTS, total: MAX_BOOSTS } });
+      expect(screen.right[0]).toMatchObject({ id: 'boost', label: 'Boost', icon: 'boost', pips: { filled: START_BOOSTS, total: MAX_BOOSTS }, disabled: false });
       expect(screen.status).toMatchObject({ score: 0 });
       expect(screen.status!.place).toBeGreaterThanOrEqual(1);
     }
@@ -104,6 +104,8 @@ describe('Lane Dash', () => {
     t.run(50);
     const button = (t.screen('p1') as GamepadScreen).right[0]!;
     expect(button.pips).toEqual({ filled: START_BOOSTS - 1, total: MAX_BOOSTS });
+    // None left: the button dims.
+    expect(button).toMatchObject({ disabled: true });
     expect(t.sfx).toContain('boost');
     // Nothing left to spend: another tap does nothing.
     t.link.event('p1', 'boost', { n: 'down' });
@@ -137,7 +139,8 @@ describe('Lane Dash', () => {
     await t.runUntil(() => ids(3).some((id) => status(t, id).title === 'Caught'), 90_000);
     const caught = ids(3).find((id) => status(t, id).title === 'Caught')!;
     expect(status(t, caught)).toMatchObject({ title: 'Caught', icon: 'skull', tone: 'bad' });
-    expect(status(t, caught).place).toBeGreaterThanOrEqual(1);
+    // No place with Caught: with nobody across the line, the last one caught would read "1st".
+    expect(status(t, caught).place).toBeUndefined();
     expect(t.sfx).toContain('eliminated');
     expect(t.link.to(caught)).toContainEqual(['b', 'lose']);
     const strip = t.hud.scores.at(-1)!;
@@ -205,6 +208,68 @@ describe('Lane Dash', () => {
     expect(back.saved()).toMatchObject({ heat: 2, seed: saved.seed, points: saved.points });
     expect(status(back, 'p1').score).toBe(saved.points.p1);
     expect(back.hud.scores.at(-1)!.find((s) => s.playerId === 'p2')!.value).toBe(saved.points.p2);
+  });
+
+  it('saves a heat as it ends, with the next heat’s track, so a refresh in the break plays that heat', async () => {
+    const t = start({ players: 3 });
+    const first = t.saved()!;
+    await t.runUntil(() => t.saved()?.heat === 2, 120_000);
+    // Saved as the heat ends, before the break's card: the points as the strip shows them.
+    const saved = t.saved()!;
+    expect(t.hud.interstitials).toEqual([]);
+    expect(saved.seed).not.toBe(first.seed);
+    const strip = t.hud.scores.at(-1)!;
+    expect(saved.points).toEqual(Object.fromEntries(strip.map((e) => [e.playerId, e.value])));
+    expect(Object.values(saved.points).reduce((a, b) => a + b, 0)).toBeGreaterThan(0);
+
+    // The refresh: heat 2 straight away, on the track saved for it, nothing replayed or lost.
+    const back = start({ players: 3, resume: saved });
+    expect(back.saved()).toEqual(saved);
+    expect(back.hud.scores.at(-1)!.map((e) => e.value)).toEqual(strip.map((e) => e.value));
+    expect(back.screen('p1')?.template).toBe('gamepad');
+    // Without one, heat 2 is run on that same track, with the same points.
+    await t.runUntil(() => t.hud.interstitials.length > 0 && t.screen('p1')?.template === 'gamepad', 20_000);
+    expect(t.saved()).toEqual(saved);
+  });
+
+  it('goes to the results on a refresh after the last heat, points kept', async () => {
+    const saved: Saved = {
+      heat: DEFAULT_HEATS + 1,
+      seed: 999,
+      points: { p1: 4, p2: 9, p3: 4 },
+      wins: { p1: 1, p2: 2, p3: 0 },
+      barges: { p1: 5, p2: 1, p3: 0 },
+      grabs: { p1: 0, p2: 3, p3: 2 },
+    };
+    const t = playGame(game, { players: 3, resume: saved });
+    active.push(t);
+    // Under the platform's countdown: the final points, and places on the phones, no stick.
+    expect(t.hud.scores.at(-1)!.map((e) => e.value)).toEqual([4, 9, 4]);
+    expect(t.screen('p1')?.template).toBe('message');
+    expect(status(t, 'p2')).toMatchObject({ place: 1, icon: 'crown', score: 9 });
+    expect(status(t, 'p1')).toMatchObject({ place: 2, score: 4 });
+    expect(status(t, 'p3')).toMatchObject({ place: 3, score: 4 });
+    t.go();
+    await settle();
+    const outcome = t.ended[0]!;
+    expect(outcome.type).toBe('finished');
+    if (outcome.type !== 'finished') return;
+    expect(outcome.result.placements).toEqual([['p2'], ['p1'], ['p3']]);
+    expect(outcome.result.awards).toEqual([
+      expect.objectContaining({ title: 'Most barges', playerId: 'p1', value: '5' }),
+      expect.objectContaining({ title: 'Most boosts', playerId: 'p2', value: '3' }),
+    ]);
+    expect(t.hud.interstitials).toEqual([]);
+  });
+
+  it('goes to the results when the last heat ends, with no refresh', async () => {
+    const t = start({ players: 2, options: { heats: 1 } });
+    await t.runUntil(() => t.saved()?.heat === 2, 120_000);
+    expect(t.session.state).not.toBe('ended');
+    await t.runUntil(() => t.session.state === 'ended', 10_000);
+    await settle();
+    expect(t.ended[0]?.type).toBe('finished');
+    expect(t.hud.interstitials).toEqual([]);
   });
 
   it('takes a kicked runner off the track and the strip at once', () => {

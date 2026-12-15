@@ -14,7 +14,11 @@ type G = CanvasRenderingContext2D;
 // Layout on the 1920×1080 stage
 // ---------------------------------------------------------------------------
 
-/** The far rail. The score strip sits above, over the far verge. */
+/**
+ * The far rail. The score strip sits above, over the far verge: even wrapped to
+ * two rows (11 or 12 players) it ends above the rail, so the lanes stay clear
+ * of it and never move.
+ */
 export const TRACK_TOP = 240;
 export const LANE_H = 228;
 export const TRACK_BOTTOM = TRACK_TOP + LANES * LANE_H;
@@ -22,12 +26,35 @@ export const RUNNER_SIZE = 92;
 /** Name tags sit under a runner's feet, or over its head when a neighbour's tag is in the way. */
 export const TAG_BELOW = 66;
 export const TAG_ABOVE = -92;
-export const TAG_SCALE = 0.72;
+/** Name tags' scale: larger with up to TAG_ROOMY_UP_TO runners, never under 0.72 (about 20 px). */
+export const TAG_SCALE = { roomy: 0.9, crowded: 0.72 } as const;
+export const TAG_ROOMY_UP_TO = 6;
+/** Half a place pill's height. */
+export const PILL_HALF = 24;
+/**
+ * The score strip as the TV lays it out (measured for the platform kit under
+ * every theme): it starts 54 down; cells are 80 tall, or 68 from 9 players;
+ * 11 or 12 players wrap it to two rows, 12 apart, whatever their scores (two
+ * digits at most here). Then its drop shadow and a little air.
+ */
+const STRIP = { top: 54, tall: 80, short: 68, gap: 12, clear: 16 } as const;
 export const PROGRESS_Y = 1002;
 const PROGRESS_X0 = 380;
 const PROGRESS_X1 = 1540;
 /** The roller's radius as drawn. */
 const ROLLER_R = 120;
+
+/** Where the score strip ends for a field of this many players: nothing that matters is drawn above it. */
+export function stripBottom(players: number): number {
+  const rows = players > 10 ? 2 : 1;
+  const tall = players > 8 ? STRIP.short : STRIP.tall;
+  return STRIP.top + rows * tall + (rows - 1) * STRIP.gap + STRIP.clear;
+}
+
+/** The name tags' scale for a field of this many players. */
+export function tagScale(players: number): number {
+  return players <= TAG_ROOMY_UP_TO ? TAG_SCALE.roomy : TAG_SCALE.crowded;
+}
 
 /** The middle of a lane, on screen. Takes fractions, for runners between lanes. */
 export function laneY(lane: number): number {
@@ -38,8 +65,11 @@ export function laneY(lane: number): number {
 // The world
 // ---------------------------------------------------------------------------
 
-/** Verges, lanes, rails, the start and finish lines, mud, crates and boosts. `cam` is the track x at the left edge. */
-export function drawTrack(g: G, t: ThemeTokens, track: Track, cam: number, width: number, height: number, now: number): void {
+/**
+ * Verges, lanes, rails, the start and finish lines, mud, crates and boosts.
+ * `cam` is the track x at the left edge; `skyTop` is where the score strip ends.
+ */
+export function drawTrack(g: G, t: ThemeTokens, track: Track, cam: number, width: number, height: number, now: number, skyTop = 0): void {
   const line = t['outline-width'];
   g.fillStyle = t['world-bg'];
   g.fillRect(0, 0, width, height);
@@ -95,7 +125,7 @@ export function drawTrack(g: G, t: ThemeTokens, track: Track, cam: number, width
     g.fillRect(startX - 5, TRACK_TOP, 10, TRACK_BOTTOM - TRACK_TOP);
   }
   const fx = track.finishX - cam;
-  if (fx > -60 && fx < width + 60) drawFinish(g, t, fx);
+  if (fx > -60 && fx < width + 60) drawFinish(g, t, fx, skyTop);
 
   for (const m of track.mud) {
     const x = m.x - cam;
@@ -115,7 +145,8 @@ export function drawTrack(g: G, t: ThemeTokens, track: Track, cam: number, width
   }
 }
 
-function drawFinish(g: G, t: ThemeTokens, x: number): void {
+/** The chequered line, with a flag on a pole at each rail; the far one only if it clears the score strip. */
+function drawFinish(g: G, t: ThemeTokens, x: number, skyTop: number): void {
   const cell = 19;
   for (let r = 0; (r + 1) * cell <= TRACK_BOTTOM - TRACK_TOP + cell; r++) {
     for (let c = 0; c < 2; c++) {
@@ -125,10 +156,10 @@ function drawFinish(g: G, t: ThemeTokens, x: number): void {
     }
   }
   // Two poles with flags at the rails.
-  for (const [y0, y1] of [
-    [TRACK_TOP - 120, TRACK_TOP],
-    [TRACK_BOTTOM - 10, TRACK_BOTTOM + 60],
-  ] as const) {
+  const poles: [number, number][] = [[TRACK_BOTTOM - 10, TRACK_BOTTOM + 60]];
+  const farTop = Math.max(TRACK_TOP - 120, skyTop);
+  if (TRACK_TOP - farTop >= 60) poles.push([farTop, TRACK_TOP]);
+  for (const [y0, y1] of poles) {
     g.beginPath();
     g.roundRect(x - 8, y0, 16, y1 - y0, 6);
     g.fillStyle = t['world-wall-edge'];
@@ -378,7 +409,7 @@ export function drawPlacePill(g: G, t: ThemeTokens, x: number, y: number, text: 
   g.textBaseline = 'middle';
   const w = g.measureText(text).width + 32;
   g.beginPath();
-  g.roundRect(x - w / 2, y - 24, w, 48, 24);
+  g.roundRect(x - w / 2, y - PILL_HALF, w, PILL_HALF * 2, PILL_HALF);
   g.fillStyle = t.surface;
   g.fill();
   g.lineWidth = t['outline-width'];

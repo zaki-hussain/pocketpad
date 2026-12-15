@@ -46,6 +46,8 @@ export const BOOST = 1.4;
 export const BARGED = { ms: 400, speed: 0.7 } as const;
 export const PINNED = { ms: 500, speed: 0.6 } as const;
 export const CLASH = { ms: 300, speed: 0.7 } as const;
+/** A barge that lands costs the barger a little too: this much speed for a moment. */
+export const BARGE_COST = { ms: 250, speed: 0.9 } as const;
 /** A barged runner can't be barged again for this long. */
 export const IMMUNE_MS = 1000;
 export const TUMBLE_MS = 700;
@@ -60,8 +62,19 @@ export const GRID_ROW = 120;
 export const ROLLER_START_GAP = 450;
 /** The roller's own pace as a share of running speed, at the start and at the finish. */
 export const ROLLER_PACE: readonly [number, number] = [0.8, 0.94];
-/** The roller is never further than this behind the leader. */
-export const LEASH = 1050;
+/**
+ * How far the roller may fall behind the leader before the leader drags it on:
+ * this long with up to LEASH_RUNNERS[0] runners, growing to the second with
+ * LEASH_RUNNERS[1] or more, as a bigger field spreads out further.
+ */
+export const LEASH: readonly [number, number] = [1050, 1450];
+export const LEASH_RUNNERS: readonly [number, number] = [4, 12];
+/**
+ * A leader drags the roller no faster than a runner's own pace, so a boost pulls
+ * clear of it for a while; but never further ahead than this, so the leader
+ * stays on the TV.
+ */
+export const MAX_GAP = 1620;
 export const PICKUP_REACH = 50;
 
 /** Where the roller's front edge sits on the TV, and where the finish line stops. */
@@ -100,6 +113,8 @@ export interface Runner {
   crateSafeUntil: number;
   stumbleUntil: number;
   stumbleSpeed: number;
+  /** Slowed a little after landing a barge. */
+  recoilUntil: number;
   immuneUntil: number;
   bargedBy: string | null;
   bargedAt: number;
@@ -153,6 +168,12 @@ export function gridSpots(n: number): { lane: number; x: number }[] {
   return spots;
 }
 
+/** The leash for a field of this many runners. */
+export function leashFor(runners: number): number {
+  const k = clamp((runners - LEASH_RUNNERS[0]) / (LEASH_RUNNERS[1] - LEASH_RUNNERS[0]), 0, 1);
+  return Math.round(LEASH[0] + (LEASH[1] - LEASH[0]) * k);
+}
+
 /** The left edge of the TV picture, in track pixels: the roller near the left, until the finish line stops it. */
 export function cameraX(rollerX: number, finishX: number): number {
   return Math.min(rollerX - ROLLER_SCREEN_X, finishX - FINISH_SCREEN_X);
@@ -182,6 +203,7 @@ function newRunner(id: string, lane: number, x: number): Runner {
     crateSafeUntil: 0,
     stumbleUntil: 0,
     stumbleSpeed: 1,
+    recoilUntil: 0,
     immuneUntil: 0,
     bargedBy: null,
     bargedAt: 0,
@@ -201,6 +223,8 @@ export class Race {
   rollerX: number;
   bursts: Burst[] = [];
   finishedCount = 0;
+  /** How far behind the leader the roller may fall, set by the size of the field at the start. */
+  readonly leash: number;
   private readonly track: Track;
   private readonly events: RaceEvents;
 
@@ -215,6 +239,7 @@ export class Race {
     });
     const back = Math.min(GRID_X, ...spots.map((s) => s.x));
     this.rollerX = back - ROLLER_START_GAP;
+    this.leash = leashFor(grid.length);
   }
 
   get finishX(): number {
@@ -318,7 +343,13 @@ export class Race {
     this.bursts = this.bursts.filter((b) => now - b.at < 1200);
   }
 
-  /** Lane moves, all together: clashes first, then barges from the front of the pack back. */
+  /**
+   * Lane moves, all together: clashes first, then the rest, each runner
+   * furthest along its way first (moving down, the lowest lane first), then
+   * from the front of the pack back. So a runner moving out of the way is gone
+   * before the one behind it moves in, and nothing hangs on the order runners
+   * joined in.
+   */
   private moveLanes(now: number): void {
     const movers: { r: Runner; to: number; dir: number }[] = [];
     for (const r of this.runners.values()) {
@@ -363,9 +394,14 @@ export class Race {
       this.bounce(m.r, m.dir, now);
     }
 
-    const rest = movers.filter((m) => !clashed.has(m.r)).sort((a, b) => b.r.x - a.r.x);
+    const rest = movers
+      .filter((m) => !clashed.has(m.r))
+      .sort((a, b) => b.r.lane * b.dir - a.r.lane * a.dir || b.r.x - a.r.x || (a.r.id < b.r.id ? -1 : 1));
+    /** Barged or pinned this step: their own move is lost. */
+    const hit = new Set<Runner>();
     for (const m of rest) {
       const r = m.r;
+      if (hit.has(r)) continue;
       const blockers = this.alongside(m.to, r.x, r);
       if (blockers.length === 0) {
         this.hop(r, m.to, now, false);
@@ -381,6 +417,8 @@ export class Race {
       const room = further >= 0 && further < LANES && this.alongside(further, victim.x, victim).length === 0;
       r.barges += 1;
       this.knocked(victim, r, now);
+      hit.add(victim);
+      this.recoil(r, now);
       if (room) {
         this.hop(victim, further, now, true);
         this.stumble(victim, BARGED, now);
@@ -435,6 +473,11 @@ export class Race {
     r.stumbleSpeed = kind.speed;
   }
 
+  /** The barger's small cost. */
+  private recoil(r: Runner, now: number): void {
+    r.recoilUntil = now + BARGE_COST.ms;
+  }
+
   private knocked(victim: Runner, by: Runner, now: number): void {
     victim.bargedBy = by.id;
     victim.bargedAt = now;
@@ -456,8 +499,9 @@ export class Race {
     }
     if (r.inMud) k *= MUD;
     if (now < r.stumbleUntil) k *= r.stumbleSpeed;
+    if (now < r.recoilUntil) k *= BARGE_COST.speed;
     const lead = this.leader();
-    if (lead && lead !== r) k *= 1 + CATCH_UP * clamp((lead.x - r.x) / LEASH, 0, 1);
+    if (lead && lead !== r) k *= 1 + CATCH_UP * clamp((lead.x - r.x) / this.leash, 0, 1);
     return RUN_SPEED * k;
   }
 
@@ -506,6 +550,8 @@ export class Race {
       .filter((r) => this.boosting(r, now))
       .sort((a, b) => b.x - a.x);
     for (const r of boosters) {
+      // Already going through someone: nobody else is knocked until clear of them.
+      if (r.passing) continue;
       const victim = this.ahead(r);
       // Someone just knocked, down, or already going through someone: no ram, just a bump.
       if (!victim || now < victim.immuneUntil || this.tumbling(victim, now) || victim.passing) continue;
@@ -513,25 +559,38 @@ export class Race {
       this.ram(r, victim, now);
     }
 
+    // Each lane from the front back, every runner kept a body behind everyone
+    // already moved, or dropping back if too close. A runner going through
+    // someone counts as in front of them once half a body behind: they land
+    // ahead, and the one passed drops back behind.
     for (let lane = 0; lane < LANES; lane++) {
       const list = this.running()
         .filter((r) => r.lane === lane)
-        .sort((a, b) => b.x - a.x);
-      let front: Runner | null = null;
-      let frontFrom = 0;
-      for (const r of list) {
-        let nx = r.x + r.speed * dt;
-        if (front && front.id !== r.passing) {
-          const limit = front.x - BODY;
-          if (nx > limit) {
-            // Close behind: keep pace. Too close (two landed in one spot): drop back until clear.
-            nx = r.x <= limit ? limit : Math.min(nx, r.x + (front.x - frontFrom) * 0.6);
-          }
+        .sort((a, b) => b.x - a.x || (a.id < b.id ? -1 : 1));
+      for (const p of list.slice()) {
+        if (!this.passingInLane(p)) continue;
+        const a = list.findIndex((o) => o.id === p.passing);
+        const i = list.indexOf(p);
+        if (a < i && p.x + BODY / 2 > list[a]!.x) {
+          list.splice(i, 1);
+          list.splice(a, 0, p);
         }
-        frontFrom = r.x;
-        r.x = Math.max(r.x, nx);
-        front = r;
       }
+      /** Where each was before this step. */
+      const from: number[] = [];
+      list.forEach((r, i) => {
+        let nx = r.x + r.speed * dt;
+        for (let k = 0; k < i; k++) {
+          const front = list[k]!;
+          if (front.id === r.passing) continue;
+          const limit = front.x - BODY;
+          if (nx <= limit) continue;
+          // Close behind: keep pace. Too close (two landed in one spot): drop back until clear.
+          nx = r.x <= limit ? limit : Math.min(nx, r.x + (front.x - from[k]!) * 0.6);
+        }
+        from[i] = r.x;
+        r.x = Math.max(r.x, nx);
+      });
     }
 
     for (const r of this.runners.values()) {
@@ -542,12 +601,20 @@ export class Race {
     }
   }
 
+  /** Going through a runner in its own lane. */
+  private passingInLane(r: Runner): boolean {
+    if (!r.passing) return false;
+    const p = this.runners.get(r.passing);
+    return !!p && p.lane === r.lane && p.state === 'running';
+  }
+
   /** Crates and boosts, front runners first. */
   private touch(now: number): void {
     const list = this.running().sort((a, b) => b.x - a.x);
     for (const r of list) {
       if (this.tumbling(r, now)) continue;
-      if (now >= r.crateSafeUntil) {
+      // Leapfrogging someone: over the crates too.
+      if (now >= r.crateSafeUntil && !this.passingInLane(r)) {
         const crate = this.track.crates.find((c) => !c.broken && c.lane === r.lane && r.x + HALF > c.x && r.x - HALF < c.x + c.w);
         if (crate) {
           crate.broken = true;
@@ -595,13 +662,17 @@ export class Race {
     this.events.finish?.(crossed);
   }
 
-  /** The roller: its own pace, rising through the heat, and never more than a leash behind the leader. */
+  /** The roller: its own pace, rising through the heat, and dragged on by a leader a leash ahead. */
   private roll(dt: number, now: number): void {
     const progress = clamp(this.rollerX / this.track.finishX, 0, 1);
     const pace = RUN_SPEED * (ROLLER_PACE[0] + (ROLLER_PACE[1] - ROLLER_PACE[0]) * progress);
-    this.rollerX += pace * dt;
+    let x = this.rollerX + pace * dt;
     const lead = this.leader();
-    if (lead) this.rollerX = Math.max(this.rollerX, lead.x - LEASH);
+    if (lead) {
+      // Dragged on by a leader a leash ahead, no faster than a runner's own pace; never out of the picture.
+      x = Math.max(x, Math.min(lead.x - this.leash, this.rollerX + RUN_SPEED * dt), lead.x - MAX_GAP);
+    }
+    this.rollerX = x;
     const caught = this.running().filter((r) => r.x - HALF <= this.rollerX);
     if (caught.length === 0) return;
     for (const r of caught) {

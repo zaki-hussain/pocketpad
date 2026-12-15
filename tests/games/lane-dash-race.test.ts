@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   BARGED,
+  BARGE_COST,
   BODY,
   BOOST,
   BOOST_MS,
@@ -15,7 +16,9 @@ import {
   HOP_MS,
   IMMUNE_MS,
   LEASH,
+  LEASH_RUNNERS,
   MAX_BOOSTS,
+  MAX_GAP,
   PINNED,
   REPEAT_MS,
   ROLLER_SCREEN_X,
@@ -26,6 +29,7 @@ import {
   Race,
   cameraX,
   gridSpots,
+  leashFor,
 } from '../../client/src/games/lane-dash/race.ts';
 import type { RaceEvents, Runner } from '../../client/src/games/lane-dash/race.ts';
 import { CRATE_W, FINISH_X, FIRST_ROW_X, GRID_X, LAST_ROW_GAP, ROW_GAP_END, ROW_JITTER, makeTrack } from '../../client/src/games/lane-dash/track.ts';
@@ -267,6 +271,65 @@ describe('Lane Dash: barging', () => {
     expect(t.log.filter((l) => l.startsWith('clash'))).toHaveLength(1);
   });
 
+  it('costs the barger a moment of speed, whether the barge lands or pins', () => {
+    const t = setUp(['a', 'b']);
+    t.put('a', 0, 1040);
+    t.put('b', 1, 1000);
+    t.flick('a', 1);
+    expect(t.log).toContain('barge a b side');
+    expect(t.r('a').speed).toBeCloseTo(RUN_SPEED * BARGE_COST.speed, 6);
+    t.run(BARGE_COST.ms + 20);
+    expect(t.r('a').speed).toBeCloseTo(RUN_SPEED, 6);
+
+    const u = setUp(['a', 'b']);
+    u.put('a', 1, 1040);
+    u.put('b', 2, 1000);
+    u.flick('a', 1);
+    expect(u.log).toContain('pinned b a');
+    expect(u.r('a').speed).toBeCloseTo(RUN_SPEED * BARGE_COST.speed, 6);
+  });
+
+  it('lets a runner move out of the way of one moving in behind it, whatever order they joined in', () => {
+    for (const dir of [1, -1]) {
+      for (const order of [
+        ['a', 'b'],
+        ['b', 'a'],
+      ]) {
+        // Side by side: a moves into b's lane as b moves on, the same way.
+        const t = setUp(order);
+        const [la, lb] = dir === 1 ? [0, 1] : [2, 1];
+        t.put('a', la, 1000);
+        t.put('b', lb, 1000);
+        t.race.steer('a', 0, dir, t.now);
+        t.race.steer('b', 0, dir, t.now);
+        t.step();
+        expect([t.r('a').lane, t.r('b').lane]).toEqual([la + dir, lb + dir]);
+        expect(t.log.filter((l) => !l.startsWith('hop'))).toEqual([]);
+        expect(t.r('a').barges + t.r('b').barges).toBe(0);
+      }
+    }
+  });
+
+  it('settles a chain of moves into a full row the same, whatever order the runners joined in', () => {
+    const outcomes = new Set<string>();
+    for (const order of [
+      ['a', 'b', 'c'],
+      ['b', 'a', 'c'],
+      ['c', 'b', 'a'],
+      ['a', 'c', 'b'],
+    ]) {
+      const t = setUp(order);
+      t.put('a', 0, 1000);
+      t.put('b', 1, 1000);
+      t.put('c', 2, 1000);
+      t.race.steer('a', 0, 1, t.now);
+      t.race.steer('b', 0, 1, t.now);
+      t.step();
+      outcomes.add(JSON.stringify({ lanes: ['a', 'b', 'c'].map((id) => t.r(id).lane), log: t.log.slice().sort(), barges: ['a', 'b'].map((id) => t.r(id).barges) }));
+    }
+    expect(outcomes.size).toBe(1);
+  });
+
   it('resolves a barge the same whatever order the runners joined in', () => {
     for (const order of [
       ['a', 'b', 'c'],
@@ -407,6 +470,40 @@ describe('Lane Dash: crates, mud and boosts', () => {
     expect(t.r('b').lane).toBe(1);
     expect(t.r('a').x).toBeGreaterThan(t.r('b').x + BODY);
   });
+  it('knocks nobody else while going through someone, and never lands on the next runner', () => {
+    // a boosts through b (boxed in), and comes up behind e, boxed in too.
+    const t = setUp(['a', 'b', 'c', 'd', 'e', 'f', 'g']);
+    const bx = 1000 + BODY + 10;
+    const ex = bx + BODY + 5;
+    t.put('a', 1, 1000);
+    t.put('b', 1, bx);
+    t.put('c', 0, bx);
+    t.put('d', 2, bx);
+    t.put('e', 1, ex);
+    t.put('f', 0, ex);
+    t.put('g', 2, ex);
+    t.race.useBoost('a', t.now);
+    const knocks = () => t.log.filter((l) => l.startsWith('pinned') || l.startsWith('barge'));
+    let passed = false;
+    for (let i = 0; i < 90; i++) {
+      const going = t.r('a').passing;
+      const before = knocks().length;
+      t.step();
+      // Nobody new is knocked while a is still going through b.
+      if (going === 'b') expect(knocks().length).toBe(before);
+      if (going === 'b' && t.r('a').passing === null) passed = true;
+      const lane = [...t.race.runners.values()].filter((r) => r.lane === 1).sort((p, q) => p.x - q.x);
+      for (let k = 1; k < lane.length; k++) {
+        const [p, q] = [lane[k - 1]!, lane[k]!];
+        if (p.passing === q.id || q.passing === p.id) continue;
+        expect(q.x - p.x).toBeGreaterThanOrEqual(BODY - 1e-6);
+      }
+    }
+    expect(knocks()[0]).toBe('pinned b a');
+    expect(passed).toBe(true);
+    expect(t.r('a').x).toBeGreaterThan(t.r('b').x + BODY - 1e-6);
+  });
+
   it('never lets two boosters pass through each other at once', () => {
     const t = setUp(['a', 'b', 'c', 'd']);
     t.put('a', 1, 1000);
@@ -430,8 +527,8 @@ describe('Lane Dash: the roller and the finish', () => {
     const t = setUp(['a', 'b', 'c']);
     t.put('a', 0, 3000);
     t.put('b', 1, 3000);
-    t.put('c', 2, 3000 - LEASH + 200);
-    t.race.rollerX = 3000 - LEASH;
+    t.put('c', 2, 3000 - t.race.leash + 200);
+    t.race.rollerX = 3000 - t.race.leash;
     t.stick('c', -1, 0);
     t.run(3000);
     expect(t.log).toContain('caught c');
@@ -439,13 +536,38 @@ describe('Lane Dash: the roller and the finish', () => {
     expect(t.r('c').place).toBe(3);
   });
 
+  it('gives a bigger field a longer leash', () => {
+    expect(leashFor(1)).toBe(LEASH[0]);
+    expect(leashFor(LEASH_RUNNERS[0])).toBe(LEASH[0]);
+    expect(leashFor(8)).toBeGreaterThan(LEASH[0]);
+    expect(leashFor(8)).toBeLessThan(LEASH[1]);
+    expect(leashFor(LEASH_RUNNERS[1])).toBe(LEASH[1]);
+    expect(new Race(emptyTrack(), ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i', 'j', 'k', 'l']).leash).toBe(LEASH[1]);
+  });
+
+  it('is dragged on by a boosting leader no faster than a runner runs', () => {
+    const t = setUp(['a', 'b']);
+    t.put('a', 1, 5000);
+    t.put('b', 2, 5000);
+    t.race.rollerX = 5000 - t.race.leash;
+    t.r('a').boosts = MAX_BOOSTS;
+    t.race.useBoost('a', t.now);
+    const from = t.race.rollerX;
+    t.run(BOOST_MS);
+    expect(t.race.rollerX - from).toBeLessThanOrEqual(RUN_SPEED * (BOOST_MS / 1000) + 1);
+    // The leader pulls clear of the leash, and b, a step behind, is not swept up.
+    expect(t.r('a').x - t.race.rollerX).toBeGreaterThan(t.race.leash + 100);
+    expect(t.r('b').state).toBe('running');
+  });
+
   it('keeps the whole field on screen: the leader is never past the middle of the TV', () => {
     const t = setUp(['a', 'b']);
-    t.race.useBoost('a', 0);
+    t.r('a').boosts = MAX_BOOSTS;
     for (let i = 0; i < 600; i++) {
+      t.race.useBoost('a', t.now);
       t.step();
       const leader = t.race.leader();
-      if (leader) expect(leader.x - cameraX(t.race.rollerX, FINISH_X)).toBeLessThanOrEqual(ROLLER_SCREEN_X + LEASH + 1e-6);
+      if (leader) expect(leader.x - cameraX(t.race.rollerX, FINISH_X)).toBeLessThanOrEqual(ROLLER_SCREEN_X + MAX_GAP + 1e-6);
     }
   });
 
