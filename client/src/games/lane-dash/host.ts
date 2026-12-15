@@ -18,6 +18,7 @@ import { defineGame } from '../../sdk/game.ts';
 import { clamp, createRandom } from '../../sdk/helpers.ts';
 import type { AvatarDrawOptions, Player } from '../../sdk/types.ts';
 import {
+  PILL_ABOVE,
   PILL_HALF,
   RUNNER_SIZE,
   TAG_ABOVE,
@@ -485,9 +486,10 @@ export default defineGame<Saved>({
 
     /**
      * Name tags under each runner, or over its head when the tag before it in
-     * the lane is in the way; never up under the score strip.
+     * the lane is in the way; never up under the score strip. A runner just
+     * across the line has its place over its head instead, and its tag under it.
      */
-    const drawTags = (g: CanvasRenderingContext2D, list: Drawn[]): void => {
+    const drawTags = (g: CanvasRenderingContext2D, list: Drawn[], now: number): void => {
       const t = ctx.theme;
       const size = 28 * tagSize;
       g.save();
@@ -499,7 +501,7 @@ export default defineGame<Saved>({
         for (const e of inLane) {
           const w = g.measureText(e.seat.player.name).width + size * 1.1;
           const left = e.x - w / 2;
-          const useBelow = left >= below + 6 || (left < above + 6 && below <= above);
+          const useBelow = pillShows(e.r, now) || left >= below + 6 || (left < above + 6 && below <= above);
           e.row = useBelow ? 0 : 1;
           if (useBelow) below = e.x + w / 2;
           else above = e.x + w / 2;
@@ -509,8 +511,14 @@ export default defineGame<Saved>({
       for (const e of list) {
         const y = e.y + (e.row === 0 ? TAG_BELOW : TAG_ABOVE - e.lift);
         ctx.hud.nameTag(g, e.seat.player, e.x, Math.max(y, skyTop + size * 0.75), { scale: tagSize });
+        if (!pillShows(e.r, now)) continue;
+        const fade = Math.min(1, (PILL_MS - (now - e.r.doneAt)) / 300);
+        drawPlacePill(g, ctx.theme, e.x, Math.max(e.y + PILL_ABOVE - e.lift, skyTop + PILL_HALF), ordinal(e.r.place), fade);
       }
     };
+
+    /** A finisher's place shows over its head for a moment, when there is a field to be placed in. */
+    const pillShows = (r: Runner, now: number): boolean => r.state === 'finished' && now - r.doneAt <= PILL_MS && seats.size > 1;
 
     return {
       start() {
@@ -580,11 +588,8 @@ export default defineGame<Saved>({
         drawTags(
           g,
           list.filter((e) => e.r.state !== 'caught'),
+          now,
         );
-        for (const e of list) {
-          if (e.r.state !== 'finished' || now - e.r.doneAt > PILL_MS || seats.size < 2) continue;
-          drawPlacePill(g, t, e.x, Math.max(e.y - 132, skyTop + PILL_HALF), ordinal(e.r.place), Math.min(1, (PILL_MS - (now - e.r.doneAt)) / 300));
-        }
 
         drawProgress(g, t, race.rollerX, race.finishX);
         const dots = sorted()

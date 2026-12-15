@@ -29,8 +29,9 @@ export const TAG_ABOVE = -92;
 /** Name tags' scale: larger with up to TAG_ROOMY_UP_TO runners, never under 0.72 (about 20 px). */
 export const TAG_SCALE = { roomy: 0.9, crowded: 0.72 } as const;
 export const TAG_ROOMY_UP_TO = 6;
-/** Half a place pill's height. */
+/** A finisher's place pill: half its height, and where it sits over the runner's head, inside its lane. */
 export const PILL_HALF = 24;
+export const PILL_ABOVE = -88;
 /**
  * The score strip as the TV lays it out (measured for the platform kit under
  * every theme): it starts 54 down; cells are 80 tall, or 68 from 9 players;

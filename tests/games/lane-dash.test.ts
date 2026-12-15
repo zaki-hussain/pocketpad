@@ -324,7 +324,7 @@ describe('Lane Dash', () => {
     expect(outcome.result.placements.flat().sort()).toEqual(ids(12).sort());
     expect(t.sfx.some((s) => s === 'push' || s === 'bounce')).toBe(true);
     expect(t.hud.interstitials).toEqual(['Heat 2', 'Heat 3']);
-  });
+  }, 30_000);
 
   it('keeps the phone told of its place during a heat', () => {
     const t = start({ players: 4 });

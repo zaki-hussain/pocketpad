@@ -345,8 +345,8 @@ export class Race {
 
   /**
    * Lane moves, all together: clashes first, then the rest, each runner
-   * furthest along its way first (moving down, the lowest lane first), then
-   * from the front of the pack back. So a runner moving out of the way is gone
+   * furthest along its way first (of two moving down the TV, the lower one),
+   * then from the front of the pack back. So a runner moving out of the way is gone
    * before the one behind it moves in, and nothing hangs on the order runners
    * joined in.
    */
@@ -533,13 +533,19 @@ export class Race {
 
   /** Moves everyone along. Nobody runs through the runner ahead in their lane. */
   private run(dt: number, now: number): void {
-    for (const r of this.runners.values()) {
-      if (r.state === 'finished') {
-        // Over the line: ease down to a jog and run on off the screen.
-        r.speed = Math.max(RUN_SPEED * 0.55, r.speed - RUN_SPEED * 0.8 * dt);
-        r.x += r.speed * dt;
-        continue;
+    // Over the line: ease down to a jog and run on off the screen, still a body
+    // behind anyone ahead in the lane.
+    const done = [...this.runners.values()].filter((r) => r.state === 'finished').sort((a, b) => b.x - a.x || (a.id < b.id ? -1 : 1));
+    done.forEach((r, i) => {
+      r.speed = Math.max(RUN_SPEED * 0.55, r.speed - RUN_SPEED * 0.8 * dt);
+      let nx = r.x + r.speed * dt;
+      for (let k = 0; k < i; k++) {
+        const front = done[k]!;
+        if (front.lane === r.lane && front.x >= r.x) nx = Math.max(r.x, Math.min(nx, front.x - BODY));
       }
+      r.x = nx;
+    });
+    for (const r of this.runners.values()) {
       if (r.state !== 'running') continue;
       r.inMud = this.track.mud.some((m) => m.lane === r.lane && r.x >= m.x && r.x <= m.x + m.w);
       r.speed = this.wantedSpeed(r, now);
@@ -548,7 +554,7 @@ export class Race {
     // Boosts that reach someone's back knock them aside.
     const boosters = this.running()
       .filter((r) => this.boosting(r, now))
-      .sort((a, b) => b.x - a.x);
+      .sort((a, b) => b.x - a.x || (a.id < b.id ? -1 : 1));
     for (const r of boosters) {
       // Already going through someone: nobody else is knocked until clear of them.
       if (r.passing) continue;
@@ -578,8 +584,11 @@ export class Race {
       }
       /** Where each was before this step. */
       const from: number[] = [];
+      const over = done.filter((f) => f.lane === lane);
       list.forEach((r, i) => {
         let nx = r.x + r.speed * dt;
+        // Anyone just over the line, jogging on.
+        for (const f of over) if (f.x >= r.x) nx = Math.max(r.x, Math.min(nx, f.x - BODY));
         for (let k = 0; k < i; k++) {
           const front = list[k]!;
           if (front.id === r.passing) continue;

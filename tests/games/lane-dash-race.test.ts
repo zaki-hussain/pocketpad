@@ -582,6 +582,19 @@ describe('Lane Dash: the roller and the finish', () => {
     expect(t.race.over).toBe(true);
   });
 
+  it('jogs finishers on off the screen a body apart, however close they crossed', () => {
+    const t = setUp(['a', 'b'], emptyTrack(3000));
+    // a crosses first and eases off; b, close behind, crosses at full speed.
+    t.put('a', 1, 2900);
+    t.put('b', 1, 2900 - BODY);
+    for (let i = 0; i < 150; i++) {
+      t.step();
+      expect(t.r('a').lane).toBe(t.r('b').lane);
+      expect(t.r('a').x - t.r('b').x).toBeGreaterThanOrEqual(BODY - 1e-6);
+    }
+    expect([t.r('a').state, t.r('b').state]).toEqual(['finished', 'finished']);
+  });
+
   it('ends a heat with everyone placed, the caught behind every finisher', () => {
     const track = makeTrack(createRandom(5), 6);
     const ids = ['a', 'b', 'c', 'd', 'e', 'f'];

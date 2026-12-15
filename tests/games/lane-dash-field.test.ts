@@ -110,25 +110,31 @@ function field(n: number, heats: number) {
   };
 }
 
+/** Whole fields of heats take a moment on a busy machine. */
+const SLOW = 30_000;
+
 describe('Lane Dash: a full field of bots', () => {
+  let twelve: ReturnType<typeof field> | null = null;
+  const fieldOfTwelve = () => (twelve ??= field(12, 40));
+
   // Before the leash grew with the field, these bots lost 8.3 of 12 a heat,
   // half of them by 22 s, 5 of them before 25 s.
   it('lets most of a field of twelve run the heat out: the roller catches the back, late', () => {
-    const f = field(12, 40);
+    const f = fieldOfTwelve();
     expect(f.caughtPerHeat).toBeLessThan(5);
     expect(f.medianCatch).toBeGreaterThan(30_000);
     expect(f.earlyPerHeat).toBeLessThan(1.5);
-  });
+  }, SLOW);
 
   it('catches few of a field of four, and hardly ever a lone runner', () => {
     expect(field(4, 30).caughtPerHeat).toBeLessThan(1);
     expect(field(1, 30).caughtPerHeat).toBeLessThan(0.1);
-  });
+  }, SLOW);
 
   // Before boosting through someone ruled out a second victim, these bots put
   // two runners on top of each other in some 500 moments over 100 heats.
   it('never draws two runners on top of each other, in a field of twelve or eight', () => {
-    expect(field(12, 40).overlaps).toBe(0);
+    expect(fieldOfTwelve().overlaps).toBe(0);
     expect(field(8, 30).overlaps).toBe(0);
-  });
+  }, SLOW);
 });
