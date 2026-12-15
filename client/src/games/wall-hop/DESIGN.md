@@ -32,6 +32,7 @@ The shaft is stacked each round from hand-built pieces 20 tiles tall (one marker
 
 - Climbing: `tap` template, zone **Hop**, status with points.
 - Out: `message`, **Out**, the place, **Lava**, points, tone bad. Round won: crown, **Round win**, tone good.
+- After a refresh in the last break, until the results: the place and points (crown for first).
 - Buzz: `hit` on spikes, `lose` on lava, `win` on a round win. No buzz per hop.
 
 ## TV
