@@ -1,10 +1,13 @@
 // The six rooms, easiest first, as plain data. Each has three locks in a row;
 // the last is the way out. tests/games/escape-crew-rooms.test.ts checks every
-// lock: its clues allow exactly its answer, every clue is needed, and the deal
-// works for crews of two, three and four.
+// lock: its clues allow exactly its answer, every clue is needed, no hand a
+// player can hold leaves fewer than six codes, and the same holds for every
+// crew's draw of it.
 //
-// The symbols here are each room's own. Every crew plays a copy with its
-// symbols swapped (puzzle.ts, dressLock), so the codes differ between crews.
+// Each lock here is an example. Every crew plays its own draw (puzzle.ts,
+// drawLock): the same kind, keys and clue pattern, with its own code and its
+// own frames, board or wheel. Frames and wheels hold every key; a board holds
+// symbols that are not keys.
 
 import type { Room } from './puzzle.ts';
 
@@ -20,13 +23,12 @@ export const ROOMS: readonly Room[] = [
         thing: 'chest',
         name: 'Tin',
         keys: ['moon', 'sun', 'star', 'heart', 'crown', 'eye'],
-        frames: ['crown', 'moon', 'sun'],
         answer: ['sun', 'heart', 'moon'],
         clues: [
-          { k: 'frame', f: 2, i: 0 },
-          { k: 'beside', a: 'sun', b: 'heart' },
-          { k: 'lacks', s: ['star', 'eye'] },
-          { k: 'notAt', s: 'crown', i: 2 },
+          { k: 'notAt', s: 'sun', i: 2 },
+          { k: 'notAt', s: 'moon', i: 1 },
+          { k: 'ends', s: 'sun' },
+          { k: 'has', s: 'heart' },
         ],
       },
       {
@@ -50,10 +52,10 @@ export const ROOMS: readonly Room[] = [
         keys: ['moon', 'star', 'heart', 'skull', 'bolt', 'shield'],
         answer: ['bolt', 'star', 'skull'],
         clues: [
-          { k: 'at', s: 'star', i: 1 },
-          { k: 'beside', a: 'bolt', b: 'star' },
+          { k: 'notAt', s: 'bolt', i: 2 },
+          { k: 'notAt', s: 'star', i: 2 },
+          { k: 'ends', s: 'bolt' },
           { k: 'has', s: 'skull' },
-          { k: 'notAt', s: 'skull', i: 0 },
         ],
       },
     ],
@@ -68,14 +70,14 @@ export const ROOMS: readonly Room[] = [
         kind: 'order',
         thing: 'crate',
         name: 'Seeds',
-        keys: ['sun', 'fire', 'heart', 'shield', 'ghost', 'crown'],
-        frames: ['ghost', 'shield', 'fire', 'sun'],
-        answer: ['fire', 'crown', 'shield'],
+        keys: ['sun', 'fire', 'heart', 'shield', 'ghost', 'crown', 'bolt'],
+        frames: ['ghost', 'shield', 'fire', 'sun', 'bolt', 'heart', 'crown'],
+        answer: ['fire', 'crown', 'shield', 'ghost'],
         clues: [
-          { k: 'frame', f: 2, i: 0 },
-          { k: 'before', a: 'fire', b: 'shield' },
-          { k: 'has', s: 'crown' },
-          { k: 'notAt', s: 'shield', i: 1 },
+          { k: 'at', s: 'fire', i: 0 },
+          { k: 'frame', f: 1, i: 2 },
+          { k: 'ends', s: 'ghost' },
+          { k: 'beside', a: 'fire', b: 'crown' },
         ],
       },
       {
@@ -88,7 +90,7 @@ export const ROOMS: readonly Room[] = [
         clues: [
           { k: 'start', s: 'star' },
           { k: 'turn', n: 1, by: 2 },
-          { k: 'turn', n: 2, by: -3 },
+          { k: 'turn', n: 2, by: 3 },
           { k: 'turn', n: 3, by: 2 },
         ],
       },
@@ -124,7 +126,7 @@ export const ROOMS: readonly Room[] = [
         clues: [
           { k: 'start', s: 'crown' },
           { k: 'turn', n: 1, by: 3 },
-          { k: 'turn', n: 2, by: -5 },
+          { k: 'turn', n: 2, by: 3 },
           { k: 'turn', n: 3, by: 4 },
         ],
       },
@@ -136,10 +138,9 @@ export const ROOMS: readonly Room[] = [
         answer: ['ghost', 'sun', 'eye', 'bomb'],
         clues: [
           { k: 'at', s: 'sun', i: 1 },
-          { k: 'beside', a: 'sun', b: 'eye' },
-          { k: 'before', a: 'ghost', b: 'eye' },
-          { k: 'lacks', s: ['shield', 'star'] },
-          { k: 'notAt', s: 'moon', i: 3 },
+          { k: 'notAt', s: 'ghost', i: 3 },
+          { k: 'ends', s: 'bomb' },
+          { k: 'beside', a: 'eye', b: 'bomb' },
         ],
       },
       {
@@ -150,10 +151,10 @@ export const ROOMS: readonly Room[] = [
         message: ['heart', 'crown', 'skull', 'fire'],
         answer: ['eye', 'moon', 'ghost', 'bomb'],
         clues: [
-          { k: 'pair', from: 'heart', to: 'eye' },
           { k: 'pair', from: 'crown', to: 'moon' },
           { k: 'pair', from: 'skull', to: 'ghost' },
-          { k: 'pair', from: 'fire', to: 'bomb' },
+          { k: 'notAt', s: 'eye', i: 3 },
+          { k: 'beside', a: 'ghost', b: 'bomb' },
         ],
       },
     ],
@@ -168,15 +169,14 @@ export const ROOMS: readonly Room[] = [
         kind: 'code',
         thing: 'chest',
         name: 'Chest',
-        // The board's symbols are keys too, so "Moon = Sun" and "Sun = Bolt" must not be chained.
         keys: ['bolt', 'sun', 'ghost', 'moon', 'star', 'fire', 'skull'],
-        message: ['sun', 'moon', 'star', 'shield'],
+        message: ['heart', 'crown', 'eye', 'shield'],
         answer: ['bolt', 'sun', 'ghost', 'moon'],
         clues: [
-          { k: 'pair', from: 'sun', to: 'bolt' },
-          { k: 'pair', from: 'moon', to: 'sun' },
-          { k: 'pair', from: 'star', to: 'ghost' },
-          { k: 'pair', from: 'shield', to: 'moon' },
+          { k: 'pair', from: 'heart', to: 'bolt' },
+          { k: 'pair', from: 'eye', to: 'ghost' },
+          { k: 'ends', s: 'moon' },
+          { k: 'beside', a: 'bolt', b: 'sun' },
         ],
       },
       {
@@ -185,13 +185,13 @@ export const ROOMS: readonly Room[] = [
         name: 'Compass',
         keys: ['eye', 'bomb', 'crown', 'heart', 'fire', 'ghost', 'skull', 'shield'],
         wheel: ['eye', 'bomb', 'crown', 'heart', 'fire', 'ghost', 'skull', 'shield'],
-        answer: ['skull', 'bomb', 'fire', 'shield'],
+        answer: ['skull', 'bomb', 'ghost', 'shield'],
         clues: [
           { k: 'start', s: 'heart' },
           { k: 'turn', n: 1, by: 3 },
-          { k: 'turn', n: 2, by: -5 },
-          { k: 'turn', n: 3, by: 3 },
-          { k: 'turn', n: 4, by: 3 },
+          { k: 'turn', n: 2, by: 3 },
+          { k: 'turn', n: 3, by: 4 },
+          { k: 'turn', n: 4, by: 2 },
         ],
       },
       {
@@ -201,11 +201,10 @@ export const ROOMS: readonly Room[] = [
         keys: ['heart', 'bolt', 'fire', 'skull', 'moon', 'crown', 'star', 'shield'],
         answer: ['skull', 'heart', 'moon', 'bolt'],
         clues: [
-          { k: 'at', s: 'bolt', i: 3 },
+          { k: 'at', s: 'heart', i: 1 },
+          { k: 'notAt', s: 'moon', i: 3 },
+          { k: 'ends', s: 'skull' },
           { k: 'beside', a: 'moon', b: 'bolt' },
-          { k: 'has', s: 'heart' },
-          { k: 'notAt', s: 'heart', i: 0 },
-          { k: 'before', a: 'skull', b: 'moon' },
         ],
       },
     ],
@@ -221,14 +220,13 @@ export const ROOMS: readonly Room[] = [
         thing: 'cabinet',
         name: 'Chart',
         keys: ['star', 'moon', 'sun', 'eye', 'bolt', 'heart', 'ghost', 'crown'],
-        frames: ['sun', 'eye', 'moon', 'star'],
+        frames: ['sun', 'eye', 'moon', 'star', 'crown', 'bolt', 'ghost', 'heart'],
         answer: ['moon', 'bolt', 'star', 'heart'],
         clues: [
           { k: 'frame', f: 2, i: 0 },
-          { k: 'frame', f: 3, i: 2 },
-          { k: 'beside', a: 'bolt', b: 'star' },
-          { k: 'notAt', s: 'bolt', i: 3 },
-          { k: 'has', s: 'heart' },
+          { k: 'frame', f: 5, i: 1 },
+          { k: 'notAt', s: 'star', i: 3 },
+          { k: 'beside', a: 'star', b: 'heart' },
         ],
       },
       {
@@ -240,10 +238,10 @@ export const ROOMS: readonly Room[] = [
         answer: ['star', 'fire', 'bomb', 'sun'],
         clues: [
           { k: 'start', s: 'eye' },
-          { k: 'turn', n: 1, by: -4 },
+          { k: 'turn', n: 1, by: 4 },
           { k: 'turn', n: 2, by: 2 },
           { k: 'turn', n: 3, by: 4 },
-          { k: 'at', s: 'sun', i: 3 },
+          { k: 'turn', n: 4, by: 3 },
         ],
       },
       {
@@ -256,8 +254,7 @@ export const ROOMS: readonly Room[] = [
         clues: [
           { k: 'pair', from: 'moon', to: 'crown' },
           { k: 'pair', from: 'eye', to: 'ghost' },
-          { k: 'beside', a: 'bolt', b: 'ghost' },
-          { k: 'notAt', s: 'bolt', i: 3 },
+          { k: 'beside', a: 'crown', b: 'bolt' },
           { k: 'has', s: 'fire' },
         ],
       },
@@ -279,8 +276,8 @@ export const ROOMS: readonly Room[] = [
         clues: [
           { k: 'start', s: 'sun' },
           { k: 'turn', n: 1, by: 3 },
-          { k: 'at', s: 'crown', i: 1 },
-          { k: 'turn', n: 3, by: -5 },
+          { k: 'turn', n: 2, by: 1 },
+          { k: 'turn', n: 3, by: 3 },
           { k: 'turn', n: 4, by: 2 },
         ],
       },
@@ -291,27 +288,24 @@ export const ROOMS: readonly Room[] = [
         keys: ['ghost', 'bomb', 'heart', 'sun', 'crown', 'eye', 'skull', 'fire'],
         answer: ['eye', 'heart', 'fire', 'ghost'],
         clues: [
-          { k: 'at', s: 'eye', i: 0 },
           { k: 'at', s: 'fire', i: 2 },
-          { k: 'beside', a: 'fire', b: 'ghost' },
-          { k: 'notAt', s: 'ghost', i: 1 },
-          { k: 'has', s: 'heart' },
+          { k: 'notAt', s: 'heart', i: 0 },
+          { k: 'ends', s: 'ghost' },
+          { k: 'beside', a: 'eye', b: 'heart' },
         ],
       },
       {
         kind: 'code',
         thing: 'door',
         name: 'Door',
-        // Board symbols are keys too: "Skull = Moon" and "Heart = Skull".
         keys: ['star', 'moon', 'shield', 'bolt', 'skull', 'sun', 'heart', 'bomb'],
-        message: ['skull', 'sun', 'heart', 'crown'],
+        message: ['crown', 'eye', 'fire', 'ghost'],
         answer: ['moon', 'bolt', 'skull', 'star'],
         clues: [
-          { k: 'pair', from: 'skull', to: 'moon' },
-          { k: 'pair', from: 'heart', to: 'skull' },
-          { k: 'beside', a: 'skull', b: 'star' },
-          { k: 'notAt', s: 'star', i: 1 },
-          { k: 'has', s: 'bolt' },
+          { k: 'pair', from: 'eye', to: 'bolt' },
+          { k: 'pair', from: 'fire', to: 'skull' },
+          { k: 'notAt', s: 'star', i: 0 },
+          { k: 'beside', a: 'moon', b: 'bolt' },
         ],
       },
     ],

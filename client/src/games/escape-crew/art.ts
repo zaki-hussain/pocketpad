@@ -22,38 +22,24 @@ export const SCENE = { w: 960, h: 800 } as const;
 const GAP = 24;
 
 /**
- * The score strip and the round clock as the host lays them out (runner.css),
- * measured on the TV under every theme (the same numbers as the platform kit's
- * camera.ts, copied so the game stands alone). The strip starts 54 down, runs
- * 1534 wide and wraps its cells into rows 12 apart; cells are 80 tall, or 68
- * from 9 players, and as wide as their face plus their value's characters in
- * the widest theme. The clock sits in the top-right corner.
+ * The round clock in the stage's top-right corner, as the HUD draws it (the
+ * game builder's guide, "Where the HUD sits"): x 1674 to 1824, down to y 192
+ * with its shadow. It is not up yet when the panels are placed, so it is kept
+ * clear by hand; the score strip is measured (ctx.hud.top()).
  */
-const STRIP = { top: 54, width: 1534, gap: 12, tall: 80, short: 68, many: 8, clear: 16 } as const;
-const CELL = { base: 118, char: 27, baseSmall: 98, charSmall: 22 } as const;
-/** Rooms escaped fit one digit; room for two, so the strip never wraps later than planned. */
-const STRIP_DIGITS = 2;
-export const CLOCK = { left: 1682, bottom: 198, clear: 12 } as const;
+export const CLOCK = { left: 1674, bottom: 192, clear: 12 } as const;
 /** Room for a crew label above a panel (its text runs about 32 px, centred 26 above the scene). */
 export const TOP_LABEL_H = 48;
 
-/** Where the score strip ends for this many players: one row up to 10, two at 11 and 12. */
-export function stripBottom(players: number): number {
-  const small = players > STRIP.many;
-  const cell = small ? CELL.baseSmall + CELL.charSmall * STRIP_DIGITS : CELL.base + CELL.char * STRIP_DIGITS;
-  const perRow = Math.max(1, Math.floor((STRIP.width + STRIP.gap) / (cell + STRIP.gap)));
-  const rows = Math.max(1, Math.ceil(players / perRow));
-  const tall = small ? STRIP.short : STRIP.tall;
-  return STRIP.top + rows * tall + (rows - 1) * STRIP.gap + STRIP.clear;
-}
-
 /**
- * Where the panels start: under the strip, and low enough that a labelled scene
- * in the top-right corner clears the clock. Worked out once from the players at
- * the start, so the picture does not jump when someone leaves.
+ * Where the panels start: under the HUD (`hudTop`, from ctx.hud.top()). Two or
+ * three crews side by side reach the clock's corner, so there the scene, under
+ * its label, starts below the clock too. One crew's scene and a 2×2 grid's stay
+ * left of it.
  */
-export function panelTop(players: number): number {
-  return Math.max(stripBottom(players), CLOCK.bottom + CLOCK.clear - TOP_LABEL_H);
+export function panelTop(hudTop: number, count: number): number {
+  const besideClock = count === 2 || count === 3;
+  return besideClock ? Math.max(hudTop, CLOCK.bottom + CLOCK.clear - TOP_LABEL_H) : hudTop;
 }
 
 /** What a crew's panel shows. Plain data, built by the host each frame. */
@@ -511,61 +497,74 @@ function drawDoor(g: G, t: ThemeTokens, solved: number, out: boolean, outAge: nu
 // The lock: prop, plate, slots
 // ---------------------------------------------------------------------------
 
-const PLATE = { x: 190, y: 352, w: 420, h: 196 } as const;
+const PLATE = { x: 190, y: 300, w: 420, h: 266 } as const;
 const SLOT = 84;
 const SLOT_GAP = 14;
-const KEY = 38;
+const SLOT_Y = PLATE.y + 60;
+/** The keys, under the slots in two rows. */
+const KEY = 58;
+const KEY_ROWS = [PLATE.y + 148, PLATE.y + 218] as const;
 
 const slotX = (i: number, len: number): number => PLATE.x + PLATE.w / 2 + (i - (len - 1) / 2) * (SLOT + SLOT_GAP);
 
 /** The smallest text on the TV, in stage pixels: scene text is sized up so it never draws smaller. */
 export const MIN_TEXT_PX = 30;
+/** The smallest symbol on the TV, in stage pixels. */
+export const MIN_ICON_PX = 28;
 /** The smallest name tag. */
 export const TAG_MIN_SCALE = 0.72;
 
-/** `k`: the scene's scale on the stage, so the numbers stay readable when the scene is small. */
+/** A symbol's size in scene units: as designed, or bigger where the scene is drawn small. `k`: the scene's scale. */
+const iconSize = (base: number, k: number): number => Math.max(base, MIN_ICON_PX / k);
+/** A text size in scene units, the same way. */
+const textSize = (base: number, k: number): number => Math.max(base, MIN_TEXT_PX / k);
+
+/** Rows of up to `per`, as even as they go: 7 is 4 and 3. */
+function rowsOf<T>(items: readonly T[], per: number): T[][] {
+  const rows = Math.max(1, Math.ceil(items.length / per));
+  const size = Math.ceil(items.length / rows);
+  return Array.from({ length: rows }, (_, r) => items.slice(r * size, (r + 1) * size));
+}
+
+/** The gallery: every key in a numbered frame, two rows on the wall. */
 function drawFrames(g: G, t: ThemeTokens, frames: readonly Sym[], k: number): void {
-  const n = frames.length;
-  const fs = Math.max(34, MIN_TEXT_PX / k);
-  const r = Math.max(24, fs * 0.72);
-  const fw = 118;
-  const fh = 150;
-  const span = 640;
-  const step = n > 1 ? Math.min(170, (span - fw) / (n - 1)) : 0;
-  const left = 400 - ((n - 1) * step) / 2;
-  frames.forEach((s, i) => {
-    const cx = left + i * step;
-    const y = 62;
-    box(g, t, cx - fw / 2, y, fw, fh, t['world-wall-edge'], 8);
-    box(g, t, cx - fw / 2 + 12, y + 12, fw - 24, fh - 24, t.surface, 4, 0.6);
-    drawSymbol(g, s, cx, y + fh / 2, 70, t.ink);
-    // Its number, on a small tag below.
-    g.beginPath();
-    g.arc(cx, y + fh + 8 + r, r, 0, TAU);
-    g.fillStyle = t.surface;
-    g.fill();
-    g.lineWidth = t['outline-width'];
-    g.strokeStyle = t.outline;
-    g.stroke();
-    g.fillStyle = t.ink;
-    g.font = font(t, fs);
-    g.textAlign = 'center';
-    g.textBaseline = 'middle';
-    g.fillText(String(i + 1), cx, y + fh + 9 + r);
+  const fw = 112;
+  const fh = 140;
+  const step = 150;
+  const fs = textSize(34, k);
+  const icon = iconSize(56, k);
+  let n = 0;
+  rowsOf(frames, 4).forEach((row, r) => {
+    const y = 10 + r * (fh + 6);
+    const left = 400 - ((row.length - 1) * step) / 2;
+    row.forEach((s, i) => {
+      const cx = left + i * step;
+      n += 1;
+      box(g, t, cx - fw / 2, y, fw, fh, t['world-wall-edge'], 8);
+      box(g, t, cx - fw / 2 + 8, y + 8, fw - 16, 72, t.surface, 4, 0.6);
+      drawSymbol(g, s, cx, y + 44, icon, t.ink);
+      // Its number on a plate under the picture.
+      box(g, t, cx - fw / 2 + 8, y + 86, fw - 16, 46, t.surface, 6, 0.6);
+      g.fillStyle = t.ink;
+      g.font = font(t, fs);
+      g.textAlign = 'center';
+      g.textBaseline = 'middle';
+      g.fillText(String(n), cx, y + 110);
+    });
   });
 }
 
-function drawBoard(g: G, t: ThemeTokens, message: readonly Sym[]): void {
+function drawBoard(g: G, t: ThemeTokens, message: readonly Sym[], k: number): void {
   const len = message.length;
   const w = len * (SLOT + SLOT_GAP) + 40;
   const x = PLATE.x + PLATE.w / 2 - w / 2;
-  box(g, t, x - 14, 72, w + 28, 214, t['world-wall-edge'], 16);
-  rr(g, x, 86, w, 186, 8);
+  box(g, t, x - 14, 32, w + 28, 214, t['world-wall-edge'], 16);
+  rr(g, x, 46, w, 186, 8);
   g.fillStyle = t['world-wall'];
   g.fill();
   message.forEach((s, i) => {
     const cx = slotX(i, len);
-    drawSymbol(g, s, cx, 160, 76, t['world-item']);
+    drawSymbol(g, s, cx, 120, iconSize(76, k), t['world-item']);
     // An arrow down to the slot it stands for.
     g.save();
     g.globalAlpha = 0.7;
@@ -573,20 +572,20 @@ function drawBoard(g: G, t: ThemeTokens, message: readonly Sym[]): void {
     g.lineWidth = 5;
     g.lineCap = 'round';
     g.beginPath();
-    g.moveTo(cx, 220);
-    g.lineTo(cx, 252);
-    g.moveTo(cx - 10, 242);
-    g.lineTo(cx, 254);
-    g.lineTo(cx + 10, 242);
+    g.moveTo(cx, 184);
+    g.lineTo(cx, 214);
+    g.moveTo(cx - 10, 204);
+    g.lineTo(cx, 216);
+    g.lineTo(cx + 10, 204);
     g.stroke();
     g.restore();
   });
 }
 
-function drawWheel(g: G, t: ThemeTokens, wheel: readonly Sym[]): void {
+function drawWheel(g: G, t: ThemeTokens, wheel: readonly Sym[], k: number): void {
   const cx = PLATE.x + PLATE.w / 2;
-  const cy = 196;
-  const r = 140;
+  const cy = 154;
+  const r = 136;
   g.beginPath();
   g.arc(cx, cy, r, 0, TAU);
   g.fillStyle = t.surface;
@@ -595,19 +594,20 @@ function drawWheel(g: G, t: ThemeTokens, wheel: readonly Sym[]): void {
   g.strokeStyle = t.outline;
   g.stroke();
   const n = wheel.length;
+  const icon = Math.min(iconSize(54, k), (TAU * (r - 42)) / n - 10);
   wheel.forEach((s, i) => {
     const a = -Math.PI / 2 + (i / n) * TAU;
-    drawSymbol(g, s, cx + Math.cos(a) * (r - 40), cy + Math.sin(a) * (r - 40), 50, t.ink);
+    drawSymbol(g, s, cx + Math.cos(a) * (r - 42), cy + Math.sin(a) * (r - 42), icon, t.ink);
     const b = a + Math.PI / n;
     g.beginPath();
-    g.moveTo(cx + Math.cos(b) * (r - 70), cy + Math.sin(b) * (r - 70));
+    g.moveTo(cx + Math.cos(b) * (r - 74), cy + Math.sin(b) * (r - 74));
     g.lineTo(cx + Math.cos(b) * (r - 8), cy + Math.sin(b) * (r - 8));
     g.lineWidth = 3;
     g.strokeStyle = t['ink-soft'];
     g.stroke();
   });
   g.beginPath();
-  g.arc(cx, cy, 30, 0, TAU);
+  g.arc(cx, cy, 28, 0, TAU);
   g.fillStyle = t['world-wall'];
   g.fill();
   g.lineWidth = t['outline-width'];
@@ -619,11 +619,11 @@ function drawWheel(g: G, t: ThemeTokens, wheel: readonly Sym[]): void {
   g.lineWidth = 9;
   g.lineCap = 'round';
   g.beginPath();
-  g.arc(cx, cy, r + 26, -Math.PI * 0.4, -Math.PI * 0.05);
+  g.arc(cx, cy, r + 22, -Math.PI * 0.4, -Math.PI * 0.05);
   g.stroke();
   const end = -Math.PI * 0.05;
-  const ex = cx + Math.cos(end) * (r + 26);
-  const ey = cy + Math.sin(end) * (r + 26);
+  const ex = cx + Math.cos(end) * (r + 22);
+  const ey = cy + Math.sin(end) * (r + 22);
   g.beginPath();
   g.moveTo(ex - 16, ey - 10);
   g.lineTo(ex, ey + 4);
@@ -632,7 +632,7 @@ function drawWheel(g: G, t: ThemeTokens, wheel: readonly Sym[]): void {
   g.restore();
 }
 
-function drawPlate(g: G, t: ThemeTokens, v: PanelView, lock: Lock, now: number): void {
+function drawPlate(g: G, t: ThemeTokens, v: PanelView, lock: Lock, now: number, k: number): void {
   const len = lock.answer.length;
   const shake = v.flashAge >= 0 && v.flashAge < 500 ? Math.sin(v.flashAge / 22) * 10 * (1 - v.flashAge / 500) : 0;
   g.save();
@@ -640,10 +640,10 @@ function drawPlate(g: G, t: ThemeTokens, v: PanelView, lock: Lock, now: number):
   box(g, t, PLATE.x, PLATE.y, PLATE.w, PLATE.h, t.surface, 18, 1.2);
   const solvedShow = v.opening || v.lockedIn;
   const tone = v.opening ? t.good : v.lockedIn ? t.bad : v.flashAge >= 0 && v.flashAge < 900 ? t.bad : t.outline;
+  const slotIcon = iconSize(58, k);
   for (let i = 0; i < len; i++) {
     const cx = slotX(i, len);
-    const cy = PLATE.y + 64;
-    rr(g, cx - SLOT / 2, cy - SLOT / 2, SLOT, SLOT, 12);
+    rr(g, cx - SLOT / 2, SLOT_Y - SLOT / 2, SLOT, SLOT, 12);
     g.fillStyle = t['surface-2'];
     g.fill();
     g.lineWidth = t['outline-width'] * (tone === t.outline ? 1 : 2);
@@ -651,22 +651,25 @@ function drawPlate(g: G, t: ThemeTokens, v: PanelView, lock: Lock, now: number):
     g.stroke();
     const shown = solvedShow ? lock.answer[i] : v.entry[i];
     if (shown) {
-      drawSymbol(g, shown, cx, cy, 58, t.ink);
+      drawSymbol(g, shown, cx, SLOT_Y, slotIcon, t.ink);
     } else if (i < v.hints) {
       // A hint: the right symbol, faint, waiting to be tapped.
       const fresh = clamp(v.hintAge / 400, 0, 1);
-      drawSymbol(g, lock.answer[i]!, cx, cy, 58 * (1.3 - 0.3 * fresh), t.ink, 0.32);
+      drawSymbol(g, lock.answer[i]!, cx, SLOT_Y, slotIcon * (1.3 - 0.3 * fresh), t.ink, 0.32);
     }
   }
-  // The keys, small, in the keypad's order.
+  // The keys, in the keypad's order, two rows under the slots.
   const keys = v.keys.length > 0 ? v.keys : lock.keys;
-  const kStep = Math.min(KEY + 10, (PLATE.w - 30) / keys.length);
-  const kLeft = PLATE.x + PLATE.w / 2 - ((keys.length - 1) * kStep) / 2;
-  keys.forEach((s, i) => drawSymbol(g, s, kLeft + i * kStep, PLATE.y + 152, KEY, t['ink-soft'], v.jammed ? 0.18 : 0.9));
+  const keyIcon = iconSize(KEY, k);
+  rowsOf(keys, 4).forEach((row, r) => {
+    const step = Math.min(keyIcon + 18, (PLATE.w - 30) / row.length);
+    const left = PLATE.x + PLATE.w / 2 - ((row.length - 1) * step) / 2;
+    row.forEach((s, i) => drawSymbol(g, s, left + i * step, KEY_ROWS[r] ?? KEY_ROWS[1], keyIcon, t['ink-soft'], v.jammed ? 0.18 : 0.9));
+  });
   // Jammed: a padlock over the keys, which cannot be tapped until it lets go.
   if (v.jammed) {
     g.globalAlpha = 0.75 + 0.25 * Math.sin(now / 120);
-    padlock(g, t, PLATE.x + PLATE.w / 2, PLATE.y + 146, 56, false);
+    padlock(g, t, PLATE.x + PLATE.w / 2, (KEY_ROWS[0] + KEY_ROWS[1]) / 2, 64, false);
   }
   g.restore();
 }
@@ -725,9 +728,9 @@ export function drawPanel(g: G, t: ThemeTokens, rect: PanelRect, v: PanelView, n
   const lock = v.lock;
   if (lock && !out) {
     if (lock.frames) drawFrames(g, t, lock.frames, s.k);
-    if (lock.message) drawBoard(g, t, lock.message);
-    if (lock.wheel) drawWheel(g, t, lock.wheel);
-    drawPlate(g, t, v, lock, now);
+    if (lock.message) drawBoard(g, t, lock.message, s.k);
+    if (lock.wheel) drawWheel(g, t, lock.wheel, s.k);
+    drawPlate(g, t, v, lock, now, s.k);
   }
 
   if (v.empty) {
@@ -753,7 +756,10 @@ export function drawPanel(g: G, t: ThemeTokens, rect: PanelRect, v: PanelView, n
   const homeX = (i: number): number => toX(170 + (n > 1 ? (i * 560) / (n - 1) : 280));
   g.font = `${t['weight-display']} ${28 * tagScale}px ${t['font-display']}`;
   const tagW = v.members.map((m) => g.measureText(m.player.name).width + 28 * tagScale * 1.1);
-  const crowded = v.members.some((_, i) => i > 0 && homeX(i) - homeX(i - 1) < (tagW[i - 1]! + tagW[i]!) / 2 + 6);
+  // A long name at either end slides in so its tag stays inside the scene.
+  const sceneRight = s.x + SCENE.w * s.k;
+  const tagX = v.members.map((_, i) => clamp(homeX(i), s.x + tagW[i]! / 2 + 6, sceneRight - tagW[i]! / 2 - 6));
+  const crowded = v.members.some((_, i) => i > 0 && tagX[i]! - tagX[i - 1]! < (tagW[i - 1]! + tagW[i]!) / 2 + 6);
   const rows = crowded ? 2 : 1;
   const tagGap = 4;
   const floorY = s.y + SCENE.h * s.k - 4;
@@ -788,7 +794,7 @@ export function drawPanel(g: G, t: ThemeTokens, rect: PanelRect, v: PanelView, n
     if (p.m.key) drawKey(g, t, p.x + size * 0.42, p.y - size * 0.55, size * 0.42);
   }
   // Names stay in the room: a crew on its way out needs none.
-  if (!out) placed.forEach((p, i) => draw.tag(g, p.m.player, p.x, standY + size * 0.72 + (crowded && i % 2 === 1 ? tagH + tagGap : 0), tagScale));
+  if (!out) placed.forEach((p, i) => draw.tag(g, p.m.player, tagX[i]!, standY + size * 0.72 + (crowded && i % 2 === 1 ? tagH + tagGap : 0), tagScale));
 
   // The crew's label, and its time once out.
   if (v.label) {
@@ -873,17 +879,17 @@ export function drawCard(g: G, width: number, height: number, t: ThemeTokens): v
   drawThing(g, t, 'chest', SPOTS[0], true);
   drawThing(g, t, 'safe', SPOTS[1], false);
   drawDoor(g, t, 1, false, 0);
-  drawWheel(g, t, ['moon', 'sun', 'star', 'heart', 'crown', 'skull']);
-  box(g, t, PLATE.x, PLATE.y, PLATE.w, PLATE.h - 60, t.surface, 18, 1.2);
+  drawWheel(g, t, ['moon', 'sun', 'star', 'heart', 'crown', 'skull'], 1);
+  box(g, t, PLATE.x, PLATE.y, PLATE.w, 124, t.surface, 18, 1.2);
   (['star', 'heart', 'moon'] as const).forEach((s, i) => {
     const cx = slotX(i, 3);
-    rr(g, cx - SLOT / 2, PLATE.y + 22, SLOT, SLOT, 12);
+    rr(g, cx - SLOT / 2, SLOT_Y - SLOT / 2, SLOT, SLOT, 12);
     g.fillStyle = t['surface-2'];
     g.fill();
     g.lineWidth = t['outline-width'];
     g.strokeStyle = t.outline;
     g.stroke();
-    if (i < 2) drawSymbol(g, s, cx, PLATE.y + 64, 58, t.ink);
+    if (i < 2) drawSymbol(g, s, cx, SLOT_Y, 58, t.ink);
   });
   drawAvatar(g, { color: 'tangerine', body: 'bean', face: 'cheeky', extra: 'cap' }, 250, 700, 150, { expression: 'happy' });
   drawAvatar(g, { color: 'sky', body: 'round', face: 'wide', extra: 'none' }, 560, 700, 150, { expression: 'idle' });

@@ -1,5 +1,5 @@
 // Escape Crew on the real session with fake phones: crews, the keypad, clue
-// cards, jams, hints, hand-overs, last call, kicks, checkpoints, whole games,
+// lists, jams, hints, hand-overs, last call, kicks, checkpoints, whole games,
 // and the secret: a clue only ever reaches its holder's phone.
 
 import { describe, expect, it } from 'vitest';
@@ -7,13 +7,14 @@ import type { ChoiceListPart, ControllerScreen, FormScreen, PartEvent } from '..
 import type { PlayerId } from '../../shared/protocol.ts';
 import type { Player } from '../../client/src/sdk/types.ts';
 import { createRandom } from '../../client/src/sdk/helpers.ts';
-import game, { BREAK_MS, HANDOVER_MS, HINT_HOLD_MS, HINT_MS, JAM_GROWTH, JAM_MAX_MS, JAM_MS, LAST_CALL_MS, OPEN_MS, crewMap } from '../../client/src/games/escape-crew/host.ts';
+import game, { BREAK_MS, HANDOVER_MS, HINT_HOLD_MS, HINT_MS, JAM_GROWTH, JAM_MAX_MS, JAM_MS, LAST_CALL_MS, OPEN_MS, crewLock } from '../../client/src/games/escape-crew/host.ts';
 import type { Saved } from '../../client/src/games/escape-crew/host.ts';
 import { manifest } from '../../client/src/games/escape-crew/manifest.ts';
 import { clockText, crewCount, fewestCrews, formCrews, mostCrews, rankCrews } from '../../client/src/games/escape-crew/crews.ts';
-import { CLOCK, MIN_TEXT_PX, SCENE, SIDE_LABEL_W, TAG_MIN_SCALE, drawPanel, panelRects, panelTop, sceneBox, stripBottom } from '../../client/src/games/escape-crew/art.ts';
+import { CLOCK, MIN_ICON_PX, MIN_TEXT_PX, SCENE, SIDE_LABEL_W, TAG_MIN_SCALE, TOP_LABEL_H, drawPanel, panelRects, panelTop, sceneBox } from '../../client/src/games/escape-crew/art.ts';
 import { safeArea } from '../../client/src/sdk/helpers.ts';
-import { dressLock, ruleText, solve } from '../../client/src/games/escape-crew/puzzle.ts';
+import { estimateStripBottom } from '../../client/src/host/hud-layout.ts';
+import { ruleText, solve } from '../../client/src/games/escape-crew/puzzle.ts';
 import type { Lock, Sym } from '../../client/src/games/escape-crew/puzzle.ts';
 import { ROOMS } from '../../client/src/games/escape-crew/rooms.ts';
 import { TEST_THEME, nullContext, playGame, settle } from './harness.ts';
@@ -22,23 +23,34 @@ type Play = ReturnType<typeof playGame<Saved>>;
 
 const ids = (n: number): PlayerId[] => Array.from({ length: n }, (_, i) => `p${i + 1}`);
 
-/** The lock a crew is on, in its own symbols, from the last checkpoint. */
+/** A crew's own draw of a lock in this game. */
+function drawnLock(s: Saved, crew: number, lock: number): Lock {
+  return crewLock(ROOMS[s.rooms[s.room]!]!.locks[lock]!, s.seed, s.room, crew, lock);
+}
+
+/** The lock a crew is on, its own draw, from the last checkpoint. */
 function lockOf(t: Play, crew: number): Lock {
   const s = t.saved()!;
-  const base = ROOMS[s.rooms[s.room]!]!.locks[s.crews[crew]!.lock]!;
-  return dressLock(base, crewMap(s.seed, s.room, crew));
+  return drawnLock(s, crew, s.crews[crew]!.lock);
 }
 
 /** The keypad on a phone, if it has one. */
 function keypad(screen: ControllerScreen | null): ChoiceListPart | null {
-  return screen?.template === 'form' && screen.content.type === 'choice' ? screen.content : null;
+  return screen?.template === 'form' && screen.content.type === 'choice' && screen.content.id.startsWith('keys-') ? screen.content : null;
 }
 
-/** The clue texts a phone shows: its card, or the keyholder's prompt. */
+/** The list of clues on a phone that is not the keyholder's. */
+function clueList(screen: ControllerScreen | null): ChoiceListPart | null {
+  return screen?.template === 'form' && screen.content.type === 'choice' && screen.content.id.startsWith('clues-') ? screen.content : null;
+}
+
+/** The clue texts a phone shows: its list, or the keyholder's prompt. */
 function cluesOn(screen: ControllerScreen | null): string[] {
-  if (screen?.template !== 'form') return [];
-  const text = screen.content.type === 'card' && screen.content.id === 'clue' ? screen.content.text : screen.content.type === 'choice' ? screen.prompt?.text : undefined;
-  return text ? text.split(' · ') : [];
+  const list = clueList(screen);
+  if (list) return list.options.map((o) => o.label ?? '');
+  if (!keypad(screen)) return [];
+  const text = (screen as FormScreen).prompt?.text;
+  return text ? text.replace(/\u00a0/g, ' ').split(' · ') : [];
 }
 
 function keyholderOf(t: Play, crew: number): PlayerId | null {
@@ -103,6 +115,9 @@ const keypadsGone = (t: Play): boolean => over(t) || t.saved()!.crews.every((_, 
 
 /** This crew has a keypad for this lock. */
 const atLock = (t: Play, crew: number, lock: number): boolean => !over(t) && t.saved()!.crews[crew]!.lock === lock && keyholderOf(t, crew) !== null;
+
+/** Text as read: the keyholder's clues keep each one whole with no-break spaces. */
+const plain = (text: string): string => text.replace(/\u00a0/g, ' ');
 
 /** Every clue text of a lock, as phones show them. */
 const textsOf = (lock: Lock): string[] => lock.clues.map((c) => ruleText(c, lock.answer.length));
@@ -191,11 +206,17 @@ describe('Escape Crew crews', () => {
 describe('Escape Crew TV layout', () => {
   const safe = safeArea();
 
-  /** A canvas that remembers the scale it draws at, so text and tags can be measured on the stage. */
+  /**
+   * A canvas that remembers the scale it draws at, so text, tags and symbols
+   * can be measured on the stage. A symbol is drawn on a 24-unit grid scaled to
+   * its size: every scale after the scene's own is one.
+   */
   function measuringContext() {
     const texts: { text: string; px: number; x: number; y: number }[] = [];
+    const icons: number[] = [];
     const stack: { k: number; x: number; y: number }[] = [];
     let m = { k: 1, x: 0, y: 0 };
+    let scales = 0;
     let font = '';
     const base = nullContext();
     const g = new Proxy(base, {
@@ -203,7 +224,11 @@ describe('Escape Crew TV layout', () => {
         if (key === 'save') return () => void stack.push({ ...m });
         if (key === 'restore') return () => void (m = stack.pop() ?? m);
         if (key === 'translate') return (x: number, y: number) => void (m = { ...m, x: m.x + x * m.k, y: m.y + y * m.k });
-        if (key === 'scale') return (k: number) => void (m = { ...m, k: m.k * k });
+        if (key === 'scale')
+          return (k: number) => {
+            m = { ...m, k: m.k * k };
+            if (scales++ > 0) icons.push(24 * m.k);
+          };
         if (key === 'font') return font;
         if (key === 'fillText') return (text: string, x: number, y: number) => void texts.push({ text: String(text), px: Number(/(\d+(?:\.\d+)?)px/.exec(font)?.[1] ?? 0) * m.k, x: m.x + x * m.k, y: m.y + y * m.k });
         return Reflect.get(target, key);
@@ -213,8 +238,11 @@ describe('Escape Crew TV layout', () => {
         return Reflect.set(target, key, value);
       },
     });
-    return { g, texts };
+    return { g, texts, icons };
   }
+
+  /** The strip's bottom for this many players, as the test harness estimates it (no clock yet when panels are placed). */
+  const stripFor = (players: number): number => estimateStripBottom(Array.from({ length: players }, (_, i) => ({ playerId: `p${i}`, value: 0 })));
 
   const member = (i: number, name: string): { player: Player; key: boolean } => ({
     player: { id: `p${i}`, index: i, name, connected: true } as unknown as Player,
@@ -224,24 +252,26 @@ describe('Escape Crew TV layout', () => {
   /** Every player count, every crew count the host may pick. */
   const cases = Array.from({ length: 11 }, (_, i) => i + 2).flatMap((n) => Array.from({ length: mostCrews(n) - fewestCrews(n) + 1 }, (_, j) => [n, fewestCrews(n) + j] as const));
 
-  it('the strip: one row up to 10 players, two at 11 and 12; panels start under it, fixed for the game', () => {
-    expect(stripBottom(8)).toBe(150);
-    expect(stripBottom(10)).toBeLessThan(150);
-    expect(stripBottom(11)).toBeGreaterThanOrEqual(202);
-    expect(stripBottom(12)).toBe(stripBottom(11));
-    for (let n = 2; n <= 12; n++) expect(panelTop(n)).toBeGreaterThanOrEqual(stripBottom(n));
+  it('panels start under the HUD as measured; two or three crews side by side also clear the clock', () => {
+    for (const hud of [54, 140, 202, 232]) {
+      for (let n = 1; n <= 4; n++) expect(panelTop(hud, n)).toBeGreaterThanOrEqual(hud);
+      for (const n of [2, 3]) expect(panelTop(hud, n) + TOP_LABEL_H).toBeGreaterThanOrEqual(CLOCK.bottom + CLOCK.clear);
+    }
+    // One crew, or four in a grid, leave the clock's corner alone: no room lost under a short strip.
+    expect(panelTop(140, 1)).toBe(140);
+    expect(panelTop(140, 4)).toBe(140);
   });
 
   it.each(cases)('%i players in %i crews: panels inside the safe area, under the strip, clear of the clock, never overlapping', (players, n) => {
-    const top = panelTop(players);
-    const rects = panelRects(n, safe, top);
+    const strip = stripFor(players);
+    const rects = panelRects(n, safe, panelTop(strip, n));
     expect(rects).toHaveLength(n);
     const clock = { x: CLOCK.left - CLOCK.clear, y: 0, w: 1920, h: CLOCK.bottom + CLOCK.clear };
     const clear = (b: { x: number; y: number; w: number; h: number }): boolean => b.x + b.w <= clock.x || b.y >= clock.h;
     for (const r of rects) {
       expect(r.x).toBeGreaterThanOrEqual(safe.x);
       expect(r.x + r.w).toBeLessThanOrEqual(safe.x + safe.w + 0.01);
-      expect(r.y).toBeGreaterThanOrEqual(stripBottom(players));
+      expect(r.y).toBeGreaterThanOrEqual(strip);
       expect(r.y + r.h).toBeLessThanOrEqual(safe.y + safe.h + 0.01);
       const box = sceneBox(r, n > 1);
       expect(box.x).toBeGreaterThanOrEqual(r.x - 0.01);
@@ -262,29 +292,36 @@ describe('Escape Crew TV layout', () => {
     const size = Math.ceil(players / n);
     const names = ['Maximiliano1', 'Wilhelmina22', 'Bartholomew3', 'Christopher4'];
     for (const room of ROOMS) {
-      for (const base of room.locks) {
-        const lock = dressLock(base, crewMap(1, 0, 0));
+      for (const [li, base] of room.locks.entries()) {
+        const lock = crewLock(base, 1, 0, 0, li);
         rects.forEach((rect, ci) => {
-          const { g, texts } = measuringContext();
-          const tags: { x: number; y: number; scale: number }[] = [];
+          const { g, texts, icons } = measuringContext();
+          const tags: { x: number; y: number; scale: number; name: string }[] = [];
           const view = {
             room, label: n > 1 ? `Crew ${ci + 1}` : null, lock, keys: lock.keys, lockIndex: 0, entry: [], hints: 0, jammed: false,
             flashAge: -1, openAge: -1, hintAge: -1, opening: false, escapeAge: -1, lockedIn: false, time: null,
             members: names.slice(0, size).map((name, i) => member(i, name)), empty: false, started: true,
           };
-          drawPanel(g, TEST_THEME as never, rect, view, 0, { avatar: () => {}, tag: (_g, _p, x, y, scale) => void tags.push({ x, y, scale }) });
+          drawPanel(g, TEST_THEME as never, rect, view, 0, { avatar: () => {}, tag: (_g, p, x, y, scale) => void tags.push({ x, y, scale, name: p.name }) });
           for (const tx of texts) {
             expect(tx.px, tx.text).toBeGreaterThanOrEqual(28);
-            expect(tx.y - tx.px / 2).toBeGreaterThanOrEqual(stripBottom(players));
+            expect(tx.y - tx.px / 2).toBeGreaterThanOrEqual(strip);
             expect(clear({ x: tx.x, y: tx.y - tx.px / 2, w: tx.text.length * tx.px * 0.6, h: tx.px })).toBe(true);
           }
+          // Every symbol: the keys, the slots, the frames, the board and the wheel.
+          expect(icons.length).toBeGreaterThanOrEqual(lock.keys.length);
+          for (const px of icons) expect(px).toBeGreaterThanOrEqual(MIN_ICON_PX - 0.01);
           const box = sceneBox(rect, n > 1);
           for (const tag of tags) {
             expect(tag.scale).toBeGreaterThanOrEqual(TAG_MIN_SCALE);
             const h = 28 * tag.scale * 1.5;
+            const w = tag.name.length * 10 + 28 * tag.scale * 1.1;
             expect(tag.y - h / 2).toBeGreaterThanOrEqual(box.y);
             expect(tag.y + h / 2).toBeLessThanOrEqual(box.y + SCENE.h * box.k + 0.01);
             expect(tag.y + h / 2).toBeLessThanOrEqual(safe.y + safe.h + 0.01);
+            // A long name at either end of the crew stays inside its scene.
+            expect(tag.x - w / 2, tag.name).toBeGreaterThanOrEqual(box.x);
+            expect(tag.x + w / 2, tag.name).toBeLessThanOrEqual(box.x + SCENE.w * box.k);
           }
           expect(tags).toHaveLength(size);
           if (lock.frames) expect(texts.filter((tx) => /^\d$/.test(tx.text))).toHaveLength(lock.frames.length);
@@ -294,13 +331,14 @@ describe('Escape Crew TV layout', () => {
     }
   });
 
-  it('frame numbers grow as the scene shrinks, never under the floor', () => {
+  it('frame numbers and symbols grow as the scene shrinks, never under the floor', () => {
     expect(MIN_TEXT_PX).toBeGreaterThanOrEqual(28);
+    expect(MIN_ICON_PX).toBeGreaterThanOrEqual(28);
     expect(TAG_MIN_SCALE).toBeGreaterThanOrEqual(0.72);
   });
 
   it('four copies: labels beside the panels make each scene bigger than with labels above', () => {
-    const rects = panelRects(4, safe, panelTop(8));
+    const rects = panelRects(4, safe, panelTop(stripFor(8), 4));
     expect(rects.map((r) => r.side)).toEqual(['left', 'right', 'left', 'right']);
     const beside = sceneBox(rects[0]!, true).k;
     const above = sceneBox({ ...rects[0]!, side: 'top' }, true).k;
@@ -326,7 +364,7 @@ describe('Escape Crew phones', () => {
     }
   });
 
-  it('in a room: one keyholder per crew with the keypad, everyone else a clue card, all with the clock and Hint', async () => {
+  it('in a room: one keyholder per crew with the keypad, everyone else a list of clues, all with the clock and Hint', async () => {
     const t = await begin(8, { crews: 2 });
     const s = t.saved()!;
     expect(s.crews).toHaveLength(2);
@@ -343,7 +381,11 @@ describe('Escape Crew phones', () => {
         expect(screen.timer?.type).toBe('timer');
         expect(screen.action).toMatchObject({ id: 'hint', label: 'Hint', chargeMs: HINT_HOLD_MS });
         expect(cluesOn(screen).length).toBeGreaterThan(0);
-        if (id !== holders[0]) expect(screen.content).toMatchObject({ type: 'card', id: 'clue' });
+        if (id === holders[0]) continue;
+        // One clue to a row, every row ticked and nothing to tap.
+        const list = clueList(screen)!;
+        expect(list).toMatchObject({ layout: 'list', locked: true, min: list.options.length, max: list.options.length });
+        expect(list.selected).toEqual(list.options.map((o) => o.id));
       }
       // Together the crew holds every clue of the lock, each once.
       const all = crew.members.flatMap((id) => cluesOn(t.screen(id))).sort();
@@ -428,6 +470,26 @@ describe('Escape Crew phones', () => {
     expect((t.screen(crew[0]!) as FormScreen).action!.pips).toEqual({ filled: 0, total: 2 });
   });
 
+  it('hints are counted per lock: a new lock starts with none shown and a full allowance', async () => {
+    const t = await begin(2);
+    const crew = t.saved()!.crews[0]!.members;
+    const vote = (): void => {
+      for (const id of crew) t.link.event(id, 'hint', { n: 'up', ms: HINT_HOLD_MS });
+    };
+    const len = lockOf(t, 0).answer.length;
+    for (let i = 0; i < len; i++) vote();
+    expect(t.saved()!.crews[0]!.hints).toBe(len - 1);
+    openAll(t);
+    await t.runUntil(() => atLock(t, 0, 1), 5000);
+    const next = lockOf(t, 0).answer.length;
+    expect(t.saved()!.crews[0]!.hints).toBe(0);
+    expect((t.screen(crew[0]!) as FormScreen).action!.disabled).toBeFalsy();
+    for (let i = 0; i < next; i++) vote();
+    expect(t.saved()!.crews[0]!.hints).toBe(next - 1);
+    // The time each hint costs still adds up over the room.
+    expect(t.saved()!.crews[0]!.penaltyMs).toBe((len - 1 + next - 1) * HINT_MS);
+  });
+
   it('no more hints than all but one slot', async () => {
     const t = await begin(2);
     const crew = t.saved()!.crews[0]!.members;
@@ -506,7 +568,7 @@ describe('Escape Crew phones', () => {
     t.link.reconnect(holder);
     t.run(100);
     expect(keyholderOf(t, 0)).toBe(next);
-    expect(t.screen(holder)).toMatchObject({ content: { type: 'card', id: 'clue' } });
+    expect(clueList(t.screen(holder))).not.toBeNull();
   });
 
   it('a disconnected player is drawn asleep', async () => {
@@ -526,9 +588,29 @@ describe('Escape Crew phones', () => {
     expect(t.sfx).toContain('timer-end');
     expect(t.saved()!.room).toBe(1);
     await t.runUntil(() => keyholderOf(t, 0) !== null, BREAK_MS + 5000);
-    // Room 1 starts at GO and is named by a banner; later rooms get a card.
-    expect(t.hud.banners[0]).toBe(ROOMS[first]!.name);
-    expect(t.hud.interstitials).toEqual(['Room 2']);
+    // Every room is named by a card before its locks; no banner over a lock.
+    expect(t.hud.interstitials).toEqual(['Room 1', 'Room 2']);
+    expect(t.hud.banners).not.toContain(ROOMS[first]!.name);
+  });
+
+  it('room 1: its card comes before any keypad or clue; then the locks', async () => {
+    let card = -1;
+    const t = playGame(game, { players: 3, seed: 4 });
+    const sentAtCard: number[] = [];
+    const interstitial = t.ctx.hud.interstitial.bind(t.ctx.hud);
+    t.ctx.hud.interstitial = (title, opts) => {
+      card = t.ctx.time.now();
+      sentAtCard.push(t.link.sent.length);
+      return interstitial(title, opts);
+    };
+    t.go();
+    await t.runUntil(() => (t.saved()?.crews ?? []).length > 0 && keyholderOf(t, 0) !== null);
+    expect(card).toBeGreaterThanOrEqual(0);
+    expect(t.hud.interstitials[0]).toBe('Room 1');
+    const before = JSON.stringify(t.link.sent.slice(0, sentAtCard[0]));
+    expect(before).not.toContain('keys-');
+    expect(before).not.toContain('clues-');
+    expect(t.hud.banners).toEqual([]);
   });
 });
 
@@ -582,7 +664,7 @@ describe('Escape Crew levels', () => {
     expect(result.type).toBe('finished');
     if (result.type !== 'finished') return;
     expect(result.result.placements).toEqual([['p1', 'p2']]);
-    expect(t.hud.interstitials).toHaveLength(5);
+    expect(t.hud.interstitials).toEqual([1, 2, 3, 4, 5, 6].map((n) => `Room ${n}`));
     expect(result.result.awards?.map((a) => a.title)).toEqual(['Fastest lock', 'Clean run', 'Clean run']);
   });
 
@@ -710,6 +792,57 @@ describe('Escape Crew players leaving and the host refreshing', () => {
     expect(Math.abs(again.saved()!.leftMs - saved.leftMs)).toBeLessThan(2000);
   });
 
+  it('a wrong code is saved at once: a refresh keeps the slip, the jam under way, how long the next one is, and the time on the lock', async () => {
+    const t = await begin(2, { rooms: 1 }, 8);
+    const lock = lockOf(t, 0);
+    const wrong = [...lock.answer].reverse();
+    const pad = (p: Play): ChoiceListPart | null => keypad(p.screen(keyholderOf(p, 0) ?? ''));
+    t.run(5000);
+    tap(t, keyholderOf(t, 0)!, wrong);
+    // Saved there and then, not at the next regular save.
+    const saved = t.saved()!;
+    expect(saved.crews[0]).toMatchObject({ slips: 1, wrongs: 1, lock: 0 });
+    expect(Math.abs(saved.crews[0]!.jamMs! - JAM_MS)).toBeLessThan(60);
+    expect(Math.abs(saved.crews[0]!.lockMs! - 5000)).toBeLessThan(60);
+
+    const again = playGame(game, { players: 2, options: { rooms: 1 }, resume: saved, seed: 9 });
+    again.go();
+    await again.runUntil(() => keyholderOf(again, 0) !== null);
+    expect(again.hud.banners).toEqual([]);
+    expect(again.hud.interstitials).toEqual([]);
+    // The jam goes on for what was left of it.
+    expect(pad(again)!.locked).toBe(true);
+    const rest = await again.runUntil(() => pad(again)?.locked !== true, 30_000);
+    expect(Math.abs(rest - saved.crews[0]!.jamMs!)).toBeLessThan(60);
+    // The next wrong code jams as long as a second one.
+    tap(again, keyholderOf(again, 0)!, wrong);
+    expect(again.saved()!.crews[0]!.slips).toBe(2);
+    expect(Math.abs((await again.runUntil(() => pad(again)?.locked !== true, 30_000)) - JAM_MS * JAM_GROWTH)).toBeLessThan(60);
+    // Fastest lock counts the time before the refresh too.
+    const spent = again.ctx.time.now();
+    tap(again, keyholderOf(again, 0)!, lock.answer);
+    // An open lock is saved at once too.
+    expect(again.saved()!.crews[0]).toMatchObject({ lock: 1, hints: 0, slips: 2 });
+    expect(again.saved()!.crews[0]!.wrongs ?? 0).toBe(0);
+    expect(again.saved()!.fastest!.ms).toBeGreaterThanOrEqual(saved.crews[0]!.lockMs! + spent - 60);
+    // The slips made before the refresh still cost Clean run.
+    await playThrough(again);
+    await settle();
+    const result = again.ended[0]!;
+    expect(result.type).toBe('finished');
+    if (result.type === 'finished') expect(result.result.awards?.map((a) => a.title)).not.toContain('Clean run');
+  });
+
+  it('a hint is saved at once, and a refresh keeps how many this lock has had', async () => {
+    const t = await begin(2, { rooms: 1 }, 8);
+    for (const id of t.saved()!.crews[0]!.members) t.link.event(id, 'hint', { n: 'up', ms: HINT_HOLD_MS });
+    expect(t.saved()!.crews[0]).toMatchObject({ hints: 1, slips: 1, penaltyMs: HINT_MS });
+    const again = playGame(game, { players: 2, options: { rooms: 1 }, resume: t.saved()!, seed: 9 });
+    again.go();
+    await again.runUntil(() => keyholderOf(again, 0) !== null);
+    expect(again.saved()!.crews[0]).toMatchObject({ hints: 1, slips: 1, penaltyMs: HINT_MS });
+  });
+
   it('a refresh between rooms goes straight on to the next room; after the last, the game ends', async () => {
     const t = await begin(2, { rooms: 1 });
     for (let lock = 0; lock < 3; lock++) {
@@ -719,10 +852,12 @@ describe('Escape Crew players leaving and the host refreshing', () => {
     }
     const saved = t.saved()!;
     expect(saved.room).toBe(1);
+    // Nothing left to play: it ends as it is made, before any GO, with nothing drawn or sent.
     const again = playGame(game, { players: 2, options: { rooms: 1 }, resume: saved });
-    again.go();
     await settle();
     expect(again.ended[0]?.type).toBe('finished');
+    expect(again.hud.interstitials).toEqual([]);
+    expect(again.link.sent.some(({ d }) => d[0] === 's' && JSON.stringify(d).includes('keys-'))).toBe(false);
   });
 });
 
@@ -753,8 +888,10 @@ describe('Escape Crew refreshes between rooms', () => {
     const strip = again.hud.scores.at(-1)!;
     for (const id of crews[0]!) expect(strip.find((e) => e.playerId === id)?.value).toBe(1);
     for (const id of crews[1]!) expect(strip.find((e) => e.playerId === id)?.value).toBe(0);
-    await again.runUntil(() => again.hud.banners.length > 0, 3000);
-    expect(again.hud.banners[0]).toBe(ROOMS[saved.rooms[1]!]!.name);
+    // Nothing is replayed over the locks: no card, no banner.
+    again.run(3000);
+    expect(again.hud.banners).toEqual([]);
+    expect(again.hud.interstitials).toEqual([]);
 
     // Both get out of room 2; a refresh in the break after it goes straight to the results.
     for (let lock = 0; lock < 3; lock++) {
@@ -765,7 +902,6 @@ describe('Escape Crew refreshes between rooms', () => {
     const last = again.saved()!;
     expect(last.crews.map((c) => c.escapes)).toEqual([2, 1]);
     const third = playGame(game, { players: 4, options: { crews: 2, rooms: 2 }, resume: last, seed: 2 });
-    third.go();
     await settle();
     const result = third.ended[0]!;
     expect(result.type).toBe('finished');
@@ -780,17 +916,15 @@ describe('Escape Crew refreshes between rooms', () => {
 });
 
 describe('Escape Crew secrets', () => {
-  /** Every individual clue text each phone has ever been sent, from the relays themselves. */
+  /** Everything each phone has ever been sent, from the relays themselves. */
   function sentTo(t: Play, id: PlayerId): string {
-    return JSON.stringify(t.link.to(id));
+    return plain(JSON.stringify(t.link.to(id)));
   }
 
-  /** The clue texts of every lock a crew could have been dealt in this room, in its own symbols. */
+  /** The clue texts of every lock a crew could have been dealt in this room, from its own draws. */
   function crewTexts(t: Play, crew: number): Set<string> {
     const s = t.saved()!;
-    const room = ROOMS[s.rooms[s.room]!]!;
-    const map = crewMap(s.seed, s.room, crew);
-    return new Set(room.locks.flatMap((l) => dressLock(l, map).clues.map((c) => ruleText(c, l.answer.length))));
+    return new Set([0, 1, 2].flatMap((i) => textsOf(drawnLock(s, crew, i))));
   }
 
   it('each clue reaches only its holder: never a teammate, another crew, the TV, a banner or a card', async () => {
@@ -830,7 +964,7 @@ describe('Escape Crew secrets', () => {
         }
       });
       // A broadcast to every phone never carries a clue.
-      const broadcast = JSON.stringify(t.link.sent.filter(({ to }) => to === '*' || Array.isArray(to)).map(({ d }) => d));
+      const broadcast = plain(JSON.stringify(t.link.sent.filter(({ to }) => to === '*' || Array.isArray(to)).map(({ d }) => d)));
       for (const clue of [...mine.values()].flat()) expect(broadcast).not.toContain(clue);
       openAll(t);
       await t.runUntil(() => keypadsGone(t), 5000);
@@ -893,7 +1027,7 @@ describe('Escape Crew secrets', () => {
           const own = hands.get(id);
           if (!own) continue;
           for (const text of seenSince(p, id, locks[ci]!)) expect(own.has(text), `${id} saw ${text}`).toBe(true);
-          const raw = JSON.stringify(p.link.to(id));
+          const raw = plain(JSON.stringify(p.link.to(id)));
           for (const [other, texts] of hands) if (other !== id) for (const text of texts) if (!own.has(text)) expect(raw, `${id} got ${other}'s ${text}`).not.toContain(text);
         }
       });
@@ -928,7 +1062,7 @@ describe('Escape Crew secrets', () => {
     t.run(100);
     const after = handsOn(t);
     expect(after.has(gone)).toBe(false);
-    const goneAfter = JSON.stringify(t.link.sent.slice(since).filter(({ to }) => to === gone || to === '*' || (Array.isArray(to) && to.includes(gone))));
+    const goneAfter = plain(JSON.stringify(t.link.sent.slice(since).filter(({ to }) => to === gone || to === '*' || (Array.isArray(to) && to.includes(gone)))));
     for (const text of textsOf(locks[0]!)) expect(goneAfter).not.toContain(text);
     for (const id of crews[0]!.filter((m) => m !== gone)) for (const text of hands.get(id)!) expect(after.get(id)!.has(text)).toBe(true);
     for (const id of crews[1]!) expect(after.get(id)).toEqual(hands.get(id));
