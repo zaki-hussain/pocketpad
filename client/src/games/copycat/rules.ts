@@ -13,6 +13,7 @@
 
 import type { Drawing } from '../../../../shared/controller.ts';
 import type { PlayerId } from '../../../../shared/protocol.ts';
+import type { PassingState } from '../_doodle-kit/passing.ts';
 import type { Chain, DrawingEntry } from '../_doodle-kit/types.ts';
 
 // ---------------------------------------------------------------------------
@@ -54,6 +55,20 @@ export function stepMs(step: number, pace = 1): number {
 /** The seconds of every step in a game for this many players: the row of pips on the TV. */
 export function stepPlan(players: number, pace = 1): number[] {
   return Array.from({ length: stepCount(players) }, (_, step) => stepSeconds(step, pace));
+}
+
+/**
+ * The chain the player in this seat works on at `step` (PassingOrder's rule:
+ * chain c goes to seat c + offset), whether or not they have left since: so a
+ * drawing kept from a player who left mid-step still finds its chain, after a
+ * host refresh too. Null for someone not seated, or past the last step.
+ */
+export function chainAt(order: PassingState, player: PlayerId, step: number): number | null {
+  const n = order.players.length;
+  const seat = order.players.indexOf(player);
+  const offset = order.offsets[step];
+  if (seat < 0 || offset === undefined) return null;
+  return (seat - offset + n) % n;
 }
 
 // ---------------------------------------------------------------------------
