@@ -19,6 +19,7 @@ import { manifest as rooftopRush } from './rooftop-rush/manifest.ts';
 import { manifest as tankTussle } from './tank-tussle/manifest.ts';
 import { manifest as pillowBrawl } from './pillow-brawl/manifest.ts';
 import { manifest as timer } from './timer/manifest.ts';
+import { manifest as dodgeball } from './dodgeball/manifest.ts';
 import { manifest as wallHop } from './wall-hop/manifest.ts';
 import { manifest as crackUp } from './crack-up/manifest.ts';
 import { manifest as crownGrab } from './crown-grab/manifest.ts';
@@ -41,6 +42,7 @@ export const games = createRegistry([
   { manifest: kickabout, load: () => import('./kickabout/host.ts') },
   { manifest: plankPanic, load: () => import('./plank-panic/host.ts') },
   { manifest: paintGrab, load: () => import('./paint-grab/host.ts') },
+  { manifest: dodgeball, load: () => import('./dodgeball/host.ts') },
   { manifest: heavyAndLight, load: () => import('./heavy-and-light/host.ts') },
   { manifest: boomToss, load: () => import('./boom-toss/host.ts') },
   // The SDK's worked example (docs/game-builder-guide.md): kept for development,
