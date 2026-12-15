@@ -3,6 +3,8 @@
  * off its runner's head, pushed a step further out while it would cover a tag
  * already placed, and kept inside the open corridor. A runner just off one
  * surface keeps its tag on the old side until there is room on the new one.
+ * A tag never goes further than `most` from its runner: in a bunch too big
+ * for that, it covers the fewest tags it can instead of drifting away.
  */
 
 /** One runner's tag, in world units. */
@@ -25,6 +27,8 @@ export interface TagLayout {
   reach: number;
   /** Each further tag in a stack is this much further. */
   step: number;
+  /** The furthest a tag's centre goes from its avatar's. */
+  most: number;
   height: number;
   /** Clear space kept between tags side by side and above each other. */
   gapX: number;
@@ -43,31 +47,41 @@ export interface TagPlace {
 /** A place for each tag, in order: earlier spots get the nearer places. */
 export function placeTags(spots: readonly TagSpot[], layout: TagLayout): TagPlace[] {
   const placed: { x: number; y: number; w: number }[] = [];
-  const covers = (s: TagSpot, y: number): boolean =>
-    placed.some((p) => Math.abs(p.x - s.x) < (p.w + s.width) / 2 + layout.gapX && Math.abs(p.y - y) < layout.height + layout.gapY);
+  /** How many tags already placed a tag at height y would cover. */
+  const covered = (s: TagSpot, y: number): number =>
+    placed.filter((p) => Math.abs(p.x - s.x) < (p.w + s.width) / 2 + layout.gapX && Math.abs(p.y - y) < layout.height + layout.gapY).length;
+  const covers = (s: TagSpot, y: number): boolean => covered(s, y) > 0;
   const inside = (y: number): boolean => y - layout.height / 2 >= layout.top && y + layout.height / 2 <= layout.bottom;
+  /** Every place a tag may go on one side, nearest first. */
+  const slots = (side: number): TagPlace[] => {
+    const all: TagPlace[] = [];
+    for (let reach = layout.reach; reach <= layout.most + 0.01; reach += layout.step) all.push({ side, reach });
+    return all;
+  };
   /** The nearest free place on one side, inside the corridor unless `anywhere`. */
-  const free = (s: TagSpot, side: number, anywhere: boolean): TagPlace | null => {
-    // Each placed tag can block at most two slots a step apart, so this many tries always finds a free one.
-    for (let k = 0; k <= 2 * placed.length; k++) {
-      const reach = layout.reach + k * layout.step;
-      const y = s.centre + side * reach;
-      if (!anywhere && !inside(y)) return null;
-      if (!covers(s, y)) return { side, reach };
-    }
-    return null;
+  const free = (s: TagSpot, side: number, anywhere: boolean): TagPlace | null =>
+    slots(side).find((p) => (anywhere || inside(s.centre + side * p.reach)) && !covers(s, s.centre + side * p.reach)) ?? null;
+  /** No free place: the one covering the fewest tags, in the corridor if any is, its own side and nearer first. */
+  const least = (s: TagSpot, side: number): TagPlace => {
+    const mine = slots(side);
+    const theirs = slots(-side);
+    const ok = [...mine, ...theirs].filter((p) => inside(s.centre + p.side * p.reach));
+    const pool = ok.length > 0 ? ok : mine;
+    let best = pool[0]!;
+    for (const p of pool) if (covered(s, s.centre + p.side * p.reach) < covered(s, s.centre + best.side * best.reach)) best = p;
+    return best;
   };
   return spots.map((s) => {
     const side = s.side < 0 ? -1 : 1;
+    const now = s.reach === undefined ? null : Math.min(s.reach, layout.most);
     const place =
-      s.reach !== undefined
-        ? // Where it is, if that is clear and in the corridor; else as below.
-          (!covers(s, s.centre + side * s.reach) && inside(s.centre + side * s.reach) ? { side, reach: s.reach } : null) ??
-          free(s, side, false) ??
-          free(s, -side, false) ??
-          free(s, side, true) ?? { side, reach: s.reach }
-        : // Its own side; else the other (a runner mid-flip); else its own side, wherever it falls.
-          free(s, side, false) ?? free(s, -side, false) ?? free(s, side, true) ?? { side, reach: layout.reach };
+      // Where it is, if that is clear and in the corridor; else its own side; else the other (a
+      // runner mid-flip); else its own side out of the corridor (a runner by a gap); else overlapping.
+      (now !== null && !covers(s, s.centre + side * now) && inside(s.centre + side * now) ? { side, reach: now } : null) ??
+      free(s, side, false) ??
+      free(s, -side, false) ??
+      free(s, side, true) ??
+      least(s, side);
     placed.push({ x: s.x, y: s.centre + place.side * place.reach, w: s.width });
     return place;
   });

@@ -127,7 +127,7 @@ describe('Flip Run: scoring', () => {
   });
 });
 
-const KNOWN = new Set(['#', 'H', '^', 'v', '.', 'P', 'p']);
+const KNOWN = new Set(['#', 'H', '^', 'v', '.', 'U', 'D']);
 const SOLID = new Set(['#', 'H']);
 const column = (grid: readonly string[], col: number): string => grid.map((row) => row[col]).join('');
 const CLEAN = '#'.repeat(ROCK_ROWS) + '.'.repeat(OPEN_ROWS) + '#'.repeat(ROCK_ROWS);
@@ -179,7 +179,7 @@ describe('Flip Run: sections', () => {
 
       it('upside down, swaps floor and ceiling, and back again is itself', () => {
         const flipped = mirrorGrid(grid);
-        expect(flipped[0]).toBe(grid[ROWS - 1]!.replace(/\^/g, 'v').replace(/P/g, 'p'));
+        expect(flipped[0]).toBe(grid[ROWS - 1]!.replace(/\^/g, 'v').replace(/U/g, 'D'));
         expect(mirrorGrid(flipped)).toEqual([...grid]);
       });
     });
@@ -261,7 +261,7 @@ describe('Flip Run: the course', () => {
 
 describe('Flip Run name tags', () => {
   // A corridor from y 192 to 704, as the game's.
-  const layout = { reach: 70, step: 36, height: 34, gapX: 4, gapY: 2, top: 192, bottom: 704 };
+  const layout = { reach: 70, step: 36, most: 70 + 4 * 36, height: 34, gapX: 4, gapY: 2, top: 192, bottom: 704 };
   const spot = (x: number, centre: number, side = -1, width = 100) => ({ x, centre, side, width });
   const reaches = (places: { side: number; reach: number }[]): number[] => places.map((p) => p.reach);
 
@@ -294,18 +294,38 @@ describe('Flip Run name tags', () => {
     expect(placeTags([spot(500, 560, 1)], layout)).toEqual([{ side: 1, reach: 70 }]);
   });
 
-  it('never lets placed tags overlap, however crowded', () => {
-    const spots = Array.from({ length: 12 }, (_, i) => spot(480 + (i % 4) * 15, 600 + (i % 3) * 20, i % 5 === 0 ? 1 : -1, 90 + (i % 2) * 30));
+  const boxesOf = (spots: ReturnType<typeof spot>[]) => {
     const places = placeTags(spots, layout);
-    const boxes = spots.map((s, i) => ({ x: s.x, y: s.centre + places[i]!.side * places[i]!.reach, w: s.width }));
+    return spots.map((s, i) => ({ x: s.x, y: s.centre + places[i]!.side * places[i]!.reach, w: s.width, reach: places[i]!.reach }));
+  };
+  const apart = (a: { x: number; y: number; w: number }, b: { x: number; y: number; w: number }): boolean =>
+    Math.abs(a.x - b.x) >= (a.w + b.w) / 2 + layout.gapX || Math.abs(a.y - b.y) >= layout.height + layout.gapY;
+
+  it('never lets tags overlap while there is room near their runners', () => {
+    // Eight runners mid-flip, all within a tag's width or two of each other.
+    const spots = Array.from({ length: 8 }, (_, i) => spot(420 + (i % 4) * 50, 380 + (i % 3) * 60, i % 2 === 0 ? 1 : -1, 90 + (i % 2) * 30));
+    const boxes = boxesOf(spots);
     for (let i = 0; i < boxes.length; i++) {
-      for (let j = i + 1; j < boxes.length; j++) {
-        const a = boxes[i]!;
-        const b = boxes[j]!;
-        const apart = Math.abs(a.x - b.x) >= (a.w + b.w) / 2 + layout.gapX || Math.abs(a.y - b.y) >= layout.height + layout.gapY;
-        expect(apart).toBe(true);
-      }
+      expect(boxes[i]!.reach).toBeLessThanOrEqual(layout.most);
+      for (let j = i + 1; j < boxes.length; j++) expect(apart(boxes[i]!, boxes[j]!), `${i} and ${j}`).toBe(true);
     }
+  });
+
+  it('in a bunch too big for that, keeps every tag near its runner and in the corridor, covering as few as it can', () => {
+    // Twelve on the floor, all but on top of each other: five places above, so they share.
+    const floor = boxesOf(Array.from({ length: 12 }, (_, i) => spot(500 - i * 4, 664)));
+    for (const b of floor) {
+      expect(b.reach).toBeLessThanOrEqual(layout.most);
+      expect(b.y - layout.height / 2).toBeGreaterThanOrEqual(layout.top);
+    }
+    // The first five are clear of each other; no place has more than three.
+    for (let i = 0; i < 5; i++) for (let j = i + 1; j < 5; j++) expect(apart(floor[i]!, floor[j]!)).toBe(true);
+    const shared = new Map<number, number>();
+    for (const b of floor) shared.set(b.reach, (shared.get(b.reach) ?? 0) + 1);
+    expect(Math.max(...shared.values())).toBeLessThanOrEqual(3);
+    // Twelve strung out down the corridor mid-flip, one above the other: none strays.
+    const strung = boxesOf(Array.from({ length: 12 }, (_, i) => spot(500 + (i % 2) * 10, 240 + i * 38, i % 2 === 0 ? -1 : 1)));
+    for (const b of strung) expect(b.reach).toBeLessThanOrEqual(layout.most);
   });
 
   it('keeps an easing tag where it is while that is clear, and moves it to a clear place when not', () => {
@@ -321,14 +341,7 @@ describe('Flip Run name tags', () => {
     ]);
     // Still above a runner nearing the ceiling, it would be in the rock: below instead.
     expect(placeTags([{ ...spot(500, 250), reach: 70 }], layout)).toEqual([{ side: 1, reach: 70 }]);
-  });
-
-  it('fits eleven tags of one bunch on the floor inside the corridor', () => {
-    const spots = Array.from({ length: 11 }, (_, i) => spot(500 - i * 4, 664));
-    for (const p of placeTags(spots, layout)) {
-      const y = 664 + p.side * p.reach;
-      expect(y - layout.height / 2).toBeGreaterThanOrEqual(layout.top);
-      expect(y + layout.height / 2).toBeLessThanOrEqual(layout.bottom);
-    }
+    // Never further out than the most a tag may go.
+    expect(placeTags([{ ...spot(500, 600), reach: 400 }], layout)).toEqual([{ side: -1, reach: layout.most }]);
   });
 });

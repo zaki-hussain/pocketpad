@@ -112,18 +112,20 @@ const LIFT_SPEED = 240;
 function liftFor(body: Body): number {
   return gravityVector(body.gravity).y * (body.h / 2 - AVATAR_SIZE / 2);
 }
-/** A name tag moves to the other side of its runner after a flip, fading out and in, over this long (s). */
-const TAG_SWAP_S = 0.25;
-/** Name tags that would overlap stack this far apart, eased at this rate; this far off the head. */
+/** A name tag moves to the other side of its runner after a flip: it fades in there as it fades out where it was, over this long (s). */
+const TAG_SWAP_S = 0.15;
+/** Name tags that would overlap stack this far apart, eased at this rate; this far off the head; at most this many steps out. */
 const TAG_STEP = 36;
 const TAG_EASE = 30;
 const TAG_GAP = 26;
+const TAG_STEPS_OUT = 4;
 const TAG_SCALE = 0.8;
 /** Its width before it is first measured; the layout (the SDK's tag is 1.5 times its 28 px text). */
 const TAG_WIDTH_GUESS = 110;
 const TAGS: TagLayout = {
   reach: AVATAR_SIZE / 2 + TAG_GAP,
   step: TAG_STEP,
+  most: AVATAR_SIZE / 2 + TAG_GAP + TAG_STEPS_OUT * TAG_STEP,
   height: 28 * TAG_SCALE * 1.5,
   gapX: 4,
   gapY: 2,
@@ -161,12 +163,14 @@ interface Runner {
   bunch: number;
   /** The avatar's centre below its box's (eased; see LIFT_SPEED). */
   lift: number;
-  /** Which side its tag is on (-1 above, 1 below) and how much it shows: it fades out and back in to change sides. */
+  /** Which side its tag is on (-1 above, 1 below) and how much it shows: it fades in on a new side. */
   tagSide: number;
   tagAlpha: number;
   /** How far its tag's centre is from its avatar's (eased), and its width once drawn. */
   tagReach: number;
   tagWidth: number;
+  /** Its tag where it was before it changed sides, fading out. */
+  tagWas: { side: number; reach: number; alpha: number } | null;
   /** Where it has been while in the air, newest first, for the streak. */
   trail: { x: number; y: number; time: number }[];
   /** Totals from the rounds already played. */
@@ -205,6 +209,7 @@ export default defineGame<Saved>({
         tagAlpha: 1,
         tagReach: AVATAR_SIZE / 2 + TAG_GAP,
         tagWidth: TAG_WIDTH_GUESS,
+        tagWas: null,
         trail: [],
         points: resume?.points[player.id] ?? 0,
         gates: resume?.gates[player.id] ?? 0,
@@ -317,6 +322,7 @@ export default defineGame<Saved>({
         r.tagSide = -gravityVector(r.body!.gravity).y;
         r.tagAlpha = 1;
         r.tagReach = AVATAR_SIZE / 2 + TAG_GAP;
+        r.tagWas = null;
         r.trail = [];
       });
       builtRound = round;
@@ -548,24 +554,27 @@ export default defineGame<Saved>({
     /**
      * Name tags: front runners' first, each off its head (away from its
      * surface), pushed a step further out while it would cover one already
-     * placed, and kept in the corridor (see tags.ts). A tag changing sides
-     * fades out, then back in on the other side.
+     * placed, kept in the corridor and near its runner (see tags.ts). A tag
+     * changing sides fades in on the new side as it fades out on the old.
      */
     const layTags = (live: Runner[], dt: number): void => {
       const order = live.slice().sort((a, b) => b.body!.x - a.body!.x || a.player.index - b.player.index);
       const spots = order.map((r) => ({ x: r.body!.x + r.fan, centre: r.body!.y + r.lift, side: -gravityVector(r.body!.gravity).y, width: r.tagWidth }));
       const places = placeTags(spots, TAGS);
-      const fade = (2 / TAG_SWAP_S) * dt;
+      const fade = dt / TAG_SWAP_S;
       order.forEach((r, i) => {
         const place = places[i]!;
         if (place.side !== r.tagSide) {
-          r.tagAlpha = approach(r.tagAlpha, 0, fade);
-          if (r.tagAlpha > 0) return;
+          r.tagWas = { side: r.tagSide, reach: r.tagReach, alpha: Math.max(r.tagAlpha, r.tagWas?.alpha ?? 0) };
           r.tagSide = place.side;
           r.tagReach = place.reach;
-        } else {
-          r.tagAlpha = approach(r.tagAlpha, 1, fade);
-          r.tagReach = damp(r.tagReach, place.reach, TAG_EASE, dt);
+          r.tagAlpha = 0;
+        }
+        r.tagAlpha = approach(r.tagAlpha, 1, fade);
+        r.tagReach = damp(r.tagReach, place.reach, TAG_EASE, dt);
+        if (r.tagWas) {
+          r.tagWas.alpha = approach(r.tagWas.alpha, 0, fade);
+          if (r.tagWas.alpha <= 0) r.tagWas = null;
         }
       });
     };
@@ -616,8 +625,8 @@ export default defineGame<Saved>({
 
     /**
      * The void behind gaps in the floor and ceiling (the cave backdrop is only
-     * the corridor's): an empty cell in the rock, and a column with no rock at
-     * all out to the edge of the view, so a gap opens onto nothing. World coordinates.
+     * the corridor's): a column with no rock, out to the edge of the view, so a
+     * gap opens onto nothing. A notch in the rock is still corridor. World coordinates.
      */
     const drawGaps = (g: CanvasRenderingContext2D, view: View): void => {
       const seen = visibleWorld(view.camera, view.viewport);
@@ -631,11 +640,7 @@ export default defineGame<Saved>({
       ] as const) {
         for (let col = c0; col <= c1; col++) {
           const rows = Array.from({ length: ROCK_ROWS }, (_, i) => first + i);
-          if (rows.every((row) => empty(col, row))) {
-            g.fillRect(col * TILE - 0.5, outer, TILE + 1, inner - outer);
-            continue;
-          }
-          for (const row of rows) if (empty(col, row)) g.fillRect(col * TILE - 0.5, row * TILE - 0.5, TILE + 1, TILE + 1);
+          if (rows.every((row) => empty(col, row))) g.fillRect(col * TILE - 0.5, outer, TILE + 1, inner - outer);
         }
       }
     };
@@ -677,6 +682,13 @@ export default defineGame<Saved>({
         order.map((o) => ({ x: o.x, centre: o.y, side: o.r.tagSide, width: o.r.tagWidth, reach: o.r.tagReach })),
         TAGS,
       );
+      // Tags fading out where they were, under the rest.
+      for (const { r, x, y } of order) {
+        const was = r.tagWas;
+        if (!was || was.alpha <= 0.05) continue;
+        const spot = worldToStage(camera, viewport, { x, y: y + was.side * was.reach });
+        ctx.hud.nameTag(g, r.player, spot.x, spot.y, { scale: TAG_SCALE, alpha: was.alpha });
+      }
       order.forEach(({ r, x, y }, i) => {
         const place = places[i]!;
         const spot = worldToStage(camera, viewport, { x, y: y + place.side * place.reach });
