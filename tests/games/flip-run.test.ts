@@ -152,6 +152,29 @@ describe('Flip Run', () => {
     await t.runUntil(() => t.hud.banners.some((b) => b.endsWith('is out') || b.endsWith('wins')), 90_000);
   });
 
+  it('saves the round just won before the break, so a refresh then goes on to the next round', async () => {
+    const t = start({ players: 2 });
+    t.run(1000);
+    t.link.remove('p2');
+    await t.runUntil(() => t.screen('p1')?.template === 'message', 5000);
+    const s = t.saved()!;
+    expect(s.round).toBe(2);
+    expect(s.points.p1).toBeGreaterThanOrEqual(WIN_BONUS);
+    // A refresh in that break: round 2 starts, the win kept.
+    const again = start({ players: 1, resume: s });
+    expect(again.saved()!.round).toBe(2);
+    expect(status(again, 'p1').score).toBe(s.points.p1);
+  });
+
+  it('a refresh in the last break ends the game with the points kept', async () => {
+    const t = start({ players: 2, resume: saved(ROUNDS + 1, { p1: 7, p2: 9 }) });
+    await t.runUntil(() => ended(t), 5000);
+    await settle();
+    const outcome = t.ended[0]!;
+    expect(outcome.type).toBe('finished');
+    if (outcome.type === 'finished') expect(outcome.result.placements).toEqual([['p2'], ['p1']]);
+  });
+
   it('replays the same course from the same seed', () => {
     const a = start({ resume: saved(1, { p1: 0, p2: 0 }) });
     const b = start({ resume: saved(1, { p1: 0, p2: 0 }) });

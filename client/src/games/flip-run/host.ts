@@ -7,8 +7,9 @@
 //
 // The world (bodies, gravity, tiles, movers, the scrolling camera, drawing the
 // level) is the platform kit's. This file adds the runners' pace, flips,
-// spikes, the edge, gates, rounds and phones. A round starts from a checkpoint
-// with its course's seed, so a host refresh replays the same course.
+// spikes, the edge, gates, rounds and phones. Each round's start and end is a
+// checkpoint with the next course's seed: a host refresh mid-round replays the
+// same course, and one in the break keeps the round just played.
 
 import { colorIndex } from '../../../../shared/palette.ts';
 import type { PlayerId } from '../../../../shared/protocol.ts';
@@ -297,13 +298,8 @@ export default defineGame<Saved>({
       builtRound = round;
     };
 
-    const beginRound = (): void => {
-      if (builtRound !== round) setUpRound();
-      stage = 'running';
-      roundStart = ctx.time.now();
-      roundSize = runners.size;
-      fasterShown = 0;
-      goneThisStep = [];
+    /** The resume point: the round to play next (past ROUNDS once the last is over), its seed, and the totals. */
+    const save = (): void => {
       const list = sorted();
       ctx.checkpoint({
         round,
@@ -313,6 +309,16 @@ export default defineGame<Saved>({
         flips: Object.fromEntries(list.map((r) => [r.player.id, r.flips])),
         closeCalls: Object.fromEntries(list.map((r) => [r.player.id, r.closeCalls])),
       });
+    };
+
+    const beginRound = (): void => {
+      if (builtRound !== round) setUpRound();
+      stage = 'running';
+      roundStart = ctx.time.now();
+      roundSize = runners.size;
+      fasterShown = 0;
+      goneThisStep = [];
+      save();
       for (const r of runners.values()) ctx.controller.set(r.player, runScreen(r));
       showScores();
     };
@@ -339,14 +345,16 @@ export default defineGame<Saved>({
       if (winners.length === 1) ctx.hud.banner(`${winners[0]!.player.name} wins`, { player: winners[0]!.player, tone: 'good' });
       else if (winners.length > 1) ctx.hud.banner('Shared win', { tone: 'good' });
       else if (alone) ctx.hud.banner(soloGates === 1 ? '1 gate' : `${soloGates} gates`, { player: alone.player });
+      // Saved now, so a refresh in the break keeps this round's points and goes on to the next.
+      round += 1;
+      seed = ctx.random.int(1, 2 ** 31 - 1);
+      save();
       ctx.time.after(BREAK_MS, () => {
         if (dead) return;
-        if (round >= ROUNDS) {
+        if (round > ROUNDS) {
           finishGame();
           return;
         }
-        round += 1;
-        seed = ctx.random.int(1, 2 ** 31 - 1);
         // The card's own timer runs on real time, so the game may have been quit meanwhile.
         void ctx.hud.interstitial(`Round ${round}`).then(() => {
           if (!dead && stage === 'break') beginRound();
@@ -369,6 +377,7 @@ export default defineGame<Saved>({
     };
 
     const finishGame = (): void => {
+      if (stage === 'over') return;
       stage = 'over';
       const list = sorted();
       ctx.end({
@@ -606,7 +615,9 @@ export default defineGame<Saved>({
 
     return {
       start() {
-        beginRound();
+        // A refresh in the last break comes back to a game already played out.
+        if (round > ROUNDS) finishGame();
+        else beginRound();
       },
 
       update(dt) {
