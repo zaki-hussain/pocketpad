@@ -10,7 +10,7 @@ import game from '../../client/src/games/magnet-mates/host.ts';
 import type { Saved } from '../../client/src/games/magnet-mates/host.ts';
 import { LEVELS, LEVEL_COUNT, TILES } from '../../client/src/games/magnet-mates/levels.ts';
 import { MINUS_SIGN } from '../../client/src/games/magnet-mates/phone.ts';
-import { CLEARED_MS, LEVEL_CARD_MS, LEVEL_MS, RESET_HOLD_MS, SAVE_EVERY_MS } from '../../client/src/games/magnet-mates/tuning.ts';
+import { CLEARED_MS, LAST_CALL_MS, LEVEL_CARD_MS, LEVEL_MS, RESET_HOLD_MS, SAVE_EVERY_MS } from '../../client/src/games/magnet-mates/tuning.ts';
 import type { ButtonPart, GamepadScreen, MessageScreen } from '../../shared/controller.ts';
 import { playGame, settle } from './harness.ts';
 
@@ -144,6 +144,35 @@ describe.skipIf(!kitReady)('Magnet Mates', () => {
     expect(status.pips).toEqual({ filled: 2, total: LEVEL_COUNT });
   });
 
+  it('gives the rest a last call when the first team is through, then ranks teams by levels cleared', async () => {
+    const resume: Saved = {
+      teams: [
+        { members: ['p1', 'p2', 'p3'], level: LEVEL_COUNT - 1, cleared: [true, true, true, true, true, false], lastClearAt: 90_000 },
+        { members: ['p4', 'p5'], level: 1, cleared: [true, false, false, false, false, false], lastClearAt: 60_000 },
+      ],
+      stats: {},
+      elapsed: 100_000,
+      lastCallEndsAt: null,
+    };
+    const t = playGame(game, { players: 5, resume });
+    t.go();
+    // The first team runs out of time on the last level: through, with five cleared.
+    t.run(LEVEL_CARD_MS + LEVEL_MS + CLEARED_MS + 200);
+    expect((t.screen('p1') as MessageScreen).status).toMatchObject({ icon: 'trophy', title: 'Done' });
+    expect(t.hud.banners).toContain('Last call');
+    expect(t.hud.timers.at(-1)).toMatchObject({ totalMs: LAST_CALL_MS });
+    expect((t.saved() as Saved).lastCallEndsAt).not.toBeNull();
+    expect((t.screen('p4') as GamepadScreen).template).toBe('gamepad');
+    await t.runUntil(() => t.ended.length > 0, LAST_CALL_MS + 5000);
+    await settle();
+    const outcome = t.ended[0]!;
+    if (outcome.type !== 'finished') throw new Error('not finished');
+    expect(outcome.result.placements).toEqual([
+      ['p1', 'p2', 'p3'],
+      ['p4', 'p5'],
+    ]);
+  });
+
   it('takes a kicked player out at once', () => {
     const t = playGame(game, { players: 3 });
     t.go();
@@ -196,6 +225,24 @@ describe.skipIf(!kitReady)('Magnet Mates', () => {
     t.run(50);
     expect(t.sfx).toContain('whoosh');
     expect(button(t.screen('p2'), 'reset')!.pips).toBeUndefined();
+  });
+
+  it("doesn't count a sleeper for the reset: a drop can carry the vote", () => {
+    const t = playGame(game, { players: 4 });
+    t.go();
+    t.run(LEVEL_CARD_MS + 200);
+    for (const id of ['p1', 'p2']) {
+      t.link.event(id, 'reset', { n: 'down' });
+      t.link.event(id, 'reset', { n: 'up', ms: RESET_HOLD_MS });
+    }
+    t.run(50);
+    expect(button(t.screen('p3'), 'reset')!.pips).toEqual({ filled: 2, total: 3 });
+    expect(t.sfx).not.toContain('whoosh');
+    // p4 drops: three awake need two, and two have voted.
+    t.link.disconnect('p4');
+    t.run(50);
+    expect(t.sfx).toContain('whoosh');
+    expect(button(t.screen('p3'), 'reset')!.pips).toBeUndefined();
   });
 
   it('ignores a Reset that was only tapped', () => {

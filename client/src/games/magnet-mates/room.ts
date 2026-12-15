@@ -212,6 +212,12 @@ export class Room {
     return this.countVotes(reader);
   }
 
+  /** Counts the votes again: someone fell asleep or woke, so the votes needed changed. */
+  recount(reader: StickReader): RoomEvent[] {
+    if (this.cleared) return [];
+    return this.countVotes(reader);
+  }
+
   private countVotes(reader: StickReader): RoomEvent[] {
     const awake = this.members.filter((m) => reader.awake(m));
     const needed = votesNeeded(awake.length);

@@ -260,7 +260,11 @@ export function drawExitLights(
   });
 }
 
-/** A row of level pips: cleared filled, the current one ringed. Stage coordinates. */
+/**
+ * A row of level pips: cleared filled, the current one bright. Stage
+ * coordinates. `edge` rings the others: the default suits a wall behind them;
+ * on the stage's own background pass a colour that reads there.
+ */
 export function drawLevelPips(
   g: CanvasRenderingContext2D,
   t: ThemeTokens,
@@ -269,16 +273,18 @@ export function drawLevelPips(
   r: number,
   cleared: readonly boolean[],
   current: number,
+  edge: string = t.outline,
 ): number {
   const gap = r * 2.7;
   cleared.forEach((done, i) => {
     const cx = x + r + i * gap;
     g.beginPath();
     g.arc(cx, y, r, 0, Math.PI * 2);
-    g.fillStyle = done ? t.good : t['world-void'];
+    // Cleared: good. The level being played: bright, so it reads on a wall and on the stage alike.
+    g.fillStyle = done ? t.good : i === current ? t['world-item'] : t['world-void'];
     g.fill();
     g.lineWidth = Math.max(2, r * 0.28);
-    g.strokeStyle = i === current ? t['on-bg'] : t.outline;
+    g.strokeStyle = i === current ? t.outline : edge;
     g.stroke();
   });
   return cleared.length > 0 ? r * 2 + (cleared.length - 1) * gap : 0;

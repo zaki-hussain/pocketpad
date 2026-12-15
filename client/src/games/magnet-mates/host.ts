@@ -128,7 +128,7 @@ export default defineGame<Saved>({
       return playScreen({
         pole: room?.poles[id] ?? 1,
         cleared: clearedCount(copy.team),
-        votes: room ? copy.team.members.filter((m) => room.votes.has(m)).length : 0,
+        votes: room ? copy.team.members.filter((m) => room.votes.has(m) && reader.awake(m)).length : 0,
         needed: votesNeeded(awake),
         home: room?.inside.has(id) ?? false,
       });
@@ -295,7 +295,8 @@ export default defineGame<Saved>({
         }
       }
       if (before && before.room && before.team.members.length > 0) {
-        handle(before, [{ type: 'votes', votes: before.team.members.filter((m) => before.room!.votes.has(m)).length, needed: votesNeeded(before.team.members.filter((m) => reader.awake(m)).length) }]);
+        const awake = before.team.members.filter((m) => reader.awake(m));
+        handle(before, [{ type: 'votes', votes: awake.filter((m) => before.room!.votes.has(m)).length, needed: votesNeeded(awake.length) }]);
       }
       showScores();
       // A race down to one copy: its level clock moves to the shared HUD timer.
@@ -306,6 +307,14 @@ export default defineGame<Saved>({
       if (copies.length > 0 && copies.every((c) => c.stage === 'done')) lastDoneAt = elapsed();
       if (!over) save();
     });
+
+    // A drop or a return changes the votes a reset needs (sleepers don't count).
+    const recount = (player: { id: PlayerId }): void => {
+      const copy = copyOf(player.id);
+      if (copy?.room && copy.stage === 'play') handle(copy, copy.room.recount(reader));
+    };
+    ctx.on('playerDisconnected', recount);
+    ctx.on('playerReconnected', recount);
 
     // --- Phones are ready before GO ---
 
@@ -413,7 +422,7 @@ export default defineGame<Saved>({
             const y = lerp(b.py, b.y) + b.h / 2 - size / 2;
             drawPoleRing(gg, t, x, y, size * 0.56, Math.max(5 * px, size * 0.07), pole, 0.9);
             drawPoleBadge(gg, t, x + size * 0.42, y - size * 0.42, Math.max(15 * px, size * 0.2), pole);
-            if (room.votes.has(id)) drawVoteMark(gg, t, x - size * 0.42, y - size * 0.42, Math.max(15 * px, size * 0.2));
+            if (room.votes.has(id) && reader.awake(id)) drawVoteMark(gg, t, x - size * 0.42, y - size * 0.42, Math.max(15 * px, size * 0.2));
           }
           for (const p of copy.puffs) drawPuff(gg, t, p.x, p.y, size * 0.6, (time - p.at) / PUFF_MS);
         },
@@ -482,7 +491,7 @@ export default defineGame<Saved>({
           ctx.drawAvatar(g, p, x + 26, y, 52, { expression: p.connected ? 'idle' : 'asleep' });
           x += 58;
         }
-        drawLevelPips(g, t, x + 16, y, 11, copy.team.cleared, copy.team.level);
+        drawLevelPips(g, t, x + 16, y, 11, copy.team.cleared, copy.team.level, t['on-bg-soft']);
       });
     };
 
