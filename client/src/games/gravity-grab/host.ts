@@ -8,19 +8,23 @@
 // The platform kit runs the bodies, gravity, tiles, movers, camera and
 // drawing; rules.ts holds the game's own rules (grabs, credit, hearts, points);
 // arenas.ts the levels; art.ts the extra drawing. This file joins them to the
-// SDK: phones, the score strip, rounds, checkpoints. Each round starts from a
-// checkpoint, so a host refresh replays the round with the scores kept.
+// SDK: phones, the score strip, rounds, checkpoints. A checkpoint at each
+// round's start and end holds the round to play and the points: a host refresh
+// replays the round under way, or goes on to the next one (or the results)
+// from the break.
 
 import type { ControllerScreen, MessageScreen } from '../../../../shared/controller.ts';
 import { colorIndex } from '../../../../shared/palette.ts';
 import type { PlayerColor } from '../../../../shared/palette.ts';
 import type { PlayerId } from '../../../../shared/protocol.ts';
 import { defineGame } from '../../sdk/game.ts';
-import { clamp, lerp } from '../../sdk/helpers.ts';
+import { clamp, lerp, withCamera } from '../../sdk/helpers.ts';
+import type { Rect } from '../../sdk/helpers.ts';
 import type { Player } from '../../sdk/types.ts';
 import {
-  PLAY_AREA,
+  AVATAR_MIN_PX,
   RUN_ACCEL,
+  TAG_MIN_SCALE,
   TILE,
   addBody,
   bodiesNear,
@@ -31,6 +35,7 @@ import {
   getBody,
   makeTileset,
   parseLevel,
+  playArea,
   readPad,
   removeBody,
   setGravity,
@@ -43,20 +48,19 @@ import {
   viewOf,
 } from '../_platform-kit/index.ts';
 import type { Body, CameraState, Level, Tuning, World, WorldEvent } from '../_platform-kit/index.ts';
-import { ARENA_TILES, arenaFor } from './arenas.ts';
-import { drawBoots, drawCap, drawDizzy, drawHalo, drawPop, drawRing, drawVoidCell } from './art.ts';
+import { ARENA_ASPECT, ARENA_TILES, HELD_SPIKES, arenaFor } from './arenas.ts';
+import { drawBoots, drawCap, drawDizzy, drawHalo, drawHeartRow, drawPop, drawRing, drawVoidCell } from './art.ts';
 import { manifest } from './manifest.ts';
 import {
   BACK_MS,
   CRUMBLE_EVERY_MS,
-  DIZZY_MS,
   FLIP_REST_MS,
   HEARTS,
   Match,
   ROUNDS,
   ROUND_MS,
-  crumbleColumns,
   crumbleDue,
+  crumblePlan,
   farthestSpot,
   startSpots,
   surfaceSpots,
@@ -91,9 +95,71 @@ const LOUD_LANDING = 9 * TILE;
 const BREAK_MS = 2600;
 const TENSE_AT_MS = ROUND_MS - 10_000;
 const EFFECT_MS = 900;
-/** The kit's play area, starting below the round clock and the second row of the score strip (seven players or more). */
-const VIEW_TOP = 222;
-const VIEW = { x: PLAY_AREA.x, y: VIEW_TOP, w: PLAY_AREA.w, h: PLAY_AREA.y + PLAY_AREA.h - VIEW_TOP };
+
+// ---------------------------------------------------------------------------
+// Room on the TV. The arena is framed whole in the kit's playArea, clear of
+// the round clock and of the score strip at its widest: every cell at two
+// digits (a game's points stay under 100). It is worked out once, from the
+// players at the start, so it never moves; leavers only shrink the strip.
+// ---------------------------------------------------------------------------
+
+/**
+ * A strip cell with points to 99 and three hearts, measured on the TV under
+ * the four themes, widest (full size: up to 8 players).
+ */
+export const STRIP_CELL = 272;
+/**
+ * From this many players the strip leaves the hearts out: with them its small
+ * cells would wrap to a third row at 11-12 players and push the arena down a
+ * tenth. Each player's hearts then show past their name tag, and on their phone.
+ */
+export const HEARTS_OFF_FROM = 9;
+
+/** Whether the score strip shows hearts with this many players. */
+export const stripHearts = (players: number): boolean => players < HEARTS_OFF_FROM;
+
+/** Where the arena goes on the TV with this many players. */
+export function arenaView(players: number): Rect {
+  const cell = stripHearts(players) ? { cellWidth: STRIP_CELL } : { digits: 2 };
+  return playArea({ players, ...cell, clock: true, aspect: ARENA_ASPECT });
+}
+
+/** The kit's name tags: their scale at zoom 1, and how far past the head their far edge is at scale 1 (22 out, 42 tall). */
+const TAG_SCALE = 0.8;
+const TAG_REACH = 43;
+/** Hearts by an avatar: half a heart, and the gap from the name tag, in stage pixels. */
+const HEART_S = 7;
+const HEART_GAP = 3;
+
+// ---------------------------------------------------------------------------
+// The crumbling ends, on the kit's world.
+// ---------------------------------------------------------------------------
+
+/** The round's crumble steps: those that take some of the floor or the ceiling. */
+export function arenaCrumblePlan(world: World): number[][] {
+  const { cols, rows } = world.level;
+  return crumblePlan(cols, (col) => [0, rows - 1].some((row) => tileAt(world, col, row).name === 'ground'));
+}
+
+/** Cracks the floor and ceiling in these columns, and any spikes standing on them: they shake, flash and go together. */
+export function crackColumns(world: World, cols: readonly number[]): void {
+  const rows = world.level.rows;
+  const sides = [
+    { row: 0, held: 1 },
+    { row: rows - 1, held: rows - 2 },
+  ];
+  for (const col of cols) {
+    for (const side of sides) {
+      if (tileAt(world, col, side.row).name !== 'ground') continue;
+      setTile(world, col, side.row, 'crack');
+      crumbleTile(world, col, side.row);
+      const spikes = HELD_SPIKES[tileAt(world, col, side.held).name];
+      if (!spikes) continue;
+      setTile(world, col, side.held, spikes);
+      crumbleTile(world, col, side.held);
+    }
+  }
+}
 
 type Stage = 'ready' | 'playing' | 'break' | 'over';
 
@@ -133,6 +199,8 @@ export default defineGame<Saved>({
     let large = false;
     let stage: Stage = 'ready';
     let roundStart = 0;
+    /** The round's crumble steps (columns), and how many have gone. */
+    let plan: number[][] = [];
     let crumbled = 0;
     let tense = false;
     let winners: PlayerId[] = [];
@@ -142,6 +210,8 @@ export default defineGame<Saved>({
     const rings: Ring[] = [];
     const pops: Pop[] = [];
     const tumbles: Tumble[] = [];
+    const heartsInStrip = stripHearts(ctx.players.length);
+    const viewport = arenaView(ctx.players.length);
 
     const sorted = (): Player[] => [...players.values()].sort((a, b) => a.index - b.index);
     const note = (p: Player): { color: number } => ({ color: colorIndex(p.color.id) });
@@ -175,7 +245,12 @@ export default defineGame<Saved>({
 
     const showScores = (): void => {
       ctx.hud.scores(
-        sorted().map((p) => ({ playerId: p.id, value: pointsOf(p.id), hearts: heartsOf(p.id), out: stage === 'playing' && !!match.get(p.id)?.out })),
+        sorted().map((p) => ({
+          playerId: p.id,
+          value: pointsOf(p.id),
+          ...(heartsInStrip ? { hearts: heartsOf(p.id) } : {}),
+          out: stage === 'playing' && !!match.get(p.id)?.out,
+        })),
       );
     };
 
@@ -200,7 +275,8 @@ export default defineGame<Saved>({
         const body = addBody(world!, { id: p.id, x: spot.x, y: spot.y, w: BODY, h: BODY, gravity: spot.way, facing: spot.x < half ? 1 : -1 });
         body.angle = spot.way === 'up' ? Math.PI : 0;
       });
-      cam = createCamera(world, { mode: 'fit', viewport: VIEW });
+      cam = createCamera(world, { mode: 'fit', viewport });
+      plan = arenaCrumblePlan(world);
       crumbled = 0;
       winners = [];
       flips.length = 0;
@@ -247,13 +323,15 @@ export default defineGame<Saved>({
       else ctx.hud.banner('Draw');
       ctx.audio.sfx('round-end');
       showScores();
+      // Saved before the break: a refresh now goes on to the next round, or to the results.
+      round += 1;
+      ctx.checkpoint({ round, ...match.totals() });
       ctx.time.after(BREAK_MS, () => {
         if (dead) return;
-        if (round >= ROUNDS || players.size < 2) {
+        if (round > ROUNDS || players.size < 2) {
           finishGame();
           return;
         }
-        round += 1;
         for (const p of players.values()) ctx.controller.set(p, nextScreen(p));
         // The card runs on real time, so the game may have been quit meanwhile.
         void ctx.hud.interstitial(`Round ${round}`, { subtitle: arenaFor(round, players.size).arena.name }).then(() => {
@@ -294,7 +372,8 @@ export default defineGame<Saved>({
           const gp = players.get(id);
           if (!grabbed || !gp) continue;
           setGravity(grabbed, r.to);
-          ctx.controller.patch(gp, 'flip', { cooldownUntil: serverIn(DIZZY_MS) });
+          // Locked for the dizziness, or the rest of their own flip if that runs longer.
+          ctx.controller.patch(gp, 'flip', { cooldownUntil: serverIn(match.lockedUntil(id) - now) });
           ctx.controller.buzz(gp, 'hit');
         }
         if (r.grabbed.length > 0) ctx.audio.sfx('push', note(p));
@@ -363,18 +442,12 @@ export default defineGame<Saved>({
       }
     };
 
-    /** From 40 s the floor and ceiling fall away from both ends, a column at a time. */
+    /** From 40 s the floor and ceiling fall away from both ends, a column at a time, with any spikes on them. */
     const crumble = (now: number): void => {
       if (!world || !level) return;
-      const due = crumbleDue(now - roundStart, large ? CRUMBLE_EVERY_MS.large : CRUMBLE_EVERY_MS.small, level.cols);
+      const due = crumbleDue(now - roundStart, large ? CRUMBLE_EVERY_MS.large : CRUMBLE_EVERY_MS.small, plan.length);
       while (crumbled < due) {
-        for (const col of crumbleColumns(crumbled, level.cols)) {
-          for (const row of [0, level.rows - 1]) {
-            if (tileAt(world, col, row).name !== 'ground') continue;
-            setTile(world, col, row, 'crack');
-            crumbleTile(world, col, row);
-          }
-        }
+        crackColumns(world, plan[crumbled]!);
         if (crumbled === 0) ctx.hud.banner('Closing in', { tone: 'warn' });
         ctx.audio.sfx('crumble');
         crumbled += 1;
@@ -409,13 +482,16 @@ export default defineGame<Saved>({
       checkRoundEnd(ctx.time.now());
     });
 
-    setupRound();
+    // A refresh in the break after the last round comes back to a game already played: on to the results.
+    const played = round > ROUNDS;
+    if (!played) setupRound();
 
     // --- The frame ---
 
     return {
       start() {
-        startPlay();
+        if (played) finishGame();
+        else startPlay();
       },
 
       update(dt) {
@@ -457,10 +533,11 @@ export default defineGame<Saved>({
         const size = BODY * AVATAR_SCALE;
         const at = (b: Body): { x: number; y: number } => ({ x: lerp(b.px, b.x, alpha), y: lerp(b.py, b.y, alpha) });
 
-        drawScene(g, ctx, w, viewOf(cam, alpha), alpha, {
+        const view = viewOf(cam, alpha);
+        drawScene(g, ctx, w, view, alpha, {
           backdrop: 'plain',
           // A tile about to fall flashes.
-          tileColors: (tile) => (tile.name === 'crack' && Math.floor(now / 140) % 2 === 0 ? { fill: t.warn } : undefined),
+          tileColors: (tile) => (tile.crumble && Math.floor(now / 140) % 2 === 0 ? { fill: t.warn } : undefined),
           under: (gg) => {
             for (const row of [0, lv.rows - 1]) {
               for (let col = 1; col < lv.cols - 1; col++) {
@@ -498,14 +575,6 @@ export default defineGame<Saved>({
               const up = b.gravity === 'up' ? 1 : -1;
               drawDizzy(gg, t, pos.x, pos.y + up * size * 0.55, size, now);
             }
-            for (const pop of pops) {
-              const p = players.get(pop.id);
-              if (!p) continue;
-              const b = bodyOf(pop.id);
-              const pos = b?.active ? at(b) : pop;
-              const up = b?.gravity === 'up' ? 1 : -1;
-              drawPop(gg, t, p.color, pos.x, pos.y + up * size * 0.5, (now - pop.at) / EFFECT_MS, size);
-            }
           },
           bodies: {
             size: AVATAR_SCALE,
@@ -521,6 +590,37 @@ export default defineGame<Saved>({
               return f && now < f.safeUntil ? (Math.floor(now / 110) % 2 === 0 ? 0.35 : 0.9) : 1;
             },
           },
+        });
+
+        // After the name tags, and past them (away from the feet), so nothing hides
+        // anything: each player's hearts in big games, then the "+1"s.
+        const zoom = view.camera.zoom;
+        const px = 1 / zoom;
+        const tag = clamp(TAG_SCALE * zoom, Math.min(TAG_SCALE, TAG_MIN_SCALE), TAG_SCALE);
+        /** Where the name tag ends, away from the feet; `out` is -1 up the screen, 1 down. */
+        const pastTag = (b: Body, x: number, y: number): { x: number; y: number; out: 1 | -1 } => {
+          const out = b.gravity === 'up' ? 1 : -1;
+          const avatar = Math.max(Math.max(b.w, b.h) * AVATAR_SCALE, AVATAR_MIN_PX * px);
+          const head = y - (out * b.h) / 2 + out * avatar;
+          return { x, y: head + out * TAG_REACH * tag * px, out };
+        };
+        withCamera(g, view.camera, view.viewport, () => {
+          for (const b of w.state.bodies) {
+            const f = match.get(b.id);
+            if (heartsInStrip || !b.active || !f || f.out) continue;
+            const pos = at(b);
+            const end = pastTag(b, pos.x, pos.y);
+            drawHeartRow(g, t, end.x, end.y + end.out * (HEART_GAP + HEART_S) * px, f.hearts, HEARTS, HEART_S * px);
+          }
+          for (const pop of pops) {
+            const p = players.get(pop.id);
+            if (!p) continue;
+            const b = bodyOf(pop.id);
+            const pos = b?.active ? at(b) : pop;
+            const end = b ? pastTag(b, pos.x, pos.y) : { x: pos.x, y: pos.y - size, out: -1 as const };
+            const beyond = (heartsInStrip ? 0 : HEART_GAP + HEART_S * 2) * px + size * 0.36;
+            drawPop(g, t, p.color, end.x, end.y + end.out * beyond, (now - pop.at) / EFFECT_MS, size, end.out);
+          }
         });
       },
 

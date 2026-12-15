@@ -8,13 +8,15 @@
 
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { addBody, createWorld, makeTileset, parseLevel, stepWorld } from '../../client/src/games/_platform-kit/index.ts';
-import { ARENA_TILES, DRIFT_DECK, GAP_YARD, MOVER_TILES } from '../../client/src/games/gravity-grab/arenas.ts';
-import game, { BODY, GRAB_REACH, WORLD_TUNING } from '../../client/src/games/gravity-grab/host.ts';
+import { addBody, createCamera, createWorld, makeTileset, parseLevel, stepWorld, tileAt, viewOf } from '../../client/src/games/_platform-kit/index.ts';
+import { ARENA_TILES, CRACK_MS, DRIFT_DECK, GAP_YARD, MOVER_TILES, SPIKE_MILL, arenaFor } from '../../client/src/games/gravity-grab/arenas.ts';
+import { drawCap } from '../../client/src/games/gravity-grab/art.ts';
+import game, { BODY, GRAB_REACH, WORLD_TUNING, arenaCrumblePlan, arenaView, crackColumns, stripHearts } from '../../client/src/games/gravity-grab/host.ts';
 import type { Saved } from '../../client/src/games/gravity-grab/host.ts';
 import { BACK_MS, DIZZY_MS, FLIP_REST_MS, HEARTS, ROUNDS, WIN_POINTS } from '../../client/src/games/gravity-grab/rules.ts';
 import type { ButtonPart, GamepadScreen, MessageScreen, StatusPanelPart } from '../../shared/controller.ts';
-import { playGame, settle } from './harness.ts';
+import type { ThemeTokens } from '../../shared/theme.ts';
+import { TEST_THEME, playGame, settle } from './harness.ts';
 
 type Play = ReturnType<typeof playGame<Saved>>;
 const active: Play[] = [];
@@ -32,6 +34,18 @@ afterEach(() => {
 
 const TILE = 64;
 const SMALL = { width: 24 * TILE, height: 12 * TILE };
+const TEST_TOKENS = TEST_THEME as unknown as ThemeTokens;
+const TEST_LINE = 3;
+
+/**
+ * The score strip's lowest edge (stage px, its shadow included) with every
+ * score at two digits, by player count: hearts in the cells up to eight
+ * players, none from nine. Measured on the TV under the four themes, the
+ * worst of them.
+ */
+const STRIP_BOTTOM: Record<number, number> = { 2: 0, 5: 0, 6: 0, 8: 0, 9: 0, 12: 0 };
+/** The round clock: its left edge and its bottom, shadow included. */
+const CLOCK = { left: 1682, bottom: 198 };
 
 const status = (t: Play, id: string): StatusPanelPart => {
   const screen = t.screen(id)!;
@@ -203,12 +217,68 @@ describe('Gravity Grab', () => {
     expect(status(t, winner)).toMatchObject({ title: 'Round win', icon: 'crown', score: WIN_POINTS });
     expect(t.hud.banners).toContain(`${t.ctx.player(winner)!.name} wins`);
     expect(t.sfx).toContain('round-end');
-    // The next round starts from a checkpoint with the points kept.
-    await t.runUntil(() => t.saved()?.round === 2, 20_000);
-    expect(t.saved()!.points[winner]).toBe(WIN_POINTS);
-    expect(t.hud.interstitials).toContain('Round 2');
+    // Saved at once: the next round, with the points.
+    expect(t.saved()).toMatchObject({ round: 2, points: { [winner]: WIN_POINTS, [loser]: 0 }, wins: { [winner]: 1 } });
+    await t.runUntil(() => t.hud.interstitials.includes('Round 2') && status(t, loser).hearts?.filled === HEARTS, 20_000);
+    expect(t.saved()).toMatchObject({ round: 2, points: { [winner]: WIN_POINTS } });
     expect(status(t, winner).score).toBe(WIN_POINTS);
-    expect(status(t, loser).hearts?.filled).toBe(HEARTS);
+  });
+
+  it('goes on to the next round after a refresh in the break, and to the results after the last', async () => {
+    const t = start({ players: 2 });
+    const [loser, winner] = sides(t);
+    for (let i = 0; i < HEARTS; i++) {
+      walkIntoGap(t, loser);
+      if (i < HEARTS - 1) t.run(BACK_MS + 300);
+    }
+    await settle();
+    // The host refreshes in the break: a new session from the last checkpoint.
+    const saved = t.saved()!;
+    const again = start({ players: 2, resume: saved });
+    expect(again.saved()).toMatchObject({ round: 2, points: { [winner]: WIN_POINTS } });
+    expect(status(again, winner)).toMatchObject({ score: WIN_POINTS, hearts: { filled: HEARTS } });
+    expect(again.hud.timers.at(-1)).not.toBeNull();
+
+    // Saved after round 3: a refresh then shows the results, placed by the saved points.
+    const done = start({ players: 2, resume: { ...saved, round: ROUNDS + 1, points: { [winner]: 9, [loser]: 2 }, wins: { [winner]: 3, [loser]: 0 } } });
+    await settle();
+    expect(done.ended).toHaveLength(1);
+    const outcome = done.ended[0]!;
+    expect(outcome.type).toBe('finished');
+    if (outcome.type !== 'finished') return;
+    expect(outcome.result.placements).toEqual([[winner], [loser]]);
+    expect(done.hud.interstitials).toEqual([]);
+  });
+
+  it('keeps a grabbed player\'s Flip locked for the rest of their own flip when that runs longer', () => {
+    const t = start({ players: 2 });
+    const [a, b] = sides(t);
+    // a flips up under the middle slab and hangs there.
+    flip(t, a);
+    t.run(1200);
+    // b drops onto the slab, walks off its left end to the floor, and under a.
+    flip(t, b);
+    t.run(1200);
+    walkTo(t, b, 7.4 * TILE, 0.6);
+    t.run(800);
+    walkTo(t, b, pos(t, a).x - BODY - 8, 0.4);
+    expect(onFloor(t, b)).toBe(true);
+    expect(pos(t, a).y).toBeLessThan(8 * TILE);
+    expect(pos(t, a).y).toBeGreaterThan(7 * TILE);
+    // b flips up beside a, and a flips back down at once, taking b along, 500 ms into b's rest.
+    flip(t, b);
+    t.run(500);
+    expect(pos(t, b).y).toBeLessThan(8 * TILE);
+    flip(t, a);
+    t.run(1000 / 60);
+    expect(t.sfx.filter((s) => s === 'push')).toHaveLength(1);
+    const lock = flipButton(t, b).cooldownUntil! - t.link.now;
+    expect(lock).toBeGreaterThan(DIZZY_MS + 50);
+    expect(lock).toBeLessThanOrEqual(FLIP_REST_MS - 450);
+    // Pressed while the button is locked: nothing, as the phone shows.
+    flip(t, b);
+    t.run(200);
+    expect(t.sfx.filter((s) => s === 'whoosh')).toHaveLength(4);
   });
 
   for (const players of [2, 12]) {
@@ -314,4 +384,197 @@ describe('Gravity Grab on Drift Deck', () => {
       expect([...hits].sort()).toEqual(pairs.map(({ cap }, i) => `in-the-way-${i} by ${cap.id}`).sort());
     });
   }
+});
+
+/**
+ * Records what a frame draws, in stage coordinates: the "+1"s (fillText), the
+ * shared name tags, and the hearts drawn by the game (two curves each). Tracks
+ * translate and scale, which is all the camera and the pops use.
+ */
+function record(t: Play): { log: { kind: 'text' | 'tag' | 'heart'; id?: string; text?: string; x: number; y: number; scale?: number }[] } {
+  const g = t.stage.g as unknown as Record<string, unknown>;
+  let m = { k: 1, x: 0, y: 0 };
+  const stack: (typeof m)[] = [];
+  const log: { kind: 'text' | 'tag' | 'heart'; id?: string; text?: string; x: number; y: number; scale?: number }[] = [];
+  let curves = 0;
+  let from = { x: 0, y: 0 };
+  g.save = () => void stack.push({ ...m });
+  g.restore = () => void (m = stack.pop() ?? { k: 1, x: 0, y: 0 });
+  g.translate = (x: number, y: number) => void (m = { k: m.k, x: m.x + m.k * x, y: m.y + m.k * y });
+  g.scale = (s: number) => void (m = { ...m, k: m.k * s });
+  g.setTransform = (a?: unknown, _b?: number, _c?: number, _d?: number, e?: number, f?: number) =>
+    void (m = typeof a === 'number' ? { k: a, x: e ?? 0, y: f ?? 0 } : { k: 1, x: 0, y: 0 });
+  g.resetTransform = () => void (m = { k: 1, x: 0, y: 0 });
+  g.fillText = (text: string, x: number, y: number) => void log.push({ kind: 'text', text, x: m.x + m.k * x, y: m.y + m.k * y });
+  g.moveTo = (x: number, y: number) => {
+    curves = 0;
+    from = { x: m.x + m.k * x, y: m.y + m.k * y };
+  };
+  g.bezierCurveTo = () => void (curves += 1);
+  // A path of just two curves from its moveTo is a heart.
+  g.closePath = () => void (curves === 2 && log.push({ kind: 'heart', ...from }));
+  const ctx = t.ctx as { hud: { nameTag: Play['ctx']['hud']['nameTag'] } };
+  ctx.hud.nameTag = (_g, player, x, y, options) => void log.push({ kind: 'tag', id: player.id, x, y, scale: options?.scale ?? 1 });
+  const begin = t.stage.onBegin;
+  t.stage.onBegin = () => {
+    begin?.();
+    log.length = 0;
+  };
+  return { log };
+}
+
+describe('Gravity Grab on the TV', () => {
+  it('pops the "+1" after the name tags and past them, for all of its life', () => {
+    const t = start({ players: 2 });
+    const [a, b] = sides(t);
+    grabSetup(t, a, b);
+    const { log } = record(t);
+    flip(t, b);
+    let frames = 0;
+    for (let ms = 0; ms < 1500; ms += 1000 / 60) {
+      t.run(1000 / 60);
+      const pop = log.findIndex((e) => e.kind === 'text' && e.text === '+1');
+      if (pop < 0) continue;
+      frames += 1;
+      const tag = log.findLast((e) => e.kind === 'tag' && e.id === b)!;
+      expect(log.findLastIndex((e) => e.kind === 'tag')).toBeLessThan(pop);
+      // b is the right way up on the slab: the tag is over the head and the "+1" over the tag.
+      const half = 21 * tag.scale!;
+      expect(log[pop]!.y).toBeLessThan(tag.y - half);
+      expect(Math.abs(log[pop]!.x - tag.x)).toBeLessThan(4);
+    }
+    expect(frames).toBeGreaterThan(30);
+    expect(hearts(t, a)).toBe(HEARTS - 1);
+  });
+
+  for (const players of [2, 5, 6, 8, 9, 12]) {
+    it(`frames the whole arena clear of the score strip and the clock at ${players} players`, () => {
+      const view = arenaView(players);
+      // The strip's lowest edge with every score at two digits, measured on the TV under the four themes.
+      expect(view.y).toBeGreaterThanOrEqual(STRIP_BOTTOM[players]! + 8);
+      // The round clock: the arena is under it, or beside it.
+      expect(view.y >= CLOCK.bottom || view.x + view.w <= CLOCK.left).toBe(true);
+      expect(view.y + view.h).toBeLessThanOrEqual(1080 - 54);
+      // Fitted whole, at the same size in every round.
+      for (const round of [1, 2, 3]) {
+        const source = arenaFor(round, players).source;
+        const world = createWorld(parseLevel(source, makeTileset(ARENA_TILES)), { seed: 1 });
+        const seen = viewOf(createCamera(world, { mode: 'fit', viewport: view }));
+        expect(seen.camera.zoom * world.level.width).toBeLessThanOrEqual(view.w + 0.5);
+        expect(seen.camera.zoom * world.level.height).toBeLessThanOrEqual(view.h + 0.5);
+        expect(seen.camera.zoom * world.level.height).toBeGreaterThan(view.h - 0.5);
+      }
+      // Hearts in the strip up to eight players; past that, by each avatar.
+      const t = start({ players });
+      t.run(100);
+      const { log } = record(t);
+      t.run(1000 / 60);
+      const withHearts = t.hud.scores.at(-1)!.filter((s) => s.hearts).length;
+      expect(withHearts).toBe(stripHearts(players) ? players : 0);
+      expect(log.filter((e) => e.kind === 'heart')).toHaveLength(stripHearts(players) ? 0 : players * HEARTS);
+    });
+  }
+
+  it('shows the hearts each player has left by their avatar in a big game, past the name tag', () => {
+    const t = start({ players: 12 });
+    t.run(300);
+    const { log } = record(t);
+    t.run(1000 / 60);
+    const tags = log.filter((e) => e.kind === 'tag');
+    const marks = log.filter((e) => e.kind === 'heart');
+    expect(tags).toHaveLength(12);
+    for (const tag of tags) {
+      // Three hearts in a row past this tag: up the screen from a tag over a head, down from one under a head.
+      const upsideDown = Math.abs(t.avatarOf(tag.id!)!.options.rotation ?? 0) > Math.PI / 2;
+      const half = 21 * tag.scale!;
+      const mine = marks.filter((h) => Math.abs(h.x - tag.x) < 40 && (upsideDown ? h.y > tag.y + half && h.y < tag.y + half + 30 : h.y < tag.y - half && h.y > tag.y - half - 30));
+      expect(mine).toHaveLength(HEARTS);
+    }
+    expect(tags.every((tag) => log.indexOf(tag) < log.indexOf(marks[0]!))).toBe(true);
+  });
+});
+
+describe('Gravity Grab crumbling ends on the kit', () => {
+  for (const size of ['small', 'large'] as const) {
+    it(`takes Spike Mill's spikes with the ground that holds them, and shows the first step (${size})`, () => {
+      const world = createWorld(parseLevel(SPIKE_MILL[size], makeTileset(ARENA_TILES)), { seed: 1, tuning: WORLD_TUNING });
+      const { cols, rows } = world.level;
+      const name = (col: number, row: number): string => tileAt(world, col, row).name;
+      const plan = arenaCrumblePlan(world);
+      // The ends start as gaps: the first step is the first one with ground.
+      crackColumns(world, plan[0]!);
+      expect(plan[0]!.some((col) => name(col, 0) === 'crack' || name(col, rows - 1) === 'crack')).toBe(true);
+      const blocks: string[] = [];
+      for (let row = 2; row < rows - 2; row++) for (let col = 0; col < cols; col++) blocks.push(name(col, row));
+      let spikesWent = 0;
+      for (const step of plan.slice(1)) crackColumns(world, step);
+      for (const col of plan.flat()) {
+        if (name(col, 1) === 'spikes-down-crack') spikesWent += 1;
+        if (name(col, rows - 2) === 'spikes-crack') spikesWent += 1;
+      }
+      expect(spikesWent).toBeGreaterThanOrEqual(4);
+      for (let ms = 0; ms < CRACK_MS + 200; ms += 1000 / 60) stepWorld(world, 1000 / 60);
+      // Nothing floats: every spike on the ceiling or the floor row still has ground behind it.
+      for (let col = 1; col < cols - 1; col++) {
+        if (name(col, 1).startsWith('spikes')) expect(name(col, 0)).toBe('ground');
+        if (name(col, rows - 2).startsWith('spikes')) expect(name(col, rows - 1)).toBe('ground');
+      }
+      for (const col of plan.flat()) {
+        for (const row of [0, 1, rows - 2, rows - 1]) expect(['empty', 'ground']).toContain(name(col, row));
+        expect(name(col, 0)).toBe('empty');
+      }
+      // The floating blocks and their spikes stay.
+      const after: string[] = [];
+      for (let row = 2; row < rows - 2; row++) for (let col = 0; col < cols; col++) after.push(name(col, row));
+      expect(after).toEqual(blocks);
+    });
+  }
+});
+
+describe('Gravity Grab spiked caps', () => {
+  it('are drawn to the edges of their hit box, and hit only what touches them', () => {
+    const world = createWorld(parseLevel(DRIFT_DECK.small, makeTileset(ARENA_TILES)), { seed: 1, tuning: WORLD_TUNING });
+    for (const cap of world.state.platforms.filter((p) => p.tag?.startsWith('cap'))) {
+      const facing = cap.tag === 'cap-left' ? 'left' : 'right';
+      // The drawing's extent, strokes included.
+      const xs: number[] = [];
+      const ys: number[] = [];
+      const point = (x: number, y: number): void => {
+        xs.push(x);
+        ys.push(y);
+      };
+      const line = TEST_LINE;
+      const g = {
+        fillRect: (x: number, y: number, w: number, h: number) => {
+          point(x, y);
+          point(x + w, y + h);
+        },
+        moveTo: (x: number, y: number) => {
+          point(x - line / 2, y - line / 2);
+          point(x + line / 2, y + line / 2);
+        },
+        beginPath() {},
+        closePath() {},
+        fill() {},
+        stroke() {},
+      } as unknown as CanvasRenderingContext2D;
+      (g as unknown as { lineTo: (x: number, y: number) => void }).lineTo = (g as unknown as { moveTo: (x: number, y: number) => void }).moveTo;
+      drawCap(g, { ...TEST_TOKENS, 'outline-width': line }, cap.x, cap.y, cap.w, cap.h, facing);
+      expect(Math.min(...xs)).toBeCloseTo(cap.x, 1);
+      expect(Math.max(...xs)).toBeCloseTo(cap.x + cap.w, 1);
+      expect(Math.min(...ys)).toBeCloseTo(cap.y, 1);
+      expect(Math.max(...ys)).toBeCloseTo(cap.y + cap.h, 1);
+    }
+    // A body 1 px clear of a cap's top is safe; 1 px into it is hit.
+    const cap = world.state.platforms.find((p) => p.tag?.startsWith('cap'))!;
+    const hits = (gap: number): boolean => {
+      const w = createWorld(parseLevel(DRIFT_DECK.small, makeTileset(ARENA_TILES)), { seed: 1, tuning: WORLD_TUNING });
+      const c = w.state.platforms.find((p) => p.id === cap.id)!;
+      const body = addBody(w, { id: 'me', x: c.x + c.w / 2, y: c.y - BODY / 2 - gap, w: BODY, h: BODY });
+      body.pinned = true;
+      return stepWorld(w, 1).some((e) => e.type === 'hazard');
+    };
+    expect(hits(1)).toBe(false);
+    expect(hits(-1)).toBe(true);
+  });
 });

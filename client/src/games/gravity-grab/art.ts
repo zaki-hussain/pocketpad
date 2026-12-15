@@ -1,8 +1,9 @@
 // Gravity Grab's own drawing, on top of what the platform kit draws (tiles,
 // movers, avatars, name tags): the void in the gaps, the spiked caps on the
-// movers, boots, grab halos, flip rings, dizzy stars, "+1" pops, and the
-// library card. Every colour that is not a player's comes from the theme.
-// World coordinates unless a function says otherwise.
+// movers, boots, grab halos, flip rings, dizzy stars, "+1" pops, hearts by
+// the avatars in big games, and the library card. Every colour that is not a
+// player's comes from the theme. World coordinates unless a function says
+// otherwise.
 
 import { playerColor } from '../../../../shared/palette.ts';
 import type { PlayerColor } from '../../../../shared/palette.ts';
@@ -31,28 +32,37 @@ export function drawVoidCell(g: G, t: ThemeTokens, x: number, y: number, w: numb
   g.globalAlpha = 1;
 }
 
-/** The spiked cap on a mover's outer end: points along `facing`, across the cap's box. */
+/**
+ * The spiked cap on a mover's outer end: a plate against the mover and three
+ * teeth pointing along `facing`, filling the cap's box (its hit box) to the
+ * edges, flat along the top and bottom, so touching the drawing is touching
+ * the hazard.
+ */
 export function drawCap(g: G, t: ThemeTokens, x: number, y: number, w: number, h: number, facing: 'left' | 'right'): void {
+  const line = t['outline-width'];
+  // Inset by half the outline, so the stroke stays inside the box too.
+  const top = y + line / 2;
+  const bottom = y + h - line / 2;
   const base = Math.max(8, w * 0.22);
   const plateX = facing === 'left' ? x + w - base : x;
   g.fillStyle = t['world-wall-edge'];
-  g.fillRect(plateX, y + 4, base, h - 8);
-  const teeth = 3;
-  const tip = facing === 'left' ? x + 4 : x + w - 4;
+  g.fillRect(plateX, y, base, h);
+  const tip = facing === 'left' ? x + line / 2 : x + w - line / 2;
   const root = facing === 'left' ? plateX : plateX + base;
+  const third = (bottom - top) / 3;
   g.beginPath();
-  for (let i = 0; i < teeth; i++) {
-    const top = y + 4 + ((h - 8) * i) / teeth;
-    const bottom = y + 4 + ((h - 8) * (i + 1)) / teeth;
-    g.moveTo(root, top);
-    g.lineTo(tip, (top + bottom) / 2);
-    g.lineTo(root, bottom);
-  }
+  g.moveTo(root, top);
+  g.lineTo(tip, top);
+  g.lineTo(root, top + third);
+  g.lineTo(tip, top + third * 1.5);
+  g.lineTo(root, top + third * 2);
+  g.lineTo(tip, bottom);
+  g.lineTo(root, bottom);
   g.closePath();
   g.fillStyle = t['world-void'];
   g.fill();
   g.lineJoin = 'round';
-  g.lineWidth = t['outline-width'];
+  g.lineWidth = line;
   g.strokeStyle = t.outline;
   g.stroke();
 }
@@ -104,6 +114,35 @@ export function drawRing(g: G, color: PlayerColor, x: number, y: number, k: numb
   g.globalAlpha = 1;
 }
 
+function heartPath(g: G, x: number, y: number, s: number): void {
+  g.beginPath();
+  g.moveTo(x, y + s * 0.85);
+  g.bezierCurveTo(x - s * 1.2, y + s * 0.05, x - s * 0.95, y - s * 0.95, x, y - s * 0.35);
+  g.bezierCurveTo(x + s * 0.95, y - s * 0.95, x + s * 1.2, y + s * 0.05, x, y + s * 0.85);
+  g.closePath();
+}
+
+/** Between hearts in a row, in units of `s`. */
+const HEART_STEP = 2.5;
+
+/** A row of small hearts centred on (x, y), `s` about half a heart: full ones in `bad`, lost ones hollow. */
+export function drawHeartRow(g: G, t: ThemeTokens, x: number, y: number, filled: number, total: number, s: number): void {
+  const left = x - ((total - 1) * HEART_STEP * s) / 2;
+  g.save();
+  g.lineJoin = 'round';
+  g.lineWidth = Math.max(1.5, s * 0.32);
+  g.strokeStyle = t.outline;
+  for (let i = 0; i < total; i++) {
+    heartPath(g, left + i * HEART_STEP * s, y, s);
+    g.fillStyle = i < filled ? t.bad : t['world-shadow'];
+    g.globalAlpha = i < filled ? 1 : 0.45;
+    g.fill();
+    g.globalAlpha = i < filled ? 1 : 0.6;
+    g.stroke();
+  }
+  g.restore();
+}
+
 function star(g: G, x: number, y: number, r: number, turn: number): void {
   g.beginPath();
   for (let i = 0; i < 10; i++) {
@@ -127,13 +166,17 @@ export function drawDizzy(g: G, t: ThemeTokens, x: number, y: number, size: numb
   }
 }
 
-/** A "+1" rising over the player who earned it, `k` from 0 to 1. */
-export function drawPop(g: G, t: ThemeTokens, color: PlayerColor, x: number, y: number, k: number, size: number, text = '+1'): void {
+/**
+ * A "+1" floating away from the player who earned it, `k` from 0 to 1: up the
+ * screen (`dir` -1) over someone on the floor, down (`dir` 1) under someone
+ * hanging from the ceiling. (x, y) is its centre at the start.
+ */
+export function drawPop(g: G, t: ThemeTokens, color: PlayerColor, x: number, y: number, k: number, size: number, dir: 1 | -1 = -1, text = '+1'): void {
   if (k < 0 || k >= 1) return;
   g.save();
   g.globalAlpha = 1 - k * k;
   const s = k < 0.15 ? lerp(0.6, 1.15, k / 0.15) : lerp(1.15, 1, clamp((k - 0.15) / 0.2, 0, 1));
-  g.translate(x, y - size * 0.9 * easeOut(k));
+  g.translate(x, y + dir * size * 0.6 * easeOut(k));
   g.scale(s, s);
   g.font = `700 ${Math.round(size * 0.62)}px ${t['font-display']}`;
   g.textAlign = 'center';

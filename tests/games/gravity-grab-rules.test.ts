@@ -20,6 +20,7 @@ import {
   WIN_POINTS,
   crumbleColumns,
   crumbleDue,
+  crumblePlan,
   crumbleSteps,
   farthestSpot,
   spreadPairs,
@@ -230,6 +231,23 @@ describe('Gravity Grab rules', () => {
     expect(m.canFlip('c', 1000)).toBe(true);
   });
 
+  it('locks Flip until the later of a player\'s own rest and their dizziness', () => {
+    const m = new Match(['a', 'b']);
+    const way = (): Way => 'down';
+    m.flip(['b'], 0, way, () => []);
+    expect(m.lockedUntil('b')).toBe(FLIP_REST_MS);
+    // a grabs b 200 ms into b's rest: b's rest still runs longer than the dizziness.
+    m.flip(['a'], 200, way, () => ['b']);
+    expect(m.get('b')!.tag?.by).toBe('a');
+    expect(m.lockedUntil('b')).toBe(FLIP_REST_MS);
+    expect(m.canFlip('b', FLIP_REST_MS - 1)).toBe(false);
+    expect(m.canFlip('b', FLIP_REST_MS)).toBe(true);
+    // Grabbed when rested: dizziness decides.
+    const n = new Match(['a', 'b']);
+    n.flip(['a'], 5000, way, () => ['b']);
+    expect(n.lockedUntil('b')).toBe(5000 + DIZZY_MS);
+  });
+
   it('ignores presses while resting or dizzy, and repeats in one step', () => {
     const m = new Match(['a', 'b']);
     const s = scene(['a', 'b']);
@@ -438,13 +456,32 @@ describe('Gravity Grab crumbling ends', () => {
   });
 
   it('starts at 40 seconds and finishes before the round clock runs out', () => {
-    expect(crumbleDue(CRUMBLE_FROM_MS - 1, CRUMBLE_EVERY_MS.small, 24)).toBe(0);
-    expect(crumbleDue(CRUMBLE_FROM_MS, CRUMBLE_EVERY_MS.small, 24)).toBe(1);
-    expect(crumbleDue(CRUMBLE_FROM_MS + CRUMBLE_EVERY_MS.small, CRUMBLE_EVERY_MS.small, 24)).toBe(2);
-    expect(crumbleDue(ROUND_MS - 1, CRUMBLE_EVERY_MS.small, 24)).toBe(crumbleSteps(24));
-    expect(crumbleDue(ROUND_MS - 1, CRUMBLE_EVERY_MS.large, 32)).toBe(crumbleSteps(32));
+    const small = crumbleSteps(24);
+    const large = crumbleSteps(32);
+    expect(crumbleDue(CRUMBLE_FROM_MS - 1, CRUMBLE_EVERY_MS.small, small)).toBe(0);
+    expect(crumbleDue(CRUMBLE_FROM_MS, CRUMBLE_EVERY_MS.small, small)).toBe(1);
+    expect(crumbleDue(CRUMBLE_FROM_MS + CRUMBLE_EVERY_MS.small, CRUMBLE_EVERY_MS.small, small)).toBe(2);
+    expect(crumbleDue(ROUND_MS - 1, CRUMBLE_EVERY_MS.small, small)).toBe(small);
+    expect(crumbleDue(ROUND_MS - 1, CRUMBLE_EVERY_MS.large, large)).toBe(large);
     // And not long before it either: the squeeze lasts most of the minute.
-    expect(crumbleDue(ROUND_MS - 15_000, CRUMBLE_EVERY_MS.small, 24)).toBeLessThan(crumbleSteps(24));
-    expect(crumbleDue(ROUND_MS - 15_000, CRUMBLE_EVERY_MS.large, 32)).toBeLessThan(crumbleSteps(32));
+    expect(crumbleDue(ROUND_MS - 15_000, CRUMBLE_EVERY_MS.small, small)).toBeLessThan(small);
+    expect(crumbleDue(ROUND_MS - 15_000, CRUMBLE_EVERY_MS.large, large)).toBeLessThan(large);
+  });
+
+  it('skips steps with nothing to crumble, so the first one always shows', () => {
+    for (const source of sources) {
+      const cols = source.grid[0]!.length;
+      const edges = [source.grid[0]!, source.grid[source.grid.length - 1]!];
+      const holds = (col: number): boolean => edges.some((row) => row[col] === '#');
+      const plan = crumblePlan(cols, holds);
+      expect(plan.length, source.name).toBeGreaterThan(0);
+      for (const step of plan) expect(step.some(holds), source.name).toBe(true);
+      // Every column that would crumble and holds ground still does.
+      const planned = new Set(plan.flat());
+      for (let n = 0; n < crumbleSteps(cols); n++) for (const col of crumbleColumns(n, cols)) if (holds(col)) expect(planned.has(col), source.name).toBe(true);
+    }
+    // Spike Mill's ends are gaps two columns wide: its first step takes the third column in.
+    const mill = SPIKE_MILL.small.grid;
+    expect(crumblePlan(24, (col) => mill[0]![col] === '#' || mill[11]![col] === '#')[0]).toEqual([3, 20]);
   });
 });

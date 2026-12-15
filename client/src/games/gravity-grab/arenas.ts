@@ -24,8 +24,19 @@ import type { TileType } from '../_platform-kit/tiles.ts';
 /** A floor or ceiling tile on its way out: shakes this long (flashing), then falls away. */
 export const CRACK_MS = 1500;
 
-/** The tile a crumbling floor or ceiling cell becomes before it goes (host.ts starts it with crumbleTile). */
-export const ARENA_TILES: readonly TileType[] = [{ name: 'crack', kind: 'solid', look: 'crumble', crumble: { ms: CRACK_MS } }];
+/**
+ * The tiles a crumbling floor or ceiling cell becomes before it goes (host.ts
+ * starts them with crumbleTile): the ground, and any spikes standing on it,
+ * which go with it.
+ */
+export const ARENA_TILES: readonly TileType[] = [
+  { name: 'crack', kind: 'solid', look: 'crumble', crumble: { ms: CRACK_MS } },
+  { name: 'spikes-crack', kind: 'hazard', look: 'spikes', facing: 'up', crumble: { ms: CRACK_MS } },
+  { name: 'spikes-down-crack', kind: 'hazard', look: 'spikes', facing: 'down', crumble: { ms: CRACK_MS } },
+];
+
+/** The spikes a floor or ceiling cell holds, by the tile they become when it cracks. */
+export const HELD_SPIKES: Readonly<Record<string, string>> = { spikes: 'spikes-crack', 'spikes-down': 'spikes-down-crack' };
 
 /** Movers: tiles from one stop to the other, units/s, ms resting at each stop. */
 export const MOVER_TILES = 3;
@@ -170,6 +181,9 @@ export const DRIFT_DECK: Arena = {
     '#######.......##################',
   ]),
 };
+
+/** Every arena, small or large, is twice as wide as it is tall: the TV frames them all alike. */
+export const ARENA_ASPECT = 2;
 
 /** In round order. */
 export const ARENAS: readonly Arena[] = [GAP_YARD, SPIKE_MILL, DRIFT_DECK];

@@ -158,6 +158,12 @@ export class Match {
     return !!f && this.inPlay(id) && now >= f.restUntil && now >= f.dizzyUntil;
   }
 
+  /** Until when Flip does nothing for this player: the later of their own rest and their dizziness (0: never). */
+  lockedUntil(id: string): number {
+    const f = this.fighters.get(id);
+    return f ? Math.max(f.restUntil, f.dizzyUntil) : 0;
+  }
+
   /** Can be taken along by someone else's flip. */
   grabbable(id: string, now: number): boolean {
     const f = this.fighters.get(id);
@@ -355,10 +361,25 @@ export function crumbleColumns(n: number, cols: number): number[] {
   return [1 + n, cols - 2 - n];
 }
 
-/** How many crumble steps are due `elapsed` ms into a round. */
-export function crumbleDue(elapsed: number, everyMs: number, cols: number): number {
+/**
+ * The steps an arena takes, each the two columns it crumbles: every step of
+ * crumbleColumns, less those where neither column has anything to crumble
+ * (`holds(col)`: floor or ceiling ground there), such as ends that start as
+ * gaps. So the first step always shows, with its banner and sound.
+ */
+export function crumblePlan(cols: number, holds: (col: number) => boolean): number[][] {
+  const plan: number[][] = [];
+  for (let n = 0; n < crumbleSteps(cols); n++) {
+    const step = crumbleColumns(n, cols);
+    if (step.some(holds)) plan.push(step);
+  }
+  return plan;
+}
+
+/** How many of a plan's `steps` are due `elapsed` ms into a round. */
+export function crumbleDue(elapsed: number, everyMs: number, steps: number): number {
   if (elapsed < CRUMBLE_FROM_MS) return 0;
-  return Math.min(crumbleSteps(cols), Math.floor((elapsed - CRUMBLE_FROM_MS) / everyMs) + 1);
+  return Math.min(steps, Math.floor((elapsed - CRUMBLE_FROM_MS) / everyMs) + 1);
 }
 
 // ---------------------------------------------------------------------------
