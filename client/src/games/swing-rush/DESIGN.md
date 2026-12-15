@@ -27,7 +27,7 @@ A circus big top at show time. Acrobats swing from ring to ring under the tent r
 
 ## Phone
 - `tap` template: the whole screen is one zone, **Grab** (held = holding the rope). Status strip: hearts and points. It is the one button of the idea, made as big as the screen; the gamepad template would need a stick.
-- Out: `message`, title **Out**, the place, **Fell** or **Caught**, tone bad. Round won: `message`, crown, **Round win**, tone good.
+- Out: `message`, title **Out**, the place (none when alone), **Fell** or **Caught**, tone bad. Round won: `message`, crown, **Round win**, tone good.
 - Buzz: tap on a great release, hit on a lost heart, lose when out, win on a round win.
 
 ## TV
@@ -45,7 +45,7 @@ A circus big top at show time. Acrobats swing from ring to ring under the tent r
 - Tap zone, status panel. Manifest parts `['tap', 'status']` (the planned card said `button`). How to play: "Hold to grab, let go to fly", "Fly through stars", "Last one swinging wins". Music: `action`. No host options.
 
 ## Tuning (stage px and seconds)
-- Tiles of 60, 18 rows: the course fills the stage at zoom 1. Gravity 2400, top fall speed 1400, run speed on pedestals 320.
+- Tiles of 60, 18 rows: the course fills the stage at zoom 1. The roof is 4 rows deep, so a score strip wrapped to two rows (y 226 at most) sits on it; the net's line is at y 1020, inside the TV-safe area. Gravity 2400, top fall speed 1400, run speed on pedestals 320.
 - Reach 400 (rings above you only); ropes 110–300, a longer grab reeling in at 900/s; climbing a wall at 360/s. A new ring adds 3% speed; a great release adds 10%; top speed 1300. The ring just let go of can't be grabbed again for 0.25 s. Kick-off from a pedestal (or 8 px above one): 850 along the swing, the rope's arc clearing the pedestal by 30.
 - Great window: forward, 20°–65° above level, at least 500 px/s.
 - Camera: still for 1.5 s, then 170 px/s, +5 px/s each second, up to 560.

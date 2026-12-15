@@ -136,7 +136,8 @@ export default defineGame<Saved>({
         type: 'status',
         id: 'state',
         title: 'Out',
-        place: a.place,
+        // Alone there is no place to tell.
+        ...(seats.size > 1 ? { place: a.place } : {}),
         text: a.cause === 'curtain' ? 'Caught' : 'Fell',
         hearts: { filled: 0, total: HEARTS },
         score: total(s),

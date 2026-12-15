@@ -13,10 +13,13 @@ import type { PlayerId } from '../../../../shared/protocol.ts';
 
 export const TILE_SIZE = 60;
 export const COURSE_ROWS = 18;
-/** The tent roof fills rows 0–2, under the score strip; the play space starts here. */
-export const ROOF_BOTTOM = 3 * TILE_SIZE;
-/** The safety net's line, across row 16. */
-export const NET_Y = 16 * TILE_SIZE + 30;
+/**
+ * The tent roof fills rows 0–3, under the score strip; the play space starts
+ * here, clear of the strip's second row (y 226 at most).
+ */
+export const ROOF_BOTTOM = 4 * TILE_SIZE;
+/** The safety net's line, across the top of row 17, inside the TV-safe area. */
+export const NET_Y = 17 * TILE_SIZE;
 /** A metre, for the longest-flight award: one tile. */
 export const METRE = TILE_SIZE;
 

@@ -226,10 +226,12 @@ describe('Swing Rush course', () => {
   });
 
   it('keeps the roof under the score strip, and the net row clear of rings, stars and planks', () => {
-    expect(ROOF_BOTTOM).toBe(3 * TILE_SIZE);
+    // The strip's second row reaches y 226 at most (guide, section 4).
+    expect(ROOF_BOTTOM).toBe(4 * TILE_SIZE);
+    expect(ROOF_BOTTOM).toBeGreaterThanOrEqual(226);
     expect(COURSE_ROWS * TILE_SIZE).toBe(1080);
     for (const c of CHUNKS) {
-      for (let r = 0; r < 3; r++) expect(c.grid[r], c.name).toMatch(/^T+$/);
+      for (let r = 0; r < 4; r++) expect(c.grid[r], c.name).toMatch(/^T+$/);
       for (const r of [16, 17]) expect(c.grid[r], c.name).toMatch(/^[.H]+$/);
     }
     expect(NET_Y).toBeGreaterThan(15 * TILE_SIZE);
@@ -238,7 +240,7 @@ describe('Swing Rush course', () => {
 
   it('starts and ends every chunk but the start open, so any two join', () => {
     for (const c of [...EASY, ...MEDIUM, ...HARD]) {
-      for (let r = 3; r < COURSE_ROWS; r++) {
+      for (let r = 4; r < COURSE_ROWS; r++) {
         expect(c.grid[r]![0], `${c.name} row ${r}`).not.toMatch(/[HT=m]/);
         expect(c.grid[r]!.at(-1), `${c.name} row ${r}`).not.toMatch(/[HT=m]/);
       }

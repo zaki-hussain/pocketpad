@@ -71,12 +71,22 @@ describe('Swing Rush', () => {
   });
 
   it('shows a knocked-out phone what happened, and its place', async () => {
+    const t = start({ players: 3 });
+    await t.runUntil(() => isOut(t, 'p1'), 30_000);
+    const s = status(t, 'p1');
+    expect(s).toMatchObject({ title: 'Out', tone: 'bad' });
+    expect(s.place).toBeGreaterThanOrEqual(1);
+    expect(s.place).toBeLessThanOrEqual(3);
+    expect(['Fell', 'Caught']).toContain(s.text);
+    expect(t.sfx).toContain('eliminated');
+  });
+
+  it('tells a solo player they are out, with no place', async () => {
     const t = start({ players: 1 });
     await t.runUntil(() => isOut(t, 'p1'), 30_000);
     const s = status(t, 'p1');
-    expect(s).toMatchObject({ title: 'Out', tone: 'bad', place: 1 });
-    expect(['Fell', 'Caught']).toContain(s.text);
-    expect(t.sfx).toContain('eliminated');
+    expect(s).toMatchObject({ title: 'Out', tone: 'bad' });
+    expect(s.place).toBeUndefined();
   });
 
   for (const players of [1, 12]) {

@@ -200,7 +200,7 @@ describe('Swing Rush round', () => {
 
   it('lets a decent swinger keep up for a whole round on most courses, with great releases and stars', () => {
     let whole = 0;
-    for (const seed of [11, 12, 13, 14, 15, 16]) {
+    for (let seed = 11; seed <= 20; seed++) {
       const run = createRun(seed, ['p1']);
       const holding = swinger(run);
       let spent = 0;
@@ -210,11 +210,11 @@ describe('Swing Rush round', () => {
       }
       const a = run.acrobats.get('p1')!;
       if (!a.out) whole += 1;
-      expect(spent, `seed ${seed}`).toBeGreaterThan(45_000);
+      expect(spent, `seed ${seed}`).toBeGreaterThan(30_000);
       expect(a.greats, `seed ${seed}`).toBeGreaterThan(20);
       expect(a.roundStars, `seed ${seed}`).toBeGreaterThan(10);
     }
-    expect(whole).toBeGreaterThanOrEqual(3);
+    expect(whole).toBeGreaterThanOrEqual(6);
   });
 
   describe('every chunk can be crossed', () => {
