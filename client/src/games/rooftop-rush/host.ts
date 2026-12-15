@@ -17,7 +17,6 @@ import type { PlayerId } from '../../../../shared/protocol.ts';
 import type { ControllerScreen } from '../../../../shared/controller.ts';
 import { defineGame } from '../../sdk/game.ts';
 import { STEP_MS, clamp, ease, lerp, worldToStage } from '../../sdk/helpers.ts';
-import type { Rect } from '../../sdk/helpers.ts';
 import type { Player } from '../../sdk/types.ts';
 import {
   addBody,
@@ -53,6 +52,7 @@ import {
   newTally,
   placeOf,
   placementsByPoints,
+  leadText,
   rankOrder,
   scoreFall,
   scoreLanding,
@@ -65,6 +65,7 @@ import type { Tally } from './rules.ts';
 import { BODY_H, BODY_W, RUNNER_TUNING, maybeLeap, newJump, noteGround, press, tookOff } from './runner.ts';
 import type { Jump } from './runner.ts';
 import { START_ROW, TILE, buildSkyline, buildingAt, landingSpot } from './skyline.ts';
+import { placeTags } from './tags.ts';
 import type { Skyline } from './skyline.ts';
 
 export interface Saved {
@@ -263,9 +264,11 @@ export default defineGame<Saved>({
         ctx.controller.set(r.player, breakScreen(r, place, place === 1 && runners.size > 1));
       }
       showScores();
-      const leader = runners.get(order[0] ?? '');
-      if (leader && runners.size > 1) ctx.hud.banner(`${leader.player.name} leads`, { player: leader.player, tone: 'good' });
-      else if (leader) ctx.hud.banner(`${leader.tally.points} points`, { player: leader.player });
+      // Who leads, or a tie at the top; alone, the score.
+      const leaders = (placements[0] ?? []).flatMap((id) => runners.get(id) ?? []);
+      const leader = leaders[0];
+      if (leader && runners.size === 1) ctx.hud.banner(`${leader.tally.points} points`, { player: leader.player });
+      else if (leader) ctx.hud.banner(leadText(leaders.map((l) => l.player.name)), { tone: 'good', ...(leaders.length === 1 ? { player: leader.player } : {}) });
       // The run just played is saved before the break: a refresh now comes back to the next run, or to the results.
       run += 1;
       seed = ctx.random.int(1, 2 ** 31 - 1);
@@ -408,9 +411,18 @@ export default defineGame<Saved>({
     });
     order = rankOrder(resume?.order ?? [], pointsNow());
     setUpRun();
-    for (const r of runners.values()) ctx.controller.set(r.player, runScreen(r));
-    // The strip shows under the countdown too: after a refresh, with the earlier runs' points.
-    showScores();
+    if (run > RUNS) {
+      // A refresh in the last break: the game is played; the phones keep their places until the results.
+      stage = 'over';
+      const placements = placementsByPoints(order, pointsNow());
+      for (const r of runners.values()) {
+        const place = placeOf(placements, r.player.id);
+        ctx.controller.set(r.player, breakScreen(r, place, place === 1 && runners.size > 1));
+      }
+    } else for (const r of runners.values()) ctx.controller.set(r.player, runScreen(r));
+    // After a refresh the countdown comes straight away: the strip shows under it, with the earlier runs' points.
+    // (A fresh game shows it at GO, not over how-to-play.)
+    if (resume) showScores();
 
     // --- The frame ---
 
@@ -537,37 +549,34 @@ export default defineGame<Saved>({
         tags: false,
       });
 
-      // Name tags: over runners' heads and under floaters' feet, the leader's first;
-      // a tag that would cover one already placed moves on past it. A streak's badge sits beside its tag.
+      // Name tags: over runners' heads and under floaters' feet, the leader's first (tags.ts
+      // keeps them apart and by their runners). A streak's badge sits beside its tag.
       const scale = 0.8;
       const font = 28 * scale;
       const tagH = font * 1.5;
-      const placed: Rect[] = [];
-      const covers = (a: Rect): boolean => placed.some((b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h);
       g.save();
       g.font = `${theme['weight-display']} ${font}px ${theme['font-display']}`;
-      const byRank = [...list].sort((a, b) => order.indexOf(a.player.id) - order.indexOf(b.player.id));
-      for (const r of byRank) {
-        if (r.state === 'fall') continue;
-        const run = r.state === 'run';
-        const size = BODY_H * AVATAR_SCALE;
-        const p = run ? { x: lerp(r.body.px, r.body.x, alpha), y: lerp(r.body.py, r.body.y, alpha) } : floatPos(r, now);
+      const tagged = [...list].filter((r) => r.state !== 'fall').sort((a, b) => order.indexOf(a.player.id) - order.indexOf(b.player.id));
+      const size = BODY_H * AVATAR_SCALE;
+      const tags = tagged.map((r) => {
+        const onRoof = r.state === 'run';
+        const p = onRoof ? { x: lerp(r.body.px, r.body.x, alpha), y: lerp(r.body.py, r.body.y, alpha) } : floatPos(r, now);
         // The kit stands avatars on the box's floor.
-        const at = worldToStage(view.camera, view.viewport, { x: p.x, y: run ? p.y + BODY_H / 2 - size - 22 : p.y + size / 2 + 22 });
-        const label = run ? streakLabel(r.tally.inRow) : '';
+        const at = worldToStage(view.camera, view.viewport, { x: p.x, y: onRoof ? p.y + BODY_H / 2 - size - 22 : p.y + size / 2 + 22 });
+        const label = onRoof ? streakLabel(r.tally.inRow) : '';
         const half = (g.measureText(r.player.name).width + font * 1.1) / 2;
-        const rect = { x: at.x - half - 3, y: at.y - tagH / 2 - 3, w: half * 2 + (label ? 56 : 0) + 6, h: tagH + 6 };
-        for (let i = 0; i < 4 && covers(rect); i++) rect.y += run ? -tagH - 4 : tagH + 4;
-        // Never under the score strip: a high leaper's tag stops at the line; one dropping in shows once below it.
-        if (rect.y < clear) {
-          if (!run) continue;
-          rect.y = clear;
-        }
-        placed.push(rect);
+        return { r, at, label, half, tag: { rect: { x: at.x - half - 3, y: at.y - tagH / 2 - 3, w: half * 2 + (label ? 56 : 0) + 6, h: tagH + 6 }, up: onRoof } };
+      });
+      placeTags(
+        tags.map((t) => t.tag),
+        clear,
+      ).forEach((rect, i) => {
+        if (!rect) return;
+        const { r, at, label, half } = tags[i]!;
         const y = rect.y + 3 + tagH / 2;
         ctx.hud.nameTag(g, r.player, at.x, y, { scale, alpha: dropFade(r, now) });
         if (label) drawBadge(g, theme, label, at.x + half + 26, y, 0.8, clamp(1 - (now - r.streakAt) / 400, 0, 1));
-      }
+      });
       g.restore();
     };
 

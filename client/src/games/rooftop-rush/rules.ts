@@ -154,6 +154,13 @@ export function rankOrder(previous: readonly PlayerId[], points: Readonly<Record
   return ids.sort((a, b) => points[b]! - points[a]! || at.get(a)! - at.get(b)!);
 }
 
+/** The banner after a run, from the names sharing first place: who leads, or a tie at the top. */
+export function leadText(leaders: readonly string[]): string {
+  if (leaders.length === 1) return `${leaders[0]} leads`;
+  if (leaders.length === 2) return `${leaders[0]} and ${leaders[1]} lead`;
+  return 'Tied at the top';
+}
+
 // ---------------------------------------------------------------------------
 // The end
 // ---------------------------------------------------------------------------

@@ -14,6 +14,7 @@ import {
   awardsFor,
   cameraDistance,
   cameraSpeed,
+  leadText,
   multiplier,
   newTally,
   placeOf,
@@ -115,6 +116,14 @@ describe('rooftop rush: the pack', () => {
 
   it('drops players who left and adds new ids at the back', () => {
     expect(rankOrder(['a', 'gone', 'b'], { a: 1, b: 1, c: 1 })).toEqual(['a', 'b', 'c']);
+  });
+});
+
+describe('rooftop rush: the lead', () => {
+  it('names the leader, two who share the lead, or a tie at the top', () => {
+    expect(leadText(['Sam'])).toBe('Sam leads');
+    expect(leadText(['Sam', 'Jo'])).toBe('Sam and Jo lead');
+    expect(leadText(['Sam', 'Jo', 'Kai'])).toBe('Tied at the top');
   });
 });
 

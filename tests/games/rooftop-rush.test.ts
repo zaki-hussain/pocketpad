@@ -5,6 +5,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 
 import game, { DROP_MS, FALL_OUT_MS, UMBRELLA_REACH, topClear } from '../../client/src/games/rooftop-rush/host.ts';
+import { TAG_STEPS, placeTags } from '../../client/src/games/rooftop-rush/tags.ts';
 import type { Saved } from '../../client/src/games/rooftop-rush/host.ts';
 import { RUNS, RUN_MS, STEPS, cameraSpeed } from '../../client/src/games/rooftop-rush/rules.ts';
 import { TILE, buildSkyline } from '../../client/src/games/rooftop-rush/skyline.ts';
@@ -115,6 +116,14 @@ describe('Rooftop Rush', () => {
     }
     expect(t.hud.scores.at(-1)).toHaveLength(3);
     expect(t.hud.timers.at(-1)).toMatchObject({ totalMs: RUN_MS });
+  });
+
+  it('leaves the score strip off how-to-play on a fresh start, and shows it from GO', () => {
+    const t = playGame(game, { players: 12 });
+    active.push(t);
+    expect(t.hud.scores).toHaveLength(0);
+    t.go();
+    expect(t.hud.scores.at(-1)).toHaveLength(12);
   });
 
   it('saves a checkpoint with the skyline seed at the start of a run', () => {
@@ -262,12 +271,49 @@ describe('Rooftop Rush', () => {
     expect(t.saved()).toMatchObject({ run: 2, seed: saved.seed, points: saved.points });
   });
 
-  it('a refresh in the last break comes back to the results, points kept', async () => {
-    const t = start({ players: 2, resume: { run: RUNS + 1, seed: 99, points: { p1: 12, p2: 40 }, best: { p1: 5, p2: 9 }, leaps: { p1: 0, p2: 3 }, falls: { p1: 4, p2: 1 }, order: ['p2', 'p1'] } });
+  it('a refresh in the last break comes back to the results, points kept, with no Jump on the phones', async () => {
+    const t = playGame(game, { players: 2, resume: { run: RUNS + 1, seed: 99, points: { p1: 12, p2: 40 }, best: { p1: 5, p2: 9 }, leaps: { p1: 0, p2: 3 }, falls: { p1: 4, p2: 1 }, order: ['p2', 'p1'] } });
+    active.push(t);
+    // Under the platform's countdown: the strip with the final points, the phones with their places.
+    expect(t.hud.scores.at(-1)!.map((s) => s.value)).toEqual([12, 40]);
+    expect(t.hud.timers).toHaveLength(0);
+    expect(t.screen('p1')?.template).toBe('message');
+    expect(status(t, 'p2')).toMatchObject({ place: 1, icon: 'crown' });
+    expect(status(t, 'p1')).toMatchObject({ place: 2, score: 12 });
+    t.go();
     await settle();
     const result = (t.ended[0] as { type: 'finished'; result: { placements: string[][]; awards: { title: string; playerId: string }[] } }).result;
     expect(result.placements).toEqual([['p2'], ['p1']]);
     expect(result.awards).toEqual(expect.arrayContaining([expect.objectContaining({ title: 'Big leaper', playerId: 'p2' })]));
+  });
+
+  it('names a tie at the top after a run', async () => {
+    const t = start({ players: 3, resume: { run: 1, seed: 77, points: { p1: 9, p2: 9, p3: 2 }, best: { p1: 0, p2: 0, p3: 0 }, leaps: { p1: 0, p2: 0, p3: 0 }, falls: { p1: 0, p2: 0, p3: 0 }, order: ['p1', 'p2', 'p3'] } });
+    // Asleep runners score nothing: the top two stay tied through the run.
+    for (const id of ['p1', 'p2', 'p3']) t.link.disconnect(id);
+    await t.runUntil(() => t.hud.banners.some((b) => / lead$/.test(b)), RUN_MS + 1000);
+    const [a, b] = t.ctx.players;
+    expect(t.hud.banners.at(-1)).toBe(`${a!.name} and ${b!.name} lead`);
+  });
+
+  it('keeps every name tag near its runner in a tight pack, and under the strip', () => {
+    // Twelve runners 47 px apart on one roof, tags about 100 px wide, the leader's placed first.
+    const h = 40;
+    const tags = Array.from({ length: 12 }, (_, i) => ({ rect: { x: 900 - 47 * i - 50, y: 560, w: 100, h }, up: true }));
+    const placed = placeTags(tags, 218);
+    placed.forEach((r, i) => {
+      expect(r).not.toBeNull();
+      expect(tags[i]!.rect.y - r!.y).toBeGreaterThanOrEqual(0);
+      expect(tags[i]!.rect.y - r!.y).toBeLessThanOrEqual(TAG_STEPS * h);
+    });
+    // Neighbours are kept apart: no tag sits on the one placed just before it.
+    for (let i = 1; i < placed.length; i++) expect(placed[i]!.y === placed[i - 1]!.y && Math.abs(placed[i]!.x - placed[i - 1]!.x) < 100).toBe(false);
+    // Floaters' tags hang down, never far; a high leaper's stops at the strip; a floater's above it waits.
+    const floaters = placeTags([{ rect: { x: 300, y: 450, w: 100, h }, up: false }, { rect: { x: 320, y: 450, w: 100, h }, up: false }], 218);
+    expect(floaters[1]!.y - 450).toBeGreaterThan(0);
+    expect(floaters[1]!.y - 450).toBeLessThanOrEqual(TAG_STEPS * h);
+    expect(placeTags([{ rect: { x: 300, y: 150, w: 100, h }, up: true }], 218)[0]!.y).toBe(218);
+    expect(placeTags([{ rect: { x: 300, y: 150, w: 100, h }, up: false }], 218)[0]).toBeNull();
   });
 
   it('removes a kicked player at once', () => {

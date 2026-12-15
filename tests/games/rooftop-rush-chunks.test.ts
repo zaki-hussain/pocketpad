@@ -2,6 +2,11 @@
 // at, with room to spare: a search over when to take off and whether to hop or
 // leap must find a window of take-off times (not one lucky frame) that leads
 // all the way across. Cradles are tried at several points of their ride.
+// Runners do not always run at the camera's speed: one behind its slot catches
+// up 25% faster, one ahead of it (its slot sliding back) runs SLIDE_SPEED
+// slower; both extremes are tried too, held all the way across.
+// And a leap from the highest thing a runner can stand on keeps its avatar
+// under the score strip.
 
 import { describe, expect, it } from 'vitest';
 
@@ -9,10 +14,11 @@ import { addBody, createWorld, makeTileset, parseLevel, saveWorld, stepWorld } f
 import type { Body, Level, World, WorldState } from '../../client/src/games/_platform-kit/index.ts';
 import { CHUNKS, CRADLE, ROOF_LEGEND, ROOF_TILES } from '../../client/src/games/rooftop-rush/chunks.ts';
 import type { Chunk } from '../../client/src/games/rooftop-rush/chunks.ts';
-import { stepSpeed } from '../../client/src/games/rooftop-rush/rules.ts';
-import { BODY_H, BODY_W, HOLD_MS, RUNNER_TUNING, maybeLeap, newJump, noteGround, press, tookOff } from '../../client/src/games/rooftop-rush/runner.ts';
+import { AVATAR_SCALE, CATCH_UP, topClear } from '../../client/src/games/rooftop-rush/host.ts';
+import { SLIDE_SPEED, stepSpeed } from '../../client/src/games/rooftop-rush/rules.ts';
+import { BODY_H, BODY_W, HOLD_MS, LEAP_HEIGHT, RUNNER_TUNING, maybeLeap, newJump, noteGround, press, tookOff } from '../../client/src/games/rooftop-rush/runner.ts';
 import type { Jump } from '../../client/src/games/rooftop-rush/runner.ts';
-import { ROWS, START_ROW, STREET_ROW, TIER_STEPS, TILE, chunkShape, fits, flatRoof, jointCols, placeChunk } from '../../client/src/games/rooftop-rush/skyline.ts';
+import { ROWS, STAND_TOP, START_ROW, STREET_ROW, TIER_STEPS, TILE, chunkShape, fits, flatRoof, jointCols, placeChunk } from '../../client/src/games/rooftop-rush/skyline.ts';
 import { STEP_MS } from '../../client/src/sdk/helpers.ts';
 
 /** Take-off times are tried this many steps apart. */
@@ -43,7 +49,11 @@ interface Case {
 
 const BUDGET = 300_000;
 
-function setUp(chunk: Chunk, step: number, phaseMs: number): { c: Case; sim: Sim } {
+/** The runner's speed against the camera's: steady, catching up, or drifting back to a slot behind. */
+type Pace = 'steady' | 'catching up' | 'drifting back';
+const paced = (speed: number, pace: Pace): number => (pace === 'catching up' ? speed * (1 + CATCH_UP) : pace === 'drifting back' ? speed - SLIDE_SPEED : speed);
+
+function setUp(chunk: Chunk, step: number, phaseMs: number, pace: Pace = 'steady'): { c: Case; sim: Sim } {
   // The lowest row it fits at, as in a skyline (the controls below fit nowhere: any row will do).
   let row = START_ROW;
   while (row > 0 && !fits(chunk, row)) row--;
@@ -56,7 +66,7 @@ function setUp(chunk: Chunk, step: number, phaseMs: number): { c: Case; sim: Sim
   const level = parseLevel({ name: chunk.name, tile: TILE, grid, legend: ROOF_LEGEND, edges: { left: 'solid', right: 'solid', top: 'open', bottom: 'open' } }, tiles);
   const world = createWorld(level, { seed: 1, tuning: RUNNER_TUNING });
   for (let t = 0; t < phaseMs; t += STEP_MS) stepWorld(world, STEP_MS);
-  const speed = stepSpeed(step);
+  const speed = paced(stepSpeed(step), pace);
   const x0 = 1.5 * TILE;
   const body = addBody(world, { id: 'r', x: x0, y: row * TILE - BODY_H / 2, w: BODY_W, h: BODY_H, kind: 'player', control: 'run', facing: 1 });
   body.vx = speed;
@@ -160,12 +170,12 @@ function jumpFrom(c: Case, sim: Sim, holdMs: number, depth: number, y: number, r
 const hasCradle = (chunk: Chunk): boolean => chunk.grid.some((r) => r.includes('m'));
 const ride = 2 * ((Math.abs(CRADLE.dy) * TILE) / CRADLE.speed) * 1000 + 2 * CRADLE.wait;
 
-const cases: { chunk: Chunk; step: number; phase: number }[] = [];
+const cases: { chunk: Chunk; step: number; phase: number; pace: Pace }[] = [];
 for (const chunk of CHUNKS) {
   const [from, to] = TIER_STEPS[chunk.tier];
   for (let step = from; step <= to; step++) {
     const phases = hasCradle(chunk) ? [0, 0.25, 0.5, 0.75].map((f) => Math.round((f * ride) / STEP_MS) * STEP_MS) : [0];
-    for (const phase of phases) cases.push({ chunk, step, phase });
+    for (const pace of ['steady', 'catching up', 'drifting back'] as const) for (const phase of phases) cases.push({ chunk, step, phase, pace });
   }
 }
 
@@ -180,11 +190,34 @@ describe('Rooftop Rush chunks', () => {
     expect(c.ticks).toBeLessThan(BUDGET);
   });
 
-  it.each(cases.map((k) => [`${k.chunk.name} (tier ${k.chunk.tier}) at step ${k.step}${k.phase ? `, cradle +${k.phase} ms` : ''}`, k] as const))(
+  it.each(cases.map((k) => [`${k.chunk.name} (tier ${k.chunk.tier}) at step ${k.step}${k.phase ? `, cradle +${k.phase} ms` : ''}, ${k.pace}`, k] as const))(
     '%s can be cleared',
     (_, k) => {
-      const { c, sim } = setUp(k.chunk, k.step, k.phase);
+      const { c, sim } = setUp(k.chunk, k.step, k.phase, k.pace);
       expect(solve(c, sim)).toBe(true);
     },
   );
+
+  it('a leap from the highest thing a runner can stand on keeps its avatar under the score strip', () => {
+    // How high a leap really rises through the kit, held all the way, at the slowest and fastest paces.
+    let rise = 0;
+    for (const speed of [paced(stepSpeed(0), 'drifting back'), paced(stepSpeed(4), 'catching up')]) {
+      const { c, sim } = setUp(flatRoof('flat', 4), 0, 0);
+      c.speed = speed;
+      const s = load(c, sim);
+      const floor = s.body.y;
+      let top = floor;
+      for (let k = 0; k < 90; k++) {
+        tick(c, s, k === 0, true);
+        top = Math.min(top, s.body.y);
+      }
+      expect(s.jump.leapt).toBe(true);
+      rise = Math.max(rise, floor - top);
+    }
+    // A little under LEAP_HEIGHT: the step after the push already falls a little.
+    expect(rise).toBeGreaterThan(LEAP_HEIGHT * 0.9);
+    expect(rise).toBeLessThanOrEqual(LEAP_HEIGHT + 1);
+    const strip = Math.max(...Array.from({ length: 12 }, (_, i) => topClear(i + 1)));
+    expect(STAND_TOP * TILE - rise - BODY_H * AVATAR_SCALE).toBeGreaterThanOrEqual(strip);
+  });
 });

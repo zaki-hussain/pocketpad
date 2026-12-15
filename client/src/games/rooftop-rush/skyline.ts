@@ -10,7 +10,7 @@
 
 import { STAGE_WIDTH, createRandom } from '../../sdk/helpers.ts';
 import type { LevelSource } from '../_platform-kit/index.ts';
-import { CHUNKS, ROOF_LEGEND } from './chunks.ts';
+import { CHUNKS, CRADLE, ROOF_LEGEND } from './chunks.ts';
 import type { Chunk, Tier } from './chunks.ts';
 import { FRONT_X, RUN_MS, cameraDistance, speedStep, stepSpeed, timeToReach } from './rules.ts';
 
@@ -22,6 +22,12 @@ export const ROOF_TOP = 9;
 export const ROOF_BOTTOM = 14;
 /** Nothing stands higher than this row: the score strip is above it. */
 export const FEATURE_TOP = 3;
+/**
+ * Nothing a runner can stand on is higher than this row: roofs, chimney and
+ * tank tops, a cradle at the top of its ride. A leap from here peaks with the
+ * avatar's top under the score strip at its tallest (tests/games/rooftop-rush-chunks.test.ts).
+ */
+export const STAND_TOP = 9;
 /** Gaps show the street from this row down. */
 export const STREET_ROW = 15;
 /** The starting roof: long enough for the pack to stand on and run a while. */
@@ -62,6 +68,18 @@ export interface ChunkShape {
   lowRoof: number;
   /** Its highest row with anything in it. */
   top: number;
+  /** Its highest row a runner can stand on: a roof, a chimney or tank top, a cradle at the top of its ride. */
+  standTop: number;
+}
+
+/** The highest row a runner can stand on in a column of a grid; Infinity for none. Billboards are out of reach. */
+export function standRow(grid: readonly string[], col: number): number {
+  for (let r = 0; r < grid.length; r++) {
+    const ch = grid[r]![col];
+    if (ch === 'R' || ch === 'c' || ch === 't') return r;
+    if (ch === 'm') return r + CRADLE.dy;
+  }
+  return Infinity;
 }
 
 export function chunkShape(chunk: Pick<Chunk, 'grid'>): ChunkShape {
@@ -76,14 +94,20 @@ export function chunkShape(chunk: Pick<Chunk, 'grid'>): ChunkShape {
     lowRoof = Math.max(lowRoof, r);
   }
   const top = grid.findIndex((row) => /[^.]/.test(row));
-  return { cols, rows: grid.length, entry: roofRow(grid, 0), exit: roofRow(grid, cols - 1), highRoof, lowRoof, top };
+  let standTop = Infinity;
+  for (let c = 0; c < cols; c++) standTop = Math.min(standTop, standRow(grid, c));
+  return { cols, rows: grid.length, entry: roofRow(grid, 0), exit: roofRow(grid, cols - 1), highRoof, lowRoof, top, standTop };
 }
 
-/** The chunk can go where the last roof is at `row`: its roofs stay in range and nothing pokes into the score strip. */
+/**
+ * The chunk can go where the last roof is at `row`: its roofs stay in range,
+ * nothing pokes into the score strip, and nothing a runner stands on is so
+ * high that a leap from it would.
+ */
 export function fits(chunk: Pick<Chunk, 'grid'>, row: number): boolean {
   const s = chunkShape(chunk);
   const shift = row - s.entry;
-  return s.highRoof + shift >= ROOF_TOP && s.lowRoof + shift <= ROOF_BOTTOM && s.top + shift >= FEATURE_TOP;
+  return s.highRoof + shift >= ROOF_TOP && s.lowRoof + shift <= ROOF_BOTTOM && s.top + shift >= FEATURE_TOP && s.standTop + shift >= STAND_TOP;
 }
 
 /**

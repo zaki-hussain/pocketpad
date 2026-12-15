@@ -9,6 +9,7 @@ import {
   ROOF_BOTTOM,
   ROOF_TOP,
   ROWS,
+  STAND_TOP,
   START_COLS,
   START_ROW,
   TIER_STEPS,
@@ -21,6 +22,7 @@ import {
   placeChunk,
   roofRow,
   runColumns,
+  standRow,
   stepAtColumn,
 } from '../../client/src/games/rooftop-rush/skyline.ts';
 import { STEPS } from '../../client/src/games/rooftop-rush/rules.ts';
@@ -119,6 +121,23 @@ describe('rooftop rush: a run\'s skyline', () => {
     for (let c = 0; c < START_COLS; c++) expect(sky.roof[c]).toBe(START_ROW);
     for (const r of sky.roof) if (r >= 0) expect(r >= ROOF_TOP && r <= ROOF_BOTTOM).toBe(true);
     for (let r = 0; r < FEATURE_TOP; r++) expect(sky.rows[r]).toBe('.'.repeat(sky.cols));
+  });
+
+  it('never stands a tank, chimney or cradle so high that a leap from it reaches the score strip', () => {
+    // Over many skylines; rooftop-rush-chunks.test.ts checks a leap from STAND_TOP stays under the strip.
+    let tanks = 0;
+    for (let seed = 1; seed <= 200; seed++) {
+      const s = buildSkyline(seed * 7919);
+      for (let c = 0; c < s.cols; c++) {
+        const r = standRow(s.rows, c);
+        if (r !== Infinity) expect(r, `seed ${seed * 7919}, column ${c}`).toBeGreaterThanOrEqual(STAND_TOP);
+        if (s.rows[r]?.[c] === 't') tanks++;
+      }
+    }
+    expect(tanks).toBeGreaterThan(0);
+    // Cradles too: a cradle ride's top is checked by the chunk's shape.
+    const cradle = CHUNKS.find((c) => c.name === 'cradle')!;
+    for (let row = ROOF_TOP; row <= ROOF_BOTTOM; row++) if (fits(cradle, row)) expect(row - 1).toBeGreaterThanOrEqual(STAND_TOP);
   });
 
   it('uses each part at a step its tier allows, and only easy ones at first', () => {
