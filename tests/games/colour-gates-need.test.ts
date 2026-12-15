@@ -139,6 +139,9 @@ function reach(levelIndex: number, size: CrewSize, k: number, holdable: readonly
     return { x, y, w: Math.max(p.x, t.x) + p.w + 4 - x, h: Math.max(p.y, t.y) + p.h + 4 - y };
   };
   const still = (b: Body): boolean => b.ground && Math.abs(b.vx) < 2;
+  const own = copy.plates.flatMap((p, i) => (Number(p.props['slot']) === k ? [copy.plateRects[i]!] : []));
+  /** Every plate is held just when someone stands on it. */
+  const steady = (): boolean => help.every((s) => copy.held[s] === ((force & (1 << s)) !== 0)) && copy.held[k] === own.some((r) => overlaps(body, r));
   /**
    * Lets go of the controls and waits until k stands still and every lift is
    * at rest. A lift nowhere near k is put where it is going at once (the same
@@ -149,8 +152,8 @@ function reach(levelIndex: number, size: CrewSize, k: number, holdable: readonly
     body.jumpHeld = false;
     for (let i = 0; i < 150 && !still(body); i += 1) tick();
     if (!still(body)) return false;
-    // k's own plate lets go a moment after the feet leave it.
-    for (let i = 0; i < 8 && copy.held[k]; i += 1) tick();
+    // A plate lets go a moment after it is left.
+    for (let i = 0; i < 8 && !steady(); i += 1) tick();
     for (let i = 0; i < 400 && anyMoving(); i += 1) {
       for (const p of copy.world.state.platforms) {
         if (!moving(p) || (body.support === 'platform' && body.supportId === p.id) || overlaps(body, sweep(p))) continue;
@@ -327,6 +330,27 @@ const HINTS: Record<string, Record<CrewSize, Record<number, Hint>>> = {
 };
 
 const SIZES = [2, 3, 4] as const;
+
+// CG_NEED_SURVEY=1: time every candidate witness, to pick the quickest hints.
+if (process.env['CG_NEED_SURVEY']) {
+  it('surveys the witnesses', () => {
+    LEVELS.forEach((set, levelIndex) => {
+      for (const size of SIZES) {
+        for (let m = 1; m <= size; m += 1) {
+          const hint = HINTS[set.name]?.[size]?.[m];
+          const line: string[] = [];
+          for (let k = 1; k <= size; k += 1) {
+            if (k === m) continue;
+            const t0 = performance.now();
+            const need = needs(levelIndex, size, m, { witness: k, ...(hint?.dropped ? { dropped: hint.dropped } : {}) });
+            line.push(`p${k}:${need.witness === k ? 'stuck' : 'free'} ${Math.round(performance.now() - t0)}ms`);
+          }
+          console.log(`${set.name} ${size} without p${m}: ${line.join('  ')}`);
+        }
+      }
+    });
+  }, 3_600_000);
+}
 
 describe('Colour Gates: every member must hold the way open for someone', () => {
   LEVELS.forEach((set, levelIndex) => {

@@ -11,12 +11,12 @@ Side view. Every player has gates in their own colour that only they can walk th
 ## Rules
 - **Gates**: blocks in a player's colour, with that player's mark on every tile. Solid for everyone except their owner, who walks (or drops) through. Doors, ledges and floors can all be gates.
 - **Plates**: floor buttons in a player's colour and mark. Only the owner presses one, by standing on it. While it is pressed, every gate of that colour stands open for everyone, and lifts tied to it rise.
-- **Lifts**: neutral moving platforms with a colour band and mark; they rise while that colour's plate is pressed and sink back when it is let go. Anyone rides them.
+- **Lifts**: neutral moving platforms with a colour band and mark; they rise while that colour's plate is pressed and sink back when it is let go. Anyone rides them. Once the crew is missing someone (a colour gone neutral), every lift also rises while a member rides it, so whoever is left can always get back up.
 - **Exit**: an arch with one slot per crew member. A member stands in it to fill their slot; stepping out empties it. All slots full for 0.6 s clears the level.
 - Players pass through each other: no stacking, no shoving. There are no pits or hazards; nobody dies.
 - A gate never closes on someone standing in it; it waits until they are out.
 - **Reset**: any member holds Reset to vote. More than half of the awake crew (2 of 2, 2 of 3, 3 of 4) within 10 s puts the whole crew back at the level's start.
-- **A level**: the crew appears at its start spots, a 1.5 s "Level 2" card plays on its copy, then it plays until the exit clears.
+- **A level**: the crew appears at its start spots, a 1.5 s "Level 2" card plays on its copy, then it plays until the exit clears. The first card of a game (or after a refresh) waits 0.9 s for the platform's GO to go.
 - **The game**: five levels in a fixed order. In a race, each crew moves on the moment it clears a level. When the first crew clears level 5, the rest get a 60 s last call. Hard cap 10 minutes, with the TV clock shown for the last 60 s.
 - **No one-player finishes**: the exit needs every member; only the owner passes a closed gate or presses a plate; every level is built so each member must hold the way open for someone else at least once.
 
@@ -27,10 +27,12 @@ Side view. Every player has gates in their own colour that only they can walk th
 - How-to bullets: "Your colour lets you through", "Plates open gates", "All reach the exit".
 
 ## TV
-- 1 crew: the level (24 x 12 tiles, 72 px tiles) fills the stage under the score strip; avatars about 73 px.
+- 1 crew: the level (24 x 12 tiles, 68 px tiles) fills the stage under the score strip and clear of the round clock; avatars about 69 px.
 - 2 crews: two bands, one above the other, each showing the level's full width at 56 px tiles. Its camera follows the crew up and down. Beside each band, a panel with the crew's faces, marks and level pips.
 - 3 crews: a 2 x 2 grid at 56 px tiles, each camera following its crew; the fourth cell is the race board (one row per crew: its faces and level pips). Four copies never happen: crews hold up to four, so 12 players make three crews.
-- In split views avatars are drawn at least 56 px across (the copies are zoomed rather than shrunk), and a member outside their copy's view shows as a face with a pointer at its edge.
+- Every view sits in the kit's play area for the players the game starts with: clear of the score strip (two rows at 11-12 players) and of the round clock, and never moving during the game.
+- In split views avatars are drawn at least 56 px across (the copies are zoomed rather than shrunk), and a member outside their copy's view shows as a 60 px face with a pointer at its edge.
+- Members on one spot (they pass through each other) are drawn fanned out sideways, their name tags stacked, so nobody hides behind a crew-mate.
 - Each copy shows "3/5" in its corner. The score strip shows each player's crew's levels cleared.
 - At a glance: gates solid or dashed-open, plates up or sunk and glowing, exit slots filling in colour, reset icons over voters, last-call clock.
 - Each avatar wears its mark as a small badge beside the name tag, so a player can match themselves to their gates by shape as well as colour.
@@ -53,9 +55,9 @@ Joystick, big button, status panel.
 
 ## Joining
 - Late joiners watch and play from the next game (platform).
-- Kicked: gone at once. Their colour goes neutral in their copy: gates stand open, their plates work for anyone, the exit stops waiting for them. A crew of one plays on alone.
-- Disconnected: asleep where they stand (a sleeper on a plate keeps it pressed). After 15 s their colour goes neutral as above; it returns when they reconnect.
-- Host refresh: each crew restarts its current level; crews, levels cleared, clear times, awards and time left are kept. Checkpoint whenever any crew starts a level.
+- Kicked: gone at once. Their colour goes neutral in their copy: gates stand open, their plates work for anyone, the exit stops waiting for them, and lifts rise under a rider. A crew of one plays on alone (every version can be finished alone that way).
+- Disconnected: asleep where they stand (a sleeper on a plate keeps it pressed). After 15 s their colour goes neutral as above; it returns when they reconnect. A player already disconnected when the host refreshes is asleep from the refresh.
+- Host refresh: each crew restarts its current level; crews, levels cleared, clear times, awards and time left are kept. Checkpoint whenever any crew starts or clears a level; in the pause after a clear the crew is saved on its next level, so a refresh never replays or skips one.
 
 ## Secrets
 None. Everything is on the TV.
@@ -66,9 +68,9 @@ None. Everything is on the TV.
 - Adds in its own folder: gates, plates, lift links, the exit, crews and marks, the reset vote, the race and scoring, the mark art, and the levels as data (the kit's format plus a legend: gates and plates per crew slot, lifts tied to a slot, start spots, exit).
 
 ## Levels
-Each level is hand-built three times, for crews of 2, 3 and 4. Teams are the crews above; every crew plays the same version for its size. A scripted test solves every version.
+Each level is hand-built three times, for crews of 2, 3 and 4. Teams are the crews above; every crew plays the same version for its size. A scripted test solves every version. A search on the real rules and physics (tests/games/colour-gates-need.test.ts) shows, for every version and member, that some crew-mate cannot reach the exit unless that member holds a plate, and that a member left alone can still finish.
 1. **Leapfrog**: a row of gates, one per member, each member's plate just past the next member's gate. Teaches gates and plates.
 2. **Lift**: the exit is on a high shelf; plates on the floor lift the others up, and a plate on the shelf brings the last one up.
-3. **Trapdoors**: floors made of gates; each owner drops through their own floor into the hall below while the others cross on top, and a lift brings them back.
+3. **Trapdoors**: floors made of gates; each owner drops through their own floor into the hall below while the others cross on top, and a lift brings them back. Each stretch is too wide to jump (7 tiles, for 2) or 3 tiles under a brick roof one tile up (for 3 and 4), so its owner cannot help dropping.
 4. **Swap**: the crew starts split between two rooms whose gates are each other's colours, and meets at an exit in the middle.
 5. **Tower**: three floors and a relay of lifts up both sides; each lift rises on another member's plate (bigger crews add gates at the top and bottom).

@@ -28,7 +28,7 @@ export const MIN_AVATAR_PX = 56;
 /** A member outside a follow view: their face at its edge, this big. */
 export const POINTER_PX = 60;
 /** Members on one spot spread this far apart (a share of a body's width), so each face shows. */
-export const FAN = 0.6;
+export const FAN = 0.85;
 /** Camera zoom for copies in a split view: the smallest that keeps avatars at MIN_AVATAR_PX. */
 export const COPY_ZOOM = Math.ceil((MIN_AVATAR_PX / (BODY_SIZE * AVATAR_SCALE)) * 100) / 100;
 

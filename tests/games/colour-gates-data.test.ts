@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { CLOSE_COLOURS, MARKS, areClose, clashes, formCrews, markOf, spreadColours } from '../../client/src/games/colour-gates/crews.ts';
-import { AVATAR_SCALE, COPY_ZOOM, LEVEL_W, MIN_AVATAR_PX, POINTER_PX, areaFor, avatarPx, fanOut, layoutFor } from '../../client/src/games/colour-gates/layout.ts';
+import { AVATAR_SCALE, COPY_ZOOM, FAN, LEVEL_W, MIN_AVATAR_PX, POINTER_PX, areaFor, avatarPx, fanOut, layoutFor } from '../../client/src/games/colour-gates/layout.ts';
 import { COLS, CREW_SIZES, LEVELS, ROWS, THING_TYPES } from '../../client/src/games/colour-gates/levels.ts';
 import { tileset } from '../../client/src/games/colour-gates/rules.ts';
 import { awards, placeOf, placements } from '../../client/src/games/colour-gates/scoring.ts';
@@ -262,8 +262,8 @@ describe('Colour Gates layout', () => {
       w,
       w,
     );
-    expect(out[0]!.dx).toBeCloseTo(-w * 0.3);
-    expect(out[1]!.dx).toBeCloseTo(w * 0.3);
+    expect(out[0]!.dx).toBeCloseTo(-w * FAN / 2);
+    expect(out[1]!.dx).toBeCloseTo((w * FAN) / 2);
     expect(out.slice(0, 2).map((o) => o.rank)).toEqual([0, 1]);
     expect(out.slice(2)).toEqual([
       { dx: 0, rank: 0 },

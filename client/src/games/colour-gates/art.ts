@@ -313,7 +313,35 @@ export function drawCard(g: G, t: ThemeTokens, r: Rect): void {
   g.stroke();
 }
 
-/** Big words in the middle of a view ("Level 2", "Clear"): display font, with an outline. */
+/** Relative luminance of a #rgb / #rrggbb / rgb() colour, or null. */
+function luminance(color: string): number | null {
+  const text = color.trim();
+  let rgb: number[] | null = null;
+  const hex = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(text)?.[1];
+  if (hex) {
+    const full = hex.length === 3 ? [...hex].map((c) => c + c).join('') : hex;
+    rgb = [0, 2, 4].map((i) => Number.parseInt(full.slice(i, i + 2), 16));
+  } else {
+    const parts = /^rgba?\(([^)]+)\)$/i.exec(text)?.[1]?.split(/[\s,/]+/).filter(Boolean);
+    if (parts && parts.length >= 3) rgb = parts.slice(0, 3).map(Number);
+  }
+  if (!rgb || rgb.some((v) => !Number.isFinite(v))) return null;
+  const [r, gr, b] = rgb.map((v) => {
+    const c = v / 255;
+    return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  }) as [number, number, number];
+  return 0.2126 * r + 0.7152 * gr + 0.0722 * b;
+}
+
+/** Whichever of `first` and `second` stands out more against `against`; `first` when it cannot tell. */
+export function readableOn(against: string, first: string, second: string): string {
+  const [f, a, b] = [against, first, second].map(luminance);
+  if (f === null || a === null || b === null) return first;
+  const contrast = (x: number): number => (Math.max(x, f) + 0.05) / (Math.min(x, f) + 0.05);
+  return contrast(b) > contrast(a) ? second : first;
+}
+
+/** Big outlined words over a copy ("Level 2", "Clear"): pale letters, dark edge, in every theme. */
 export function drawBigText(g: G, t: ThemeTokens, text: string, x: number, y: number, size: number, alpha: number, scale = 1): void {
   if (alpha <= 0) return;
   g.save();
@@ -327,7 +355,7 @@ export function drawBigText(g: G, t: ThemeTokens, text: string, x: number, y: nu
   g.lineWidth = Math.max(6, size * 0.14);
   g.strokeStyle = t.outline;
   g.strokeText(text, 0, 0);
-  g.fillStyle = t.surface;
+  g.fillStyle = readableOn(t.outline, t.surface, t.ink);
   g.fillText(text, 0, 0);
   g.restore();
 }
