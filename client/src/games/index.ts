@@ -5,6 +5,7 @@
 
 import { createRegistry } from '../sdk/game.ts';
 import { manifest as colourGates } from './colour-gates/manifest.ts';
+import { manifest as escapeCrew } from './escape-crew/manifest.ts';
 import { manifest as crumbleFloor } from './crumble-floor/manifest.ts';
 import { manifest as doodleDemo } from './doodle-demo/manifest.ts';
 import { manifest as flipRun } from './flip-run/manifest.ts';
@@ -64,6 +65,7 @@ export const games = createRegistry([
   // The SDK's worked example (docs/game-builder-guide.md): kept for development,
   // left out of the library in a real build.
   ...(import.meta.env?.DEV ? [{ manifest: playground, load: () => import('./playground/host.ts') }] : []),
+  { manifest: escapeCrew, load: () => import('./escape-crew/host.ts') },
   { manifest: doodleTelephone, load: () => import('./doodle-telephone/host.ts') },
   { manifest: colourGates, load: () => import('./colour-gates/host.ts') },
   { manifest: sketchAndGuess, load: () => import('./sketch-and-guess/host.ts') },

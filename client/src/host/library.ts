@@ -27,7 +27,6 @@ export function playerRange(manifest: GameManifest): string {
  * be loaded. A game drops out of this list once it is registered.
  */
 export const DEMO_MANIFESTS: readonly GameManifest[] = [
-  { id: 'escape-crew', name: 'Escape Crew', pitch: 'Share clues, beat the clock', category: 'puzzle', minPlayers: 2, maxPlayers: 8, minutes: 15, parts: ['card', 'choice'], howTo: [] },
 ];
 
 /** Stand-in manifests, by identity: their cards say Soon. */
