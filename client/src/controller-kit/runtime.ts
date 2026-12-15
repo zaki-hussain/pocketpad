@@ -30,6 +30,7 @@ import { Store } from '../net/clients.ts';
 import { h, playerChip } from '../ui/index.ts';
 import type { PlayerChipHandle } from '../ui/index.ts';
 import { Frame, keyboardCut, keyboardSqueezed, needsRotation } from './geometry.ts';
+import { paintInk } from './ink.ts';
 import type { Box } from './geometry.ts';
 
 // ---------------------------------------------------------------------------
@@ -314,7 +315,9 @@ export function createControllerRuntime(options: ControllerRuntimeOptions): Cont
       chip = null;
       return;
     }
-    const state = { name: me.name, avatar: me.avatar, score: me.score };
+    // Name and face only: during a game the score that counts is the game's own, on its
+    // status part. The session's score is on the phone's own screens and the leaderboard.
+    const state = { name: me.name, avatar: me.avatar };
     if (chip) chip.update(state);
     else {
       chip = playerChip({ ...state, size: 's' });
@@ -688,12 +691,15 @@ export function createControllerRuntime(options: ControllerRuntimeOptions): Cont
 }
 
 // ---------------------------------------------------------------------------
-// Drawings, shown read-only (a prompt to copy, a card). The draw pad itself
-// arrives with the drawing games.
+// Drawings, shown read-only (a prompt to copy, a card). The draw pad is draw.ts;
+// all three paint with ink.ts.
 // ---------------------------------------------------------------------------
 
-/** A canvas showing a finished drawing. It scales with its CSS width. */
-export function drawingCanvas(drawing: Drawing, pixels = 480): HTMLCanvasElement {
+/**
+ * A canvas showing a finished drawing. It scales with its CSS width; `pixels`
+ * across is enough for a drawing a third of a dense phone's width.
+ */
+export function drawingCanvas(drawing: Drawing, pixels = 720): HTMLCanvasElement {
   const aspect = drawing.aspect > 0 ? drawing.aspect : 1;
   const canvas = h('canvas', { class: 'ppk-drawing' });
   canvas.width = pixels;
@@ -701,27 +707,9 @@ export function drawingCanvas(drawing: Drawing, pixels = 480): HTMLCanvasElement
   canvas.style.aspectRatio = String(aspect);
   const g = canvas.getContext('2d');
   if (!g) return canvas;
-  const k = pixels / 1000;
   g.fillStyle = drawing.bg;
   g.fillRect(0, 0, canvas.width, canvas.height);
-  g.lineCap = 'round';
-  g.lineJoin = 'round';
-  for (const stroke of drawing.strokes) {
-    const p = stroke.p;
-    if (p.length < 2) continue;
-    g.strokeStyle = stroke.c;
-    g.fillStyle = stroke.c;
-    g.lineWidth = Math.max(1, stroke.w * k);
-    if (p.length === 2) {
-      g.beginPath();
-      g.arc(p[0]! * k, p[1]! * k, g.lineWidth / 2, 0, Math.PI * 2);
-      g.fill();
-      continue;
-    }
-    g.beginPath();
-    g.moveTo(p[0]! * k, p[1]! * k);
-    for (let i = 2; i + 1 < p.length; i += 2) g.lineTo(p[i]! * k, p[i + 1]! * k);
-    g.stroke();
-  }
+  // The same painter as the draw pad and the TV, so a drawing looks the same everywhere.
+  paintInk(g, drawing.strokes, pixels / 1000);
   return canvas;
 }

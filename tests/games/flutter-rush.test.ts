@@ -140,6 +140,44 @@ describe('Flutter Rush', () => {
     expect(status(back, 'p1').hearts!.filled).toBe(HEARTS);
   });
 
+  it('saves the points when a round ends, so a refresh in the break plays on from the next round', async () => {
+    const t = start({ players: 2 });
+    await t.runUntil(() => t.saved()?.round === 2, 60_000);
+    // In the break: the round's points are saved, and no card has shown yet.
+    const inBreak = t.saved()!;
+    expect(t.hud.interstitials).toEqual([]);
+    expect(inBreak.points.p1! + inBreak.points.p2!).toBeGreaterThanOrEqual(WIN_BONUS);
+
+    const back = start({ players: 2, resume: inBreak });
+    expect(back.saved()).toEqual(inBreak);
+    await back.runUntil(() => back.session.state === 'ended', 200_000);
+    // Rounds 2 and 3 only: the round won before the refresh is not played again.
+    expect(back.hud.interstitials).toEqual(['Round 3']);
+  });
+
+  it('goes straight to the results after a refresh in the last break', async () => {
+    const t = start({ players: 2 });
+    let last: Saved | null = null;
+    await t.runUntil(() => {
+      const saved = t.saved();
+      if (saved?.round === ROUNDS + 1) last = saved;
+      return last !== null;
+    }, 200_000);
+    const final = last as unknown as Saved;
+
+    // It ends as it is built: no GO, so no countdown before the results.
+    const back = playGame(game, { players: 2, resume: final });
+    active.push(back);
+    expect(back.session.state).toBe('ended');
+    await settle();
+    const outcome = back.ended[0]!;
+    expect(outcome.type).toBe('finished');
+    if (outcome.type !== 'finished') return;
+    const ranked = (['p1', 'p2'] as const).slice().sort((a, b) => final.points[b]! - final.points[a]!);
+    expect(outcome.result.placements.flat()).toEqual(final.points.p1 === final.points.p2 ? expect.arrayContaining(ranked) : ranked);
+    expect(back.hud.interstitials).toEqual([]);
+  });
+
   it('takes a kicked player out at once, and the last one flying wins', () => {
     const t = start({ players: 2 });
     t.run(500);

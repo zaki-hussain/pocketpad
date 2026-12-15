@@ -158,6 +158,28 @@
   font-size: 1.15em;
 }
 
+/* A crowd: faces only, in rows that wrap inside the card. */
+.ppk-card__players.is-faces {
+  gap: 0.3em;
+  max-width: 100%;
+}
+
+.ppk-card__person {
+  display: grid;
+  place-items: center;
+  width: 2.4em;
+  height: 2.4em;
+  background: var(--player-light);
+  border: calc(var(--ow) * 0.8) solid var(--player-dark);
+  border-radius: 50%;
+}
+
+.ppk-card__person > .pp-avatar {
+  width: 92%;
+  height: 92%;
+  margin-top: -12%;
+}
+
 /* A drawing takes whatever room the words leave, at its own shape. */
 .ppk-card__art {
   flex: 1 1 0;

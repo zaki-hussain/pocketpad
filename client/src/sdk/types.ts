@@ -235,6 +235,13 @@ export interface HudKit {
   interstitial(title: string, options?: { subtitle?: string; ms?: number }): Promise<void>;
   /** A player's name on the canvas, centred on (x, y). */
   nameTag(g: CanvasRenderingContext2D, player: Player, x: number, y: number, options?: { scale?: number; alpha?: number }): void;
+  /**
+   * The stage y just below the HUD along the top as it is now: the score strip
+   * however it wraps (it never takes more than two rows), and the clock (which
+   * only covers x 1674–1824). The safe top (54) when neither is up. Call it after
+   * showing the scores you will show. Added after the freeze.
+   */
+  top(): number;
   /** Called after the game's own drawing each frame, if present. */
   frame?(g: CanvasRenderingContext2D): void;
   destroy?(): void;
@@ -429,6 +436,17 @@ export interface SavedCheckpoint {
   /** The game's own data; null until its first `checkpoint` call. */
   state: unknown;
   savedAt: number;
+  /**
+   * Set by the runner once the game has finished and its results are up: what
+   * the podium shows, so a refresh during the results comes back to them. The
+   * deltas are already in the room's scores by then.
+   */
+  results?: { result: GameResult; deltas: ScoreDelta[] };
+  /**
+   * Every phone in the game was on a `quiet` screen when this was saved (Mafia's
+   * night). A resume then keeps the phones silent through its countdown.
+   */
+  quiet?: boolean;
 }
 
 // ---------------------------------------------------------------------------

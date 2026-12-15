@@ -3,8 +3,8 @@
 //
 // A card is drawn from the SDK's `GameManifest` and dimmed by the SDK's
 // `availability`. The real registry comes from runner.ts; `demoRegistry` adds the
-// planned library to it behind the `?demo` flag, so the layout can be judged
-// before the games exist.
+// games still planned to it behind the `?demo` flag, so the layout can be judged
+// before they exist. Their cards say Soon.
 
 import type { IconId, PartType } from '../../../shared/controller.ts';
 import { COLOR_IDS } from '../../../shared/palette.ts';
@@ -13,59 +13,29 @@ import { AVATAR_EXTRAS, AVATAR_BODIES, AVATAR_FACES } from '../../../shared/avat
 import { drawAvatar } from '../avatar/index.ts';
 import { iconMarkup, themeTokens } from '../design/index.ts';
 import { availability, createRegistry } from '../sdk/game.ts';
-import type { GameManifest, GameRegistry } from '../sdk/types.ts';
+import type { GameManifest, GameOption, GameRegistry, StepperOption } from '../sdk/types.ts';
 import { h } from '../ui/index.ts';
+import './library-card.css';
 
 /** "2–8", or "4" when the range is one number. */
 export function playerRange(manifest: GameManifest): string {
   return manifest.minPlayers === manifest.maxPlayers ? String(manifest.minPlayers) : `${manifest.minPlayers}–${manifest.maxPlayers}`;
 }
 
-/** The planned library (PLAN 6). None of these can be loaded. */
+/**
+ * The games still planned (PLAN 6), as stand-ins for `?demo`: none of these can
+ * be loaded. A game drops out of this list once it is registered.
+ */
 export const DEMO_MANIFESTS: readonly GameManifest[] = [
-  { id: 'timer', name: 'Timer', pitch: 'A countdown for the room', category: 'utility', minPlayers: 0, maxPlayers: 12, parts: [], howTo: [], utility: true },
-  { id: 'flutter-rush', name: 'Flutter Rush', pitch: 'Tap to fly through the gaps', category: 'arcade', minPlayers: 1, maxPlayers: 12, minutes: 3, parts: ['tap'], howTo: [] },
-  { id: 'tank-tussle', name: 'Tank Tussle', pitch: 'Bounce shots, last tank wins', category: 'arcade', minPlayers: 2, maxPlayers: 8, minutes: 5, parts: ['joystick', 'button'], howTo: [] },
-  { id: 'kickabout', name: 'Kickabout', pitch: 'Two teams, one bouncy ball', category: 'arcade', minPlayers: 2, maxPlayers: 12, minutes: 4, parts: ['joystick', 'button'], howTo: [] },
-  { id: 'kart-dash', name: 'Kart Dash', pitch: 'Tilt to steer, three laps', category: 'arcade', minPlayers: 1, maxPlayers: 8, minutes: 4, parts: ['tilt', 'button'], howTo: [] },
   { id: 'mafia', name: 'Mafia', pitch: 'Find them before nightfall', category: 'party', minPlayers: 5, maxPlayers: 12, minutes: 20, parts: ['card', 'choice'], howTo: [] },
-  { id: 'copycat', name: 'Copycat', pitch: 'Copy the copy, faster', category: 'drawing', minPlayers: 3, maxPlayers: 12, minutes: 8, parts: ['draw', 'choice'], howTo: [] },
   { id: 'doodle-telephone', name: 'Doodle Telephone', pitch: 'Draw it, describe it, repeat', category: 'drawing', minPlayers: 4, maxPlayers: 12, minutes: 10, parts: ['draw', 'text'], howTo: [] },
-  { id: 'sketch-and-guess', name: 'Sketch & Guess', pitch: 'One draws, everyone guesses', category: 'drawing', minPlayers: 3, maxPlayers: 12, minutes: 10, parts: ['draw', 'text'], howTo: [] },
-  { id: 'plank-panic', name: 'Plank Panic', pitch: 'Shove rivals off the beams', category: 'arcade', minPlayers: 2, maxPlayers: 12, minutes: 4, parts: ['joystick', 'button'], howTo: [] },
-  { id: 'boom-toss', name: 'Boom Toss', pitch: 'Lob bombs, grab power-ups', category: 'arcade', minPlayers: 2, maxPlayers: 12, minutes: 5, parts: ['joystick', 'button'], howTo: [] },
-  { id: 'paint-grab', name: 'Paint Grab', pitch: 'Paint the floor, steal it back', category: 'arcade', minPlayers: 2, maxPlayers: 12, minutes: 4, parts: ['joystick', 'button'], howTo: [] },
-  { id: 'tug-of-war', name: 'Tug of War', pitch: 'Pull in rhythm, not in a rush', category: 'arcade', minPlayers: 2, maxPlayers: 12, minutes: 3, parts: ['tap'], howTo: [] },
-  // Phase 3 extras (designs to come from their builders).
-  { id: 'flip-run', name: 'Flip Run', pitch: 'Flip gravity, keep up', category: 'arcade', minPlayers: 1, maxPlayers: 12, minutes: 3, parts: ['tap'], howTo: [] },
-  { id: 'rooftop-rush', name: 'Rooftop Rush', pitch: 'Hop the roofs, keep up', category: 'arcade', minPlayers: 1, maxPlayers: 12, minutes: 3, parts: ['tap'], howTo: [] },
-  { id: 'swing-rush', name: 'Swing Rush', pitch: 'Grab, swing, let go', category: 'arcade', minPlayers: 1, maxPlayers: 12, minutes: 3, parts: ['button'], howTo: [] },
-  { id: 'wall-hop', name: 'Wall Hop', pitch: 'Bounce up, the lava rises', category: 'arcade', minPlayers: 1, maxPlayers: 12, minutes: 3, parts: ['tap'], howTo: [] },
-  { id: 'bubble-dive', name: 'Bubble Dive', pitch: 'Rise, sink, grab pearls', category: 'arcade', minPlayers: 1, maxPlayers: 12, minutes: 3, parts: ['tap'], howTo: [] },
-  { id: 'balloon-drift', name: 'Balloon Drift', pitch: 'Float up, dodge the spikes', category: 'arcade', minPlayers: 1, maxPlayers: 12, minutes: 3, parts: ['joystick'], howTo: [] },
-  { id: 'lane-dash', name: 'Lane Dash', pitch: 'Switch lanes, barge rivals', category: 'arcade', minPlayers: 1, maxPlayers: 12, minutes: 3, parts: ['joystick'], howTo: [] },
-  { id: 'bounce-ball', name: 'Bounce Ball', pitch: 'Squash, spring, keep moving', category: 'arcade', minPlayers: 1, maxPlayers: 12, minutes: 3, parts: ['tap'], howTo: [] },
-  { id: 'gravity-grab', name: 'Gravity Grab', pitch: 'Flip gravity, drop rivals', category: 'arcade', minPlayers: 2, maxPlayers: 12, minutes: 4, parts: ['joystick', 'button'], howTo: [] },
   { id: 'colour-gates', name: 'Colour Gates', pitch: 'Open the way for each other', category: 'puzzle', minPlayers: 2, maxPlayers: 12, minutes: 10, parts: ['joystick', 'button'], howTo: [] },
-  { id: 'heavy-and-light', name: 'Heavy & Light', pitch: 'Big and small, both needed', category: 'puzzle', minPlayers: 2, maxPlayers: 12, minutes: 10, parts: ['joystick', 'button'], howTo: [] },
-  { id: 'magnet-mates', name: 'Magnet Mates', pitch: 'Pull, push, cross together', category: 'puzzle', minPlayers: 2, maxPlayers: 12, minutes: 10, parts: ['joystick', 'button'], howTo: [] },
-  { id: 'rope-pals', name: 'Rope Pals', pitch: 'Tied together, climb together', category: 'puzzle', minPlayers: 2, maxPlayers: 12, minutes: 10, parts: ['joystick', 'button'], howTo: [] },
-  { id: 'twist-maze', name: 'Twist Maze', pitch: 'Turn the maze, get out', category: 'puzzle', minPlayers: 2, maxPlayers: 12, minutes: 8, parts: ['joystick', 'button'], howTo: [] },
-  { id: 'light-and-shadow', name: 'Light & Shadow', pitch: 'Flip the lamps, find the path', category: 'puzzle', minPlayers: 2, maxPlayers: 12, minutes: 10, parts: ['joystick', 'button'], howTo: [] },
   { id: 'escape-crew', name: 'Escape Crew', pitch: 'Share clues, beat the clock', category: 'puzzle', minPlayers: 2, maxPlayers: 8, minutes: 15, parts: ['card', 'choice'], howTo: [] },
   { id: 'block-builders', name: 'Block Builders', pitch: 'Build it before the flood', category: 'puzzle', minPlayers: 2, maxPlayers: 12, minutes: 8, parts: ['joystick', 'button'], howTo: [] },
-  { id: 'pillow-brawl', name: 'Pillow Brawl', pitch: 'Knock them off the raft', category: 'battle', minPlayers: 2, maxPlayers: 12, minutes: 4, parts: ['joystick', 'button'], howTo: [] },
-  { id: 'snowball-fort', name: 'Snowball Fort', pitch: 'Lob snow, hide behind walls', category: 'battle', minPlayers: 2, maxPlayers: 12, minutes: 5, parts: ['joystick', 'button'], howTo: [] },
-  { id: 'bumper-boats', name: 'Bumper Boats', pitch: 'Ram rivals into the whirlpool', category: 'battle', minPlayers: 2, maxPlayers: 12, minutes: 4, parts: ['joystick', 'button'], howTo: [] },
-  { id: 'dodgeball', name: 'Dodgeball', pitch: 'Throw, dodge, catch', category: 'battle', minPlayers: 2, maxPlayers: 12, minutes: 5, parts: ['joystick', 'button'], howTo: [] },
-  { id: 'water-fight', name: 'Water Fight', pitch: 'Squirt, refill, stay dry', category: 'battle', minPlayers: 2, maxPlayers: 12, minutes: 4, parts: ['joystick', 'button'], howTo: [] },
-  { id: 'crown-grab', name: 'Crown Grab', pitch: 'Keep the crown the longest', category: 'battle', minPlayers: 2, maxPlayers: 12, minutes: 4, parts: ['joystick', 'button'], howTo: [] },
-  { id: 'cannon-islands', name: 'Cannon Islands', pitch: 'Aim, fire, mind the wind', category: 'battle', minPlayers: 2, maxPlayers: 12, minutes: 6, parts: ['joystick', 'button'], howTo: [] },
-  { id: 'spin-tops', name: 'Spin Tops', pitch: 'Keep spinning, stay in', category: 'battle', minPlayers: 2, maxPlayers: 12, minutes: 4, parts: ['joystick', 'button'], howTo: [] },
-  { id: 'crumble-floor', name: 'Crumble Floor', pitch: 'The floor falls behind you', category: 'battle', minPlayers: 2, maxPlayers: 12, minutes: 4, parts: ['joystick', 'button'], howTo: [] },
-  { id: 'paint-brawl', name: 'Paint Brawl', pitch: 'Two teams, paint blasters', category: 'battle', minPlayers: 2, maxPlayers: 12, minutes: 5, parts: ['joystick', 'button'], howTo: [] },
-  { id: 'crack-up', name: 'Crack Up', pitch: 'Every step cracks the floor', category: 'battle', minPlayers: 2, maxPlayers: 12, minutes: 4, parts: ['joystick', 'button'], howTo: [] },
 ];
+
+/** Stand-in manifests, by identity: their cards say Soon. */
+const PLANNED: ReadonlySet<GameManifest> = new Set(DEMO_MANIFESTS);
 
 /** The real library followed by the planned games it does not have yet. */
 export function demoRegistry(real: GameRegistry): GameRegistry {
@@ -91,9 +61,9 @@ const GLYPHS = {
   tap: `<circle cx="12" cy="12" r="3.4" ${FILL}/><path d="M6.4 6.4a8 8 0 0 0 0 11.2M17.6 6.4a8 8 0 0 1 0 11.2"/>`,
   text: `<path d="M4 5.4h16v10.2h-8.4l-4.4 4v-4H4z"/><path d="M8.4 10.5h7.2"/>`,
 } as const;
-type GlyphId = keyof typeof GLYPHS;
+export type GlyphId = keyof typeof GLYPHS;
 
-function glyphMarkup(id: GlyphId, label?: string): string {
+export function glyphMarkup(id: GlyphId, label?: string): string {
   const a11y = label ? `role="img" aria-label="${label}"` : 'aria-hidden="true"';
   return (
     `<svg class="pp-icon" data-glyph="${id}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" ` +
@@ -112,6 +82,22 @@ const PART_MARKS: Partial<Record<PartType, { glyph?: GlyphId; icon?: IconId; lab
   draw: { icon: 'pencil', label: 'Drawing' },
   card: { icon: 'eye', label: 'Secret' },
 };
+
+const MINUTES_OPTION = /^min(ute)?s?$/i;
+
+/**
+ * How long a game runs, for its card: the range of a Minutes option the host
+ * can set (a stepper named so, with fixed bounds), else the typical `minutes`.
+ */
+export function minutesLabel(entry: GameManifest): string | null {
+  const isMinutes = (option: GameOption): option is StepperOption =>
+    option.type === 'stepper' && (MINUTES_OPTION.test(option.id) || MINUTES_OPTION.test(option.label));
+  const option = entry.options?.find(isMinutes);
+  if (option && typeof option.min === 'number' && typeof option.max === 'number') {
+    return option.min === option.max ? `${option.min} min` : `${option.min}–${option.max} min`;
+  }
+  return entry.minutes === undefined ? null : `${entry.minutes} min`;
+}
 
 export function partMarkup(part: PartType): string {
   const mark = PART_MARKS[part];
@@ -168,26 +154,35 @@ export function drawDefaultArt(g: CanvasRenderingContext2D, width: number, heigh
   }
 }
 
-function art(entry: GameManifest): HTMLElement {
+/** The card's art strip, and a way to paint it again in the theme showing now. */
+function art(entry: GameManifest): { holder: HTMLElement; paint(): void } {
   const holder = h('span', { class: 'host-game__art' });
   if (typeof entry.thumbnail === 'string') {
     holder.append(h('img', { src: entry.thumbnail, alt: '', draggable: 'false' }));
-    return holder;
+    return { holder, paint: () => {} };
   }
+  const thumbnail = entry.thumbnail;
   const canvas = h('canvas', { width: ART_WIDTH, height: ART_HEIGHT });
   holder.append(canvas);
   // happy-dom and very old browsers have no 2D context; the card still works without art.
   const g = typeof canvas.getContext === 'function' ? canvas.getContext('2d') : null;
-  if (g) {
+  const paint = (): void => {
+    if (!g) return;
+    // Each painting starts from a clear canvas and leaves no state behind for the next.
+    g.save();
     try {
+      g.clearRect(0, 0, ART_WIDTH, ART_HEIGHT);
       const theme = themeTokens();
-      if (entry.thumbnail) entry.thumbnail(g, ART_WIDTH, ART_HEIGHT, theme);
+      if (thumbnail) thumbnail(g, ART_WIDTH, ART_HEIGHT, theme);
       else drawDefaultArt(g, ART_WIDTH, ART_HEIGHT, theme, entry.id);
     } catch {
       /* art is decoration: never let it stop the lobby */
+    } finally {
+      g.restore();
     }
-  }
-  return holder;
+  };
+  paint();
+  return { holder, paint };
 }
 
 // ---------------------------------------------------------------------------
@@ -201,6 +196,8 @@ export interface LibraryCard {
   setPlayers(players: number): void;
   /** A little shake, for a pick that does not fit. */
   refuse(): void;
+  /** Paints the art again in the theme showing now (it is drawn in the theme's colours). */
+  redraw(): void;
 }
 
 export function libraryCard(entry: GameManifest, onPick: (manifest: GameManifest, fits: boolean) => void): LibraryCard {
@@ -211,12 +208,14 @@ export function libraryCard(entry: GameManifest, onPick: (manifest: GameManifest
     players.append(playerRange(entry));
     meta.append(players);
   }
-  if (entry.minutes !== undefined) {
+  const minutes = minutesLabel(entry);
+  if (minutes) {
     const time = h('span', { class: 'host-game__time' });
     time.innerHTML = iconMarkup('clock', { label: 'Minutes' });
-    time.append(`${entry.minutes} min`);
+    time.append(minutes);
     meta.append(time);
   }
+  // Each part once: a part listed twice (two buttons) is for the how-to-play diagram.
   const marks = [...new Set(entry.parts)].map(partMarkup).join('');
   if (marks) {
     const parts = h('span', { class: 'host-game__parts' });
@@ -224,10 +223,14 @@ export function libraryCard(entry: GameManifest, onPick: (manifest: GameManifest
     meta.append(parts);
   }
 
+  const strip = art(entry);
+  // A stand-in for a game not built yet (only under `?demo`).
+  const planned = PLANNED.has(entry);
+  if (planned) strip.holder.append(h('span', { class: 'host-game__soon' }, 'Soon'));
   const el = h(
     'button',
-    { type: 'button', class: 'host-game', 'data-game': entry.id },
-    art(entry),
+    { type: 'button', class: 'host-game', 'data-game': entry.id, 'data-soon': planned ? 'true' : undefined },
+    strip.holder,
     h('span', { class: 'host-game__name' }, entry.name),
     h('span', { class: 'host-game__pitch' }, entry.pitch),
     meta.childElementCount ? meta : null,
@@ -249,5 +252,6 @@ export function libraryCard(entry: GameManifest, onPick: (manifest: GameManifest
       void el.offsetWidth;
       el.classList.add('is-refused');
     },
+    redraw: strip.paint,
   };
 }

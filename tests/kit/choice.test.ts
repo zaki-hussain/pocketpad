@@ -201,6 +201,24 @@ describe('choice list: options', () => {
     expect((q(h, '.ppk-choice__foot') as HTMLElement).hidden).toBe(true);
   });
 
+  it('shows a person with an icon as their face with the icon as a badge', () => {
+    const h = start();
+    h.host(['s', form({ options: [{ id: 'p2', playerId: 'p2', icon: 'ghost' }, { id: 'p3', playerId: 'p3' }] }), 1]);
+    expect(opt(h, 'p2').dataset.kind).toBe('player');
+    expect(opt(h, 'p2').querySelector('.ppk-choice__face .pp-avatar')).not.toBeNull();
+    expect(opt(h, 'p2').querySelector('.ppk-choice__face > .ppk-choice__badge[data-icon="ghost"] .pp-icon')).not.toBeNull();
+    expect(opt(h, 'p2').querySelector('.ppk-choice__label')!.textContent).toBe('Jo');
+    expect(opt(h, 'p3').querySelector('.ppk-choice__badge')).toBeNull();
+    // A patch changes the badge, or takes it away, and keeps the face.
+    const face = opt(h, 'p2').querySelector('.pp-avatar');
+    patch(h, { options: [{ id: 'p2', playerId: 'p2', icon: 'crown' }, { id: 'p3', playerId: 'p3' }] });
+    expect(opt(h, 'p2').querySelectorAll('.ppk-choice__badge')).toHaveLength(1);
+    expect(opt(h, 'p2').querySelector('.ppk-choice__badge')?.getAttribute('data-icon')).toBe('crown');
+    patch(h, { options: [{ id: 'p2', playerId: 'p2' }, { id: 'p3', playerId: 'p3' }] });
+    expect(opt(h, 'p2').querySelector('.ppk-choice__badge')).toBeNull();
+    expect(opt(h, 'p2').querySelector('.pp-avatar')).toBe(face);
+  });
+
   it('keeps player options in step with the room: name, look, and asleep when the phone drops', () => {
     const h = start();
     h.host(['s', form({ options: PEOPLE }), 1]);

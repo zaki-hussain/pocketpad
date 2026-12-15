@@ -292,6 +292,7 @@ export function fakeServices(): GameServices & { music: (string | null)[] } {
     banner() {},
     interstitial: () => Promise.resolve(),
     nameTag() {},
+    top: () => 54,
   };
   return {
     music,
