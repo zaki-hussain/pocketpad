@@ -12,8 +12,16 @@
 //   7. End     points for votes on your chain          tally + placementsFromPoints
 //
 // The TV never shows a drawing while people are drawing: only who has finished.
+//
+// A host refresh carries on where it was: a step or the vote with the answers
+// already in and the time it had left (saved as they come and every few
+// seconds); the replay and the album from their start. Phones are left as
+// they are until GO, so a drawing in progress stays on its pad, and the pad
+// sends it to the host again at GO.
 
+import type { AvatarSpec } from '../../../../shared/avatar.ts';
 import type { Drawing } from '../../../../shared/controller.ts';
+import { playerColor } from '../../../../shared/palette.ts';
 import type { PlayerId } from '../../../../shared/protocol.ts';
 import { defineGame } from '../../sdk/game.ts';
 import type { Rect } from '../../sdk/helpers.ts';
@@ -46,7 +54,7 @@ import {
   voteScreen,
   watchScreen,
 } from '../_doodle-kit/index.ts';
-import type { Chain, PassingState, PrivatePhase } from '../_doodle-kit/index.ts';
+import type { Chain, PassingState, PhaseSnapshot, PrivatePhase } from '../_doodle-kit/index.ts';
 import { manifest } from './manifest.ts';
 
 type Stage = 'steps' | 'replay' | 'album' | 'vote' | 'over';
@@ -56,6 +64,10 @@ interface Saved {
   step: number;
   order: PassingState;
   chains: Chain[];
+  /** Everyone who started, so the replay and album still name those who left before a refresh. */
+  cast: { id: PlayerId; index: number; name: string; avatar: AvatarSpec }[];
+  /** The step or vote in progress: time left and the answers in (drawings compacted). */
+  phase?: PhaseSnapshot<Drawing | string | string[]> | null;
 }
 
 /** Replays start this far apart on the TV. */
@@ -64,15 +76,23 @@ const REPLAY_MAX_MS = 2400;
 const LIKE_MS = 6000;
 const VOTE_MS = 15_000;
 const RESULT_MS = 3500;
+/** How often a step or the vote in progress is saved, so a refresh keeps its clock. */
+const SAVE_EVERY_MS = 5000;
 
 export default defineGame<Saved>({
   manifest,
   create(ctx, resume) {
     const seconds = Number(ctx.options.seconds) || 25;
-    // Everyone who started, kept after they leave so the album still has their name and face.
+    // Everyone who started, kept after they leave (and over a refresh) so the album still has their name and face.
     const everyone = new Map<PlayerId, Player>(ctx.players.map((p) => [p.id, p]));
+    for (const m of resume?.cast ?? []) {
+      if (!everyone.has(m.id)) everyone.set(m.id, { ...m, color: playerColor(m.avatar.color), connected: false });
+    }
+    const cast = [...everyone.values()].map(({ id, index, name, avatar }) => ({ id, index, name, avatar }));
     const ids = ctx.players.map((p) => p.id);
     const order = resume ? PassingOrder.load(resume.order) : new PassingOrder(ids, Math.min(ids.length, 3), ctx.random);
+    // Anyone who left while the host was away is given nothing more.
+    for (const id of order.players) if (order.has(id) && !ctx.player(id)) order.remove(id);
     const prompts = dealFrom(ctx.random, COPYCAT_PROMPTS, order.chains);
     const chains: Chain[] =
       resume?.chains ??
@@ -82,13 +102,28 @@ export default defineGame<Saved>({
     let step = resume?.step ?? 0;
     let dead = false;
     let phase: PrivatePhase<Drawing> | PrivatePhase<string> | PrivatePhase<string[]> | null = null;
+    /** Answers in so far in the step or vote running, for the checkpoint. */
+    let answers: Record<PlayerId, Drawing | string | string[]> = {};
+    /** The step or vote to carry on after a host refresh, used once. */
+    let carry: PhaseSnapshot<Drawing | string | string[]> | null = resume?.phase ?? null;
     let album: Album | null = null;
     let replays: { chain: number; entry: number; replay: Replay }[] = [];
     const stops: (() => void)[] = [];
 
-    ctx.controller.set('all', watchScreen());
+    // Before GO everyone watches. After a host refresh mid-step the phones keep
+    // what they had until the step carries on at GO, so a drawing stays put.
+    if (!resume || resume.stage !== 'steps') ctx.controller.set('all', watchScreen());
 
-    const save = (): void => ctx.checkpoint({ stage, step, order: order.save(), chains });
+    const save = (): void => {
+      const running = phase?.running && (stage === 'steps' || stage === 'vote');
+      ctx.checkpoint({ stage, step, order: order.save(), chains, cast, phase: running ? { leftMs: phase!.leftMs(), answers } : null });
+    };
+    /** The saved step or vote, once: only the first one after a refresh carries on. */
+    const takeCarry = <T,>(): PhaseSnapshot<T> | undefined => {
+      const snapshot = carry as PhaseSnapshot<T> | null;
+      carry = null;
+      return snapshot ?? undefined;
+    };
     const chainAt = (index: number): Chain => chains[index]!;
 
     /** Shows a card between parts; it runs on real time, so check the game is still on after. */
@@ -102,7 +137,7 @@ export default defineGame<Saved>({
 
     const runStep = (): void => {
       stage = 'steps';
-      save();
+      answers = {};
       if (step >= order.steps) return startReplay();
       const jobs = order.assignments(step);
       const kind = step === 2 ? 'describe' : 'draw';
@@ -118,6 +153,8 @@ export default defineGame<Saved>({
         ctx.controller.set('all', watchScreen());
         runStep();
       };
+      const snapshot = takeCarry<Drawing | string>();
+      if (snapshot) answers = { ...snapshot.answers };
       const add = (player: PlayerId, entry: Chain['entries'][number]): void => {
         const chain = order.chainOf(player, step);
         if (chain !== null) chainAt(chain).entries.push(entry);
@@ -127,9 +164,14 @@ export default defineGame<Saved>({
           players: workers,
           durationMs: ms,
           title: step === 0 ? 'Draw!' : 'Copy!',
+          resume: snapshot as PhaseSnapshot<Drawing> | undefined,
           screen: (player, timer) => {
             const last = lastOf(player);
             return last.kind === 'drawing' ? copyScreen({ drawing: last.drawing, timer }) : drawScreen({ prompt: last.text, timer });
+          },
+          onAnswer: (player, drawing) => {
+            answers[player.id] = compactDrawing(drawing);
+            save();
           },
           onEnd: (drawings) => {
             for (const [id, d] of drawings) add(id, { kind: 'drawing', author: id, drawing: compactDrawing(d) });
@@ -141,9 +183,14 @@ export default defineGame<Saved>({
           players: workers,
           durationMs: ms,
           title: 'Describe!',
+          resume: snapshot as PhaseSnapshot<string> | undefined,
           screen: (player, timer) => {
             const last = lastOf(player);
             return describeScreen({ drawing: last.kind === 'drawing' ? last.drawing : blankDrawing(), timer });
+          },
+          onAnswer: (player, text) => {
+            answers[player.id] = text;
+            save();
           },
           onEnd: (texts) => {
             for (const [id, text] of texts) add(id, { kind: 'text', author: id, text });
@@ -153,6 +200,7 @@ export default defineGame<Saved>({
       }
       for (const p of ctx.players) if (!workers.includes(p)) ctx.controller.set(p, watchScreen());
       phase.start();
+      save();
     };
 
     // --- 4: the first drawings, redrawn ----------------------------------------
@@ -233,14 +281,21 @@ export default defineGame<Saved>({
 
     const startVote = (): void => {
       stage = 'vote';
-      save();
+      answers = {};
+      const snapshot = takeCarry<string[]>();
+      if (snapshot) answers = { ...snapshot.answers };
       const board = new Album(ctx, chains, { style: 'reveal', player: (id) => everyone.get(id) });
       board.overview();
       album = board;
       phase = choicePhase(ctx, {
         durationMs: VOTE_MS,
         title: 'Vote!',
+        resume: snapshot,
         screen: (player, timer) => voteScreen({ options: chainOptions(chains, player.id), timer }),
+        onAnswer: (player, ids) => {
+          answers[player.id] = ids;
+          save();
+        },
         onEnd: (ballots) => {
           phase = null;
           ctx.hud.timer(null);
@@ -249,6 +304,8 @@ export default defineGame<Saved>({
             const by = [...ballots].filter(([voter, ids]) => voter !== chain.id && ids.includes(chain.id)).map(([voter]) => voter);
             board.mark(i, null, by);
           });
+          // A refresh during the result carries on from a vote with no time left and these ballots.
+          ctx.checkpoint({ stage: 'vote', step, order: order.save(), chains, cast, phase: { leftMs: 0, answers: Object.fromEntries(ballots) } });
           stage = 'over';
           ctx.controller.set('all', watchScreen());
           ctx.audio.sfx('reveal');
@@ -264,11 +321,15 @@ export default defineGame<Saved>({
         },
       });
       phase.start();
+      save();
       // The row of voters has no clock: the HUD's shows the time left.
       ctx.hud.timer({ endsAt: ctx.time.now() + phase.leftMs(), totalMs: VOTE_MS });
     };
 
-    ctx.on('playerLeft', (player) => order.remove(player.id));
+    ctx.on('playerLeft', (player) => {
+      order.remove(player.id);
+      delete answers[player.id];
+    });
 
     // --- The TV ------------------------------------------------------------------
 
@@ -302,6 +363,9 @@ export default defineGame<Saved>({
 
     return {
       start() {
+        ctx.time.every(SAVE_EVERY_MS, () => {
+          if (!dead && phase?.running) save();
+        });
         if (stage === 'steps') runStep();
         else if (stage === 'replay') startReplay();
         else if (stage === 'album') startAlbum();
