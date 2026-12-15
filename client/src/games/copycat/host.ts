@@ -68,6 +68,7 @@ import {
   albumChains,
   albumPace,
   albumPages,
+  chainAt,
   countVotes,
   drawingsOf,
   handFor,
@@ -178,8 +179,8 @@ export default defineGame<Saved>({
     let ballots: Record<PlayerId, string[]> | null = resume?.ballots ?? null;
     /** The step being drawn; kept after it ends, so its panel stays up under the pass card. */
     let phase: PrivatePhase<Drawing> | null = null;
-    /** Compacted drawings already in this step, for the checkpoint. */
-    let answers = new Map<PlayerId, Drawing>();
+    /** Saves again once the step's phase has dealt with a player who left (it keeps their drawing). */
+    let stopSavingLeavers: (() => void) | null = null;
     let vote: PrivatePhase<string[]> | null = null;
     let votesIn = new Map<PlayerId, string[]>();
     let album: Album | null = null;
@@ -195,6 +196,16 @@ export default defineGame<Saved>({
     let ended = false;
     let dead = false;
 
+    /**
+     * The step in progress for the checkpoint: the phase's own snapshot, so the
+     * drawings it kept from players who left (finished, or a picture so far)
+     * are in it too; drawings compacted, as the chains store them.
+     */
+    const stepSnapshot = (p: PrivatePhase<Drawing>): PhaseSnapshot<Drawing> => {
+      const snap = p.snapshot();
+      return { leftMs: snap.leftMs, answers: Object.fromEntries(Object.entries(snap.answers).map(([id, d]) => [id, compactDrawing(d)])) };
+    };
+
     const save = (): void => {
       if (ended) return;
       ctx.checkpoint({
@@ -204,7 +215,7 @@ export default defineGame<Saved>({
         order: order.save(),
         chains,
         cast: castList(),
-        phase: showing === 'draw' && phase?.running ? { leftMs: phase.leftMs(), answers: Object.fromEntries(answers) } : null,
+        phase: showing === 'draw' && phase?.running ? stepSnapshot(phase) : null,
         albumFrom,
         albumPage,
         vote: showing === 'vote' && vote?.running ? { leftMs: vote.leftMs(), answers: Object.fromEntries(votesIn) } : null,
@@ -229,14 +240,21 @@ export default defineGame<Saved>({
 
     const beginStep = (snapshot: PhaseSnapshot<Drawing> | null = null): void => {
       showing = 'draw';
-      answers = new Map(Object.entries(snapshot?.answers ?? {}));
-      const chainOf = new Map<PlayerId, Chain>(order.assignments(step).map((a) => [a.player, chains[a.chain]!]));
+      // The chain every seat works on at this step, those who have left too: a
+      // drawing the phase kept from a leaver (after a host refresh as well) goes on their chain.
+      const seats = order.save();
+      const chainOf = new Map<PlayerId, Chain>();
+      for (const id of seats.players) {
+        const chain = chainAt(seats, id, step);
+        if (chain !== null) chainOf.set(id, chains[chain]!);
+      }
       phase?.destroy();
+      stopSavingLeavers?.();
       const id = stepPadId(step);
       phase = drawingPhase(ctx, {
         title: step === 0 ? 'Draw!' : 'Copy!',
         durationMs: stepMs(step, pace),
-        players: ctx.players.filter((p) => chainOf.has(p.id)),
+        players: ctx.players.filter((p) => order.has(p.id) && chainOf.has(p.id)),
         // Only this step's pad counts: events from an older step's pad are not heard.
         partId: id,
         aspect: PAD_ASPECT,
@@ -251,13 +269,12 @@ export default defineGame<Saved>({
           if (hand?.kind === 'draw') return drawScreen({ prompt: hand.prompt, timer, pad: { ...pad, id } });
           return watchScreen({ timer });
         },
-        onAnswer: (player, drawing) => {
-          answers.set(player.id, compactDrawing(drawing));
-          save();
-        },
+        onAnswer: () => save(),
         onEnd: (drawings) => endStep(drawings, chainOf),
       });
       phase.start();
+      // After the phase's own listener (registered by start), so the snapshot has what it kept.
+      stopSavingLeavers = ctx.on('playerLeft', () => save());
       ctx.controller.buzz('all', 'turn');
       save();
     };
@@ -267,9 +284,10 @@ export default defineGame<Saved>({
       for (const [id, drawing] of drawings) {
         const chain = chainOf.get(id);
         // A blank page stays out: the next player copies the last real drawing (or draws the prompt).
-        if (chain && !isBlankDrawing(drawing)) chain.entries.push({ kind: 'drawing', author: id, drawing: answers.get(id) ?? compactDrawing(drawing) });
+        if (chain && !isBlankDrawing(drawing)) chain.entries.push({ kind: 'drawing', author: id, drawing: compactDrawing(drawing) });
       }
-      answers = new Map();
+      stopSavingLeavers?.();
+      stopSavingLeavers = null;
       ctx.audio.sfx('whoosh');
       if (step + 1 >= steps) {
         startAlbum();
@@ -418,7 +436,6 @@ export default defineGame<Saved>({
     ctx.on('playerLeft', (player) => {
       // Their chain goes on without them; the phase in progress drops them.
       order.remove(player.id);
-      answers.delete(player.id);
       votesIn.delete(player.id);
       if (showing === 'results') {
         points.delete(player.id);
@@ -532,6 +549,7 @@ export default defineGame<Saved>({
 
       destroy() {
         dead = true;
+        stopSavingLeavers?.();
         phase?.destroy();
         vote?.destroy();
         album?.destroy();

@@ -58,8 +58,12 @@ choice list, status panel, timer bar.
 
 ## Players coming and going
 
-- **Leaves mid-game.** Their chain goes on without them, and they are skipped
-  in the passing. The album still shows their name and face on their drawings.
+- **Leaves mid-game.** What they drew in the step they left goes on the chain
+  they were working on: their finished drawing, or else their picture so far
+  if it is not blank (the doodle kit's `leaver`). This holds over a host
+  refresh too, because the checkpoint holds the phase's own snapshot, with the
+  drawings it kept. Their chain goes on without them, and they are skipped in
+  the passing. The album still shows their name and face on their drawings.
   The vote lists chains by prompt, so their chain is listed like any other.
 - **Drops** (phone asleep or cut off). The TV shows them asleep. Their pad
   comes back with the picture so far when they return. If time runs out, their
@@ -147,7 +151,8 @@ in progress, the album's chain and page, and the ballots.
 What a host refresh does in each stage:
 
 - **During a step:** the same step, with the time left and the drawings
-  already in. Phones keep their pads.
+  already in, those kept from players who left during it included. Phones
+  keep their pads.
 - **On the pass card:** the next step starts.
 - **During the album:** it goes straight on from the page it was showing.
   There is no "Album" card again, and the chain does not restart. The pages

@@ -5,6 +5,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { PassingOrder } from '../../client/src/games/_doodle-kit/passing.ts';
 
 import {
   ALBUM_FAST,
@@ -17,6 +18,7 @@ import {
   albumMs,
   albumPace,
   albumPages,
+  chainAt,
   countVotes,
   drawingsOf,
   handFor,
@@ -135,6 +137,19 @@ describe('Copycat rules: the album', () => {
     const twelve = Array.from({ length: 12 }, (_, i) => chain(`p${i}`, 'x', 'a', 'b', 'c', 'd', 'e', 'f'));
     expect(albumMs(twelve, albumPace(12))).toBeLessThan(120_000);
     expect(albumMs([chain('p1', 'x', 'a', 'b')], { flipMs: 500, holdMs: 2000 })).toBe(3000);
+  });
+});
+
+describe('Copycat rules: chains by seat', () => {
+  it('finds the chain a seat works on at a step, after the player has left too', () => {
+    const order = new PassingOrder(['a', 'b', 'c', 'd'], 4);
+    for (let step = 0; step < 4; step++) for (const { player, chain } of order.assignments(step)) expect(chainAt(order.save(), player, step)).toBe(chain);
+    const before = order.assignments(2).find((a) => a.player === 'c')!.chain;
+    order.remove('c');
+    expect(order.assignments(2).some((a) => a.player === 'c')).toBe(false);
+    expect(chainAt(order.save(), 'c', 2)).toBe(before);
+    expect(chainAt(order.save(), 'z', 0)).toBeNull();
+    expect(chainAt(order.save(), 'a', 9)).toBeNull();
   });
 });
 
