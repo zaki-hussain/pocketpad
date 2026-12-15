@@ -5,6 +5,7 @@
 
 import { createRegistry } from '../sdk/game.ts';
 import { manifest as flipRun } from './flip-run/manifest.ts';
+import { manifest as bumperBoats } from './bumper-boats/manifest.ts';
 import { manifest as boomToss } from './boom-toss/manifest.ts';
 import { manifest as flutterRush } from './flutter-rush/manifest.ts';
 import { manifest as heavyAndLight } from './heavy-and-light/manifest.ts';
@@ -31,6 +32,7 @@ export const games = createRegistry([
   { manifest: wallHop, load: () => import('./wall-hop/host.ts') },
   { manifest: crackUp, load: () => import('./crack-up/host.ts') },
   { manifest: crownGrab, load: () => import('./crown-grab/host.ts') },
+  { manifest: bumperBoats, load: () => import('./bumper-boats/host.ts') },
   { manifest: rooftopRush, load: () => import('./rooftop-rush/host.ts') },
   { manifest: ropePals, load: () => import('./rope-pals/host.ts') },
   { manifest: swingRush, load: () => import('./swing-rush/host.ts') },
