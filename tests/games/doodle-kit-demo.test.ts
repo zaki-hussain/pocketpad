@@ -7,6 +7,7 @@ import type { ControllerScreen, Drawing } from '../../shared/controller.ts';
 import game from '../../client/src/games/doodle-demo/host.ts';
 import { PAD_ID, PICK_ID, TEXT_ID } from '../../client/src/games/_doodle-kit/index.ts';
 import type { Chain } from '../../client/src/games/_doodle-kit/index.ts';
+import { player } from '../sdk/fakes.ts';
 import { playGame } from './harness.ts';
 
 const INK = '#ff00aa';
@@ -167,6 +168,32 @@ describe('the doodle demo', () => {
     const drawingBy = (id: string) => chains.flatMap((c) => c.entries).find((e) => e.author === id && e.kind === 'drawing');
     expect(drawingBy('p1')).toMatchObject({ drawing: { strokes: picture.strokes } });
     expect(drawingBy('p2')).toMatchObject({ drawing: { strokes: [{ c: INK, w: 12, p: [300, 300, 400, 400, 500, 450] }] } });
+  }, 60_000);
+
+  it('still names a player who left before a host refresh in the replay and album', async () => {
+    const t = playGame(game, { players: 4, options: { seconds: 20 }, seed: 5 }) as Run;
+    t.go();
+    const answer = phones(t);
+    await t.runUntil(() => {
+      answer();
+      return (t.saved()?.step ?? 0) >= 1;
+    }, 120_000);
+    t.link.remove('p3');
+    t.run(500);
+    const saved = JSON.parse(JSON.stringify(t.saved()));
+    // The host comes back without p3 in the room.
+    const again = playGame(game, { players: [player('p1'), player('p2'), player('p4')], options: { seconds: 20 }, seed: 9, resume: saved }) as Run;
+    again.go();
+    const answerAgain = phones(again);
+    await again.runUntil(() => {
+      answerAgain();
+      return again.saved()?.stage === 'replay';
+    }, 120_000);
+    // The replay draws every first drawing with its author, p3's too (asleep).
+    again.run(6000);
+    const faces = again.drawn();
+    expect(faces.map((f) => f.color)).toContain(player('p3').avatar.color);
+    expect(faces.find((f) => f.color === player('p3').avatar.color)!.options.expression).toBe('asleep');
   }, 60_000);
 
   it('picks up from a checkpoint after a host refresh', async () => {

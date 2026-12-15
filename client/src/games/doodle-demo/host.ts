@@ -19,7 +19,9 @@
 // they are until GO, so a drawing in progress stays on its pad, and the pad
 // sends it to the host again at GO.
 
+import type { AvatarSpec } from '../../../../shared/avatar.ts';
 import type { Drawing } from '../../../../shared/controller.ts';
+import { playerColor } from '../../../../shared/palette.ts';
 import type { PlayerId } from '../../../../shared/protocol.ts';
 import { defineGame } from '../../sdk/game.ts';
 import type { Rect } from '../../sdk/helpers.ts';
@@ -62,6 +64,8 @@ interface Saved {
   step: number;
   order: PassingState;
   chains: Chain[];
+  /** Everyone who started, so the replay and album still name those who left before a refresh. */
+  cast: { id: PlayerId; index: number; name: string; avatar: AvatarSpec }[];
   /** The step or vote in progress: time left and the answers in (drawings compacted). */
   phase?: PhaseSnapshot<Drawing | string | string[]> | null;
 }
@@ -79,8 +83,12 @@ export default defineGame<Saved>({
   manifest,
   create(ctx, resume) {
     const seconds = Number(ctx.options.seconds) || 25;
-    // Everyone who started, kept after they leave so the album still has their name and face.
+    // Everyone who started, kept after they leave (and over a refresh) so the album still has their name and face.
     const everyone = new Map<PlayerId, Player>(ctx.players.map((p) => [p.id, p]));
+    for (const m of resume?.cast ?? []) {
+      if (!everyone.has(m.id)) everyone.set(m.id, { ...m, color: playerColor(m.avatar.color), connected: false });
+    }
+    const cast = [...everyone.values()].map(({ id, index, name, avatar }) => ({ id, index, name, avatar }));
     const ids = ctx.players.map((p) => p.id);
     const order = resume ? PassingOrder.load(resume.order) : new PassingOrder(ids, Math.min(ids.length, 3), ctx.random);
     // Anyone who left while the host was away is given nothing more.
@@ -108,7 +116,7 @@ export default defineGame<Saved>({
 
     const save = (): void => {
       const running = phase?.running && (stage === 'steps' || stage === 'vote');
-      ctx.checkpoint({ stage, step, order: order.save(), chains, phase: running ? { leftMs: phase!.leftMs(), answers } : null });
+      ctx.checkpoint({ stage, step, order: order.save(), chains, cast, phase: running ? { leftMs: phase!.leftMs(), answers } : null });
     };
     /** The saved step or vote, once: only the first one after a refresh carries on. */
     const takeCarry = <T,>(): PhaseSnapshot<T> | undefined => {
@@ -297,7 +305,7 @@ export default defineGame<Saved>({
             board.mark(i, null, by);
           });
           // A refresh during the result carries on from a vote with no time left and these ballots.
-          ctx.checkpoint({ stage: 'vote', step, order: order.save(), chains, phase: { leftMs: 0, answers: Object.fromEntries(ballots) } });
+          ctx.checkpoint({ stage: 'vote', step, order: order.save(), chains, cast, phase: { leftMs: 0, answers: Object.fromEntries(ballots) } });
           stage = 'over';
           ctx.controller.set('all', watchScreen());
           ctx.audio.sfx('reveal');

@@ -142,6 +142,12 @@ export interface EntryStyle {
   progress?: number;
   /** The author, drawn with their avatar and name tag; null or undefined for none. */
   author?: Player | null;
+  /**
+   * Keep the band for the author's row under the sheet, drawn or not. Default:
+   * when the entry has an author, even one no longer known (so every sheet in a
+   * grid is the same size), or `author` or `marks` are given.
+   */
+  row?: boolean;
   /** Likes to show on it: who gave them. */
   marks?: readonly PlayerId[];
   tilt?: number;
@@ -154,14 +160,16 @@ export interface EntryStyle {
  * Draws one entry as the album does, inside `area`: a drawing as a sheet
  * (drawSheet) or words as a card (drawTextCard), and under it, never over it, a
  * row with its author's avatar and name tag and, when it has marks, a heart
- * with a count. Returns the sheet or card's rectangle. For layouts of your own.
+ * with a count. The row's band is kept for any entry with an author, so sheets
+ * side by side match in size (see `EntryStyle.row`). Returns the sheet or
+ * card's rectangle. For layouts of your own.
  */
 export function drawEntry(ctx: KitContext, g: CanvasRenderingContext2D, entry: ChainEntry, area: Rect, style: EntryStyle = {}): Rect {
   const t = ctx.theme;
   const author = style.author ?? null;
   const marks = style.marks?.length ?? 0;
   const row = entryRow(area);
-  const band = author || marks > 0 ? row.band : 0;
+  const band = (style.row ?? (entry.author !== null || author !== null || marks > 0)) ? row.band : 0;
   const inner = { x: area.x, y: area.y, w: area.w, h: Math.max(1, area.h - band) };
   const scale = style.scale ?? 1;
   const alpha = clamp(style.alpha ?? 1, 0, 1);
@@ -170,7 +178,7 @@ export function drawEntry(ctx: KitContext, g: CanvasRenderingContext2D, entry: C
     entry.kind === 'drawing'
       ? drawSheet(g, t, entry.drawing, inner, { ...look, progress: style.progress ?? 1 })
       : drawTextCard(g, t, entry.text, fitSheet(TEXT_ASPECT, inner), { ...look, maxFont: clamp(inner.h * 0.2, 28, 84), minFont: 28 });
-  if (band > 0 && alpha > 0.01) drawEntryRow(ctx, g, rect, area, row, author, marks, scale, alpha);
+  if (band > 0 && alpha > 0.01 && (author || marks > 0)) drawEntryRow(ctx, g, rect, area, row, author, marks, scale, alpha);
   return rect;
 }
 

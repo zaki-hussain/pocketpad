@@ -515,6 +515,21 @@ describe('the album', () => {
     }
   });
 
+  it('keeps sheets in a grid the same size whether or not their author is still known', () => {
+    const t = room(3);
+    const cell = { x: 110, y: 184, w: 260, h: 260 };
+    const known = drawEntry(t.ctx, recorder().g, drawn('p2'), cell, { author: t.ctx.player('p2')! });
+    const before = t.drawn().length;
+    const unknown = drawEntry(t.ctx, recorder().g, drawn('p9'), cell, { author: null });
+    expect(unknown).toEqual(known);
+    expect(t.drawn().length).toBe(before); // no avatar for nobody
+    // A dealt prompt has no author and takes the whole cell; `row` says otherwise.
+    const wide = { ...cell, w: 600 };
+    const prompt = drawEntry(t.ctx, recorder().g, text('a dragon'), wide);
+    const kept = drawEntry(t.ctx, recorder().g, text('a dragon'), wide, { row: true });
+    expect(kept.h).toBeLessThan(prompt.h);
+  });
+
   it('shows players who left, through a lookup that still knows them', () => {
     const t = room(3);
     const p2 = t.ctx.player('p2')!;
