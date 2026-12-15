@@ -45,10 +45,10 @@ roles → nightfall → mafia → doctor → detective → dawn → news → dis
 - **News**: who was lost, or a quiet night.
 - **Discuss**: 100 s plus 12 s per living player, at most 210 s. More than half the
   living pressing Skip ends it.
-- **Vote** (25 s): pick a living player or "No one". Ends when everyone connected
+- **Vote** (25 s): pick a living player or "None". Ends when everyone connected
   has voted.
 - **Verdict**: every vote shown at once on the TV for 8 s, then the result.
-  - **The rule: most votes goes.** A tie for the most votes, or "No one" having
+  - **The rule: most votes goes.** A tie for the most votes, or "None" having
     the most, sends nobody out. No votes at all sends nobody out. (The plan's
     "a majority eliminates; a tie eliminates nobody" read as most-votes, since
     the tie clause only makes sense that way.)
@@ -106,7 +106,7 @@ player who was out stays out; a closed vote is never held again.
 - The square by day and the night sky, players in a ring; directions as large
   words with an icon, and spoken.
 - Vote reveal: each group of voters' faces sits in front of whoever they voted
-  for ("No one" in the middle, behind a cross), with the count right beside its
+  for ("None" in the middle, behind a cross), with the count right beside its
   own faces. Groups are pushed clear of each other and of every seat
   (`voteLayout`, tested at every count from 5 to 12).
 - Badges beside players (Ready, Skip, voted, out, and the roles at the end) are

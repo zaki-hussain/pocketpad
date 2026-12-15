@@ -120,8 +120,8 @@ export function discussScreen(card: PrivateCardPart, timer: TimerBarPart | undef
   return withTimer({ template: 'form', prompt: PROMPT.talk, content: card, action: action('skip', 'Skip', 'arrow-right', skipped, 'secondary') }, timer);
 }
 
-/** The vote option that keeps everyone in: two short words, so a narrow cell can wrap them rather than shrink them. */
-export const NOBODY_LABEL = 'No one';
+/** The vote option that keeps everyone in: one short word, so it fits a narrow cell on one line. */
+export const NOBODY_LABEL = 'None';
 
 /** The day's vote: everyone else alive, or nobody. */
 export function voteScreen(others: readonly PlayerId[], timer: TimerBarPart | undefined, state: PickState = {}): FormScreen {
