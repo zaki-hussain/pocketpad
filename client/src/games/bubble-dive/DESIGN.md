@@ -31,7 +31,7 @@ An underwater cave scrolls past. Each diver rides in an air bubble: hold to swel
 - Popped: a burst ring, the `hit` face, pearls spraying out.
 - Currents: streaks and specks flowing their way (`world-line`). Pearls glint (`world-item`); clams open and shut; urchins are spiky (`world-void`); jellies bob.
 - Score strip: pearls per diver. `hud.timer`: the cave's time left. `+1` pops in the diver's colour per pearl, `+5` per big pearl.
-- End of a cave: each diver's haul for it shows as `+N`, one line per diver beside its avatar, most first, popping in one after another on the side of the screen away from the pack (bunched bubbles can't hide them); then the card **Cave 2**.
+- End of a cave: each diver's haul for it shows as `+N` (`-N` after a net loss), one line per diver beside its avatar, most first, popping in one after another on the side of the screen away from the pack (bunched bubbles can't hide them); then the card **Cave 2**.
 - Music `action`, `tense` for the last 10 s of Cave 3.
 
 ## Results
