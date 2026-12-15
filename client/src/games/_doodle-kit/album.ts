@@ -705,7 +705,7 @@ export class Album {
       g.globalAlpha *= Math.min(1, pop * 2);
       const title = this.options.titles === false ? '' : chainTitle(chain);
       // Room for two lines of 28 px words.
-      const titleH = title ? clamp(cell.h * 0.32, 56, 96) : 0;
+      const titleH = title ? clamp(cell.h * 0.34, 56, 100) : 0;
       if (title) drawTextCard(g, t, title, { x: cell.x, y: cell.y, w: cell.w, h: titleH }, { maxFont: 40, minFont: 28, shadow: false, seed: i });
       const body = { x: cell.x, y: cell.y + titleH + 12, w: cell.w, h: cell.h - titleH - 12 };
       const firstDrawing = chain.entries.findIndex((e) => e.kind === 'drawing');

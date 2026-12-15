@@ -209,7 +209,8 @@ export class DonePanel {
     if (n === 0 || box.w <= 0 || box.h <= 0) return;
     const names = box.h >= 110;
     const size = Math.min(box.h * (names ? 0.6 : 0.84), box.w / n / 1.25, 140);
-    const cellW = size * 1.25;
+    // Spread along the box, up to a little air either side, so the names have room.
+    const cellW = Math.max(size * 1.25, Math.min(box.w / n, size * 2.6));
     const x0 = box.x + (box.w - n * cellW) / 2;
     const cy = names ? box.y + size * 0.58 : box.y + box.h / 2;
     this.list.forEach((player, i) => this.drawSeat(g, player, i, x0 + (i + 0.5) * cellW, cy, size, names ? cellW : 0));
