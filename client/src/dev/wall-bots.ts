@@ -14,6 +14,7 @@ import type {
   PartId,
   TextInputPart,
 } from '../../../shared/controller.ts';
+import { LOBBY_STICK_ID } from '../../../shared/protocol.ts';
 import type { HostToPhone, PlayerPublic, RoomSnapshot } from '../../../shared/protocol.ts';
 
 // ---------------------------------------------------------------------------
@@ -132,6 +133,9 @@ export interface BotOptions {
 /** How often the wall calls `tick`. */
 export const BOT_TICK_MS = 80;
 
+/** The lobby stick a bot wanders the lobby floor with (PLAN 5.4). */
+const LOBBY_STICK = { id: LOBBY_STICK_ID } as const;
+
 const WORDS = ['banana', 'robot', 'castle', 'sock', 'volcano', 'penguin', 'pizza', 'ghost', 'rocket', 'cactus', 'whale', 'umbrella'];
 const INKS = ['#2b2140', '#ff4d5e', '#3d5bf5', '#2fbf5b'];
 
@@ -145,8 +149,9 @@ interface Press {
 /**
  * A player with no phone. It reads the controller screen the host sends and
  * does something plausible with every part: readies up, wanders the stick,
- * presses buttons, taps, picks options, sends a word, hands in a scribble.
- * It exists to fill a room, not to play well.
+ * presses buttons, taps, picks options, sends a word, hands in a scribble
+ * (drawn stroke by stroke first, on a live pad). It exists to fill a room, not
+ * to play well.
  */
 export class Bot {
   private readonly client: BotClient;
@@ -163,7 +168,14 @@ export class Bot {
   /** When to answer the current form, and whether it has been answered. */
   private answerAt: number | null = null;
   private answered = false;
+  /** A live drawing being "drawn": its stroke events still to send, one a tick, then the drawing. */
+  private drawingQueue: PartEvent[] = [];
   private moving = false;
+  /** In the lobby: when the current stroll, or the current pause, ends. */
+  private strollUntil = 0;
+  private strolling = false;
+  /** The way the last stroll went: the next one mostly turns back, so a bot meanders instead of drifting to a wall. */
+  private heading = Number.NaN;
 
   constructor(client: BotClient, options: BotOptions = {}) {
     this.client = client;
@@ -204,6 +216,7 @@ export class Bot {
     this.presses.clear();
     this.answerAt = null;
     this.answered = false;
+    this.drawingQueue = [];
     if (this.moving) this.client.inputs.releaseAll();
     this.moving = false;
     this.stick = { x: 0, y: 0, targetX: 0, targetY: 0, retargetAt: 0 };
@@ -225,6 +238,12 @@ export class Bot {
         this.client.setReady(true);
         this.readyAt = null;
       }
+    }
+
+    // The lobby has no controller screen, only the little stick on the waiting screen.
+    if (room.phase === 'lobby' && room.hostConnected && !this.screen) {
+      this.wander(now);
+      return;
     }
 
     const active = (room.phase === 'playing' || room.phase === 'intro') && room.hostConnected && !room.paused;
@@ -251,6 +270,36 @@ export class Bot {
       case 'message':
         if (room.phase === 'playing' && screen.action) this.press(screen.action, now, 1500, 4000);
         break;
+    }
+  }
+
+  /**
+   * The lobby floor: a stroll in some direction, then a pause, and again. Some
+   * pauses are long, so the floor is never a swarm.
+   */
+  private wander(now: number): void {
+    if (now >= this.strollUntil) {
+      this.strolling = !this.strolling && this.random() < 0.75;
+      this.strollUntil = now + (this.strolling ? this.between(700, 2000) : this.between(600, 4200));
+      if (this.strolling) {
+        this.heading = Number.isNaN(this.heading) ? this.random() * Math.PI * 2 : this.heading + Math.PI + this.between(-1.3, 1.3);
+        const strength = this.between(0.55, 1);
+        this.stick.targetX = Math.cos(this.heading) * strength;
+        this.stick.targetY = Math.sin(this.heading) * strength;
+      }
+    }
+    if (this.strolling) {
+      this.stick.x += (this.stick.targetX - this.stick.x) * 0.3;
+      this.stick.y += (this.stick.targetY - this.stick.y) * 0.3;
+      this.client.inputs.set(LOBBY_STICK.id, this.stick.x, this.stick.y);
+      this.moving = true;
+      return;
+    }
+    if (this.moving) {
+      this.client.inputs.releaseAll();
+      this.moving = false;
+      this.stick.x = 0;
+      this.stick.y = 0;
     }
   }
 
@@ -336,6 +385,12 @@ export class Bot {
   private answer(content: ChoiceListPart | TextInputPart | DrawPadPart | { type: 'card' }, now: number): void {
     if (content.type === 'card' || this.answered) return;
     if (content.locked) return;
+    if (content.type === 'draw' && this.drawingQueue.length > 0) {
+      const event = this.drawingQueue.shift()!;
+      this.client.sendEvent(content.id, event, this.rev);
+      if (event.n === 'drawing') this.answered = true;
+      return;
+    }
     this.answerAt ??= now + this.between(1200, 4500);
     if (now < this.answerAt) return;
     this.answerAt = null;
@@ -353,7 +408,13 @@ export class Bot {
       if (content.repeat) this.answerAt = now + this.between(2500, 6000);
       else this.answered = true;
     } else {
-      this.client.sendEvent(content.id, { n: 'drawing', drawing: this.scribble(content) }, this.rev);
+      const drawing = this.scribble(content);
+      if (content.live) {
+        // Drawn as a person would: the strokes go out over the next ticks, then Done.
+        this.drawingQueue = [...liveStream(drawing), { n: 'drawing', drawing }];
+        return;
+      }
+      this.client.sendEvent(content.id, { n: 'drawing', drawing }, this.rev);
       this.answered = true;
     }
   }
@@ -394,6 +455,18 @@ export class Bot {
     }
     return { v: 1, aspect, bg: part.bg ?? '#ffffff', strokes };
   }
+}
+
+/** A live draw pad's events for a drawing: each stroke's start, its points a few at a time, its end. */
+function liveStream(drawing: Drawing): PartEvent[] {
+  const events: PartEvent[] = [];
+  for (const stroke of drawing.strokes) {
+    const [x = 0, y = 0, ...rest] = stroke.p;
+    events.push({ n: 'stroke-start', c: stroke.c, w: stroke.w, x, y });
+    for (let i = 0; i < rest.length; i += 6) events.push({ n: 'stroke-add', p: rest.slice(i, i + 6) });
+    events.push({ n: 'stroke-end' });
+  }
+  return events;
 }
 
 /** Two screens with the same key are the same layout: template plus each part's id and type. */

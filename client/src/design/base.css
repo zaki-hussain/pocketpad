@@ -139,6 +139,14 @@ html.pp-phone body,
   }
 }
 
+/* Still when the player asks for less motion, whatever the theme. */
+@media (prefers-reduced-motion: reduce) {
+  :root .pp-drift > i,
+  :root[data-theme] .pp-drift > i {
+    animation: none;
+  }
+}
+
 /* ---- Type ---- */
 
 .pp-display,
