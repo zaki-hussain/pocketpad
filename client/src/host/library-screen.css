@@ -1,0 +1,370 @@
+/*
+ * The library screen (library-screen.ts): a rail down the left, the cards on
+ * the right. Stage pixels, as in host.css: nothing under 28px, and the screen
+ * keeps to the 5% margin except where the shelf fades into the bottom edge.
+ * Every colour, font, radius and duration is a theme token. The cards' own
+ * look is host.css's `.host-game`.
+ */
+
+.host-browse {
+  display: grid;
+  grid-template-columns: 352px minmax(0, 1fr);
+  column-gap: 44px;
+}
+
+/* ---- Rail ---- */
+
+.host-browse__rail {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 14px;
+  min-height: 0;
+}
+
+.host-browse__rail .pp-btn {
+  margin-bottom: 0;
+}
+
+.host-browse__back {
+  align-self: flex-start;
+  margin-bottom: var(--lp);
+}
+
+/* The player count, then All: one of the two is lit, like a choice of two. */
+.host-browse__players {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 18px;
+}
+
+.host-browse__players > .pp-btn {
+  margin-bottom: var(--lp);
+}
+
+.host-browse__count.pp-btn {
+  flex: 1;
+  gap: 14px;
+  padding: 0 0.6em;
+  font-size: 40px;
+  font-variant-numeric: tabular-nums;
+}
+
+.host-browse__count .pp-icon {
+  width: 44px;
+  height: 44px;
+}
+
+.host-browse__count-n {
+  min-width: 1.25em;
+  text-align: center;
+}
+
+.host-browse__all.pp-btn {
+  margin-bottom: var(--lp);
+}
+
+/* Lit like the main action on this background, whatever the theme makes that. */
+.host-browse__count[data-on='true'],
+.host-browse__all[aria-pressed='true'] {
+  --_fill: var(--cta-fill);
+  --_edge: var(--cta-edge);
+  --_ink: var(--cta-ink);
+}
+
+/* A count the host picked: outlined, not filled, with the room's own count in a badge on its corner. */
+.host-browse__count[data-custom='true'] {
+  --_fill: transparent;
+  --_edge: var(--cta-fill);
+  --_ink: var(--on-bg);
+  border-style: dashed;
+  border-width: calc(var(--ow) + 2px);
+  box-shadow: none;
+}
+
+.host-browse__count-room {
+  position: absolute;
+  top: -20px;
+  right: -12px;
+  display: none;
+  min-width: 46px;
+  padding: 6px 10px;
+  font-size: 28px;
+  line-height: 1;
+  text-align: center;
+  color: var(--ink);
+  background: var(--surface);
+  border: var(--ow) solid var(--surface-edge);
+  border-radius: var(--radius-pill);
+}
+
+.host-browse__count[data-custom='true'] .host-browse__count-room {
+  display: block;
+}
+
+.host-browse__players .pp-btn[aria-disabled='true'] {
+  opacity: 0.4;
+  cursor: default;
+}
+
+/* ---- Category tabs ---- */
+
+.host-browse__tabs {
+  display: flex;
+  flex: 0 1 auto;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 0;
+  margin-top: 22px;
+}
+
+.host-browse__tab {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  flex: 0 1 76px;
+  width: 100%;
+  /* A long rail (six categories) gives up some of each tab's height to the join card. */
+  min-height: 62px;
+  margin: 0;
+  padding: 0 16px 0 20px;
+  font-family: var(--font-display);
+  font-weight: var(--weight-display);
+  font-size: 38px;
+  line-height: 1;
+  text-align: left;
+  color: var(--on-bg-soft);
+  background: none;
+  border: var(--ow) solid transparent;
+  /* Plain rounded corners; uneven, hand-drawn ones as far as the theme's wobble goes. */
+  border-radius:
+    calc(var(--r-m) + var(--wobble) * 460px) var(--r-m) calc(var(--r-m) + var(--wobble) * 400px) var(--r-m) /
+    var(--r-m) calc(var(--r-m) + var(--wobble) * 400px) var(--r-m) calc(var(--r-m) + var(--wobble) * 460px);
+  cursor: pointer;
+  transition:
+    background var(--dur-fast) var(--ease-out),
+    color var(--dur-fast) var(--ease-out),
+    opacity var(--dur) var(--ease-out);
+}
+
+.host-browse__tab .pp-icon {
+  flex: none;
+  width: 44px;
+  height: 44px;
+}
+
+.host-browse__tab-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.host-browse__tab-count {
+  flex: none;
+  min-width: 60px;
+  padding: 6px 12px;
+  font-size: 30px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  background: var(--well);
+  border-radius: var(--radius-pill);
+}
+
+.host-browse__tab:hover {
+  color: var(--on-bg);
+  background: var(--well);
+}
+
+.host-browse__tab[aria-selected='true'] {
+  color: var(--cta-ink);
+  background: var(--cta-fill);
+  border-color: var(--cta-edge);
+  box-shadow: 0 var(--lp) 0 var(--cta-edge);
+}
+
+.host-browse__tab[aria-selected='true'] .host-browse__tab-count {
+  background: color-mix(in srgb, var(--cta-ink) 12%, transparent);
+}
+
+/* Nothing in it for this many players. */
+.host-browse__tab[data-empty='true']:not([aria-selected='true']) {
+  opacity: 0.45;
+}
+
+.host-browse__tab:focus-visible {
+  outline: var(--ow) solid var(--on-bg);
+  outline-offset: 5px;
+}
+
+/* ---- Join card, in the corner ---- */
+
+/* The QR code on its own paper, the room code and the address beside it, for a latecomer on the sofa. */
+.host-browse__join {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 16px;
+  margin-top: auto;
+  padding-top: 8px;
+  min-width: 0;
+}
+
+.host-browse__join[hidden] {
+  display: none;
+}
+
+.host-browse__qr-box {
+  position: relative;
+  flex: none;
+  width: 164px;
+  height: 164px;
+}
+
+/* Colours, corners and fades are the lobby join card's (.host-join__qr), as each theme sets them. */
+.host-browse .host-browse__qr {
+  width: 100%;
+  height: 100%;
+  margin: 0;
+}
+
+.host-browse__qr-lock {
+  position: absolute;
+  inset: 0;
+  display: none;
+  place-items: center;
+  margin: auto;
+  width: 84px;
+  height: 84px;
+  font-size: 40px;
+  color: var(--on-accent);
+  background: var(--accent);
+  border: var(--ow) solid var(--accent-edge);
+  border-radius: 50%;
+}
+
+.host-browse__join[data-locked='true'] .host-browse__qr.host-join__qr {
+  opacity: 0.16;
+  filter: blur(2px);
+}
+
+.host-browse__join[data-locked='true'] .host-browse__qr-lock {
+  display: grid;
+}
+
+.host-browse__join-text {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.host-browse__code {
+  font-family: var(--font-display);
+  font-weight: var(--weight-display);
+  font-size: 44px;
+  line-height: 1;
+  letter-spacing: 0.01em;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  color: var(--on-bg);
+}
+
+/* Up to two lines, broken anywhere: an address has no spaces. */
+.host-browse__site {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow-wrap: anywhere;
+  font-family: var(--font-display);
+  font-weight: var(--weight-display);
+  font-size: 28px;
+  line-height: 1.15;
+  color: var(--on-bg-soft);
+}
+
+.host-browse__join[data-locked='true'] .host-browse__code {
+  color: var(--on-bg-soft);
+}
+
+/* ---- Shelf ---- */
+
+/* Bleeds past the top a little, for the first row's lift and focus ring, and into the bottom margin, where it fades. */
+.host-browse__shelf {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  margin: -30px -20px -54px;
+  padding: 30px 20px 54px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0, var(--ink) 24px, var(--ink) calc(100% - 96px), transparent 100%);
+  mask-image: linear-gradient(to bottom, transparent 0, var(--ink) 24px, var(--ink) calc(100% - 96px), transparent 100%);
+}
+
+.host-browse__shelf::-webkit-scrollbar {
+  display: none;
+}
+
+.host-browse__grid {
+  display: grid;
+  grid-template-columns: repeat(var(--cols, 3), minmax(0, 1fr));
+  gap: 26px;
+  /* Scrolled to the end, the last row clears the sound button in the corner. */
+  padding-bottom: 96px;
+}
+
+.host-browse .host-game:focus-visible {
+  outline: calc(var(--ow) * 1.5) solid var(--on-bg);
+  outline-offset: 6px;
+  transform: translateY(-6px);
+  box-shadow: 0 calc(var(--lp) + 6px) 0 var(--surface-edge);
+}
+
+/* A dimmed card still shows clearly where the focus is. */
+.host-browse .host-game[data-fits='false']:focus-visible {
+  opacity: 0.85;
+}
+
+/* ---- Nothing for this count ---- */
+
+.host-browse__empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 44px;
+  height: calc(100% - 40px);
+  color: var(--on-bg-soft);
+}
+
+.host-browse__empty-mark {
+  display: flex;
+  align-items: center;
+  gap: 28px;
+  font-family: var(--font-display);
+  font-weight: var(--weight-display);
+  font-size: 96px;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+.host-browse__empty-mark .pp-icon {
+  width: 112px;
+  height: 112px;
+}
+
+.host-browse__empty .pp-btn {
+  margin-bottom: var(--lp);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .host-browse .host-game:focus-visible {
+    transform: none;
+  }
+}

@@ -12,7 +12,7 @@ import type { ThemeId } from '../../../shared/theme.ts';
 import { createHostAudio } from '../audio/index.ts';
 import type { HostAudio } from '../audio/index.ts';
 import { applyTheme, currentTheme, icon } from '../design/index.ts';
-import { createHostClient, serverHttpUrl } from '../net/index.ts';
+import { createHostClient, pageStorage, serverHttpUrl } from '../net/index.ts';
 import type { ConnectionState, HostClient, HostOpened, StorageLike } from '../net/index.ts';
 import { backdrop, button, h, modal, setUiSound, toast } from '../ui/index.ts';
 import type { ModalHandle, ToastHandle, ToastOptions } from '../ui/index.ts';
@@ -20,6 +20,8 @@ import { createLobby } from './lobby.ts';
 import type { Lobby, LobbyView } from './lobby.ts';
 import type { GameRegistry } from '../sdk/types.ts';
 import { demoRegistry } from './library.ts';
+import { createLibraryScreen } from './library-screen.ts';
+import type { LibraryScreen } from './library-screen.ts';
 import * as runner from './runner.ts';
 import { isFullscreen, loadPrefs, openSettings, savePrefs, setFullscreen } from './settings.ts';
 import type { HostPrefs, SettingsPanel } from './settings.ts';
@@ -184,6 +186,8 @@ export function mountHost(root: HTMLElement, options: HostOptions = {}): { dispo
   let lastRoom: RoomSnapshot | null = null;
   let appliedTheme: ThemeId | null = null;
   let lobby: Lobby | null = null;
+  /** The library screen, over the lobby when it is open (library-screen.ts). */
+  let library: LibraryScreen | null = null;
   let settings: SettingsPanel | null = null;
   let blocker: ModalHandle | null = null;
   let noticeTimer: ReturnType<typeof setTimeout> | undefined;
@@ -241,14 +245,32 @@ export function mountHost(root: HTMLElement, options: HostOptions = {}): { dispo
     boot.hidden = true;
     lobbyLayer.hidden = false;
     lobby?.setActive(true);
+    // The library opened, or stayed open, while the lobby was hidden: its scroll and focus go back now it shows.
+    if (library?.isOpen) library.restore();
+    else if (library) focusGames();
     audio.music(LOBBY_MUSIC);
   }
 
   function ensureLobby(): Lobby {
     if (lobby) return lobby;
+    const entries = registry.list().map((entry) => entry.manifest);
+    if (entries.length > 0) {
+      library = createLibraryScreen({
+        entries,
+        onPick: (entry) => startGame(entry, shell),
+        onRefuse: () => audio.sfx('error'),
+        // The lobby's view says which shows: the library screen, or the floor.
+        onClose: () => lobby?.setView('floor'),
+        onOpen: () => lobby?.setView('library'),
+        active: () => inLobby && !stage.el.querySelector(':scope > .pp-scrim'),
+        origin,
+        storage: storage === undefined ? pageStorage() : storage,
+      });
+    }
+    // The games live on the library screen, which shows for the lobby's library view.
     lobby = createLobby({
       overlayParent: stage.el,
-      entries: registry.list().map((entry) => entry.manifest),
+      entries: [],
       origin,
       onKick: (playerId) => client.kick(playerId),
       onPick: (entry) => startGame(entry, shell),
@@ -260,12 +282,31 @@ export function mountHost(root: HTMLElement, options: HostOptions = {}): { dispo
         floorRunning = running;
         tellSticks('*');
       },
+      onView: library ? (view) => (view === 'library' ? openLibrary() : closeLibrary()) : undefined,
     });
     lobbyLayer.append(lobby.el);
+    if (library) lobbyLayer.append(library.el);
     if (inLobby) lobby.setActive(true);
     // In development the lobby (and its playground) is reachable from the console too.
     if (import.meta.env?.DEV) (window as unknown as { __pocketpadLobby?: Lobby }).__pocketpadLobby = lobby;
     return lobby;
+  }
+
+  function openLibrary(): void {
+    if (!library || !lobby || library.isOpen) return;
+    lobby.el.hidden = true;
+    library.open();
+  }
+
+  function closeLibrary(): void {
+    if (!library || !lobby || !library.isOpen) return;
+    library.close();
+    lobby.el.hidden = false;
+    focusGames();
+  }
+
+  function focusGames(): void {
+    lobby?.el.querySelector<HTMLElement>('.host-games')?.focus({ preventScroll: true });
   }
 
   function showSettings(): void {
@@ -295,12 +336,16 @@ export function mountHost(root: HTMLElement, options: HostOptions = {}): { dispo
   // --- Room ---
   function onRoom(room: RoomSnapshot): void {
     lastRoom = room;
+    const restyle = room.theme !== appliedTheme && library !== null;
     if (room.theme !== appliedTheme) {
       appliedTheme = room.theme;
       applyTheme(room.theme);
       audio.setTheme(room.theme);
     }
     ensureLobby().render(room);
+    // Card art is drawn in the theme's colours: it is painted again for the new one.
+    if (restyle) library?.restyle();
+    library?.render(room);
     settings?.sync(room);
   }
   cleanup.push(
@@ -434,6 +479,7 @@ export function mountHost(root: HTMLElement, options: HostOptions = {}): { dispo
       if (!site || disposed) return;
       origin = site;
       lobby?.setOrigin(site);
+      library?.setOrigin(site);
     });
   }
 
@@ -446,6 +492,7 @@ export function mountHost(root: HTMLElement, options: HostOptions = {}): { dispo
       settings?.close();
       blocker?.close();
       runner.stopGame();
+      library?.dispose();
       lobby?.dispose();
       setUiSound(() => {});
       client.dispose();

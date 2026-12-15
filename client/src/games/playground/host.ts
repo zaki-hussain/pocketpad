@@ -39,14 +39,19 @@ const HOP_SECONDS = 0.45;
 const HOP_HEIGHT = 90;
 const STAR_RADIUS = 34;
 const REACH = SIZE / 2 + STAR_RADIUS;
+/** Under the score strip at 11-12 players (two rows, to about y 210) and the clock (to y 198). */
+const ARENA_TOP = 214;
+/** One long phase: a save this often means a refresh loses only a few seconds. */
+const SAVE_EVERY_MS = 10_000;
 
 export default defineGame<Saved>({
   manifest,
   create(ctx, resume) {
     const totalMs = Number(ctx.options.seconds) * 1000;
     const speed = SPEED * (ctx.options.turbo === true ? TURBO : 1);
-    // The arena: the TV-safe area, less the strip the HUD sits on.
-    const arena = { x: ctx.stage.safe.x, y: ctx.stage.safe.y + 130, w: ctx.stage.safe.w, h: ctx.stage.safe.h - 130 };
+    // The arena: the TV-safe area below the score strip and the round clock.
+    const safe = ctx.stage.safe;
+    const arena = { x: safe.x, y: ARENA_TOP, w: safe.w, h: safe.y + safe.h - ARENA_TOP };
     const stars: Star[] = [];
     let leader: string | null = null;
 
@@ -97,6 +102,14 @@ export default defineGame<Saved>({
       showScores();
     });
 
+    /** When the game ends, on the game clock: set at GO. */
+    let endsAt = 0;
+    /** The resume point: the stars so far and the time left. */
+    const save = (): void => {
+      const stars = Object.fromEntries([...runners.values()].map((r) => [r.player.id, r.stars]));
+      ctx.checkpoint({ stars, leftMs: Math.max(0, endsAt - ctx.time.now()) });
+    };
+
     const finish = (): void => {
       const ranked = [...runners.values()].sort((a, b) => b.stars - a.stars);
       const placements: string[][] = [];
@@ -116,8 +129,10 @@ export default defineGame<Saved>({
     return {
       start() {
         const leftMs = resume?.leftMs ?? totalMs;
-        ctx.checkpoint({ stars: Object.fromEntries([...runners.values()].map((r) => [r.player.id, r.stars])), leftMs });
-        ctx.hud.timer({ endsAt: ctx.time.now() + leftMs, totalMs });
+        endsAt = ctx.time.now() + leftMs;
+        save();
+        ctx.time.every(SAVE_EVERY_MS, save);
+        ctx.hud.timer({ endsAt, totalMs });
         showScores();
         for (let i = 0; i < 3; i++) addStar();
         ctx.time.every(900, addStar);
