@@ -507,6 +507,24 @@ describe('Kart Dash: refresh, leaving and joining', () => {
     t.session.destroy();
   });
 
+  it('drives on after the host link drops and comes back, with Go still held on the phone', () => {
+    const { def, race } = catching();
+    const t = playGame(def, { players: 2 });
+    t.go();
+    const k = race().karts.get('p1')!;
+    t.link.event('p1', 'go', { n: 'down' });
+    t.run(1000);
+    expect(Math.hypot(k.vx, k.vy)).toBeGreaterThan(200);
+    t.link.hostDown();
+    t.run(500);
+    t.link.hostUp();
+    // The phone gets its screen again and says Go is still down.
+    t.link.event('p1', 'go', { n: 'down', again: true });
+    t.run(1500);
+    expect(Math.hypot(k.vx, k.vy)).toBeGreaterThan(300);
+    t.session.destroy();
+  });
+
   it('leaves a late joiner out of the race, watching', () => {
     const { def, race } = catching();
     const t = playGame(def, { players: 2 });
