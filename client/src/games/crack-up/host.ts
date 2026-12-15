@@ -398,7 +398,7 @@ export default defineGame<Saved>({
           const w = seat.walker!;
           const x = px(w.x);
           const y = py(w.y);
-          const shoved = now < w.stunUntil;
+          const shoved = now < w.stunUntil || w.held === w.on;
           const winner = stage === 'break' && seat.place === 1;
           ctx.drawAvatar(g, seat.player, x, y - s * 0.28, s * AVATAR, {
             expression: !seat.player.connected ? 'asleep' : winner ? 'cheer' : shoved ? 'hit' : 'idle',
