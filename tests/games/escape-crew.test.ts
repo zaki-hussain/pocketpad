@@ -5,17 +5,18 @@
 import { describe, expect, it } from 'vitest';
 import type { ChoiceListPart, ControllerScreen, FormScreen, PartEvent } from '../../shared/controller.ts';
 import type { PlayerId } from '../../shared/protocol.ts';
+import type { Player } from '../../client/src/sdk/types.ts';
 import { createRandom } from '../../client/src/sdk/helpers.ts';
-import game, { BREAK_MS, HANDOVER_MS, HINT_HOLD_MS, HINT_MS, JAM_MS, LAST_CALL_MS, OPEN_MS, crewMap } from '../../client/src/games/escape-crew/host.ts';
+import game, { BREAK_MS, HANDOVER_MS, HINT_HOLD_MS, HINT_MS, JAM_GROWTH, JAM_MAX_MS, JAM_MS, LAST_CALL_MS, OPEN_MS, crewMap } from '../../client/src/games/escape-crew/host.ts';
 import type { Saved } from '../../client/src/games/escape-crew/host.ts';
 import { manifest } from '../../client/src/games/escape-crew/manifest.ts';
 import { clockText, crewCount, fewestCrews, formCrews, mostCrews, rankCrews } from '../../client/src/games/escape-crew/crews.ts';
-import { SCENE, SIDE_LABEL_W, panelRects, sceneBox } from '../../client/src/games/escape-crew/art.ts';
+import { CLOCK, MIN_TEXT_PX, SCENE, SIDE_LABEL_W, TAG_MIN_SCALE, drawPanel, panelRects, panelTop, sceneBox, stripBottom } from '../../client/src/games/escape-crew/art.ts';
 import { safeArea } from '../../client/src/sdk/helpers.ts';
-import { dressLock, ruleText } from '../../client/src/games/escape-crew/puzzle.ts';
+import { dressLock, ruleText, solve } from '../../client/src/games/escape-crew/puzzle.ts';
 import type { Lock, Sym } from '../../client/src/games/escape-crew/puzzle.ts';
 import { ROOMS } from '../../client/src/games/escape-crew/rooms.ts';
-import { nullContext, playGame, settle } from './harness.ts';
+import { TEST_THEME, nullContext, playGame, settle } from './harness.ts';
 
 type Play = ReturnType<typeof playGame<Saved>>;
 
@@ -103,6 +104,57 @@ const keypadsGone = (t: Play): boolean => over(t) || t.saved()!.crews.every((_, 
 /** This crew has a keypad for this lock. */
 const atLock = (t: Play, crew: number, lock: number): boolean => !over(t) && t.saved()!.crews[crew]!.lock === lock && keyholderOf(t, crew) !== null;
 
+/** Every clue text of a lock, as phones show them. */
+const textsOf = (lock: Lock): string[] => lock.clues.map((c) => ruleText(c, lock.answer.length));
+
+/** The clue texts of `lock` this phone has been shown on any screen since relay number `since`. */
+function seenSince(t: Play, id: PlayerId, lock: Lock, since = 0): Set<string> {
+  const all = new Set(textsOf(lock));
+  const seen = new Set<string>();
+  const mine = t.link.sent.slice(since).filter(({ to }) => to === '*' || to === id || (Array.isArray(to) && to.includes(id)));
+  for (const { d } of mine) {
+    if (d[0] !== 's') continue;
+    for (const text of cluesOn(d[1] as ControllerScreen | null)) if (all.has(text)) seen.add(text);
+  }
+  return seen;
+}
+
+/** How many codes fit what someone knows. */
+const codesFor = (lock: Lock, texts: Iterable<string>): number => {
+  const known = new Set(texts);
+  return solve(lock, lock.clues.filter((c) => known.has(ruleText(c, lock.answer.length)))).length;
+};
+
+/** Records every piece of text the TV draws from now on. */
+function watchTv(t: Play): string[] {
+  const drawn: string[] = [];
+  const g = nullContext();
+  (t.stage as unknown as { g: unknown }).g = new Proxy(g, {
+    get(target, key) {
+      if (key === 'fillText' || key === 'strokeText') return (text: string) => void drawn.push(String(text));
+      return Reflect.get(target, key);
+    },
+  });
+  return drawn;
+}
+
+/** A game resumed at any room and lock, one crew of these players. */
+function at(roomIndex: number, lock: number, players: PlayerId[], seed = 21): Play {
+  const minutes = ROOMS[roomIndex]!.minutes * 60_000;
+  const saved: Saved = {
+    rooms: [roomIndex],
+    room: 0,
+    seed,
+    crews: [{ members: players, escapes: 0, timeMs: 0, slips: 0, lock, hints: 0, penaltyMs: 0, escapedMs: null, keyholder: null }],
+    elapsedMs: 0,
+    leftMs: minutes,
+    totalMs: minutes,
+    lastCall: false,
+    fastest: null,
+  };
+  return playGame(game, { players: players.length, options: { rooms: 1 }, resume: saved, seed });
+}
+
 describe('Escape Crew crews', () => {
   it('crews of at most four, at least two each, up to four copies', () => {
     expect([2, 3, 4, 5, 8, 9, 12].map(fewestCrews)).toEqual([1, 1, 1, 2, 2, 3, 3]);
@@ -137,19 +189,65 @@ describe('Escape Crew crews', () => {
 });
 
 describe('Escape Crew TV layout', () => {
-  it.each([1, 2, 3, 4])('%i copies: panels inside the safe area, under the strip, never overlapping', (n) => {
-    const safe = safeArea();
-    const rects = panelRects(n, safe);
+  const safe = safeArea();
+
+  /** A canvas that remembers the scale it draws at, so text and tags can be measured on the stage. */
+  function measuringContext() {
+    const texts: { text: string; px: number; x: number; y: number }[] = [];
+    const stack: { k: number; x: number; y: number }[] = [];
+    let m = { k: 1, x: 0, y: 0 };
+    let font = '';
+    const base = nullContext();
+    const g = new Proxy(base, {
+      get(target, key) {
+        if (key === 'save') return () => void stack.push({ ...m });
+        if (key === 'restore') return () => void (m = stack.pop() ?? m);
+        if (key === 'translate') return (x: number, y: number) => void (m = { ...m, x: m.x + x * m.k, y: m.y + y * m.k });
+        if (key === 'scale') return (k: number) => void (m = { ...m, k: m.k * k });
+        if (key === 'font') return font;
+        if (key === 'fillText') return (text: string, x: number, y: number) => void texts.push({ text: String(text), px: Number(/(\d+(?:\.\d+)?)px/.exec(font)?.[1] ?? 0) * m.k, x: m.x + x * m.k, y: m.y + y * m.k });
+        return Reflect.get(target, key);
+      },
+      set(target, key, value) {
+        if (key === 'font') font = String(value);
+        return Reflect.set(target, key, value);
+      },
+    });
+    return { g, texts };
+  }
+
+  const member = (i: number, name: string): { player: Player; key: boolean } => ({
+    player: { id: `p${i}`, index: i, name, connected: true } as unknown as Player,
+    key: i === 0,
+  });
+
+  /** Every player count, every crew count the host may pick. */
+  const cases = Array.from({ length: 11 }, (_, i) => i + 2).flatMap((n) => Array.from({ length: mostCrews(n) - fewestCrews(n) + 1 }, (_, j) => [n, fewestCrews(n) + j] as const));
+
+  it('the strip: one row up to 10 players, two at 11 and 12; panels start under it, fixed for the game', () => {
+    expect(stripBottom(8)).toBe(150);
+    expect(stripBottom(10)).toBeLessThan(150);
+    expect(stripBottom(11)).toBeGreaterThanOrEqual(202);
+    expect(stripBottom(12)).toBe(stripBottom(11));
+    for (let n = 2; n <= 12; n++) expect(panelTop(n)).toBeGreaterThanOrEqual(stripBottom(n));
+  });
+
+  it.each(cases)('%i players in %i crews: panels inside the safe area, under the strip, clear of the clock, never overlapping', (players, n) => {
+    const top = panelTop(players);
+    const rects = panelRects(n, safe, top);
     expect(rects).toHaveLength(n);
+    const clock = { x: CLOCK.left - CLOCK.clear, y: 0, w: 1920, h: CLOCK.bottom + CLOCK.clear };
+    const clear = (b: { x: number; y: number; w: number; h: number }): boolean => b.x + b.w <= clock.x || b.y >= clock.h;
     for (const r of rects) {
       expect(r.x).toBeGreaterThanOrEqual(safe.x);
       expect(r.x + r.w).toBeLessThanOrEqual(safe.x + safe.w + 0.01);
-      expect(r.y).toBeGreaterThanOrEqual(150);
+      expect(r.y).toBeGreaterThanOrEqual(stripBottom(players));
       expect(r.y + r.h).toBeLessThanOrEqual(safe.y + safe.h + 0.01);
       const box = sceneBox(r, n > 1);
       expect(box.x).toBeGreaterThanOrEqual(r.x - 0.01);
       expect(box.x + SCENE.w * box.k).toBeLessThanOrEqual(r.x + r.w + 0.01);
       expect(box.y + SCENE.h * box.k).toBeLessThanOrEqual(r.y + r.h + 0.01);
+      expect(clear({ x: box.x, y: box.y, w: SCENE.w * box.k, h: SCENE.h * box.k })).toBe(true);
       // A side label has its room on the outer side of the scene.
       if (r.side === 'left') expect(box.x - r.x).toBeGreaterThanOrEqual(SIDE_LABEL_W - 0.01);
       if (r.side === 'right') expect(r.x + r.w - (box.x + SCENE.w * box.k)).toBeGreaterThanOrEqual(SIDE_LABEL_W - 0.01);
@@ -159,11 +257,50 @@ describe('Escape Crew TV layout', () => {
       const b = rects[j]!;
       expect(a.x + a.w <= b.x || b.x + b.w <= a.x || a.y + a.h <= b.y || b.y + b.h <= a.y).toBe(true);
     }
+
+    // Drawn with every room's every lock and the longest names: text, labels and tags measured on the stage.
+    const size = Math.ceil(players / n);
+    const names = ['Maximiliano1', 'Wilhelmina22', 'Bartholomew3', 'Christopher4'];
+    for (const room of ROOMS) {
+      for (const base of room.locks) {
+        const lock = dressLock(base, crewMap(1, 0, 0));
+        rects.forEach((rect, ci) => {
+          const { g, texts } = measuringContext();
+          const tags: { x: number; y: number; scale: number }[] = [];
+          const view = {
+            room, label: n > 1 ? `Crew ${ci + 1}` : null, lock, keys: lock.keys, lockIndex: 0, entry: [], hints: 0, jammed: false,
+            flashAge: -1, openAge: -1, hintAge: -1, opening: false, escapeAge: -1, lockedIn: false, time: null,
+            members: names.slice(0, size).map((name, i) => member(i, name)), empty: false, started: true,
+          };
+          drawPanel(g, TEST_THEME as never, rect, view, 0, { avatar: () => {}, tag: (_g, _p, x, y, scale) => void tags.push({ x, y, scale }) });
+          for (const tx of texts) {
+            expect(tx.px, tx.text).toBeGreaterThanOrEqual(28);
+            expect(tx.y - tx.px / 2).toBeGreaterThanOrEqual(stripBottom(players));
+            expect(clear({ x: tx.x, y: tx.y - tx.px / 2, w: tx.text.length * tx.px * 0.6, h: tx.px })).toBe(true);
+          }
+          const box = sceneBox(rect, n > 1);
+          for (const tag of tags) {
+            expect(tag.scale).toBeGreaterThanOrEqual(TAG_MIN_SCALE);
+            const h = 28 * tag.scale * 1.5;
+            expect(tag.y - h / 2).toBeGreaterThanOrEqual(box.y);
+            expect(tag.y + h / 2).toBeLessThanOrEqual(box.y + SCENE.h * box.k + 0.01);
+            expect(tag.y + h / 2).toBeLessThanOrEqual(safe.y + safe.h + 0.01);
+          }
+          expect(tags).toHaveLength(size);
+          if (lock.frames) expect(texts.filter((tx) => /^\d$/.test(tx.text))).toHaveLength(lock.frames.length);
+          if (n > 1) expect(texts.some((tx) => tx.text === `Crew ${ci + 1}`)).toBe(true);
+        });
+      }
+    }
+  });
+
+  it('frame numbers grow as the scene shrinks, never under the floor', () => {
+    expect(MIN_TEXT_PX).toBeGreaterThanOrEqual(28);
+    expect(TAG_MIN_SCALE).toBeGreaterThanOrEqual(0.72);
   });
 
   it('four copies: labels beside the panels make each scene bigger than with labels above', () => {
-    const safe = safeArea();
-    const rects = panelRects(4, safe);
+    const rects = panelRects(4, safe, panelTop(8));
     expect(rects.map((r) => r.side)).toEqual(['left', 'right', 'left', 'right']);
     const beside = sceneBox(rects[0]!, true).k;
     const above = sceneBox({ ...rects[0]!, side: 'top' }, true).k;
@@ -300,6 +437,60 @@ describe('Escape Crew phones', () => {
     expect((t.screen(crew[0]!) as FormScreen).action!.disabled).toBe(true);
   });
 
+  it('nobody calls a Hint alone: with everyone else away it needs a second vote, and a crew of one may', async () => {
+    const t = await begin(6, { crews: 2 });
+    const [a, b, c] = t.saved()!.crews[0]!.members as [PlayerId, PlayerId, PlayerId];
+    t.link.disconnect(b);
+    t.link.disconnect(c);
+    t.run(50);
+    t.link.event(a, 'hint', { n: 'up', ms: HINT_HOLD_MS });
+    t.run(50);
+    expect(t.saved()!.crews[0]!.hints).toBe(0);
+    expect(t.sfx).not.toContain('chime');
+    expect((t.screen(a) as FormScreen).action!.pips).toEqual({ filled: 1, total: 2 });
+    // Someone back: their vote makes two, and the hint comes.
+    t.link.reconnect(b);
+    t.run(50);
+    t.link.event(b, 'hint', { n: 'up', ms: HINT_HOLD_MS });
+    t.run(50);
+    expect(t.saved()!.crews[0]!.hints).toBe(1);
+    // Down to one by kicks (another crew plays on): that player holds every clue, so they may.
+    t.link.remove(b);
+    t.link.remove(c);
+    t.run(50);
+    expect(cluesOn(t.screen(a)).sort()).toEqual(textsOf(lockOf(t, 0)).sort());
+    expect((t.screen(a) as FormScreen).action!.pips).toEqual({ filled: 0, total: 1 });
+    t.link.event(a, 'hint', { n: 'up', ms: HINT_HOLD_MS });
+    t.run(50);
+    expect(t.saved()!.crews[0]!.hints).toBe(2);
+  });
+
+  it('a crew of two with one phone asleep gets no hint', async () => {
+    const t = await begin(2);
+    t.link.disconnect('p2');
+    t.run(50);
+    for (let i = 0; i < 3; i++) t.link.event('p1', 'hint', { n: 'up', ms: HINT_HOLD_MS });
+    t.run(50);
+    expect(t.saved()!.crews[0]!.hints).toBe(0);
+  });
+
+  it('each further wrong code on a lock jams longer, up to a limit; a new lock starts short again', async () => {
+    const t = await begin(2);
+    const lock = lockOf(t, 0);
+    const wrong = [...lock.answer].reverse();
+    const jams: number[] = [];
+    for (let k = 0; k < 4; k++) {
+      tap(t, keyholderOf(t, 0)!, wrong);
+      jams.push(await t.runUntil(() => keypad(t.screen(keyholderOf(t, 0)!))?.locked !== true, 30_000));
+    }
+    const expected = [0, 1, 2, 3].map((k) => Math.min(JAM_MAX_MS, JAM_MS * JAM_GROWTH ** k));
+    jams.forEach((ms, k) => expect(Math.abs(ms - expected[k]!)).toBeLessThan(50));
+    tap(t, keyholderOf(t, 0)!, lock.answer);
+    await t.runUntil(() => atLock(t, 0, 1), 5000);
+    tap(t, keyholderOf(t, 0)!, [...lockOf(t, 0).answer].reverse());
+    expect(Math.abs((await t.runUntil(() => keypad(t.screen(keyholderOf(t, 0)!))?.locked !== true, 30_000)) - JAM_MS)).toBeLessThan(50);
+  });
+
   it('a keyholder away for a while passes the keypad on; clues stay where they were', async () => {
     const t = await begin(3);
     const holder = keyholderOf(t, 0)!;
@@ -404,19 +595,82 @@ describe('Escape Crew levels', () => {
 });
 
 describe('Escape Crew players leaving and the host refreshing', () => {
-  it('a kicked player leaves at once; their clues are dealt again over the rest', async () => {
+  it('a kicked player leaves at once; the rest keep their own clues and share theirs', async () => {
     const t = await begin(4);
     const lock = lockOf(t, 0);
-    const all = lock.clues.map((c) => ruleText(c, lock.answer.length)).sort();
+    const before = new Map(ids(4).map((id) => [id, cluesOn(t.screen(id))]));
     t.link.remove('p2');
     t.run(50);
     expect(t.saved()!.crews[0]!.members).not.toContain('p2');
-    const held = ['p1', 'p3', 'p4'].flatMap((id) => cluesOn(t.screen(id))).sort();
-    expect(held).toEqual(all);
+    const rest = ['p1', 'p3', 'p4'];
+    expect(rest.flatMap((id) => cluesOn(t.screen(id))).sort()).toEqual(textsOf(lock).sort());
+    for (const id of rest) for (const clue of before.get(id)!) expect(cluesOn(t.screen(id))).toContain(clue);
+    // As even as a fresh deal.
+    const sizes = rest.map((id) => cluesOn(t.screen(id)).length);
+    expect(Math.max(...sizes) - Math.min(...sizes)).toBeLessThanOrEqual(1);
     expect(t.drawn().length).toBe(3);
     // The crew can still get out.
     openAll(t);
     expect(t.sfx).toContain('reveal');
+  });
+
+  describe.each(ROOMS.map((room, r) => ({ room: room.name, r })))('$room: kicks never leave anyone able to open a lock alone', ({ r }) => {
+    it.each([0, 1, 2])('lock %i, from a crew of four down to one, through a host refresh', async (lockIndex) => {
+      const crew = ids(4);
+      let t = at(r, lockIndex, crew);
+      t.go();
+      await t.runUntil(() => keyholderOf(t, 0) !== null);
+      const lock = lockOf(t, 0);
+      // What each phone has been shown of this lock, over every session.
+      const known = new Map<PlayerId, Set<string>>(crew.map((id) => [id, new Set()]));
+      const learn = (p: Play): void => {
+        for (const id of crew) for (const text of seenSince(p, id, lock)) known.get(id)!.add(text);
+      };
+      const check = (p: Play, left: PlayerId[]): void => {
+        learn(p);
+        for (const id of left) {
+          expect(seenSince(p, id, lock).size).toBeGreaterThan(0);
+          if (left.length > 1) expect(codesFor(lock, known.get(id)!), `${id} of ${left.length}`).toBeGreaterThan(1);
+        }
+        expect(left.flatMap((id) => cluesOn(p.screen(id))).sort()).toEqual(textsOf(lock).sort());
+      };
+      check(t, crew);
+      // The keyholder first, then someone else; a host refresh in between.
+      const holder = keyholderOf(t, 0)!;
+      t.link.remove(holder);
+      t.run(50);
+      let left = crew.filter((id) => id !== holder);
+      check(t, left);
+      const hands = new Map(left.map((id) => [id, cluesOn(t.screen(id))]));
+      t = playGame(game, { players: 4, options: { rooms: 1 }, resume: t.saved()!, seed: 77 });
+      t.link.remove(holder);
+      t.go();
+      await t.runUntil(() => keyholderOf(t, 0) !== null);
+      for (const id of left) expect(cluesOn(t.screen(id)), id).toEqual(hands.get(id));
+      check(t, left);
+      const next = left.find((id) => id !== keyholderOf(t, 0))!;
+      t.link.remove(next);
+      t.run(50);
+      left = left.filter((id) => id !== next);
+      check(t, left);
+      // The two left can still get out together.
+      tap(t, keyholderOf(t, 0)!, lock.answer);
+      expect(t.sfx).toContain('reveal');
+    });
+  });
+
+  it('someone kicked while the host was away: the refreshed game hands their clues to the rest', async () => {
+    const t = await begin(4);
+    const lock = lockOf(t, 0);
+    const before = new Map(ids(4).map((id) => [id, cluesOn(t.screen(id))]));
+    const gone = ids(4).find((id) => id !== keyholderOf(t, 0))!;
+    const again = playGame(game, { players: 4, resume: t.saved()!, seed: 5 });
+    again.link.remove(gone);
+    again.go();
+    await again.runUntil(() => keyholderOf(again, 0) !== null);
+    const rest = ids(4).filter((id) => id !== gone);
+    expect(rest.flatMap((id) => cluesOn(again.screen(id))).sort()).toEqual(textsOf(lock).sort());
+    for (const id of rest) for (const clue of before.get(id)!) expect(cluesOn(again.screen(id))).toContain(clue);
   });
 
   it('a crew emptied by kicks leaves the race', async () => {
@@ -469,6 +723,59 @@ describe('Escape Crew players leaving and the host refreshing', () => {
     again.go();
     await settle();
     expect(again.ended[0]?.type).toBe('finished');
+  });
+});
+
+describe('Escape Crew refreshes between rooms', () => {
+  it('a refresh in the break keeps the room just finished and goes on to the next; after the last room, the results', async () => {
+    const t = await begin(4, { crews: 2, rooms: 2 }, 17);
+    const crews = t.saved()!.crews.map((c) => c.members);
+    // Crew 1 gets out of room 1; crew 2 is locked in after last call.
+    for (let lock = 0; lock < 3; lock++) {
+      await t.runUntil(() => atLock(t, 0, lock), 5000);
+      openAll(t, [0]);
+    }
+    await t.runUntil(() => t.saved()!.room === 1, LAST_CALL_MS + 5000);
+    const saved = t.saved()!;
+    expect(saved.crews.map((c) => c.escapes)).toEqual([1, 0]);
+    expect(saved.crews[1]!.timeMs).toBe(ROOMS[saved.rooms[0]!]!.minutes * 60_000);
+    expect(saved.fastest).not.toBeNull();
+
+    const again = playGame(game, { players: 4, options: { crews: 2, rooms: 2 }, resume: saved, seed: 1 });
+    again.go();
+    await again.runUntil(() => keyholderOf(again, 0) !== null && keyholderOf(again, 1) !== null);
+    // Room 2 from its first lock: room 1 is not played again, and its escape still counts.
+    expect(again.saved()!.room).toBe(1);
+    expect(again.saved()!.crews.map((c) => [c.lock, c.escapes, c.escapedMs])).toEqual([
+      [0, 1, null],
+      [0, 0, null],
+    ]);
+    const strip = again.hud.scores.at(-1)!;
+    for (const id of crews[0]!) expect(strip.find((e) => e.playerId === id)?.value).toBe(1);
+    for (const id of crews[1]!) expect(strip.find((e) => e.playerId === id)?.value).toBe(0);
+    await again.runUntil(() => again.hud.banners.length > 0, 3000);
+    expect(again.hud.banners[0]).toBe(ROOMS[saved.rooms[1]!]!.name);
+
+    // Both get out of room 2; a refresh in the break after it goes straight to the results.
+    for (let lock = 0; lock < 3; lock++) {
+      await again.runUntil(() => atLock(again, 0, lock) && atLock(again, 1, lock), 5000);
+      openAll(again);
+    }
+    await again.runUntil(() => again.saved()?.room === 2, 5000);
+    const last = again.saved()!;
+    expect(last.crews.map((c) => c.escapes)).toEqual([2, 1]);
+    const third = playGame(game, { players: 4, options: { crews: 2, rooms: 2 }, resume: last, seed: 2 });
+    third.go();
+    await settle();
+    const result = third.ended[0]!;
+    expect(result.type).toBe('finished');
+    if (result.type !== 'finished') return;
+    expect(result.result.placements).toEqual([crews[0], crews[1]]);
+    // The game left running ends the same way.
+    await again.runUntil(() => again.ended.length > 0, BREAK_MS + 2000);
+    await settle();
+    const same = again.ended[0]!;
+    expect(same.type === 'finished' && same.result.placements).toEqual([crews[0], crews[1]]);
   });
 });
 
@@ -570,5 +877,73 @@ describe('Escape Crew secrets', () => {
     const held = crew.filter((id) => id !== gone).flatMap((id) => cluesOn(again.screen(id)));
     expect(held.sort()).toEqual(lock.clues.map((c) => ruleText(c, lock.answer.length)).sort());
     for (const clue of first.get(gone)!) expect(held).toContain(clue);
+  });
+
+  it('through phone reloads, drops, the host link going, a kick and a host refresh, each phone is only ever sent its own clues', async () => {
+    const t = await begin(8, { crews: 2 }, 13);
+    const tv = watchTv(t);
+    const crews = t.saved()!.crews.map((c) => c.members);
+    const locks = [lockOf(t, 0), lockOf(t, 1)];
+    const everyone = crews.flat();
+    const handsOn = (p: Play): Map<PlayerId, Set<string>> => new Map(everyone.filter((id) => p.ctx.player(id)).map((id) => [id, new Set(cluesOn(p.screen(id)))]));
+    /** Every phone was shown its own hand and nothing else, and no other hand's text is anywhere in its messages. */
+    const onlyOwn = (p: Play, hands: Map<PlayerId, Set<string>>): void => {
+      crews.forEach((members, ci) => {
+        for (const id of members) {
+          const own = hands.get(id);
+          if (!own) continue;
+          for (const text of seenSince(p, id, locks[ci]!)) expect(own.has(text), `${id} saw ${text}`).toBe(true);
+          const raw = JSON.stringify(p.link.to(id));
+          for (const [other, texts] of hands) if (other !== id) for (const text of texts) if (!own.has(text)) expect(raw, `${id} got ${other}'s ${text}`).not.toContain(text);
+        }
+      });
+      const tvText = [...tv, ...p.hud.banners, ...p.hud.interstitials].join('\n');
+      for (const texts of hands.values()) for (const text of texts) expect(tvText).not.toContain(text);
+    };
+    const hands = handsOn(t);
+    for (const id of everyone) expect(hands.get(id)!.size).toBeGreaterThan(0);
+
+    // A phone reloads; the keyholder drops long enough to lose the keypad and comes back;
+    // a phone in the other crew drops and returns; the host's own link goes and comes back.
+    t.link.refresh(crews[0]!.find((id) => id !== keyholderOf(t, 0))!);
+    const holder = keyholderOf(t, 0)!;
+    t.link.disconnect(holder);
+    t.run(HANDOVER_MS + 200);
+    t.link.reconnect(holder);
+    t.link.disconnect(crews[1]![0]!);
+    t.run(500);
+    t.link.reconnect(crews[1]![0]!);
+    t.link.hostDown();
+    t.run(500);
+    t.link.hostUp();
+    t.run(200);
+    expect(handsOn(t)).toEqual(hands);
+    onlyOwn(t, hands);
+
+    // A kick: the kicked phone hears nothing more, the rest of its crew keep their
+    // own clues and take its share, and the other crew sees none of it.
+    const gone = crews[0]!.find((id) => id !== keyholderOf(t, 0))!;
+    const since = t.link.sent.length;
+    t.link.remove(gone);
+    t.run(100);
+    const after = handsOn(t);
+    expect(after.has(gone)).toBe(false);
+    const goneAfter = JSON.stringify(t.link.sent.slice(since).filter(({ to }) => to === gone || to === '*' || (Array.isArray(to) && to.includes(gone))));
+    for (const text of textsOf(locks[0]!)) expect(goneAfter).not.toContain(text);
+    for (const id of crews[0]!.filter((m) => m !== gone)) for (const text of hands.get(id)!) expect(after.get(id)!.has(text)).toBe(true);
+    for (const id of crews[1]!) expect(after.get(id)).toEqual(hands.get(id));
+    onlyOwn(t, after);
+
+    // The host refreshes: every phone gets back exactly the hand it had.
+    const again = playGame(game, { players: 8, options: { crews: 2 }, resume: t.saved()!, seed: 3 });
+    const tv2 = watchTv(again);
+    again.link.remove(gone);
+    again.go();
+    await again.runUntil(() => keyholderOf(again, 0) !== null && keyholderOf(again, 1) !== null);
+    again.run(500);
+    expect(handsOn(again)).toEqual(after);
+    tv.push(...tv2);
+    onlyOwn(again, after);
+    expect(tv2.length).toBeGreaterThan(0);
   });
 });

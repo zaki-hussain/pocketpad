@@ -22,7 +22,7 @@ import { defineGame } from '../../sdk/game.ts';
 import { createRandom } from '../../sdk/helpers.ts';
 import type { Random } from '../../sdk/helpers.ts';
 import type { Player } from '../../sdk/types.ts';
-import { drawBackdrop, drawPanel, panelRects } from './art.ts';
+import { drawBackdrop, drawPanel, panelRects, panelTop } from './art.ts';
 import type { PanelView } from './art.ts';
 import { clockText, crewCount, formCrews, rankCrews } from './crews.ts';
 import { manifest } from './manifest.ts';
@@ -38,10 +38,15 @@ import { ROOMS } from './rooms.ts';
 export const DEFAULT_ROOMS = 3;
 /** Once one crew is out, the others get at most this long. */
 export const LAST_CALL_MS = 60_000;
-/** A wrong code locks the keypad this long. */
+/** A wrong code locks the keypad this long... */
 export const JAM_MS = 4000;
+/** ...and each further wrong code on the same lock this many times longer, up to JAM_MAX_MS: guessing is slower than talking. */
+export const JAM_GROWTH = 2;
+export const JAM_MAX_MS = 16_000;
 /** Hint is held this long to vote. */
 export const HINT_HOLD_MS = 1000;
+/** Votes a Hint needs in a crew of two or more, whoever is away: nobody calls one alone. */
+export const HINT_MIN_VOTES = 2;
 /** Each hint adds this to the crew's time. */
 export const HINT_MS = 30_000;
 /** A keyholder away this long passes the keypad on. */
@@ -76,6 +81,13 @@ export interface CrewSaved {
   /** Time into the room when this crew got out; null while inside. */
   escapedMs: number | null;
   keyholder: PlayerId | null;
+  /**
+   * Who holds which of the current lock's clues (indices into its clue list),
+   * and which lock that is. Saved because a kick moves clues: a refresh must
+   * not deal them again, or someone would see both their old and new hands.
+   */
+  hands?: Record<PlayerId, number[]>;
+  handsLock?: number;
 }
 
 export interface Saved {
@@ -112,11 +124,15 @@ interface Crew {
   current: Lock | null;
   /** Keypad order. */
   keys: Sym[];
-  /** Each member's clues for the current lock. */
-  cards: Map<PlayerId, Rule[]>;
+  /** Each member's clues for the current lock, as indices into its clue list. */
+  hands: Map<PlayerId, number[]>;
+  /** The lock `hands` belong to: they stay with it through the Open moment. */
+  handsLock: number;
   /** What the keyholder has tapped, in order. */
   entry: Sym[];
   jammed: boolean;
+  /** Wrong codes on this lock so far: each jams longer. */
+  wrongs: number;
   /** Between two locks: the last one shows open. */
   opening: boolean;
   votes: Set<PlayerId>;
@@ -183,9 +199,11 @@ export default defineGame<Saved>({
         map: crewMap(seed, roomPos, index),
         current: null,
         keys: [],
-        cards: new Map(),
+        hands: new Map(),
+        handsLock: -1,
         entry: [],
         jammed: false,
+        wrongs: 0,
         opening: false,
         votes: new Set(),
         lockStartMs: 0,
@@ -209,6 +227,8 @@ export default defineGame<Saved>({
     let fastest = resume?.fastest ?? null;
     let dead = false;
     const many = crews.length > 1;
+    /** Panels start under the strip as it is at the start, so the picture holds still for the whole game. */
+    const top = panelTop(Math.max(ctx.players.length, formed.flat().length));
 
     const room = () => ROOMS[rooms[Math.min(roomPos, rooms.length - 1)]!]!;
     const rng = (...parts: number[]): Random => createRandom(mix(seed, roomPos, ...parts));
@@ -225,6 +245,8 @@ export default defineGame<Saved>({
     const clockBar = (): TimerBarPart => ctx.time.timerBar('clock', totalMs, Math.max(0, endsAt - ctx.time.now()));
 
     const votesOf = (crew: Crew): number => present(crew).filter((p) => crew.votes.has(p.id)).length;
+    /** Votes a Hint needs now: every present member, and never fewer than two in a crew of two or more. */
+    const votesNeeded = (crew: Crew): number => Math.max(present(crew).length, Math.min(HINT_MIN_VOTES, crew.members.length), 1);
 
     const hintButton = (crew: Crew): ButtonPart => {
       const len = crew.current?.answer.length ?? 0;
@@ -236,10 +258,13 @@ export default defineGame<Saved>({
         icon: 'tv',
         variant: 'secondary',
         chargeMs: HINT_HOLD_MS,
-        pips: { filled: votesOf(crew), total: Math.max(1, present(crew).length) },
+        pips: { filled: votesOf(crew), total: votesNeeded(crew) },
         ...(spent ? { disabled: true } : {}),
       };
     };
+
+    /** The keys tapped so far, as the keypad lists them. */
+    const entryIds = (crew: Crew): string[] => crew.keys.filter((s) => crew.entry.includes(s));
 
     const keypad = (crew: Crew): ChoiceListPart => {
       const len = crew.current!.answer.length;
@@ -251,14 +276,17 @@ export default defineGame<Saved>({
         max: len,
         live: true,
         layout: 'grid',
-        selected: [],
+        selected: entryIds(crew),
         ...(crew.jammed ? { locked: true } : {}),
       };
     };
 
+    /** A member's clues for the current lock. */
+    const rulesOf = (crew: Crew, id: PlayerId): Rule[] => (crew.hands.get(id) ?? []).map((i) => crew.current!.clues[i]!).filter((r) => r !== undefined);
+
     const playScreen = (crew: Crew, p: Player): FormScreen => {
       const lock = crew.current!;
-      const rules = crew.cards.get(p.id) ?? [];
+      const rules = rulesOf(crew, p.id);
       const len = lock.answer.length;
       const icon = cardIcon(rules);
       if (p.id === crew.keyholder) {
@@ -335,6 +363,7 @@ export default defineGame<Saved>({
       penaltyMs: fresh ? 0 : crew.penaltyMs,
       escapedMs: fresh ? null : crew.escapedMs,
       keyholder: fresh ? null : crew.keyholder,
+      ...(fresh || crew.handsLock < 0 ? {} : { hands: Object.fromEntries(crew.hands), handsLock: crew.handsLock }),
     });
 
     /** The room as it stands. */
@@ -391,27 +420,73 @@ export default defineGame<Saved>({
      * changes the crew, deals again.
      */
     const dealCards = (crew: Crew): void => {
-      crew.cards = new Map();
+      crew.hands = new Map();
+      crew.handsLock = crew.lock;
       const n = crew.members.length;
       if (!crew.current || n === 0) return;
-      const clues = rng(crew.index, crew.lock, 2).shuffle(crew.current.clues);
-      const cards = deal(clues, n);
+      const order = rng(crew.index, crew.lock, 2).shuffle(crew.current.clues.map((_, i) => i));
+      const cards = deal(order, n);
       const first = turn(crew) % n;
       // The nominal keyholder takes the last card, the lightest when they do not split evenly.
-      cards.forEach((card, j) => crew.cards.set(crew.members[(first + 1 + j) % n]!.id, card));
+      cards.forEach((card, j) => crew.hands.set(crew.members[(first + 1 + j) % n]!.id, card));
     };
 
-    const startLock = (crew: Crew, keyholder: PlayerId | null = null): void => {
+    /**
+     * Clues nobody in the crew holds (a kicked player's) go to whoever holds
+     * fewest, one at a time, starting after `from` in crew order. Everyone keeps
+     * what they had, so nobody ever sees more than their own hand: the hands stay
+     * as even as a fresh deal, and no hand opens a lock alone
+     * (tests/games/escape-crew-rooms.test.ts).
+     */
+    const handOut = (crew: Crew, from: number): PlayerId[] => {
+      const n = crew.members.length;
+      const lock = crew.current;
+      if (!lock || n === 0) return [];
+      const held = new Set([...crew.hands.values()].flat());
+      const loose = lock.clues.map((_, i) => i).filter((i) => !held.has(i));
+      const changed = new Set<PlayerId>();
+      for (const clue of loose) {
+        let best: Player | null = null;
+        for (let k = 0; k < n; k++) {
+          const p = crew.members[(from + k) % n]!;
+          if (!best || (crew.hands.get(p.id)?.length ?? 0) < (crew.hands.get(best.id)?.length ?? 0)) best = p;
+        }
+        crew.hands.set(best!.id, [...(crew.hands.get(best!.id) ?? []), clue]);
+        changed.add(best!.id);
+      }
+      return [...changed];
+    };
+
+    /** Hands from the checkpoint, if they are for this lock: everyone holds what they held before the refresh. */
+    const savedHands = (crew: Crew): boolean => {
+      const s = resume?.crews[crew.index];
+      if (!s?.hands || s.handsLock !== crew.lock || resume?.room !== roomPos || !crew.current) return false;
+      const count = crew.current.clues.length;
+      crew.hands = new Map();
+      crew.handsLock = crew.lock;
+      const seen = new Set<number>();
+      for (const p of crew.members) {
+        const hand = (s.hands[p.id] ?? []).filter((i) => Number.isInteger(i) && i >= 0 && i < count && !seen.has(i));
+        for (const i of hand) seen.add(i);
+        crew.hands.set(p.id, hand);
+      }
+      // Someone kicked while the host was away: their clues go round as after any kick.
+      handOut(crew, turn(crew) % crew.members.length);
+      return true;
+    };
+
+    const startLock = (crew: Crew, keyholder: PlayerId | null = null, resumed = false): void => {
       if (crew.out || crew.lock > 2) return;
       crew.current = dressLock(room().locks[crew.lock], crew.map);
       crew.keys = rng(crew.index, crew.lock, 1).shuffle(crew.current.keys);
       crew.entry = [];
       crew.jammed = false;
+      crew.wrongs = 0;
       crew.opening = false;
       crew.votes.clear();
       crew.lockStartMs = ctx.time.now();
       crew.keyholder = keyholder && crew.members.some((p) => p.id === keyholder) ? keyholder : pickKeyholder(crew);
-      dealCards(crew);
+      if (!resumed || !savedHands(crew)) dealCards(crew);
       sendCrew(crew);
     };
 
@@ -441,8 +516,13 @@ export default defineGame<Saved>({
       }
     };
 
+    /** How long the next wrong code on this lock jams the keypad. */
+    const jamMs = (crew: Crew): number => Math.min(JAM_MAX_MS, JAM_MS * JAM_GROWTH ** crew.wrongs);
+
     const jam = (crew: Crew): void => {
+      const ms = jamMs(crew);
       crew.jammed = true;
+      crew.wrongs += 1;
       crew.slips += 1;
       crew.flashAt = ctx.time.now();
       const holder = crew.keyholder;
@@ -453,7 +533,7 @@ export default defineGame<Saved>({
       ctx.audio.sfx('error');
       const lockAt = crew.lock;
       const at = roomPos;
-      ctx.time.after(JAM_MS, () => {
+      ctx.time.after(ms, () => {
         if (dead || phase !== 'play' || roomPos !== at || crew.lock !== lockAt || !crew.jammed || crew.opening) return;
         crew.jammed = false;
         crew.entry = [];
@@ -522,10 +602,10 @@ export default defineGame<Saved>({
       save();
     };
 
-    /** Every present member has voted: a hint. */
+    /** Every present member has voted, and at least two in a crew of two or more: a hint. */
     const checkVotes = (crew: Crew): void => {
       const here = present(crew);
-      if (here.length > 0 && here.every((p) => crew.votes.has(p.id))) giveHint(crew);
+      if (here.length > 0 && here.every((p) => crew.votes.has(p.id)) && votesOf(crew) >= votesNeeded(crew)) giveHint(crew);
       else patchVotes(crew);
     };
 
@@ -567,7 +647,7 @@ export default defineGame<Saved>({
         }
         if (crew.out) continue;
         if (crew.escapedMs !== null) sendCrew(crew);
-        else startLock(crew, resumed ? crew.keyholder : null);
+        else startLock(crew, resumed ? crew.keyholder : null, resumed);
       }
       ctx.audio.music('chill');
       ctx.hud.timer({ endsAt, totalMs });
@@ -672,6 +752,8 @@ export default defineGame<Saved>({
       const crew = crewOf.get(p.id);
       if (!crew || phase !== 'play' || !inside(crew)) return;
       patchVotes(crew);
+      // A keyholder whose phone reloaded sees the keys the TV shows as tapped.
+      if (crew.keyholder === p.id && crew.current && !crew.opening && !crew.jammed) patch(p.id, keysId(crew), { selected: entryIds(crew) });
       // The keyholder is still away: the keypad can come to whoever is back.
       const holder = crew.keyholder ? ctx.player(crew.keyholder) : undefined;
       if (holder && !holder.connected) handOver(crew, holder.id);
@@ -682,20 +764,28 @@ export default defineGame<Saved>({
       players.delete(p.id);
       if (!crew) return;
       crewOf.delete(p.id);
+      const seat = crew.members.findIndex((m) => m.id === p.id);
       crew.members = crew.members.filter((m) => m.id !== p.id);
       crew.votes.delete(p.id);
+      crew.hands.delete(p.id);
       if (crew.members.length === 0) {
         crew.out = true;
         crew.current = null;
-      } else if (phase === 'play' && inside(crew) && crew.current && !crew.opening) {
-        // The one way a clue moves: the kicked player's share is dealt again over the rest.
-        if (crew.keyholder === p.id) {
-          crew.keyholder = pickKeyholder(crew);
-          crew.entry = [];
+      } else if (phase === 'play' && inside(crew) && crew.current) {
+        // The one way a clue moves: the kicked player's share goes to the rest,
+        // who keep their own. Between two locks it waits for the next deal.
+        const changed = crew.handsLock === crew.lock ? handOut(crew, Math.max(0, seat) % crew.members.length) : [];
+        if (!crew.opening) {
+          const resend = new Set(changed);
+          if (crew.keyholder === p.id) {
+            crew.keyholder = pickKeyholder(crew);
+            crew.entry = [];
+            crew.jammed = false;
+            if (crew.keyholder) resend.add(crew.keyholder);
+          }
+          for (const m of crew.members) if (resend.has(m.id)) ctx.controller.set(m, playScreen(crew, m));
+          checkVotes(crew);
         }
-        dealCards(crew);
-        sendCrew(crew);
-        checkVotes(crew);
       }
       showScores();
       if (phase === 'play') {
@@ -769,7 +859,7 @@ export default defineGame<Saved>({
         const t = ctx.theme;
         const now = ctx.time.now();
         drawBackdrop(g, t, ctx.stage.width, ctx.stage.height);
-        const rects = panelRects(crews.length, ctx.stage.safe);
+        const rects = panelRects(crews.length, ctx.stage.safe, top);
         crews.forEach((crew, i) =>
           drawPanel(g, t, rects[i]!, viewOf(crew, now), now, {
             avatar: (gg, p, x, y, size, options) => ctx.drawAvatar(gg, p, x, y, size, options),

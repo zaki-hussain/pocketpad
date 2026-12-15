@@ -23,6 +23,20 @@ import { ROOMS } from '../../client/src/games/escape-crew/rooms.ts';
 const locks = ROOMS.flatMap((room) => room.locks.map((lock, i) => ({ room, lock, label: `${room.name} ${i + 1} (${lock.name})` })));
 const key = (code: readonly string[]): string => code.join(' ');
 
+/** Every way to pick `k` of `items`. */
+function subsets<T>(items: readonly T[], k: number): T[][] {
+  if (k === 0) return [[]];
+  if (items.length < k) return [];
+  const [head, ...tail] = items;
+  return [...subsets(tail, k - 1).map((rest) => [head!, ...rest]), ...subsets(tail, k)];
+}
+
+/**
+ * Codes a single hand leaves at least: a keyholder guessing alone gets at least
+ * this many minus one wrong, each jamming the keypad longer than the last.
+ */
+const MIN_CODES_PER_HAND = 3;
+
 describe('Escape Crew rooms', () => {
   it('six rooms, easiest first, each with three locks ending at a way out', () => {
     expect(ROOMS).toHaveLength(6);
@@ -97,6 +111,18 @@ describe('Escape Crew rooms', () => {
         const others = cards.filter((_, i) => i !== j).flat();
         expect(solve(lock, others).length).toBeGreaterThan(1);
       }
+    });
+
+    it('no hand any deal can give opens it: one player holds at most the bigger half, and that leaves several codes', () => {
+      // Clues are dealt from a shuffle, and a kick hands its clues to whoever holds
+      // fewest, so in a crew of two or more a hand is any set of clues up to the bigger half.
+      const most = Math.ceil(lock.clues.length / 2);
+      for (const hand of subsets(lock.clues, most)) {
+        const left = solve(lock, hand).length;
+        expect(left, hand.map((c) => ruleText(c, lock.answer.length)).join(' + ')).toBeGreaterThanOrEqual(MIN_CODES_PER_HAND);
+      }
+      // Fewer clues only leave more codes.
+      for (const hand of subsets(lock.clues, most - 1)) expect(solve(lock, hand).length).toBeGreaterThanOrEqual(MIN_CODES_PER_HAND);
     });
 
     it('a crew of one (after kicks) holds every clue and can open it alone', () => {

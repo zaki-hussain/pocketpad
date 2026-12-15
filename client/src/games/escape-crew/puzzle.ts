@@ -262,8 +262,8 @@ export function cardIcon(rules: readonly Rule[]): IconId | undefined {
 // ---------------------------------------------------------------------------
 
 /** Clues dealt round-robin into `n` cards: card j holds clues j, j + n, j + 2n, … */
-export function deal(clues: readonly Rule[], n: number): Rule[][] {
-  const cards: Rule[][] = Array.from({ length: Math.max(1, n) }, () => []);
+export function deal<T>(clues: readonly T[], n: number): T[][] {
+  const cards: T[][] = Array.from({ length: Math.max(1, n) }, () => []);
   clues.forEach((rule, i) => cards[i % cards.length]!.push(rule));
   return cards;
 }

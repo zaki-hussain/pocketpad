@@ -19,9 +19,42 @@ import { drawSymbol } from './symbols.ts';
 type G = CanvasRenderingContext2D;
 
 export const SCENE = { w: 960, h: 800 } as const;
-/** Panels start under the score strip and the clock. */
-const TOP = 160;
 const GAP = 24;
+
+/**
+ * The score strip and the round clock as the host lays them out (runner.css),
+ * measured on the TV under every theme (the same numbers as the platform kit's
+ * camera.ts, copied so the game stands alone). The strip starts 54 down, runs
+ * 1534 wide and wraps its cells into rows 12 apart; cells are 80 tall, or 68
+ * from 9 players, and as wide as their face plus their value's characters in
+ * the widest theme. The clock sits in the top-right corner.
+ */
+const STRIP = { top: 54, width: 1534, gap: 12, tall: 80, short: 68, many: 8, clear: 16 } as const;
+const CELL = { base: 118, char: 27, baseSmall: 98, charSmall: 22 } as const;
+/** Rooms escaped fit one digit; room for two, so the strip never wraps later than planned. */
+const STRIP_DIGITS = 2;
+export const CLOCK = { left: 1682, bottom: 198, clear: 12 } as const;
+/** Room for a crew label above a panel (its text runs about 32 px, centred 26 above the scene). */
+export const TOP_LABEL_H = 48;
+
+/** Where the score strip ends for this many players: one row up to 10, two at 11 and 12. */
+export function stripBottom(players: number): number {
+  const small = players > STRIP.many;
+  const cell = small ? CELL.baseSmall + CELL.charSmall * STRIP_DIGITS : CELL.base + CELL.char * STRIP_DIGITS;
+  const perRow = Math.max(1, Math.floor((STRIP.width + STRIP.gap) / (cell + STRIP.gap)));
+  const rows = Math.max(1, Math.ceil(players / perRow));
+  const tall = small ? STRIP.short : STRIP.tall;
+  return STRIP.top + rows * tall + (rows - 1) * STRIP.gap + STRIP.clear;
+}
+
+/**
+ * Where the panels start: under the strip, and low enough that a labelled scene
+ * in the top-right corner clears the clock. Worked out once from the players at
+ * the start, so the picture does not jump when someone leaves.
+ */
+export function panelTop(players: number): number {
+  return Math.max(stripBottom(players), CLOCK.bottom + CLOCK.clear - TOP_LABEL_H);
+}
 
 /** What a crew's panel shows. Plain data, built by the host each frame. */
 export interface PanelView {
@@ -74,8 +107,8 @@ export interface PanelRect extends Rect {
 /** Room left beside a scene for a side label. */
 export const SIDE_LABEL_W = 150;
 
-export function panelRects(count: number, safe: Rect): PanelRect[] {
-  const area = { x: safe.x, y: TOP, w: safe.w, h: safe.y + safe.h - TOP };
+export function panelRects(count: number, safe: Rect, top: number): PanelRect[] {
+  const area = { x: safe.x, y: top, w: safe.w, h: safe.y + safe.h - top };
   if (count <= 1) return [{ ...area, side: 'top' }];
   if (count <= 3) {
     // Width is what limits these, so a label above costs nothing.
@@ -103,7 +136,7 @@ export function sceneBox(rect: PanelRect, labelled: boolean): { x: number; y: nu
     const h = SCENE.h * k;
     return { x: rect.side === 'left' ? rect.x + rect.w - w : rect.x, y: rect.y + (rect.h - h) / 2, k };
   }
-  const labelH = labelled ? 48 : 0;
+  const labelH = labelled ? TOP_LABEL_H : 0;
   const k = Math.min(rect.w / SCENE.w, (rect.h - labelH) / SCENE.h);
   const w = SCENE.w * k;
   const h = SCENE.h * k;
@@ -485,8 +518,16 @@ const KEY = 38;
 
 const slotX = (i: number, len: number): number => PLATE.x + PLATE.w / 2 + (i - (len - 1) / 2) * (SLOT + SLOT_GAP);
 
-function drawFrames(g: G, t: ThemeTokens, frames: readonly Sym[]): void {
+/** The smallest text on the TV, in stage pixels: scene text is sized up so it never draws smaller. */
+export const MIN_TEXT_PX = 30;
+/** The smallest name tag. */
+export const TAG_MIN_SCALE = 0.72;
+
+/** `k`: the scene's scale on the stage, so the numbers stay readable when the scene is small. */
+function drawFrames(g: G, t: ThemeTokens, frames: readonly Sym[], k: number): void {
   const n = frames.length;
+  const fs = Math.max(34, MIN_TEXT_PX / k);
+  const r = Math.max(24, fs * 0.72);
   const fw = 118;
   const fh = 150;
   const span = 640;
@@ -500,17 +541,17 @@ function drawFrames(g: G, t: ThemeTokens, frames: readonly Sym[]): void {
     drawSymbol(g, s, cx, y + fh / 2, 70, t.ink);
     // Its number, on a small tag below.
     g.beginPath();
-    g.arc(cx, y + fh + 32, 24, 0, TAU);
+    g.arc(cx, y + fh + 8 + r, r, 0, TAU);
     g.fillStyle = t.surface;
     g.fill();
     g.lineWidth = t['outline-width'];
     g.strokeStyle = t.outline;
     g.stroke();
     g.fillStyle = t.ink;
-    g.font = font(t, 34);
+    g.font = font(t, fs);
     g.textAlign = 'center';
     g.textBaseline = 'middle';
-    g.fillText(String(i + 1), cx, y + fh + 33);
+    g.fillText(String(i + 1), cx, y + fh + 9 + r);
   });
 }
 
@@ -682,7 +723,7 @@ export function drawPanel(g: G, t: ThemeTokens, rect: PanelRect, v: PanelView, n
   // The lock being worked on: its prop on the wall, and the plate.
   const lock = v.lock;
   if (lock && !out) {
-    if (lock.frames) drawFrames(g, t, lock.frames);
+    if (lock.frames) drawFrames(g, t, lock.frames, s.k);
     if (lock.message) drawBoard(g, t, lock.message);
     if (lock.wheel) drawWheel(g, t, lock.wheel);
     drawPlate(g, t, v, lock, now);
@@ -704,9 +745,21 @@ export function drawPanel(g: G, t: ThemeTokens, rect: PanelRect, v: PanelView, n
   const toY = (y: number): number => s.y + y * s.k;
   const size = clamp(86 * s.k, 44, 96);
   const n = v.members.length;
+  // Name tags: never below the floor size; where long names would touch, every
+  // other one drops to a second row, and the crew stands higher to keep both in the room.
+  const tagScale = clamp(s.k * 1.15, TAG_MIN_SCALE, 1);
+  const tagH = 28 * tagScale * 1.5;
+  const homeX = (i: number): number => toX(170 + (n > 1 ? (i * 560) / (n - 1) : 280));
+  g.font = `${t['weight-display']} ${28 * tagScale}px ${t['font-display']}`;
+  const tagW = v.members.map((m) => g.measureText(m.player.name).width + 28 * tagScale * 1.1);
+  const crowded = v.members.some((_, i) => i > 0 && homeX(i) - homeX(i - 1) < (tagW[i - 1]! + tagW[i]!) / 2 + 6);
+  const rows = crowded ? 2 : 1;
+  const tagGap = 4;
+  const floorY = s.y + SCENE.h * s.k - 4;
+  const standY = Math.min(toY(712), floorY - tagH / 2 - (rows - 1) * (tagH + tagGap) - size * 0.72);
   const placed = v.members.map((m, i) => {
     let x = 170 + (n > 1 ? (i * 560) / (n - 1) : 280);
-    let y = 712;
+    let y = (standY - s.y) / s.k;
     let alpha = 1;
     let expression: AvatarDrawOptions['expression'] = m.player.connected ? 'idle' : 'asleep';
     if (out) {
@@ -734,7 +787,7 @@ export function drawPanel(g: G, t: ThemeTokens, rect: PanelRect, v: PanelView, n
     if (p.m.key) drawKey(g, t, p.x + size * 0.42, p.y - size * 0.55, size * 0.42);
   }
   // Names stay in the room: a crew on its way out needs none.
-  if (!out) for (const p of placed) draw.tag(g, p.m.player, p.x, p.y + size * 0.72, clamp(s.k * 1.15, 0.62, 1));
+  if (!out) placed.forEach((p, i) => draw.tag(g, p.m.player, p.x, standY + size * 0.72 + (crowded && i % 2 === 1 ? tagH + tagGap : 0), tagScale));
 
   // The crew's label, and its time once out.
   if (v.label) {
