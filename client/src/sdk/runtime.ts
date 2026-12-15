@@ -211,6 +211,11 @@ export class InputStore {
     this.pressedNow.add(k);
   }
 
+  /** Held, as the phone says it still is after a drop, without counting a new press. */
+  hold(playerId: PlayerId, partId: PartId): void {
+    this.down.add(key(playerId, partId));
+  }
+
   release(playerId: PlayerId, partId: PartId): void {
     const k = key(playerId, partId);
     if (this.down.delete(k)) this.releasedNow.add(k);
@@ -293,7 +298,7 @@ export function cleanEvent(part: ControllerPart, raw: unknown): PartEvent | null
     case 'button':
       // `up` is let through even when disabled, so a press that began before the
       // button was disabled can still end.
-      if (e.n === 'down') return part.disabled ? null : { n: 'down' };
+      if (e.n === 'down') return part.disabled ? null : e.again === true ? { n: 'down', again: true } : { n: 'down' };
       if (e.n === 'up') return { n: 'up', ms: isFiniteNumber(e.ms) && e.ms > 0 ? e.ms : 0 };
       return null;
     case 'choice': {
@@ -344,6 +349,12 @@ interface DeckEntry {
   /** As last set and patched. Null: the game removed the controller. */
   screen: ControllerScreen | null;
   rev: number;
+  /**
+   * The revision this screen had before it was sent again unchanged. Events
+   * stamped with it still count: the layout is the same, and a press made as
+   * the copy arrives must not be lost.
+   */
+  previousRev?: number;
   /** A send failed, so the phone may be behind: send the whole screen when the link returns. */
   dirty: boolean;
   /** Timer bars this deck has frozen, with the time each had left. */
@@ -400,7 +411,7 @@ export class ControllerDeck {
   /** Whether an event stamped `rev` came from the screen this player has now. */
   accepts(playerId: PlayerId, rev: unknown): boolean {
     const entry = this.entries.get(playerId);
-    return entry !== undefined && entry.screen !== null && entry.rev === rev;
+    return entry !== undefined && entry.screen !== null && (entry.rev === rev || (entry.previousRev !== undefined && entry.previousRev === rev));
   }
 
   set(playerIds: readonly PlayerId[], screen: ControllerScreen | null): void {
@@ -455,6 +466,7 @@ export class ControllerDeck {
     const entry = this.entries.get(playerId);
     if (!entry) return;
     this.rev += 1;
+    entry.previousRev = entry.rev;
     entry.rev = this.rev;
     entry.dirty = !this.link.send(playerId, ['s', entry.screen, entry.rev]);
   }
@@ -462,6 +474,15 @@ export class ControllerDeck {
   /** The host link is back: bring up to date every phone that missed something. */
   resendDirty(): void {
     for (const [id, entry] of this.entries) if (entry.dirty) this.resend(id);
+  }
+
+  /**
+   * Every phone gets its screen again. At GO and when the host link returns:
+   * an answer a phone sent while the game could not take it (practising before
+   * GO, or the host away) was dropped, and the copy reopens it on the phone.
+   */
+  resendAll(): void {
+    for (const [id, entry] of this.entries) if (entry.screen !== null) this.resend(id);
   }
 
   /** The player has left the room: forget their screen without sending anything. */
