@@ -27,7 +27,7 @@ Nothing is blocking. These were open and are now settled.
 
 ## 0.1 Status
 
-Last updated 2026-12-15. Phases 1 and 2 are merged into `main`, after the user's first play test; their branches, `phase-1-platform` and `phase-2-games`, are kept. Phase 3 is on the branch `phase-3-games`, taken from `main`, with six games in final checks (see "Phase 3" below); it is not merged into `main` until the user has played it.
+Last updated 2026-12-15. Phases 1 and 2 are merged into `main`, after the user's first play test; their branches, `phase-1-platform` and `phase-2-games`, are kept. Phase 3 is on the branch `phase-3-games`, taken from `main`, with five games in final checks (see "Phase 3" below); it is not merged into `main` until the user has played it.
 
 **Phase 1 (platform): built, checked, and used by the user in the Phase 2 play test.** Type-check is clean, 488 tests pass, the production build succeeds, a clean clone builds and starts from the documented commands, and the full loop (join by QR link, customise, a Playground round, results, refreshes on both sides, a server restart) was driven in headless Chrome against the production build.
 
@@ -97,7 +97,7 @@ Platform changes made for Phase 2: the timer part has a `clock` look; a utility 
 - Host volume, mute and theme are saved in the browser; a player's mute is saved on the phone.
 - In development builds the host exposes `window.__pocketpad` and `window.__pocketpadRunner()` for driving a live room from the console or from a script.
 
-**Phase 3 (the library): built and checked, six games in final checks.** Type-check is clean, TESTS tests pass and the production build succeeds. The library has 41 entries: Timer and 40 games, 28 of them added during the phase (6.13–6.40). The user has not played Phase 3 yet.
+**Phase 3 (the library): built and checked, five games in final checks.** Type-check is clean, TESTS tests pass and the production build succeeds. The library has 41 entries: Timer and 40 games, 28 of them added during the phase (6.13–6.40). The user has not played Phase 3 yet.
 
 | Piece | Where | State |
 |-------|-------|-------|
@@ -108,11 +108,11 @@ Platform changes made for Phase 2: the timer part has a `clock` look; a utility 
 | Lobby playground | `client/src/host/playground.ts`, `floor.ts` | Done (5.4) |
 | Platform kit | `client/src/games/_platform-kit/` | Done; under 14 games (6.41) |
 | Doodle kit | `client/src/games/_doodle-kit/` | Done; under the three drawing games (6.7, 6.41) |
-| Kickabout, Plank Panic, Boom Toss, Paint Grab, Tug of War, Kart Dash, Sketch & Guess | `client/src/games/<id>/` | Done (6.4–6.12, with notes where the build differs) |
+| Kickabout, Plank Panic, Boom Toss, Paint Grab, Tug of War, Kart Dash, Sketch & Guess, Copycat | `client/src/games/<id>/` | Done (6.4–6.12, with notes where the build differs) |
 | Battle games: Paint Brawl, Dodgeball, Snowball Fort, Crumble Floor, Crack Up, Crown Grab, Bumper Boats, Pillow Brawl, Water Fight, Spin Tops, Cannon Islands | `client/src/games/<id>/` | Done (6.13–6.23) |
 | Races and runs: Lane Dash, Flip Run, Rooftop Rush, Wall Hop, Swing Rush, Bounce Ball, Balloon Drift, Bubble Dive, Gravity Grab | `client/src/games/<id>/` | Done (6.24–6.32) |
 | Puzzle crews: Heavy & Light, Light & Shadow, Magnet Mates, Rope Pals, Twist Maze | `client/src/games/<id>/` | Done (6.33–6.36, 6.39) |
-| Mafia, Copycat, Doodle Telephone | `p3/mafia`, `p3/copycat`, `p3/doodle-telephone` | In final checks |
+| Mafia, Doodle Telephone | `p3/mafia`, `p3/doodle-telephone` | In final checks |
 | Block Builders, Colour Gates, Escape Crew | `p3x/block-builders`, `p3x/colour-gates`, `p3x/escape-crew` | In final checks |
 
 **Phase 3, how it was run.** Run by a lead session, with every wave at once (the user's choice) and one real dependency: the three drawing games start once the doodle kit's API is merged.
@@ -414,6 +414,15 @@ Two different things can happen to the host, and both are covered.
 - On reload, the host reclaims the room from the server (roster, colours and scores are all still there) and restarts the game from its last checkpoint, after a fresh countdown.
 - **Turn- and phase-based games** (Mafia, the drawing games, Timer) checkpoint every phase, so they resume in the phase they were in.
 - **Action games** checkpoint at the start of each round, so they replay the current round with the match score intact. Saving every tank and bullet mid-flight is not worth the complexity.
+- *As built in Phase 3:* round games save twice a round. At round start, the round itself; at round end, the round just played counted and the next round to play (round + 1, with its seed). So a refresh mid-round replays that round, a refresh in the break goes on to the next round, and a refresh after the last round finds nothing left to play: the game ends in `create`, and the platform goes straight to the results, with no countdown or GO.
+- Some games also save mid-round, where replaying from the round's start would lose too much: Kickabout (every goal, kick-off and 10 s), Kart Dash (every lap anyone finishes and every 2 s), Cannon Islands (every aim), Rope Pals (every camp and 10 s), Magnet Mates (each level start and end and every 10 s), Colour Gates (whenever a crew starts or clears a level), Block Builders (the clock every 3 s, each flood), Escape Crew (every lock and 10 s), and the drawing games (every answer, every few seconds while a clock runs).
+
+What the platform does around a resume:
+
+- A refresh during the results comes back to the results (the podium is saved with the room's score changes already counted).
+- Phones keep the screens they had until the game sends new ones, so a draw pad keeps its picture through a host refresh.
+- A game whose phones were all on `quiet` screens when it saved (Mafia's night) stays quiet through the resume's countdown: no beeps or buzzes on the phones.
+- A hidden TV tab pauses the game until it is shown again (a hidden tab's clock stands still, so a game left running there would take taps it cannot time).
 
 The server keeps the room waiting for its host for 30 minutes (section 2.4), so coming back after one minute or twenty works the same.
 
@@ -480,6 +489,8 @@ Buttons (chunky, with a pressed state), cards, avatar, player chip (avatar + nam
 - Game library: cards with thumbnail, name, pitch, player range, length, controller icons. A card is dimmed when the player count does not fit.
 - Flow screens: how to play (with game options), ready tracker, countdown, round interstitial, pause, results podium, session leaderboard.
 - In-game kit: name tags, score strip, timer, banners.
+  - *As built:* the score strip takes two rows at most; its cells step down in size until it fits (to 58 px tall at 11–12 players with hearts). Banners hang 16 px below the strip as measured, however it wraps. `ctx.hud.top()` gives a game the stage y just below the strip and the clock, so a game can lay itself out under them (added after the freeze).
+  - *As built:* the results show up to three names on each podium step (a bigger tie shows faces only; the leaderboard after it has the names), and at most three award pills, awards with the same title and value sharing one.
 - Settings: theme, music volume, sound volume, full screen, lock room, end session.
 - Sizing: all type is readable from across a room (nothing under 28 px at 1080p) and content stays inside a 5% margin for TVs that crop the edges.
 
@@ -599,7 +610,7 @@ Three library entries that share one kit (`_doodle-kit`, see 6.41): the draw pad
 - **Rules:** everyone draws a prompt. Drawings are passed along; each player copies the drawing they receive. The time limit shrinks every pass (60, 40, 25, 15, 8 seconds), so copies get messier. Chains are as long as the player count, up to six passes.
 - **End:** the TV plays each chain as a flipbook from the original to the wreck. Everyone votes for their favourite chain on their phone.
 - **Scoring:** points for votes.
-- **As built:** a host option, **Pace** (×1.5, ×1, ×0.75 on every step; never under 5 s). A blank page is left out of its chain. *Changed:* the album has no prompt page: the prompt is written over the flipbook's pages, because a page of words shrinks to an unreadable thumbnail in the strip. The vote is one tap for a chain listed by its prompt, never your own, 20 s, on a board of Copycat's own; each vote is a point for the chain's starter, and votes for a chain whose starter left score for nobody. Awards: Most votes, Most strokes. Parts: draw pad, choice list, status panel, timer bar. Design: [`client/src/games/copycat/DESIGN.md`](client/src/games/copycat/DESIGN.md) (on `p3/copycat` until merged).
+- **As built:** a host option, **Pace** (×1.5, ×1, ×0.75 on every step; never under 5 s). A blank page is left out of its chain. *Changed:* the album has no prompt page: the prompt is written over the flipbook's pages, because a page of words shrinks to an unreadable thumbnail in the strip. The vote is one tap for a chain listed by its prompt, never your own, 20 s, on a board of Copycat's own; each vote is a point for the chain's starter, and votes for a chain whose starter left score for nobody. Awards: Most votes, Most strokes. Parts: draw pad, choice list, status panel, timer bar. Design: [`client/src/games/copycat/DESIGN.md`](client/src/games/copycat/DESIGN.md).
 
 **Doodle Telephone** (draw, describe, draw)
 
@@ -740,7 +751,7 @@ Design: [`client/src/games/crack-up/DESIGN.md`](client/src/games/crack-up/DESIGN
 - **Phone:** `gamepad`: joystick, **Shove**; points; a buzz when your tile starts to give way. Out: **by Sam**, **Crack**, **Hole** or **Quake**.
 - **TV:** whole, cracked and giving-way tiles told apart by shape and height, not colour alone; tiles a quake will break pulse while the floor shudders.
 - **Results:** by points, then knock-outs. Awards: Most shoves, Heavy feet.
-- **Joining and leaving:** a dropped phone stands still and can be shoved or caught by a quake. Saved only at each round's start, so a host refresh in the break replays the round just played.
+- **Joining and leaving:** a dropped phone stands still and can be shoved or caught by a quake. A host refresh replays the round from the same seed, on a floor sized for who is still there.
 - **Tuning to try:** walk speed, give-way time, shove reach and slide, the knock-out credit window, quake timing and scatter, the floor from round 2.
 
 ### 6.18 Crown Grab (keep the crown the longest)
