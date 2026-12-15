@@ -142,6 +142,12 @@ export interface EntryStyle {
   progress?: number;
   /** The author, drawn with their avatar and name tag; null or undefined for none. */
   author?: Player | null;
+  /**
+   * Keep the band for the author's row under the sheet, drawn or not. Default:
+   * when the entry has an author, even one no longer known (so every sheet in a
+   * grid is the same size), or `author` or `marks` are given.
+   */
+  row?: boolean;
   /** Likes to show on it: who gave them. */
   marks?: readonly PlayerId[];
   tilt?: number;
@@ -152,15 +158,18 @@ export interface EntryStyle {
 
 /**
  * Draws one entry as the album does, inside `area`: a drawing as a sheet
- * (drawSheet) or words as a card (drawTextCard), its author's avatar and name
- * tag at the bottom corner, and a heart with a count when it has marks.
- * Returns the sheet or card's rectangle. For layouts of your own.
+ * (drawSheet) or words as a card (drawTextCard), and under it, never over it, a
+ * row with its author's avatar and name tag and, when it has marks, a heart
+ * with a count. The row's band is kept for any entry with an author, so sheets
+ * side by side match in size (see `EntryStyle.row`). Returns the sheet or
+ * card's rectangle. For layouts of your own.
  */
 export function drawEntry(ctx: KitContext, g: CanvasRenderingContext2D, entry: ChainEntry, area: Rect, style: EntryStyle = {}): Rect {
   const t = ctx.theme;
   const author = style.author ?? null;
-  const size = clamp(Math.min(area.w, area.h) * 0.2, 44, 120);
-  const band = author ? size * 0.58 : 0;
+  const marks = style.marks?.length ?? 0;
+  const row = entryRow(area);
+  const band = (style.row ?? (entry.author !== null || author !== null || marks > 0)) ? row.band : 0;
   const inner = { x: area.x, y: area.y, w: area.w, h: Math.max(1, area.h - band) };
   const scale = style.scale ?? 1;
   const alpha = clamp(style.alpha ?? 1, 0, 1);
@@ -169,31 +178,92 @@ export function drawEntry(ctx: KitContext, g: CanvasRenderingContext2D, entry: C
     entry.kind === 'drawing'
       ? drawSheet(g, t, entry.drawing, inner, { ...look, progress: style.progress ?? 1 })
       : drawTextCard(g, t, entry.text, fitSheet(TEXT_ASPECT, inner), { ...look, maxFont: clamp(inner.h * 0.2, 28, 84), minFont: 28 });
-  // Avatar, tag and likes follow the sheet as it grows in.
-  const cx = rect.x + rect.w / 2;
-  const cy = rect.y + rect.h / 2;
-  const at = (x: number, y: number): [number, number] => [cx + (x - cx) * scale, cy + (y - cy) * scale];
-  if (author && alpha > 0.01) {
-    const [ax, ay] = at(rect.x + size * 0.42, rect.y + rect.h - size * 0.1);
-    ctx.drawAvatar(g, author, ax, ay, size * scale, { alpha, expression: author.connected ? 'happy' : 'asleep' });
-    const tagScale = clamp(size / 110, 0.62, 1) * scale;
-    g.save();
-    g.font = fontOf(t, 28 * tagScale);
-    const half = (g.measureText(author.name).width + 28 * tagScale * 1.1) / 2;
-    g.restore();
-    const [, ty] = at(0, rect.y + rect.h + size * 0.36);
-    const tx = clamp(ax, area.x + half, Math.max(area.x + half, area.x + area.w - half));
-    ctx.hud.nameTag(g, author, tx, ty, { scale: tagScale, alpha });
-  }
-  if (style.marks && style.marks.length > 0 && alpha > 0.01) {
-    const [mx, my] = at(rect.x + rect.w, rect.y);
-    drawBadge(g, t, mx - 8, my + 8, clamp(rect.w * 0.12, 36, 64) * scale, style.marks.length, 'heart', alpha);
-  }
+  if (band > 0 && alpha > 0.01 && (author || marks > 0)) drawEntryRow(ctx, g, rect, area, row, author, marks, scale, alpha);
   return rect;
 }
 
 /** Text cards are this shape (width / height), whatever space they are given. */
 const TEXT_ASPECT = 4 / 3;
+
+/** The row under an entry: the avatar's size, the band it needs, and the gap between the sheet and it. */
+interface EntryRow {
+  avatar: number;
+  gap: number;
+  band: number;
+  tagScale: number;
+}
+
+function entryRow(area: Rect): EntryRow {
+  const avatar = clamp(Math.min(area.w, area.h) * 0.2, 44, 120);
+  // Clear of the sheet's drop shadow (drawSheet's: 2.5% of its shorter side).
+  const gap = Math.max(6, Math.min(area.w, area.h) * 0.025) + 4;
+  const tagScale = clamp(avatar / 80, 0.72, 1);
+  // The avatar's hat to its feet is about 0.9 of its size; a small avatar's tag (42 tall at scale 1) can reach lower.
+  return { avatar, gap, band: gap + Math.max(avatar * 0.92, avatar * 0.62 + 21 * tagScale), tagScale };
+}
+
+/**
+ * The author's avatar, their name tag beside it and the likes after that, in a
+ * row centred under `rect` and kept inside `area`. It grows in about the
+ * sheet's centre with `scale`, as the sheet does.
+ */
+function drawEntryRow(
+  ctx: KitContext,
+  g: CanvasRenderingContext2D,
+  rect: Rect,
+  area: Rect,
+  row: EntryRow,
+  author: Player | null,
+  marks: number,
+  scale: number,
+  alpha: number,
+): void {
+  const t = ctx.theme;
+  const space = row.avatar * 0.1;
+  const body = author ? row.avatar * 0.68 : 0;
+  let tagW = 0;
+  if (author) {
+    g.save();
+    g.font = fontOf(t, 28 * row.tagScale);
+    tagW = g.measureText(author.name).width + 28 * row.tagScale * 1.1;
+    g.restore();
+  }
+  const badgeH = clamp(row.avatar * 0.62, 36, 64);
+  const badgeW = marks > 0 ? badgeWidth(g, t, badgeH, marks) : 0;
+  const parts = [body, tagW, badgeW].filter((w) => w > 0);
+  const natural = parts.reduce((sum, w) => sum + w, 0) + space * (parts.length - 1);
+  // A row too wide for its cell shrinks rather than spill onto a neighbour.
+  const fit = Math.min(1, area.w / Math.max(1, natural));
+  const width = natural * fit;
+  const left = clamp(rect.x + rect.w / 2 - width / 2, area.x, Math.max(area.x, area.x + area.w - width));
+  const mid = rect.y + rect.h + row.gap + row.avatar * 0.56 * fit;
+  const cx = rect.x + rect.w / 2;
+  const cy = rect.y + rect.h / 2;
+  const at = (x: number, y: number): [number, number] => [cx + (x - cx) * scale, cy + (y - cy) * scale];
+  let x = left;
+  if (author) {
+    const [ax, ay] = at(x + (body * fit) / 2, mid);
+    ctx.drawAvatar(g, author, ax, ay, row.avatar * fit * scale, { alpha, expression: author.connected ? 'happy' : 'asleep' });
+    x += (body + space) * fit;
+    // The tag sits level with the avatar's body, a little below its centre.
+    const [tx, ty] = at(x + (tagW * fit) / 2, mid + row.avatar * 0.06 * fit);
+    ctx.hud.nameTag(g, author, tx, ty, { scale: row.tagScale * fit * scale, alpha });
+    x += (tagW + space) * fit;
+  }
+  if (marks > 0) {
+    const [bx, by] = at(x + badgeW * fit, mid + row.avatar * 0.06 * fit - (badgeH * fit) / 2);
+    drawBadge(g, t, bx, by, badgeH * fit * scale, marks, 'heart', alpha);
+  }
+}
+
+/** How wide drawBadge draws a badge of height `h` with this count. */
+function badgeWidth(g: CanvasRenderingContext2D, t: ThemeTokens, h: number, count: number): number {
+  g.save();
+  g.font = fontOf(t, h * 0.62);
+  const w = h * 1.15 + g.measureText(String(count)).width + h * 0.35;
+  g.restore();
+  return w;
+}
 /** A new flipbook page slides in over this long, ms of game time. */
 const FLIP_ANIM_MS = 260;
 /** An entry pops in over this long. */
