@@ -19,12 +19,13 @@ export const COURSE_ROWS = 18;
  */
 export const ROOF_BOTTOM = 4 * TILE_SIZE;
 /**
- * A score strip cell (points and three hearts), measured on the wall: full
- * size, and the small cells from 9 players. For the kit's playArea, which
- * works out how many rows the strip wraps to and where it ends.
+ * A score strip cell (points and three hearts), measured on the wall under
+ * the four themes, widest: full size, and the small cells from 9 players.
+ * For the kit's playArea, which works out how many rows the strip wraps to
+ * and where it ends.
  */
-export const STRIP_CELL = 264;
-export const STRIP_CELL_SMALL = 240;
+export const STRIP_CELL = 272;
+export const STRIP_CELL_SMALL = 244;
 
 /** The strip's cell width with this many players: the platform shrinks cells from 9. */
 export function stripCell(players: number): number {
