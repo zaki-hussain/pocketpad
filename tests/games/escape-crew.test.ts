@@ -837,6 +837,34 @@ describe('Escape Crew players leaving and the host refreshing', () => {
     if (result.type === 'finished') expect(result.result.awards?.map((a) => a.title)).not.toContain('Clean run');
   });
 
+  it.each([
+    ['right', true],
+    ['swapped', false],
+  ])('a refresh keeps the keys tapped so far, in order (first two %s)', async (_, right) => {
+    const t = await begin(2, { rooms: 1 }, 8);
+    const lock = lockOf(t, 0);
+    const holder = keyholderOf(t, 0)!;
+    const pad = keypad(t.screen(holder))!;
+    const inOrder = (code: readonly Sym[]): string[] => pad.options.map((o) => o.id).filter((id) => code.includes(id as Sym));
+    const typed = right ? lock.answer.slice(0, 2) : [lock.answer[1]!, lock.answer[0]!];
+    t.link.event(holder, pad.id, { n: 'pick', ids: inOrder(typed.slice(0, 1)) });
+    t.link.event(holder, pad.id, { n: 'pick', ids: inOrder(typed) });
+    expect(t.saved()!.crews[0]!.entry).toEqual(typed);
+
+    const again = playGame(game, { players: 2, options: { rooms: 1 }, resume: t.saved()!, seed: 9 });
+    again.go();
+    await again.runUntil(() => keyholderOf(again, 0) !== null);
+    const h = keyholderOf(again, 0)!;
+    expect(h).toBe(holder);
+    const back = keypad(again.screen(h))!;
+    expect([...back.selected!].sort()).toEqual([...typed].sort());
+    // The rest of the answer: it opens only if the keys tapped before the refresh were in the right order.
+    const rest = lock.answer.slice(2);
+    for (let k = 1; k <= rest.length; k++) again.link.event(h, back.id, { n: k === rest.length ? 'choose' : 'pick', ids: inOrder([...typed, ...rest.slice(0, k)]) });
+    expect(again.sfx).toContain(right ? 'reveal' : 'error');
+    expect(again.saved()!.crews[0]!.slips).toBe(right ? 0 : 1);
+  });
+
   it('a hint is saved at once, and a refresh keeps how many this lock has had', async () => {
     const t = await begin(2, { rooms: 1 }, 8);
     for (const id of t.saved()!.crews[0]!.members) t.link.event(id, 'hint', { n: 'up', ms: HINT_HOLD_MS });

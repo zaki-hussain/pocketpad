@@ -5,7 +5,8 @@
 // lock one player, the keyholder, gets the keypad and taps the code in order;
 // everyone else gets a private list of their clues. Bigger groups split into
 // crews that race through the same room, each on its own draw of every lock:
-// its own code, frames, board and wheel, so nothing one crew sees helps another.
+// its own code, frames, board or wheel, and pattern of clues, so nothing one
+// crew sees or hears helps another.
 //
 // The puzzles live in puzzle.ts and rooms.ts, crews in crews.ts, drawing in
 // art.ts; this file deals with the platform: phones, input, the clock, the
@@ -28,7 +29,7 @@ import type { PanelRect, PanelView } from './art.ts';
 import { clockText, crewCount, formCrews, rankCrews } from './crews.ts';
 import { manifest } from './manifest.ts';
 import { SYMBOL_NAMES, deal, drawLock, promptText, ruleIcon, ruleText, sameCode } from './puzzle.ts';
-import type { Lock, Rule, Sym } from './puzzle.ts';
+import type { Lock, LockPlan, Rule, Sym } from './puzzle.ts';
 import { ROOMS } from './rooms.ts';
 
 // ---------------------------------------------------------------------------
@@ -84,6 +85,8 @@ export interface CrewSaved {
   /** Time on this lock so far (Fastest lock), and what is left of a jam. */
   lockMs?: number;
   jamMs?: number;
+  /** The keys tapped so far on this lock, in order. */
+  entry?: Sym[];
   /** Time into the room when this crew got out; null while inside. */
   escapedMs: number | null;
   keyholder: PlayerId | null;
@@ -171,8 +174,8 @@ function mix(...parts: number[]): number {
  * game, the crew and the lock, and nothing of any other crew, so another
  * crew's code, panel and clues say nothing about this one.
  */
-export function crewLock(lock: Lock, seed: number, room: number, crew: number, index: number): Lock {
-  return drawLock(lock, createRandom(mix(seed, room, crew, index, 7)));
+export function crewLock(plan: LockPlan, seed: number, room: number, crew: number, index: number): Lock {
+  return drawLock(plan, createRandom(mix(seed, room, crew, index, 7)));
 }
 
 export default defineGame<Saved>({
@@ -406,7 +409,9 @@ export default defineGame<Saved>({
         penaltyMs: fresh ? 0 : crew.penaltyMs,
         escapedMs: fresh ? null : crew.escapedMs,
         keyholder: fresh ? null : crew.keyholder,
-        ...(onLock ? { wrongs: crew.wrongs, lockMs: Math.max(0, now - crew.lockStartMs), jamMs: crew.jammed ? Math.max(0, crew.jamUntil - now) : 0 } : {}),
+        ...(onLock
+          ? { wrongs: crew.wrongs, lockMs: Math.max(0, now - crew.lockStartMs), jamMs: crew.jammed ? Math.max(0, crew.jamUntil - now) : 0, entry: crew.jammed ? [] : [...crew.entry] }
+          : {}),
         ...(fresh || crew.handsLock < 0 ? {} : { hands: Object.fromEntries(crew.hands), handsLock: crew.handsLock }),
       };
     };
@@ -526,7 +531,7 @@ export default defineGame<Saved>({
     /**
      * A lock begins: its own draw, keypad and deal, no hints. Resumed, it picks
      * up as saved: hands, hints, wrong codes (so the next jam is as long), the
-     * time on it (Fastest lock) and what was left of a jam.
+     * time on it (Fastest lock), what was left of a jam and the keys tapped.
      */
     const startLock = (crew: Crew, keyholder: PlayerId | null = null, resumed = false): void => {
       if (crew.out || crew.lock > 2) return;
@@ -534,7 +539,7 @@ export default defineGame<Saved>({
       const s = resumed ? resume?.crews[crew.index] : undefined;
       crew.current = lockOf(crew, crew.lock);
       crew.keys = rng(crew.index, crew.lock, 1).shuffle(crew.current.keys);
-      crew.entry = [];
+      crew.entry = (s?.entry ?? []).filter((k, i, all) => crew.current!.keys.includes(k) && all.indexOf(k) === i).slice(0, crew.current.answer.length - 1);
       crew.jammed = false;
       crew.wrongs = s?.wrongs ?? 0;
       crew.hints = s ? crew.hints : 0;
@@ -570,7 +575,7 @@ export default defineGame<Saved>({
       if (crew.entry.length === lock.answer.length) {
         if (sameCode(crew.entry, lock.answer)) openLock(crew);
         else jam(crew);
-      }
+      } else if (crew.entry.length !== before) save();
     };
 
     /** How long the next wrong code on this lock jams the keypad. */
