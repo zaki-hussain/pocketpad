@@ -80,7 +80,7 @@ async function p1Scores(t: Game): Promise<void> {
 }
 
 describe('Kickabout', () => {
-  it('gives every phone a stick, Kick that charges and Dash on a cooldown, ready before GO', () => {
+  it('gives every phone a stick, Kick that charges and Dash, ready before GO, naming no side yet', () => {
     const t = playGame(game, { players: 4 });
     for (const id of ['p1', 'p2', 'p3', 'p4']) {
       const screen = t.screen(id) as GamepadScreen;
@@ -88,10 +88,11 @@ describe('Kickabout', () => {
       expect(screen.left).toMatchObject({ type: 'joystick', id: 'move' });
       expect(screen.right).toEqual([
         { type: 'button', id: 'kick', label: 'Kick', icon: 'kick', chargeMs: CHARGE_MS },
-        { type: 'button', id: 'dash', label: 'Dash', icon: 'dash', variant: 'secondary', cooldownMs: DASH_COOLDOWN_MS },
+        // Dash's lock comes from the game alone: one already over, so the ring shows empty.
+        { type: 'button', id: 'dash', label: 'Dash', icon: 'dash', variant: 'secondary', cooldownUntil: t.link.now },
       ]);
-      expect(screen.status).toMatchObject({ id: 'state', title: '0 – 0' });
-      expect(['Left', 'Right']).toContain(screen.status!.text);
+      // The sides are dealt again if the host changes an option, so none is shown before GO.
+      expect(screen.status).toBeUndefined();
     }
   });
 
@@ -342,6 +343,28 @@ describe('Kickabout', () => {
     expect(outcome.result.awards).toEqual([{ playerId: 'p1', title: 'Most goals', value: '1' }]);
   });
 
+  it('goes straight to the results after a refresh in a goal break that runs the clock out, with the goal kept', async () => {
+    // p1 scores about 2.5 s into play, so the clock runs out during the break.
+    const t = fromKickOff(['left', 'right'], { leftMs: 4000, goals: { p1: 2 }, score: { left: 2, right: 2 } });
+    t.run(KICKOFF_MS + 50);
+    await p1Scores(t);
+    t.run(600);
+    const saved = t.saved()!;
+    // Saved as the clock will stand at the next kick-off: none left.
+    expect(saved).toMatchObject({ phase: 'play', score: { left: 3, right: 2 }, goals: { p1: 3 }, leftMs: 0 });
+    const back = start({ players: 2, resume: saved });
+    back.run(100);
+    // No kick-off, no more play: the final whistle at once.
+    expect((back.screen('p1') as MessageScreen).status).toMatchObject({ title: 'Win', text: '3 – 2' });
+    expect(back.saved()).toMatchObject({ phase: 'over', winner: 'left' });
+    await back.runUntil(() => back.session.state === 'ended', END_MS + 500);
+    await settle();
+    const outcome = back.ended[0]!;
+    if (outcome.type !== 'finished') throw new Error('not finished');
+    expect(outcome.result.placements).toEqual([['p1'], ['p2']]);
+    expect(outcome.result.awards).toEqual([{ playerId: 'p1', title: 'Most goals', value: '3' }]);
+  });
+
   it('keeps the result through a refresh after the final whistle', async () => {
     const t = fromKickOff(['left', 'right', 'left'], { score: { left: 0, right: 2 }, leftMs: 1000, goals: { p2: 2 } });
     await t.runUntil(() => t.saved()?.phase === 'over', 5000);
@@ -361,21 +384,36 @@ describe('Kickabout', () => {
     expect(g.saved()).toMatchObject({ phase: 'over', winner: 'left', score: { left: 1, right: 0 } });
   });
 
-  it('gives Dash back its true cooldown after a pause', () => {
+  it('locks Dash on the phone only when the game dashes, and dashes on the resume for a press made in a pause', () => {
+    const lockLeft = (t: Game, id: string): number => {
+      const dash = (t.screen(id) as GamepadScreen).right!.find((p) => p.id === 'dash') as { cooldownUntil?: number };
+      return (dash.cooldownUntil ?? 0) - t.link.now;
+    };
     const t = fromKickOff(['left', 'right']);
+    // Pressed while the players walk to their places: ignored, and the button stays free.
+    t.link.event('p2', 'dash', { n: 'down' });
+    t.run(50);
+    t.link.event('p2', 'dash', { n: 'up', ms: 50 });
+    expect(t.sfx).not.toContain('whoosh');
+    expect(lockLeft(t, 'p2')).toBeLessThanOrEqual(0);
     t.run(KICKOFF_MS + 100);
-    t.link.event('p1', 'dash', { n: 'down' });
-    t.run(500);
+    // A dash locks the phone's button for the game's own cooldown, on the server clock.
+    t.link.event('p2', 'dash', { n: 'down' });
+    t.run(50);
+    expect(t.sfx.filter((s) => s === 'whoosh')).toHaveLength(1);
+    expect(lockLeft(t, 'p2')).toBeGreaterThan(DASH_COOLDOWN_MS - 100);
+    expect(lockLeft(t, 'p2')).toBeLessThanOrEqual(DASH_COOLDOWN_MS);
+    // Pressed during a pause: nothing while frozen, a dash as play resumes.
     t.session.setPaused(true);
+    t.link.event('p1', 'dash', { n: 'down' });
+    t.link.event('p1', 'dash', { n: 'up', ms: 80 });
+    t.run(1000);
+    expect(t.sfx.filter((s) => s === 'whoosh')).toHaveLength(1);
+    expect(lockLeft(t, 'p1')).toBeLessThanOrEqual(0);
     t.session.setPaused(false);
-    const pad = t.screen('p1') as GamepadScreen;
-    const dash = pad.right!.find((p) => p.id === 'dash')!;
-    // Still cooling in the game: the phone is told until when, on the server clock.
-    expect(dash).toMatchObject({ cooldownMs: DASH_COOLDOWN_MS });
-    expect((dash as { cooldownUntil?: number }).cooldownUntil! - t.link.now).toBeGreaterThan(DASH_COOLDOWN_MS - 600);
-    // p2 never dashed: no lock.
-    const other = (t.screen('p2') as GamepadScreen).right!.find((p) => p.id === 'dash')!;
-    expect((other as { cooldownUntil?: number }).cooldownUntil).toBeUndefined();
+    t.run(50);
+    expect(t.sfx.filter((s) => s === 'whoosh')).toHaveLength(2);
+    expect(lockLeft(t, 'p1')).toBeGreaterThan(DASH_COOLDOWN_MS - 100);
   });
 
   it('comes back from a refresh at the last kick-off, with the score and the clock as they were', () => {

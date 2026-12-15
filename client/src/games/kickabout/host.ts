@@ -24,7 +24,7 @@ import { drawBall, drawBallShadow, drawBurst, drawCallout, drawDash, drawGoal, d
 import { manifest } from './manifest.ts';
 import { evenSides, fromHalfway, lineUp, sideCounts } from './teams.ts';
 import type { Sides } from './teams.ts';
-import { CHARGE_MS, DASH_COOLDOWN_MS, DASH_MS, PITCH, SIDES, World, otherSide } from './world.ts';
+import { CHARGE_MS, DASH_MS, PITCH, SIDES, World, otherSide } from './world.ts';
 import type { Kicker, Side, WorldEvents } from './world.ts';
 
 export interface Saved {
@@ -134,7 +134,9 @@ export default defineGame<Saved>({
       },
       dash(k) {
         const seat = seats.get(k.id);
-        if (seat) ctx.audio.sfx('whoosh', { ...note(seat), gain: 0.5 });
+        if (!seat) return;
+        ctx.audio.sfx('whoosh', { ...note(seat), gain: 0.5 });
+        if (ctx.controller.get(seat.player)?.template === 'gamepad') ctx.controller.patch(seat.player, 'dash', dashLock(seat));
       },
       shove(k) {
         const seat = seats.get(k.id);
@@ -242,20 +244,25 @@ export default defineGame<Saved>({
       };
     };
 
-    /** Dash still cooling in the game, as the phone's lock on the server clock. */
-    const dashCooling = (seat: Seat): { cooldownUntil?: number } => {
-      const left = seat.kicker.dashReadyAt - now();
-      return left > 0 ? { cooldownUntil: ctx.time.timerBar('dash', DASH_COOLDOWN_MS, left).endsAt } : {};
-    };
+    /**
+     * Dash's lock on the phone, on the server clock: until the game's own cooldown
+     * ends. Only the game starts it (no `cooldownMs`, which the phone would start
+     * on every press), so a press the game ignored never locks the button. A lock
+     * that has already ended still shows the empty ring.
+     */
+    const dashLock = (seat: Seat): { cooldownUntil: number } => ({
+      cooldownUntil: ctx.time.serverNow() + Math.max(0, seat.kicker.dashReadyAt - now()),
+    });
 
-    const playScreen = (seat: Seat): ControllerScreen => ({
+    /** The pad. Before GO on a fresh game the sides are not settled yet, so it shows no side. */
+    const playScreen = (seat: Seat, withStatus = true): ControllerScreen => ({
       template: 'gamepad',
       left: { type: 'joystick', id: 'move' },
       right: [
         { type: 'button', id: 'kick', label: 'Kick', icon: 'kick', chargeMs: CHARGE_MS },
-        { type: 'button', id: 'dash', label: 'Dash', icon: 'dash', variant: 'secondary', cooldownMs: DASH_COOLDOWN_MS, ...dashCooling(seat) },
+        { type: 'button', id: 'dash', label: 'Dash', icon: 'dash', variant: 'secondary', ...dashLock(seat) },
       ],
-      status: { type: 'status', id: 'state', ...statusOf(seat) },
+      ...(withStatus ? { status: { type: 'status' as const, id: 'state', ...statusOf(seat) } } : {}),
     });
 
     /** Everyone else's side, as the avatars shown on each option. */
@@ -295,8 +302,9 @@ export default defineGame<Saved>({
       for (const seat of seats.values()) ctx.controller.patch(seat.player, 'state', statusOf(seat));
     };
 
-    // Phones are ready to try out before GO.
-    for (const seat of seats.values()) ctx.controller.set(seat.player, playScreen(seat));
+    // Phones are ready to try out before GO. A fresh game deals its sides again
+    // whenever the host changes an option, so the pad names no side until GO.
+    for (const seat of seats.values()) ctx.controller.set(seat.player, playScreen(seat, resume !== undefined));
 
     // --- Messages under the scoreboard ---
     // A short pill between the scoreboard and the pitch, one at a time, so the
@@ -523,7 +531,8 @@ export default defineGame<Saved>({
         winner = scoring;
         save('over');
       } else {
-        if (endsAt !== null) leftMs = Math.max(0, endsAt - now());
+        // The clock runs on through the break: saved as it will be at the next kick-off.
+        if (endsAt !== null) leftMs = Math.max(0, endsAt - now() - GOAL_BREAK_MS);
         save('play');
       }
       later(GOAL_BREAK_MS, () => {
@@ -610,10 +619,6 @@ export default defineGame<Saved>({
       if (!seat) return;
       if (stage === 'play') world.release(seat.kicker, now());
       else world.letGo(seat.kicker);
-    });
-    ctx.input.on('dash', 'down', (player) => {
-      const seat = seats.get(player.id);
-      if (seat && stage === 'play') world.dash(seat.kicker, now());
     });
 
     /** Matches each charge to whether Kick is down on the phone now. */
@@ -730,17 +735,7 @@ export default defineGame<Saved>({
       },
 
       paused(paused) {
-        if (paused || dead) return;
-        holdKicks(now());
-        // A dev-wall phone can press Dash while the game is frozen: the press is
-        // lost but the button shows its cooldown. Phones not touching anything get
-        // their pad again, with Dash cooling only if it really is.
-        if (stage !== 'play' && stage !== 'kickoff' && stage !== 'goal') return;
-        for (const seat of seats.values()) {
-          const stick = ctx.input.axis(seat.player, 'move');
-          const busy = ctx.input.held(seat.player, 'kick') || ctx.input.held(seat.player, 'dash') || stick.x !== 0 || stick.y !== 0;
-          if (!busy && seat.player.connected) ctx.controller.set(seat.player, playScreen(seat));
-        }
+        if (!paused && !dead) holdKicks(now());
       },
 
       update(dt) {
@@ -766,6 +761,9 @@ export default defineGame<Saved>({
           }
           const stick = ctx.input.axis(seat.player, 'move');
           world.steer(seat.kicker, stick.x, stick.y);
+          // Read as a press since the last step, so a press made while the game
+          // stood still (paused, or the host away) dashes on the resume.
+          if (stage === 'play' && ctx.input.pressed(seat.player, 'dash')) world.dash(seat.kicker, t);
         }
         holdKicks(t);
         world.step(dt, t);
