@@ -211,6 +211,11 @@ export class InputStore {
     this.pressedNow.add(k);
   }
 
+  /** Held, as the phone says it still is after a drop, without counting a new press. */
+  hold(playerId: PlayerId, partId: PartId): void {
+    this.down.add(key(playerId, partId));
+  }
+
   release(playerId: PlayerId, partId: PartId): void {
     const k = key(playerId, partId);
     if (this.down.delete(k)) this.releasedNow.add(k);
@@ -293,7 +298,7 @@ export function cleanEvent(part: ControllerPart, raw: unknown): PartEvent | null
     case 'button':
       // `up` is let through even when disabled, so a press that began before the
       // button was disabled can still end.
-      if (e.n === 'down') return part.disabled ? null : { n: 'down' };
+      if (e.n === 'down') return part.disabled ? null : e.again === true ? { n: 'down', again: true } : { n: 'down' };
       if (e.n === 'up') return { n: 'up', ms: isFiniteNumber(e.ms) && e.ms > 0 ? e.ms : 0 };
       return null;
     case 'choice': {

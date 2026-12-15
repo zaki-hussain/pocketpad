@@ -143,6 +143,9 @@ export const tapZone: PartFactory<TapZonePart> = (initial, ctx) => {
     release() {
       for (const id of [...fingers]) lift(id);
     },
+    resync() {
+      if (fingers.size > 0) ctx.emit({ n: 'down', again: true });
+    },
     roomChanged: drawFace,
     destroy() {
       if (beatFrame) cancelAnimationFrame(beatFrame);
@@ -175,21 +178,26 @@ export const bigButton: PartFactory<ButtonPart> = (initial, ctx) => {
 
   let heldBy: number | null = null;
   let downAt = 0;
-  /** Local cooldown, on the page clock. */
+  /** Local cooldown, on the page clock less the time the game stood still. */
   let coolFrom = 0;
   let coolUntil = 0;
   /** A cooldown the game set, on the server clock, and its full length for the ring. */
   let serverCoolUntil = 0;
   let serverCoolLength = 0;
+  /** How long the game had stood still when the game set it. */
+  let serverCoolStopped = 0;
   let frame = 0;
+  const stopped = (): number => ctx.stoppedMs?.() ?? 0;
+  /** The page clock, standing still while the game does. */
+  const playNow = (): number => now() - stopped();
 
   /** Fraction of the cooldown left, 0 when ready. */
   const cooling = (): number => {
     let left = 0;
-    const t = now();
+    const t = playNow();
     if (coolUntil > t) left = Math.max(left, (coolUntil - t) / Math.max(1, coolUntil - coolFrom));
     if (serverCoolUntil > 0) {
-      const remaining = serverCoolUntil - ctx.now();
+      const remaining = serverCoolUntil - (ctx.now() - (stopped() - serverCoolStopped));
       if (remaining > 0) left = Math.max(left, Math.min(1, remaining / Math.max(1, serverCoolLength)));
     }
     return left;
@@ -212,7 +220,7 @@ export const bigButton: PartFactory<ButtonPart> = (initial, ctx) => {
 
   const startCooldown = (): void => {
     if (!part.cooldownMs) return;
-    coolFrom = now();
+    coolFrom = playNow();
     coolUntil = coolFrom + part.cooldownMs;
     paint();
   };
@@ -235,6 +243,7 @@ export const bigButton: PartFactory<ButtonPart> = (initial, ctx) => {
     const until = part.cooldownUntil ?? 0;
     if (until !== serverCoolUntil) {
       serverCoolUntil = until;
+      serverCoolStopped = stopped();
       serverCoolLength = until > 0 ? (part.cooldownMs ?? Math.max(1, until - ctx.now())) : 0;
     }
     paint();
@@ -281,6 +290,9 @@ export const bigButton: PartFactory<ButtonPart> = (initial, ctx) => {
       render();
     },
     release: lift,
+    resync() {
+      if (heldBy !== null) ctx.emit({ n: 'down', again: true });
+    },
     destroy() {
       if (frame) cancelAnimationFrame(frame);
       frame = 0;

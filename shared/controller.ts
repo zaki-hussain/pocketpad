@@ -257,6 +257,9 @@ export interface TextInputPart {
 export const DRAW_PAD_INKS: readonly string[] = ['#2b2140', '#f0353d', '#ff8510', '#ffcb3d', '#12a446', '#2456ec', '#8b3ddb', '#8a5522'];
 export const DRAW_PAD_SIZES: readonly number[] = [8, 18, 40];
 export const DRAW_PAD_PAPER = '#ffffff';
+/** A draw pad shows at most this many inks and brushes: the first of `colors` and `sizes`. Added after the freeze. */
+export const DRAW_PAD_MAX_INKS = 8;
+export const DRAW_PAD_MAX_SIZES = 6;
 
 /**
  * Draw pad: a canvas with a few brushes and colours, undo, clear and done.
@@ -266,9 +269,9 @@ export const DRAW_PAD_PAPER = '#ffffff';
 export interface DrawPadPart {
   type: 'draw';
   id: PartId;
-  /** Ink colours as CSS hex strings. Omit for the kit's default set. */
+  /** Ink colours as CSS hex strings, at most DRAW_PAD_MAX_INKS (8). Omit for the kit's default set. */
   colors?: string[];
-  /** Brush widths in drawing units (see `Stroke.w`). Omit for the default set. */
+  /** Brush widths in drawing units (see `Stroke.w`), at most DRAW_PAD_MAX_SIZES (6). Omit for the default set. */
   sizes?: number[];
   /** Paper colour. Omit for the default. */
   bg?: string;
@@ -277,7 +280,13 @@ export interface DrawPadPart {
   live?: boolean;
   /** Default "Done". */
   submitLabel?: string;
-  /** What to show, e.g. after a reconnect. */
+  /**
+   * What to show, e.g. after a reconnect. While the same screen is up the pad's
+   * own picture wins: a value made only of strokes this pad drew is the host
+   * catching up (the pad streams again what the host lacks); a value with a
+   * stroke the pad never drew replaces its picture. A blank value does not wipe
+   * a pad with strokes: lock and unlock it to start over.
+   */
   value?: Drawing;
   locked?: boolean;
 }
@@ -478,7 +487,12 @@ export const TEMPLATE_ORIENTATION: Record<TemplateId, Orientation> = {
  *   draw          stroke-start · stroke-add · stroke-end · undo · clear · drawing
  */
 export type PartEvent =
-  | { n: 'down' }
+  /**
+   * `again`: the phone is still holding a press it already sent, and says so
+   * because its screen came again (the host may have lost track in a drop).
+   * The SDK marks it held; games never see it as a new press. Added after the freeze.
+   */
+  | { n: 'down'; again?: true }
   | { n: 'up'; ms: number }
   | { n: 'pick'; ids: string[] }
   | { n: 'choose'; ids: string[] }

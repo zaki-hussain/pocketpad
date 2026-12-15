@@ -108,23 +108,22 @@ Platform changes made for Phase 2: the timer part has a `clock` look; a utility 
 
 | Piece | Branch | State |
 |-------|--------|-------|
-| Private card | `p3/card` | Merged (checked: the secret stays hidden covered, on every release, reconnect and refresh) |
-| Sketchbook | `p3/theme-sketchbook` | Merged (checked), with `warn` darkened for contrast |
-| Tilt, choice list, lobby playground | `p3/tilt`, `p3/choice`, `p3/lobby-playground` | Checked: merge after fixes (tilt kept steering on a blurred page; a re-given vote was lost and scrolling grids hid rows; the lobby ball could stick in corners). Being fixed |
-| Text input, draw pad, Midnight, Arcade, doodle kit | `p3/text`, `p3/draw`, `p3/theme-midnight`, `p3/theme-arcade`, `p3/doodle-kit` | Built; being checked. Arcade is checked on top of Midnight (they share the avatar's `--avatar-paper` and `--avatar-ring`); the draw pad on top of the doodle kit |
-| Boom Toss, Kart Dash, Tug of War, Paint Grab, Plank Panic, Kickabout | `p3/<id>` | Built; being checked (Kart Dash on top of tilt, Kickabout on top of the choice list) |
-| Mafia | `p3/mafia` | Building, on the card and choice list; night screens are `quiet` |
-| Copycat, Doodle Telephone, Sketch & Guess | `p3/copycat`, `p3/doodle-telephone`, `p3/sketch-and-guess` | Built against the doodle kit; now playing on the wall with its bodies and the real parts |
-| Library browsing | `p3x/library` | Built (a full-screen library behind the lobby's Games button: categories, a player-count filter, keys); joins the lobby playground once that is merged |
-| Words and prompts | `p3/words` | Merged |
-| Mafia script | `p3/mafia-script` | Merged |
-| Words and prompts | `p3/words` | Merged |
-| Library browsing: categories, player-count filter | `p3x/library` | Building |
+| Private card, tilt, choice list, text input | `p3/card`, `p3/tilt`, `p3/choice`, `p3/text` | Merged (checked; tilt, choice and text after fixes: tilt stops on a blurred page, a re-given vote is sent, scrolling grids start at the top, right-to-left text, emoji at the limit, the drawing stays readable over the keyboard) |
+| Midnight, Sketchbook | `p3/theme-midnight`, `p3/theme-sketchbook` | Merged (checked; Midnight after fixes, with Tank Tussle's marks made to show on a dark floor) |
+| Lobby playground | `p3/lobby-playground` | Merged (checked, after fixes: the ball can't stick in a corner; the host's ways out land on the library) |
+| Boom Toss | `p3/boom-toss` | Merged (checked, after fixes: an aim kept over a pause, draws, bouncy-bomb guide, spawns) |
+| Words and prompts, Mafia script | `p3/words`, `p3/mafia-script` | Merged |
+| Draw pad, Kart Dash, Kickabout, Paint Grab, Plank Panic | `p3/<id>` | Checked: merge after fixes (strokes drawn offline; a lap counted twice; a kick charge kept over a pause; a goal lost on refresh; awards over 100%; a round lost on refresh). Being fixed |
+| Arcade, doodle kit, Tug of War, Mafia, Doodle Telephone, library browsing | `p3/theme-arcade`, `p3/doodle-kit`, `p3/tug-of-war`, `p3/mafia`, `p3/doodle-telephone`, `p3x/library` | Built; being checked |
+| Copycat, Sketch & Guess | `p3/copycat`, `p3/sketch-and-guess` | Building, on the doodle kit and the real parts |
+
+Platform fixes found by checkers, all optional additions: every phone gets its screen again at GO and when the host's link returns, so an answer the game never got reopens; a phone still holding a button says so after a drop (`{ n: 'down', again: true }`); a part's `emit` says whether the event could go; the score strip shows a dropped phone asleep by itself; a quit stops the narrator; a button's cooldown on the phone stands still while the game is paused.
 
 **Next, in order:**
 
 1. Phase 3 (9.3), as above. The user tries it at three milestones: parts and themes in, Wave A games in, all games in.
-2. Phase 4 (9.4): consistency review under all four themes, the networking talk with the user, then deployment and the real-device pass.
+2. Phase 4 (9.4): consistency review under all four themes. The networking talk, HTTPS deployment and the real-device pass are not for now (the user, 2026-12-15).
+3. Game feel and balance come from the user's own play sessions, with fixes made live while they play (dev server, so changes show on a refresh).
 
 Trying a build on a real phone before Phase 4 works over plain HTTP on the same wifi (9.6), as in the first play test.
 
@@ -769,9 +768,12 @@ Each game builder is a **fresh** sub-agent, not a copy of the coordinator's conv
 - Review each game against the checklist in 6.10 and fix inconsistencies.
 - Check every game under all four themes (the three extra themes are built in Wave A).
 - Automated checks: server room logic and protocol tests; bot-driven runs of join, reconnect, kick, host refresh, and a full round of each game.
+
+**Not for now (the user, 2026-12-15).** These stay in the plan but are not being worked on. The user runs the server themselves for now and has already tested on their own phone.
+
 - Networking: talk it through with the user before deploying (section 0). Nothing in it changes before then.
 - Real-device pass on an iPhone and an Android phone with a TV: touch feel, orientation, tilt, sound balance, readability from the sofa.
-- Deployment to a subdomain.
+- Deployment to a subdomain, with HTTPS.
 
 ### 9.5 What must be in order and what can overlap
 
