@@ -266,11 +266,28 @@ describe('controller', () => {
     expect(seen).toEqual(['p1']);
   });
 
-  it('rejects a malformed screen and a patch for a missing part', () => {
+  it('rejects a malformed screen', () => {
     const { probe } = setup();
     const twice: ControllerScreen = { ...GAMEPAD, right: [{ type: 'button', id: 'move', label: 'Oops' }] };
     expect(() => probe.ctx.controller.set('all', twice)).toThrow(/used twice/);
-    expect(() => probe.ctx.controller.patch('p1', 'nope', { title: 'x' })).toThrow(/not on the screen/);
+  });
+
+  it('skips a patch for a part not on a player\'s screen, with a warning while developing', () => {
+    const { probe, link } = setup();
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const before = link.sent.length;
+    probe.ctx.controller.set('p2', { template: 'message', status: { type: 'status', id: 'out', title: 'Out' } });
+    const sentBefore = link.sent.length;
+    // p2 is out: their screen has no hearts. The others' hearts still change.
+    expect(() => probe.ctx.controller.patch('all', 'status', { hearts: { filled: 1, total: 3 } })).not.toThrow();
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(String(warn.mock.calls[0]![0])).toMatch(/"status".*p2: skipped/);
+    expect(link.patchesTo('p1').at(-1)?.patch).toEqual({ hearts: { filled: 1, total: 3 } });
+    expect(link.patchesTo('p2')).toEqual([]);
+    expect(link.sent.length).toBeGreaterThan(sentBefore);
+    expect(before).toBeLessThan(sentBefore);
+    expect(() => probe.ctx.controller.patch('p1', 'nope', { title: 'x' })).not.toThrow();
+    warn.mockRestore();
   });
 
   it('takes the controllers away when the game is destroyed', () => {
@@ -776,6 +793,71 @@ describe('checkpoints', () => {
       ['p1', 0],
       ['p3', 2],
     ]);
+  });
+
+  it('leaves the phones the screens of the page before until the resumed game sends its own', () => {
+    const first = setup();
+    first.go();
+    first.probe.ctx.checkpoint({ round: 2 });
+    const saved = first.checkpoints.load(CODE)!;
+    // This game sends its screens at GO, and gives p1 one already in create.
+    const late = probeGame<Save>();
+    const second = setup(
+      {
+        probe: late.probe,
+        game: {
+          manifest: late.game.manifest,
+          create(ctx, resume) {
+            late.probe.ctx = ctx;
+            late.probe.resume = resume;
+            ctx.controller.set('p1', GAMEPAD);
+            return { start: () => ctx.controller.set('all', GAMEPAD), destroy() {} };
+          },
+        },
+      },
+      { resume: saved },
+    );
+    expect(second.link.screensTo('p1').map((x) => x.screen)).toEqual([GAMEPAD]);
+    // The others keep what their phones show (a draw pad keeps its picture) until the game sends something.
+    expect(second.link.screensTo('p2')).toEqual([]);
+    expect(second.link.screensTo('p3')).toEqual([]);
+    second.go();
+    expect(second.link.screensTo('p2').at(-1)?.screen).toEqual(GAMEPAD);
+  });
+
+  it('remembers that the phones were quiet, and keeps them quiet through a resume', () => {
+    const night: ControllerScreen = { template: 'message', status: { type: 'status', id: 'night', icon: 'moon' }, quiet: true };
+    const first = setup();
+    first.go();
+    first.probe.ctx.checkpoint({ round: 2 });
+    expect(first.checkpoints.load(CODE)?.quiet).toBeUndefined();
+    // Night falls after the checkpoint: the record learns it without a new checkpoint.
+    first.probe.ctx.controller.set('all', night);
+    expect(first.checkpoints.load(CODE)).toMatchObject({ state: { round: 2 }, quiet: true });
+    const saved = first.checkpoints.load(CODE)!;
+
+    // A game that sends nothing until GO: its phones get a blank quiet screen through the countdown.
+    const late = probeGame<Save>();
+    const second = setup(
+      {
+        probe: late.probe,
+        game: {
+          manifest: late.game.manifest,
+          create(ctx, resume) {
+            late.probe.ctx = ctx;
+            late.probe.resume = resume;
+            return { destroy() {} };
+          },
+        },
+      },
+      { resume: saved },
+    );
+    for (const id of ['p1', 'p2', 'p3']) expect(second.link.screensTo(id).at(-1)?.screen?.quiet).toBe(true);
+    expect(second.checkpoints.load(CODE)?.quiet).toBe(true);
+
+    // Day breaks: loud screens, and the record says so.
+    first.probe.ctx.controller.set('p1', GAMEPAD);
+    expect(first.checkpoints.load(CODE)?.quiet).toBeUndefined();
   });
 
   it('starts the game afresh when it was refreshed before its first checkpoint', () => {

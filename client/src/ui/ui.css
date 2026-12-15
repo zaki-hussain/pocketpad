@@ -325,7 +325,8 @@
 .pp-meter .pp-icon {
   width: 1.3em;
   height: 1.3em;
-  stroke: var(--meter-edge, var(--player-dark));
+  /* The player's dark, a little deeper: a pale colour's filled hearts (Snow) still read against empty ones. */
+  stroke: var(--meter-edge, color-mix(in srgb, var(--player-dark) 75%, var(--outline)));
   paint-order: stroke;
 }
 
@@ -352,12 +353,15 @@
   transform-origin: left center;
   transform: scaleX(var(--p, 1));
   background: var(--timer-fill, var(--player));
+  /* A rim in the fill's own dark, so a pale player colour (Snow) still shows on a pale track, in every theme. */
+  border: calc(var(--ow) * 0.6) solid var(--timer-edge, color-mix(in srgb, var(--player-dark) 75%, var(--outline)));
   border-radius: var(--radius-pill);
   box-shadow: inset 0 0.16em 0 color-mix(in srgb, var(--surface) 35%, transparent);
 }
 
 .pp-timerbar.is-low .pp-timerbar__fill {
   background: var(--bad);
+  border-color: color-mix(in srgb, var(--bad) 75%, var(--outline));
 }
 
 .pp-clock {

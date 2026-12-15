@@ -13,10 +13,15 @@ import { avatarSvg, updateAvatar } from '../avatar/index.ts';
 import { setPlayerColor } from '../design/index.ts';
 import type { HudEnv, HudKit, HudScore, Player, PlayerRef } from '../sdk/types.ts';
 import { h, meter, timerClock } from '../ui/index.ts';
+import { CLOCK_BOTTOM, HUD_LIP, SAFE_TOP, STRIP_ROWS, STRIP_SIZES, estimateStripBottom } from './hud-layout.ts';
 import type { MeterHandle } from '../ui/index.ts';
 
 /** Banners shown at once; an older one leaves early to make room. */
 const MAX_BANNERS = 2;
+/** Where banners sit when nothing reaches lower: just below one row of the strip and the clock. */
+const BANNER_TOP = 196;
+/** Space between the strip's last row and the first banner. */
+const BANNER_GAP = 16;
 const BANNER_MS = 2200;
 const INTERSTITIAL_MS = 1800;
 /** Time for a banner or a card to animate out before it is removed. */
@@ -110,6 +115,49 @@ export function createHud(mount: HTMLElement, env: HudEnv): HudKit {
   const timeouts = new Set<ReturnType<typeof setTimeout>>();
   let card: HTMLElement | null = null;
   let dead = false;
+  let shownScores: HudScore[] | null = null;
+  /** The strip or the clock changed since they were last measured. */
+  let dirty = true;
+  let bottom = SAFE_TOP;
+  let frame = 0;
+
+  /** The strip's rows as laid out: 0 when it is not laid out at all. */
+  const rows = (): number => {
+    const tops = new Set<number>();
+    for (const cell of cells.values()) if (cell.el.isConnected && cell.el.offsetHeight > 0) tops.add(cell.el.offsetTop);
+    return tops.size;
+  };
+
+  /**
+   * Fits the strip into two rows (smaller cells until it does), then measures
+   * where it and the clock end, and puts the banners below that. Done lazily:
+   * on the next frame after a change, or at once when a game asks `top()`.
+   */
+  const measure = (): void => {
+    if (!dirty || dead) return;
+    dirty = false;
+    if (!strip.hidden) {
+      let size = shownScores && shownScores.length > 8 ? 1 : 0;
+      strip.dataset.size = STRIP_SIZES[size];
+      while (size < STRIP_SIZES.length - 1 && rows() > STRIP_ROWS) strip.dataset.size = STRIP_SIZES[++size];
+    }
+    const laidOut = root.offsetHeight > 0;
+    const stripBottom = strip.hidden ? 0 : laidOut ? strip.offsetTop + strip.offsetHeight + HUD_LIP : estimateStripBottom(shownScores);
+    const clockBottom = clockSlot.hidden ? 0 : laidOut ? clockSlot.offsetTop + clockSlot.offsetHeight + HUD_LIP : CLOCK_BOTTOM;
+    bottom = Math.max(SAFE_TOP, stripBottom, clockBottom);
+    tray.style.top = `${Math.max(BANNER_TOP, stripBottom + BANNER_GAP)}px`;
+  };
+
+  const changed = (): void => {
+    dirty = true;
+    if (frame || typeof requestAnimationFrame !== 'function') return;
+    frame = requestAnimationFrame(() => {
+      frame = 0;
+      measure();
+    });
+  };
+  // Fonts arriving late change the strip's width, and so how it wraps.
+  void document.fonts?.ready.then(() => changed());
 
   const later = (ms: number, fn: () => void): void => {
     const id = setTimeout(() => {
@@ -143,12 +191,16 @@ export function createHud(mount: HTMLElement, env: HudEnv): HudKit {
 
   function scores(entries: HudScore[] | null): void {
     if (dead) return;
+    changed();
     if (!entries || entries.length === 0) {
+      shownScores = null;
       strip.hidden = true;
       return;
     }
+    shownScores = entries;
     strip.hidden = false;
-    strip.dataset.size = entries.length > 8 ? 's' : 'm';
+    // A size to start from; measuring (before the next paint) may step it down.
+    if (!strip.dataset.size) strip.dataset.size = entries.length > 8 ? 's' : 'm';
     const shown = new Set<PlayerId>();
     for (const entry of entries) {
       const player = find(entry.playerId);
@@ -190,6 +242,7 @@ export function createHud(mount: HTMLElement, env: HudEnv): HudKit {
 
   function timer(spec: { endsAt: number; totalMs: number } | null): void {
     if (dead) return;
+    changed();
     if (!spec) {
       clock.stop();
       clockSlot.hidden = true;
@@ -210,6 +263,7 @@ export function createHud(mount: HTMLElement, env: HudEnv): HudKit {
       el.append(h('span', { class: 'run-hud__face' }, avatarSvg(player.avatar, { size: 64, expression: 'happy' })));
     }
     el.append(h('span', {}, text));
+    measure();
     tray.append(el);
     const live = [...tray.children].filter((child) => !child.classList.contains('is-leaving')) as HTMLElement[];
     for (const old of live.slice(0, Math.max(0, live.length - MAX_BANNERS))) leave(old);
@@ -241,8 +295,13 @@ export function createHud(mount: HTMLElement, env: HudEnv): HudKit {
     banner,
     interstitial,
     nameTag: (g, player, x, y, options) => drawNameTag(g, player, x, y, env.theme(), options),
+    top() {
+      measure();
+      return bottom;
+    },
     destroy() {
       dead = true;
+      if (frame && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(frame);
       for (const id of timeouts) clearTimeout(id);
       timeouts.clear();
       clock.stop();
