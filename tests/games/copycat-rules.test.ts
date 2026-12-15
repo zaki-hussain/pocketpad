@@ -16,6 +16,7 @@ import {
   albumChains,
   albumMs,
   albumPace,
+  albumPages,
   countVotes,
   drawingsOf,
   handFor,
@@ -25,6 +26,7 @@ import {
   placementsFor,
   pointsFor,
   promptOf,
+  resumedPageMs,
   startChains,
   stepCount,
   stepMs,
@@ -133,6 +135,26 @@ describe('Copycat rules: the album', () => {
     const twelve = Array.from({ length: 12 }, (_, i) => chain(`p${i}`, 'x', 'a', 'b', 'c', 'd', 'e', 'f'));
     expect(albumMs(twelve, albumPace(12))).toBeLessThan(120_000);
     expect(albumMs([chain('p1', 'x', 'a', 'b')], { flipMs: 500, holdMs: 2000 })).toBe(3000);
+  });
+});
+
+describe('Copycat rules: the album over a host refresh', () => {
+  it('makes pages of the drawings only, the prompt kept on the chain', () => {
+    const c = chain('p1', 'a rocket', 'p1', 'p2', 'p3');
+    const [pages] = albumPages([c]);
+    expect(pages!.entries.map((e) => e.kind)).toEqual(['drawing', 'drawing', 'drawing']);
+    expect(pages!.id).toBe(c.id);
+    expect(promptOf(c)).toBe('a rocket');
+  });
+
+  it('picks up on the page it was showing: the pages before it at once, that page its full time', () => {
+    const spot = { chain: 1, page: 3 };
+    expect([0, 1, 2, 3].map((k) => resumedPageMs(spot, 1, k))).toEqual([0, 0, null, null]);
+    // Other chains, and no refresh: the pace.
+    expect(resumedPageMs(spot, 2, 0)).toBeNull();
+    expect(resumedPageMs(null, 1, 0)).toBeNull();
+    // Laid out for its hold (page count + 1): every page at once, then the hold again.
+    expect([0, 1, 2].map((k) => resumedPageMs({ chain: 0, page: 4 }, 0, k))).toEqual([0, 0, 0]);
   });
 });
 

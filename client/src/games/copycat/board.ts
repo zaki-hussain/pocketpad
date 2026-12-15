@@ -8,8 +8,8 @@
 // card is measured in the theme's own font, wide enough for the longest word
 // at that size and tall enough for the lines its prompt needs, and the
 // drawings get what is left. Of every column count, and two shapes of cell
-// (the card over the drawings, or beside them), the one with the biggest
-// drawings wins.
+// (the card over the drawings, or beside them at one of a few widths), the one
+// with the biggest drawings wins.
 //
 // Theme colours only; the drawings keep their own inks and paper (the
 // players' art). Players are drawn with `ctx.drawAvatar` and the shared name
@@ -33,16 +33,16 @@ const CARD_PAD = 13;
 /** A prompt may take this many lines on its card. */
 const MAX_LINES = 3;
 
-const GAP_X = 28;
-const GAP_Y = 24;
+const GAP_X = 24;
+const GAP_Y = 20;
 /** Between a card and its drawings. */
 const GAP_IN = 14;
 /** Between the first drawing and the last, with the arrow in it. */
 const ARROW_W = 34;
 /** Room over the top row for the vote badges, which sit on the cards' corners. */
 export const BADGE_ROOM = 28;
-/** A side card takes this share of its cell. */
-const SIDE_CARD = 0.36;
+/** Shares of its cell a card beside the drawings may take: a wider card needs fewer lines. */
+const SIDE_CARD = [0.3, 0.36, 0.44, 0.52];
 /** A board's chains pop in one after another. */
 const POP_MS = 320;
 const POP_STAGGER_MS = 60;
@@ -109,23 +109,26 @@ export function boardLayout(prompts: readonly string[], area: Rect, aspect: numb
     return linesAt.get(key)!;
   };
 
-  let best: { sheetH: number; cols: number; side: boolean; cardH: number } | null = null;
+  let best: { sheetH: number; cols: number; share: number; cardH: number } | null = null;
   for (let cols = 1; cols <= n; cols++) {
     const rows = Math.ceil(n / cols);
     const w = (area.w - GAP_X * (cols - 1)) / cols;
     const h = (area.h - GAP_Y * (rows - 1)) / rows;
-    for (const side of [false, true]) {
-      const cardW = side ? w * SIDE_CARD : w;
+    // Share 1: the card over the drawings, as wide as the cell.
+    for (const share of [1, ...SIDE_CARD]) {
+      const side = share < 1;
+      const cardW = w * share;
       const lines = maxLines(cardW);
       if (lines === null) continue;
       const cardH = cardHeight(lines);
       const sheetW = ((side ? w - cardW - GAP_IN : w) - ARROW_W) / 2;
       const sheetH = side ? (cardH > h ? 0 : Math.min(h, sheetW / aspect)) : Math.min(h - cardH - GAP_IN, sheetW / aspect);
-      if (sheetH > 0 && (!best || sheetH > best.sheetH + 0.5)) best = { sheetH, cols, side, cardH };
+      if (sheetH > 0 && (!best || sheetH > best.sheetH + 0.5)) best = { sheetH, cols, share, cardH };
     }
   }
   if (!best) return [];
-  const { cols, side, cardH, sheetH } = best;
+  const { cols, share, cardH, sheetH } = best;
+  const side = share < 1;
   const rows = Math.ceil(n / cols);
   const w = (area.w - GAP_X * (cols - 1)) / cols;
   const h = side ? Math.max(cardH, sheetH) : cardH + GAP_IN + sheetH;
@@ -136,7 +139,7 @@ export function boardLayout(prompts: readonly string[], area: Rect, aspect: numb
     const inRow = Math.min(cols, n - row * cols);
     const left = area.x + (area.w - inRow * w - (inRow - 1) * GAP_X) / 2;
     const cell = { x: left + (i - row * cols) * (w + GAP_X), y: top + row * (h + GAP_Y), w, h };
-    cells.push(side ? sideCell(cell, cardH, sheetH, aspect) : stackedCell(cell, cardH, sheetH, aspect));
+    cells.push(side ? sideCell(cell, cell.w * share, cardH, sheetH, aspect) : stackedCell(cell, cardH, sheetH, aspect));
   }
   return cells;
 }
@@ -149,8 +152,7 @@ function stackedCell(cell: Rect, cardH: number, sheetH: number, aspect: number):
   return { cell, card, first: { x, y, w: sheetW, h: sheetH }, last: { x: x + sheetW + ARROW_W, y, w: sheetW, h: sheetH } };
 }
 
-function sideCell(cell: Rect, cardH: number, sheetH: number, aspect: number): BoardCell {
-  const cardW = cell.w * SIDE_CARD;
+function sideCell(cell: Rect, cardW: number, cardH: number, sheetH: number, aspect: number): BoardCell {
   const card = { x: cell.x, y: cell.y + (cell.h - cardH) / 2, w: cardW, h: cardH };
   const sheetW = sheetH * aspect;
   const x = cell.x + cardW + GAP_IN + (cell.w - cardW - GAP_IN - sheetW * 2 - ARROW_W) / 2;

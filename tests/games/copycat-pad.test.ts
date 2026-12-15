@@ -12,7 +12,8 @@ import type { HostToPhone, RoomSnapshot } from '../../shared/protocol.ts';
 import { createControllerRuntime } from '../../client/src/controller-kit/index.ts';
 import type { ControllerClient, ControllerRuntime } from '../../client/src/controller-kit/index.ts';
 import { Store } from '../../client/src/net/clients.ts';
-import game, { PAD_ASPECT, padId } from '../../client/src/games/copycat/host.ts';
+import game, { PAD_ASPECT } from '../../client/src/games/copycat/host.ts';
+import { stepPadId as padId } from '../../client/src/games/_doodle-kit/screens.ts';
 import type { Saved } from '../../client/src/games/copycat/host.ts';
 import type { DrawingEntry } from '../../client/src/games/_doodle-kit/types.ts';
 import { playGame } from './harness.ts';
@@ -140,12 +141,15 @@ function padOn(t: Play, id: string): FormScreen | null {
 const byP1 = (t: Play): DrawingEntry[] =>
   t.saved()!.chains.flatMap((c) => c.entries.filter((e): e is DrawingEntry => e.kind === 'drawing' && e.author === 'p1'));
 
-/** Plays up to step 1 under way, the fake phones handing in at once and p1 dropping before the end of step 0. */
-async function dropAcrossTheStep(t: Play, p1: Phone, beforeDrop: () => void, offline: () => void): Promise<void> {
-  expect(padOn(t, 'p1')!.content.id).toBe(padId(0));
+/**
+ * Plays up to step 1 under way, the fake phones handing in at once and p1
+ * dropping before the end of step 0; then p1 is back. Returns how many events
+ * p1 had sent when it came back.
+ */
+async function dropAcrossTheStep(t: Play, p1: Phone, offline: () => void): Promise<number> {
   stroke(t, p1, 120);
-  beforeDrop();
-  for (const id of ['p2', 'p3']) t.link.event(id, padId(0), { n: 'drawing', drawing: scribble('#0000ab') });
+  const pad0 = padOn(t, 'p1')!.content.id;
+  for (const id of ['p2', 'p3']) t.link.event(id, pad0, { n: 'drawing', drawing: scribble('#0000ab') });
   // The link drops; the step runs out without p1.
   p1.online = false;
   t.link.disconnect('p1');
@@ -154,9 +158,11 @@ async function dropAcrossTheStep(t: Play, p1: Phone, beforeDrop: () => void, off
   // p1's step-0 picture is its strokes so far.
   expect(byP1(t)).toHaveLength(1);
   // Back, in step 1.
+  const before = p1.sent.length;
   p1.online = true;
   t.link.reconnect('p1');
   run(t, p1, 1500);
+  return before;
 }
 
 beforeEach(() => {
@@ -184,10 +190,10 @@ function start(): { t: Play; p1: Phone } {
 describe('Copycat with a real draw pad: a phone that drops across a step', () => {
   it('starts the next step on a fresh pad: its old picture is not sent as the new one', async () => {
     const { t, p1 } = start();
-    await dropAcrossTheStep(t, p1, () => {}, () => {});
-    // The phone shows step 1's pad, empty, and has sent nothing on it.
-    expect(padOn(t, 'p1')!.content.id).toBe(padId(1));
-    expect(p1.sent.filter((s) => s.partId === padId(1))).toEqual([]);
+    const before = await dropAcrossTheStep(t, p1, () => {});
+    // Step 1's pad is a fresh one: nothing of the old picture is sent again.
+    expect(p1.sent.slice(before)).toEqual([]);
+    expect(q(p1, '.ppk-draw__well')).not.toBeNull();
     expect(t.saved()!.phase!.answers.p1).toBeUndefined();
     // Step 1 runs out with p1 drawing nothing: a blank page, left out of the chain.
     await runUntil(t, p1, () => t.saved()!.step === 2 || t.saved()!.stage === 'album');
@@ -196,25 +202,20 @@ describe('Copycat with a real draw pad: a phone that drops across a step', () =>
 
   it('does not let a Done pressed offline land in the next step', async () => {
     const { t, p1 } = start();
-    await dropAcrossTheStep(
-      t,
-      p1,
-      () => {},
-      () => {
-        // Done, pressed with the link down: it cannot go.
-        q(p1, '.ppk-draw__done')!.click();
-        run(t, p1, 200);
-      },
-    );
+    await dropAcrossTheStep(t, p1, () => {
+      // Done, pressed with the link down: it cannot go.
+      q(p1, '.ppk-draw__done')!.click();
+      run(t, p1, 200);
+    });
+    // The waiting Done was for step 0: it is not sent into step 1, and p1 still has to copy.
     expect(p1.sent.some((s) => s.event.n === 'drawing')).toBe(false);
-    // Still to draw in step 1, on its own pad: the waiting Done was for step 0's.
-    expect(padOn(t, 'p1')!.content.id).toBe(padId(1));
     expect(t.saved()!.phase!.answers.p1).toBeUndefined();
-    expect(p1.sent.some((s) => s.partId === padId(1) && s.event.n === 'drawing')).toBe(false);
+    expect(padOn(t, 'p1')).not.toBeNull();
     // p1 copies, and that is its step-1 picture.
     stroke(t, p1, 300);
     q(p1, '.ppk-draw__done')!.click();
     run(t, p1, 200);
+    expect(p1.sent.filter((s) => s.event.n === 'drawing').map((s) => s.partId)).toEqual([padId(1)]);
     const answer = t.saved()!.phase!.answers.p1!;
     expect(answer.strokes).toHaveLength(1);
     expect(answer.strokes[0]!.p).not.toEqual(byP1(t)[0]!.drawing.strokes[0]!.p);

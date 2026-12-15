@@ -6,9 +6,10 @@
 
 import { afterEach, describe, expect, it } from 'vitest';
 
-import game, { PAD_ASPECT, padId } from '../../client/src/games/copycat/host.ts';
+import game, { BELOW_BANNER, PAD_ASPECT } from '../../client/src/games/copycat/host.ts';
+import { stepPadId as padId } from '../../client/src/games/_doodle-kit/screens.ts';
 import type { Saved } from '../../client/src/games/copycat/host.ts';
-import { RESULTS_MS, VOTE_MS } from '../../client/src/games/copycat/rules.ts';
+import { RESULTS_MS, VOTE_MS, albumPace } from '../../client/src/games/copycat/rules.ts';
 import { COPYCAT_PROMPTS } from '../../client/src/games/_doodle-kit/words.ts';
 import type { Chain, DrawingEntry } from '../../client/src/games/_doodle-kit/types.ts';
 import type { ControllerScreen, Drawing, FormScreen, PartEvent } from '../../shared/controller.ts';
@@ -430,15 +431,25 @@ describe('Copycat: refreshes, leavers and latecomers', () => {
     expect(chains.flatMap((c) => drawingEntries(c)).filter((e) => e.author === 'p1')).toHaveLength(2);
   });
 
-  it('resumes the album at the chain it was on, then the vote and the results', async () => {
+  it('resumes the album on the page it was showing, then the vote and the results', async () => {
     const t = start({ players: 3 });
     const play = phones(t);
     await t.runUntil(() => {
       play();
-      return t.saved()?.stage === 'album' && t.saved()!.albumFrom === 1;
+      return t.saved()?.stage === 'album' && t.saved()!.albumFrom === 1 && t.saved()!.albumPage === 2;
     }, 900_000);
     const back = start({ players: 3, resume: t.saved()! });
-    expect(back.saved()).toMatchObject({ stage: 'album', albumFrom: 1 });
+    // Straight on, with no Album card again: the second page of the second chain is showing.
+    expect(back.hud.interstitials).toEqual([]);
+    expect(back.saved()).toMatchObject({ stage: 'album', albumFrom: 1, albumPage: 2 });
+    // It has a page's time; then the third page, the hold, and the next chain.
+    const { flipMs, holdMs } = albumPace(3);
+    back.run(flipMs + 50);
+    expect(back.saved()).toMatchObject({ albumFrom: 1, albumPage: 3 });
+    back.run(flipMs + holdMs - 150);
+    expect(back.saved()!.albumFrom).toBe(1);
+    back.run(200);
+    expect(back.saved()).toMatchObject({ albumFrom: 2, albumPage: 1 });
     await playUntil(back, 'vote');
     for (const id of seats(3)) expect(voteOf(back.screen(id))).not.toBeNull();
 
@@ -582,7 +593,7 @@ describe('Copycat: refreshes, leavers and latecomers', () => {
     expect(pad.content.type === 'draw' && pad.content.value?.strokes.map((s) => s.c)).toEqual([ink]);
   });
 
-  it('gives each step its own pad, and hears only that step's pad', async () => {
+  it('gives each step its own pad, and hears only the pad of the step', async () => {
     const t = start({ players: 3 });
     // The warm-up pad before GO is another pad again, so its scribble stays out of step 0.
     expect(t.link.screensTo('p1')[0]!.screen).toMatchObject({ content: { type: 'draw', id: 'pad' } });
@@ -594,7 +605,7 @@ describe('Copycat: refreshes, leavers and latecomers', () => {
     for (const id of seats(3)) expect(padOf(back.screen(id))!.content.id).toBe(padId(1));
   });
 
-  it('keeps the last step's picture out of the next step when a phone drops across the boundary', async () => {
+  it('keeps the picture of the last step out of the next when a phone drops across the boundary', async () => {
     const t = start({ players: 3 });
     const ink = '#2456ec';
     const strokes: PartEvent[] = [
@@ -602,8 +613,10 @@ describe('Copycat: refreshes, leavers and latecomers', () => {
       { n: 'stroke-add', p: [200, 150, 300, 220] },
       { n: 'stroke-end' },
     ];
-    for (const e of strokes) t.link.event('p1', padId(0), e);
-    for (const id of ['p2', 'p3']) t.link.event(id, padId(0), { n: 'drawing', drawing: scribble(inkOf(id, 0)) });
+    // The pad p1 draws on in step 0: everything the phone sends below goes to it.
+    const pad0 = padOf(t.screen('p1'))!.content.id;
+    for (const e of strokes) t.link.event('p1', pad0, e);
+    for (const id of ['p2', 'p3']) t.link.event(id, pad0, { n: 'drawing', drawing: scribble(inkOf(id, 0)) });
     t.link.disconnect('p1');
     await playUntil(t, 'draw', 1, { idle: () => true });
     // Step 0 has p1's picture so far.
@@ -613,11 +626,10 @@ describe('Copycat: refreshes, leavers and latecomers', () => {
     // and the Done it pressed offline: none of it is heard.
     t.link.reconnect('p1');
     t.run(100);
-    for (const e of [{ n: 'clear' } as PartEvent, ...strokes]) t.link.event('p1', padId(0), e);
-    t.link.event('p1', padId(0), { n: 'drawing', drawing: scribble(ink) });
+    for (const e of [{ n: 'clear' } as PartEvent, ...strokes]) t.link.event('p1', pad0, e);
+    t.link.event('p1', pad0, { n: 'drawing', drawing: scribble(ink) });
     t.run(200);
     expect(t.saved()!.phase!.answers.p1).toBeUndefined();
-    expect(padOf(t.screen('p1'))!.content.id).toBe(padId(1));
     // p1 draws nothing in step 1: a blank page, so nothing of theirs is added.
     await playUntil(t, 'draw', 2, { idle: (id) => id === 'p1' });
     expect(byP1()).toHaveLength(1);
@@ -639,6 +651,26 @@ describe('Copycat: refreshes, leavers and latecomers', () => {
     t.link.remove('p3');
     t.run(100);
     expect(t.session.state).toBe('ended');
+  });
+
+  it('keeps the vote and results boards below the banners, every prompt on them', async () => {
+    const t = start({ players: 12 });
+    const g = t.stage.g as unknown as Record<string, unknown>;
+    let texts: { text: string; y: number }[] = [];
+    g.fillText = (text: unknown, _x: number, y: number) => void texts.push({ text: String(text), y });
+    const prompts = t.saved()!.chains.map(promptOfChain);
+    await playUntil(t, 'vote');
+    for (const stage of ['vote', 'results'] as const) {
+      if (stage === 'results') await playUntil(t, 'results');
+      expect(t.hud.banners.at(-1)).toMatch(stage === 'vote' ? /^Vote!$/ : / wins$|^Shared win$/);
+      t.run(1500);
+      texts = [];
+      t.run(50);
+      // The prompts are on cards: each word somewhere on the board.
+      for (const prompt of prompts) for (const word of prompt.split(' ')) expect(texts.some((x) => x.text.split(' ').includes(word))).toBe(true);
+      // Nothing on the TV starts above the banners' bottom edge.
+      expect(Math.min(...texts.map((x) => x.y))).toBeGreaterThanOrEqual(BELOW_BANNER);
+    }
   });
 
   it('gives everyone the vote with its clock on the TV', async () => {

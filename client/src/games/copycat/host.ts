@@ -12,12 +12,13 @@
 // board.ts. The rules (steps, times, what a player is handed, the album's
 // pace, scores) are in rules.ts. DESIGN.md says how it plays.
 //
-// Each step's pad has its own part id (`padId`). A phone keeps its pad when a
-// new screen has the same layout and ids, so with one id for every step a
+// Each step's pad has its own part id (`stepPadId`). A phone keeps its pad when
+// a new screen has the same layout and ids, so with one id for every step a
 // phone that dropped across a step boundary would carry its old picture (or a
 // Done it pressed offline) into the next step. With a new id per step it
 // builds a fresh pad, and the step listens only to its own id; a host refresh
-// within a step keeps the id, so the picture in progress stays.
+// within a step keeps the id, so the picture in progress stays. The warm-up pad
+// before GO is PAD_ID, another id again.
 //
 // Secrets: while people draw, the TV shows only the panel (who has finished and
 // the clock) and the row of steps. A phone is only ever sent its own prompt or
@@ -30,7 +31,7 @@
 
 import type { AvatarSpec } from '../../../../shared/avatar.ts';
 import { DRAW_PAD_PAPER } from '../../../../shared/controller.ts';
-import type { ControllerScreen, Drawing, FormScreen } from '../../../../shared/controller.ts';
+import type { ControllerScreen, Drawing } from '../../../../shared/controller.ts';
 import { playerColor } from '../../../../shared/palette.ts';
 import type { PlayerId } from '../../../../shared/protocol.ts';
 import type { Award } from '../../../../shared/scoring.ts';
@@ -39,10 +40,10 @@ import type { Rect } from '../../sdk/helpers.ts';
 import type { Player } from '../../sdk/types.ts';
 import {
   Album,
-  BELOW_HUD,
   COPYCAT_PROMPTS,
   PassingOrder,
   STATUS_ID,
+  boardArea,
   chainOptions,
   choicePhase,
   compactDrawing,
@@ -52,6 +53,7 @@ import {
   drawingPhase,
   fontOf,
   isBlankDrawing,
+  stepPadId,
   voteScreen,
   watchScreen,
 } from '../_doodle-kit/index.ts';
@@ -108,16 +110,6 @@ export const BELOW_BANNER = 312;
 const VOTERS_GAP = 14;
 /** The prompt over the album's pages. */
 const ALBUM_TITLE = 56;
-
-/** Each step's pad has its own part id (see the header). The warm-up pad before GO is PAD_ID. */
-export function padId(step: number): string {
-  return `pad-${step}`;
-}
-
-/** The screen with its pad given this id. */
-function onPad(screen: FormScreen, id: string): FormScreen {
-  return { ...screen, content: { ...screen.content, id } };
-}
 
 // ---------------------------------------------------------------------------
 // The checkpoint
@@ -240,7 +232,7 @@ export default defineGame<Saved>({
       answers = new Map(Object.entries(snapshot?.answers ?? {}));
       const chainOf = new Map<PlayerId, Chain>(order.assignments(step).map((a) => [a.player, chains[a.chain]!]));
       phase?.destroy();
-      const id = padId(step);
+      const id = stepPadId(step);
       phase = drawingPhase(ctx, {
         title: step === 0 ? 'Draw!' : 'Copy!',
         durationMs: stepMs(step, pace),
@@ -255,8 +247,8 @@ export default defineGame<Saved>({
         screen: (player, timer) => {
           const chain = chainOf.get(player.id);
           const hand = chain ? handFor(chain) : null;
-          if (hand?.kind === 'copy') return onPad(copyScreen({ drawing: hand.drawing, timer, pad: { bg: DRAW_PAD_PAPER } }), id);
-          if (hand?.kind === 'draw') return onPad(drawScreen({ prompt: hand.prompt, timer, pad }), id);
+          if (hand?.kind === 'copy') return copyScreen({ drawing: hand.drawing, timer, pad: { id, bg: DRAW_PAD_PAPER } });
+          if (hand?.kind === 'draw') return drawScreen({ prompt: hand.prompt, timer, pad: { ...pad, id } });
           return watchScreen({ timer });
         },
         onAnswer: (player, drawing) => {
@@ -357,7 +349,9 @@ export default defineGame<Saved>({
       album?.destroy();
       boardSince = ctx.time.now();
       votesIn = new Map(Object.entries(snapshot?.answers ?? {}));
-      // Nobody is offered their own chain; someone with nothing to vote for just watches.
+      // Nobody is offered their own chain; someone with nothing to vote for just
+      // watches. The owner of a chain who has left is still named on it.
+      const named = { ctx, known: (id: PlayerId) => cast.get(id) };
       const voters = ctx.players.filter((p) => chainOptions(shown, p.id).length > 0);
       for (const p of ctx.players) if (!voters.includes(p)) ctx.controller.set(p, watchScreen());
       vote?.destroy();
@@ -366,7 +360,7 @@ export default defineGame<Saved>({
         durationMs: VOTE_MS,
         players: voters,
         resume: snapshot ?? undefined,
-        screen: (player, timer) => voteScreen({ options: chainOptions(shown, player.id), timer }),
+        screen: (player, timer) => voteScreen({ options: chainOptions(shown, player.id, named), timer }),
         onAnswer: (player, ids) => {
           votesIn.set(player.id, ids);
           save();
@@ -439,19 +433,22 @@ export default defineGame<Saved>({
 
     // --- The TV ---
 
+    // Below the score strip, as it wraps for this many players (the kit's boardArea), and the boards below the banners too.
     const bottom = safe.y + safe.h;
-    const panelArea: Rect = { x: safe.x, y: BELOW_HUD, w: safe.w, h: bottom - STEPS_H - BELOW_HUD };
+    const top = boardArea(ctx).y;
+    const boardTop = Math.max(top, BELOW_BANNER);
+    const panelArea: Rect = { x: safe.x, y: top, w: safe.w, h: bottom - STEPS_H - top };
     const stepsArea: Rect = { x: safe.x, y: bottom - STEPS_H, w: safe.w, h: STEPS_H };
-    const albumArea: Rect = { x: safe.x, y: BELOW_HUD + ALBUM_TITLE * 1.4, w: safe.w, h: bottom - BELOW_HUD - ALBUM_TITLE * 1.4 };
+    const albumArea: Rect = { x: safe.x, y: top + ALBUM_TITLE * 1.4, w: safe.w, h: bottom - top - ALBUM_TITLE * 1.4 };
 
     /** The voters, as they are now (a player who dropped shows asleep). */
     const voters = (): Player[] => (vote ? vote.players().map((p) => ctx.player(p.id) ?? p) : []);
     /** The vote board over the voters' row (faces only when their name tags would not fit); the results board down to the bottom. */
     const boardAreas = (g: CanvasRenderingContext2D): { board: Rect; voters: Rect | null } => {
-      if (showing === 'results') return { board: { x: safe.x, y: BELOW_BANNER + BADGE_ROOM, w: safe.w, h: bottom - BELOW_BANNER - BADGE_ROOM }, voters: null };
+      if (showing === 'results') return { board: { x: safe.x, y: boardTop + BADGE_ROOM, w: safe.w, h: bottom - boardTop - BADGE_ROOM }, voters: null };
       const rowH = voterTagsFit(voters().map((p) => p.name), safe.w, nameMeasure(g, ctx.theme)) ? VOTERS_H : FACES_H;
       return {
-        board: { x: safe.x, y: BELOW_BANNER, w: safe.w, h: bottom - rowH - VOTERS_GAP - BELOW_BANNER },
+        board: { x: safe.x, y: boardTop, w: safe.w, h: bottom - rowH - VOTERS_GAP - boardTop },
         voters: { x: safe.x, y: bottom - rowH, w: safe.w, h: rowH },
       };
     };
@@ -489,7 +486,7 @@ export default defineGame<Saved>({
       g.textAlign = 'center';
       g.textBaseline = 'middle';
       g.fillStyle = t['on-bg'];
-      g.fillText(promptOf(chain), safe.x + safe.w / 2, BELOW_HUD + ALBUM_TITLE * 0.62);
+      g.fillText(promptOf(chain), safe.x + safe.w / 2, top + ALBUM_TITLE * 0.62);
       g.restore();
     };
 
