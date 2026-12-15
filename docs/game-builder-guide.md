@@ -54,7 +54,7 @@ export const manifest: GameManifest = {
   id: 'tank-tussle',                 // the folder name: lowercase, digits, dashes
   name: 'Tank Tussle',
   pitch: 'Bounce shots, last tank wins',  // one line for the library card
-  category: 'arcade',                // 'arcade' | 'party' | 'drawing' | 'utility'
+  category: 'arcade',                // 'arcade' | 'puzzle' | 'battle' | 'party' | 'drawing' | 'utility' (puzzle: working together; battle: against each other)
   minPlayers: 2,
   maxPlayers: 8,                     // 12 at most
   minutes: 5,                        // typical length, for the card
@@ -231,10 +231,25 @@ file in `client/src/controller-kit/` says more):
   Something only this player sees. With `reveal: 'hold'` it stays covered until
   held down, and a covered card looks the same whatever it hides. It emits
   nothing and makes no sound.
-- `draw`: being finished (`PLAN.md` 0.1). A draw pad that leaves out `colors`,
-  `sizes` or `bg` uses `DRAW_PAD_INKS`, `DRAW_PAD_SIZES` and `DRAW_PAD_PAPER` from
-  `shared/controller.ts`, so host code can know a picture's paper before it is done
-  (added after the freeze).
+- `draw`: `{ type: 'draw', id, colors?, sizes?, bg?, aspect?, live?, submitLabel?, value?, locked? }`.
+  A drawing pad with inks, brushes, undo, clear and Done. It emits `drawing` on Done;
+  with `live` it also streams `stroke-start`, `stroke-add`, `stroke-end`, `undo` and
+  `clear` as they happen. At most 8 inks and 6 brushes (`DRAW_PAD_MAX_INKS`,
+  `DRAW_PAD_MAX_SIZES`); extras are ignored. Leave out `colors`, `sizes` or `bg` for
+  `DRAW_PAD_INKS`, `DRAW_PAD_SIZES` and `DRAW_PAD_PAPER`, so host code knows a picture's
+  paper before it is done.
+  - **Drops:** after a drop the pad repairs the host itself: it sends `clear`, then
+    every stroke again. Nothing drawn, undone or cleared offline is lost or comes back.
+  - **`value`:** while the same screen is up, the pad's own picture wins. A value made
+    only of strokes this pad drew is the host catching up; a stroke the pad never drew
+    replaces the picture; a blank value never wipes it. Lock and unlock to start over.
+    Never send back a thinned copy (`compactDrawing`) of what the player is still
+    drawing: its points differ, so it counts as a new picture. Save live pictures
+    unthinned, or don't send a value at all and let the pad repair the host.
+  - **Resuming after a refresh:** don't show a different screen before sending the draw
+    screen again, or the phone's picture is lost.
+  - **Painting on the TV:** use `paintInk` from `client/src/controller-kit/ink.ts`
+    (CSS-free, the same painter as the phone), so curves match.
 
 ### Input (`ctx.input`)
 
