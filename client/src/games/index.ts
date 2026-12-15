@@ -23,6 +23,7 @@ import { manifest as tankTussle } from './tank-tussle/manifest.ts';
 import { manifest as pillowBrawl } from './pillow-brawl/manifest.ts';
 import { manifest as timer } from './timer/manifest.ts';
 import { manifest as dodgeball } from './dodgeball/manifest.ts';
+import { manifest as lightAndShadow } from './light-and-shadow/manifest.ts';
 import { manifest as wallHop } from './wall-hop/manifest.ts';
 import { manifest as crackUp } from './crack-up/manifest.ts';
 import { manifest as crownGrab } from './crown-grab/manifest.ts';
@@ -56,6 +57,7 @@ export const games = createRegistry([
   { manifest: crumbleFloor, load: () => import('./crumble-floor/host.ts') },
   // The doodle kit's demo (client/src/games/_doodle-kit/): development only.
   ...(import.meta.env?.DEV ? [{ manifest: doodleDemo, load: () => import('./doodle-demo/host.ts') }] : []),
+  { manifest: lightAndShadow, load: () => import('./light-and-shadow/host.ts') },
   { manifest: wallHop, load: () => import('./wall-hop/host.ts') },
   { manifest: crackUp, load: () => import('./crack-up/host.ts') },
   { manifest: crownGrab, load: () => import('./crown-grab/host.ts') },
