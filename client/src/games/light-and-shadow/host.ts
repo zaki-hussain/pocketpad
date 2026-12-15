@@ -25,7 +25,7 @@ import type { Level } from '../_platform-kit/level.ts';
 import { parseLevel } from '../_platform-kit/level.ts';
 import type { Body } from '../_platform-kit/bodies.ts';
 import type { CameraState, View } from '../_platform-kit/camera.ts';
-import { createCamera, viewOf } from '../_platform-kit/camera.ts';
+import { createCamera, snapCamera, viewOf } from '../_platform-kit/camera.ts';
 import { AVATAR_MIN_PX, AVATAR_SCALE, TAG_MIN_SCALE, drawBodies, drawTiles } from '../_platform-kit/draw.ts';
 import { readPad } from '../_platform-kit/pad.ts';
 import { formTeams } from '../_platform-kit/teams.ts';
@@ -190,6 +190,18 @@ export default defineGame<Saved>({
       puffs = [];
       anyCleared = false;
       tense = false;
+    };
+
+    /** Lays the copies still in play out again, after a whole team has gone: the rest close up. */
+    const relayout = (): void => {
+      const racing = live();
+      const level = levelOf();
+      const places = placeCopies(racing.length, level.width / level.height, ctx.players.length);
+      racing.forEach((copy, i) => {
+        copy.camera.viewport = places[i]!.view;
+        copy.tag = places[i]!.tag;
+        snapCamera(copy.camera, copy.play.world, []);
+      });
     };
 
     // --- Phones ---
@@ -441,6 +453,7 @@ export default defineGame<Saved>({
           }
         }
         for (const c of copies) syncPips(c);
+        if (copy.play.members.length === 0) relayout();
         // The last team still playing may have just lost its last member.
         const racing = live();
         if (phase === 'playing' && racing.length > 0 && racing.every((c) => c.cleared)) endLevel();
