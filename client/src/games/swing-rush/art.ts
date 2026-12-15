@@ -42,7 +42,8 @@ export function drawTentWall(g: CanvasRenderingContext2D, t: ThemeTokens, viewpo
 export function drawRoofCell(g: CanvasRenderingContext2D, t: ThemeTokens, cell: Rect, col: number, lowest: boolean): void {
   const fill = col % 2 === 0 ? t['world-wall'] : t['world-wall-edge'];
   g.fillStyle = fill;
-  g.fillRect(cell.x, cell.y, cell.w + 0.5, cell.h + 0.5);
+  // A pixel over into the next cell, so no seam shows when the stage is scaled down.
+  g.fillRect(cell.x, cell.y, cell.w + 1, cell.h + 1);
   if (!lowest) return;
   const r = cell.w / 2;
   g.beginPath();

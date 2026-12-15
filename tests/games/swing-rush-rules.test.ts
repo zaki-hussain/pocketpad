@@ -2,7 +2,7 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { makeTileset, parseLevel, thingsOf, validateLevel } from '../../client/src/games/_platform-kit/index.ts';
+import { makeTileset, parseLevel, playArea, thingsOf, validateLevel } from '../../client/src/games/_platform-kit/index.ts';
 import {
   CHUNKS,
   COURSE_MIN_COLS,
@@ -49,6 +49,7 @@ import {
   placementsByPoints,
   roundResult,
   speedUp,
+  stripCell,
 } from '../../client/src/games/swing-rush/rules.ts';
 import { startSpot } from '../../client/src/games/swing-rush/run.ts';
 
@@ -226,9 +227,14 @@ describe('Swing Rush course', () => {
   });
 
   it('keeps the roof under the score strip, and the net row clear of rings, stars and planks', () => {
-    // The strip's second row reaches y 226 at most (guide, section 4).
+    // The strip's second row reaches y 226 at most (guide, section 4). The
+    // kit's play area starts 16 below the strip, whatever the player count.
     expect(ROOF_BOTTOM).toBe(4 * TILE_SIZE);
     expect(ROOF_BOTTOM).toBeGreaterThanOrEqual(226);
+    for (let players = 1; players <= 12; players++) {
+      expect(playArea({ players, cellWidth: stripCell(players) }).y, `${players} players`).toBeLessThanOrEqual(ROOF_BOTTOM + 16);
+    }
+    expect(playArea({ players: 12, cellWidth: stripCell(12) }).y, 'two rows at 12').toBeGreaterThan(200);
     expect(COURSE_ROWS * TILE_SIZE).toBe(1080);
     for (const c of CHUNKS) {
       for (let r = 0; r < 4; r++) expect(c.grid[r], c.name).toMatch(/^T+$/);

@@ -18,6 +18,18 @@ export const COURSE_ROWS = 18;
  * here, clear of the strip's second row (y 226 at most).
  */
 export const ROOF_BOTTOM = 4 * TILE_SIZE;
+/**
+ * A score strip cell (points and three hearts), measured on the wall: full
+ * size, and the small cells from 9 players. For the kit's playArea, which
+ * works out how many rows the strip wraps to and where it ends.
+ */
+export const STRIP_CELL = 264;
+export const STRIP_CELL_SMALL = 240;
+
+/** The strip's cell width with this many players: the platform shrinks cells from 9. */
+export function stripCell(players: number): number {
+  return players > 8 ? STRIP_CELL_SMALL : STRIP_CELL;
+}
 /** The safety net's line, across the top of row 17, inside the TV-safe area. */
 export const NET_Y = 17 * TILE_SIZE;
 /** A metre, for the longest-flight award: one tile. */

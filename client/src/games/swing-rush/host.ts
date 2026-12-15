@@ -13,10 +13,10 @@ import type { ControllerScreen } from '../../../../shared/controller.ts';
 import { colorIndex } from '../../../../shared/palette.ts';
 import type { PlayerId } from '../../../../shared/protocol.ts';
 import { defineGame } from '../../sdk/game.ts';
-import { STEP_MS, lerp, visibleWorld, withCamera } from '../../sdk/helpers.ts';
+import { STEP_MS, lerp, visibleWorld, withCamera, worldToStage } from '../../sdk/helpers.ts';
 import type { Player } from '../../sdk/types.ts';
-import { drawBackdrop, drawNameTags, drawPlatforms, drawTiles, getPlatform, tileAt, viewOf } from '../_platform-kit/index.ts';
-import type { Body } from '../_platform-kit/index.ts';
+import { drawBackdrop, drawPlatforms, drawTiles, getPlatform, playArea, tileAt, viewOf } from '../_platform-kit/index.ts';
+import type { Body, View } from '../_platform-kit/index.ts';
 import {
   drawChain,
   drawCurtain,
@@ -46,6 +46,7 @@ import {
   metres,
   placementsByPoints,
   roundResult,
+  stripCell,
 } from './rules.ts';
 import { TRAIL_MS, bodyOf, createRun, removeAcrobat, ringById, stepRun, stillIn } from './run.ts';
 import type { Acrobat, Run, RunEvent } from './run.ts';
@@ -80,6 +81,9 @@ const POP_MS = 380;
 const FLIP_MS = 520;
 /** An out acrobat tumbles down through the net for this long. */
 const TUMBLE_MS = 1200;
+/** Name tags: their size, and how far they sit from the avatar's head (or feet, near the strip). */
+const TAG_SCALE = 0.8;
+const TAG_GAP = 20;
 
 interface Effect {
   kind: 'sparkle' | 'pop';
@@ -105,6 +109,8 @@ export default defineGame<Saved>({
       });
     }
     const avatarSize = ctx.players.length >= SMALL_FROM ? AVATAR_SMALL : AVATAR_SIZE;
+    /** Where the score strip ends, two rows deep from about 6 players: name tags keep below it. */
+    const stripBottom = playArea({ players: ctx.players.length, cellWidth: stripCell(ctx.players.length) }).y;
     let run: Run;
     let stage: Stage = 'swinging';
     let startedWith = 0;
@@ -354,6 +360,23 @@ export default defineGame<Saved>({
       ctx.drawAvatar(g, s.player, x, y, avatarSize, { expression: 'hit', rotation: k * 7, alpha: Math.max(0, 1 - (k * 1000) / TUMBLE_MS) });
     };
 
+    /**
+     * Each acrobat's name tag over its head, or under its feet when the tag
+     * would reach up under the score strip (flying high, close to the roof).
+     */
+    const drawTags = (g: CanvasRenderingContext2D, view: View, alpha: number): void => {
+      for (const s of sorted()) {
+        const body = bodyOf(run, s.player.id);
+        if (!body?.active) continue;
+        const x = lerp(body.px, body.x, alpha);
+        const y = lerp(body.py, body.y, alpha);
+        const reach = avatarSize / 2 + TAG_GAP;
+        let at = worldToStage(view.camera, view.viewport, { x, y: y - reach });
+        if (at.y < stripBottom) at = worldToStage(view.camera, view.viewport, { x, y: y + reach });
+        ctx.hud.nameTag(g, s.player, at.x, at.y, { scale: TAG_SCALE });
+      }
+    };
+
     /** The bottom of the roof above a point: where a ring's chain starts. */
     const roofAbove = (x: number, y: number): number => {
       const t = run.level.tile;
@@ -439,7 +462,7 @@ export default defineGame<Saved>({
           }
         });
         drawCurtain(g, t, view.viewport, run.time);
-        drawNameTags(g, ctx, run.world, view, alpha);
+        drawTags(g, view, alpha);
       },
 
       destroy() {
