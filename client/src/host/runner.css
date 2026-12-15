@@ -225,6 +225,15 @@
   max-width: 250px;
 }
 
+.run-ready[data-size='xs'] {
+  gap: 10px 10px;
+}
+
+.run-ready[data-size='xs'] .pp-chip {
+  font-size: 24px;
+  max-width: 220px;
+}
+
 .run-ready .pp-chip[data-state='idle'] {
   opacity: 0.72;
 }
