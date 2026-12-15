@@ -13,14 +13,14 @@ import { colorIndex } from '../../../../shared/palette.ts';
 import type { PlayerId } from '../../../../shared/protocol.ts';
 import { defineGame } from '../../sdk/game.ts';
 import { STEP_MS, lerp, worldToStage } from '../../sdk/helpers.ts';
-import { createCamera, drawScene, formTeams, getBody, readPad, removeBody, shakeCamera, updateCamera, viewOf } from '../_platform-kit/index.ts';
+import { TILE, createCamera, drawScene, formTeams, getBody, readPad, removeBody, shakeCamera, updateCamera, viewOf } from '../_platform-kit/index.ts';
 import type { Body, CameraState, View } from '../_platform-kit/index.ts';
-import { drawBoard, drawCrewPanel, drawFurniture, drawPieceTile, drawRoleWord, drawRoomFrame, font } from './art.ts';
+import { drawBoard, drawCrewPanel, drawFurniture, drawPieceTile, drawRoleWord, drawRoomFrame, font, roleWordWidth } from './art.ts';
 import type { CrewCard } from './art.ts';
 import { drawBadge } from './card.ts';
 import { RESET_HOLD_MS, liveVotes, mergeLoners, rolesFor, votesNeeded } from './crews.ts';
 import type { Role } from './crews.ts';
-import { layoutFor } from './layout.ts';
+import { layoutFor, spreadRow } from './layout.ts';
 import type { Layout } from './layout.ts';
 import { ROOMS } from './levels.ts';
 import { manifest } from './manifest.ts';
@@ -451,19 +451,28 @@ export default defineGame<Saved>({
       });
       // Role badges at each avatar's shoulder, and the role words for the first moments of a room.
       const intro = Math.max(0, Math.min(1, (introUntil - now) / 400));
+      const vp = view.viewport;
       g.save();
       g.beginPath();
-      g.rect(view.viewport.x, view.viewport.y, view.viewport.w, view.viewport.h);
+      g.rect(vp.x, vp.y, vp.w, vp.h);
       g.clip();
+      const words: { role: Role; x: number; y: number }[] = [];
       for (const m of room.members) {
         const body = getBody(room.world, m.id);
         if (!body || !body.active) continue;
         const px = avatarPx(body, view);
         const x = lerp(body.px, body.x, alpha);
         const y = lerp(body.py, body.y, alpha);
-        const feet = worldToStage(view.camera, view.viewport, { x, y: y + body.h / 2 });
+        const feet = worldToStage(view.camera, vp, { x, y: y + body.h / 2 });
         drawBadge(g, t, m.role, feet.x - px * 0.42, feet.y - px * 0.9, BADGE_PX);
-        if (intro > 0) drawRoleWord(g, t, m.role, feet.x, feet.y + 28, racing() ? 24 : 30, intro);
+        words.push({ role: m.role, x: feet.x, y: feet.y });
+      }
+      if (intro > 0 && words.length > 0) {
+        // In a row along the floor under the start door, pushed apart, each pill inside the floor tile.
+        const tilePx = TILE * view.camera.zoom;
+        const size = Math.min(racing() ? 24 : 30, (tilePx - 6) / 1.5);
+        const xs = spreadRow(words.map((w) => ({ x: w.x, w: roleWordWidth(g, t, w.role, size) })), vp.x + 4, vp.x + vp.w - 4, 6);
+        words.forEach((w, i) => drawRoleWord(g, t, w.role, xs[i]!, w.y + tilePx / 2, size, intro));
       }
       g.restore();
     };

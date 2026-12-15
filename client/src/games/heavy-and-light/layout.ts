@@ -66,3 +66,50 @@ export function layoutFor(count: number): Layout {
   const n = Math.min(count, 4);
   return { rooms: cells.slice(0, n).map(fit), panels: cells.slice(0, n).map(() => null), board: n === 3 ? cells[3]! : null };
 }
+
+/**
+ * Centres for a row of labels `w` wide, each as near its wanted centre `x` as
+ * it can be without overlapping the others (at least `gap` apart), inside
+ * [min, max]. Labels that would overlap move together as a block, centred on
+ * where they want to be. Returned in the items' order.
+ */
+export function spreadRow(items: readonly { x: number; w: number }[], min: number, max: number, gap: number): number[] {
+  interface Block {
+    ids: number[];
+    width: number;
+    left: number;
+  }
+  const order = items.map((_, i) => i).sort((a, b) => items[a]!.x - items[b]!.x || a - b);
+  const settle = (ids: number[]): Block => {
+    let width = 0;
+    let sum = 0;
+    for (const i of ids) {
+      const it = items[i]!;
+      // This label's centre sits `width + w / 2` in from the block's left.
+      sum += it.x - (width + it.w / 2);
+      width += it.w + gap;
+    }
+    width -= gap;
+    const left = Math.max(min, Math.min(max - width, sum / ids.length));
+    return { ids, width, left };
+  };
+  const blocks: Block[] = [];
+  for (const i of order) {
+    blocks.push(settle([i]));
+    while (blocks.length >= 2) {
+      const b = blocks[blocks.length - 1]!;
+      const a = blocks[blocks.length - 2]!;
+      if (a.left + a.width + gap <= b.left + 0.001) break;
+      blocks.splice(-2, 2, settle([...a.ids, ...b.ids]));
+    }
+  }
+  const out: number[] = new Array<number>(items.length).fill(0);
+  for (const b of blocks) {
+    let x = b.left;
+    for (const i of b.ids) {
+      out[i] = x + items[i]!.w / 2;
+      x += items[i]!.w + gap;
+    }
+  }
+  return out;
+}

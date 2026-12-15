@@ -9,7 +9,7 @@ import { TILE, formTeams } from '../../client/src/games/_platform-kit/index.ts';
 import { MAX_CREW, heaviesIn, mergeLoners, rolesFor, votesNeeded } from '../../client/src/games/heavy-and-light/crews.ts';
 import game, { MIN_AVATAR_PX, ROOM_MS } from '../../client/src/games/heavy-and-light/host.ts';
 import type { Saved } from '../../client/src/games/heavy-and-light/host.ts';
-import { SOLO_AREA, SPLIT_AREA, layoutFor } from '../../client/src/games/heavy-and-light/layout.ts';
+import { SOLO_AREA, SPLIT_AREA, layoutFor, spreadRow } from '../../client/src/games/heavy-and-light/layout.ts';
 import { ROOMS } from '../../client/src/games/heavy-and-light/levels.ts';
 import { buildRoom } from '../../client/src/games/heavy-and-light/room.ts';
 import { awardsFrom, emptyStats, placementsFor, pointsForClear } from '../../client/src/games/heavy-and-light/scoring.ts';
@@ -164,6 +164,19 @@ describe('Heavy & Light layout', () => {
     expect(two.rooms[0]!.y).toBe(two.rooms[1]!.y);
     expect(two.panels[0]!.y).toBeGreaterThan(two.rooms[0]!.y + two.rooms[0]!.h);
     expect(layoutFor(3).board).not.toBeNull();
+  });
+
+  it('lays the role words out in a row without overlaps, each as near its avatar as it can be', () => {
+    // Apart already: left where they are.
+    expect(spreadRow([{ x: 100, w: 50 }, { x: 300, w: 50 }], 0, 1000, 6)).toEqual([100, 300]);
+    // Four avatars a tile apart at the start door, labels wider than a tile.
+    const items = [130, 90, 170, 210].map((x) => ({ x, w: 100 }));
+    const xs = spreadRow(items, -1000, 1000, 6);
+    const order = [1, 0, 2, 3];
+    for (let k = 1; k < 4; k++) expect(xs[order[k]!]! - xs[order[k - 1]!]!).toBeCloseTo(106, 6);
+    // Centred on the avatars as a group, but kept inside the room.
+    expect(xs.reduce((a, b) => a + b, 0) / 4).toBeCloseTo(150, 6);
+    expect(Math.min(...spreadRow(items, 80, 1000, 6)) - 50).toBeCloseTo(80, 6);
   });
 
   it('starts under the round clock alone, and under two rows of the score strip when crews race', () => {

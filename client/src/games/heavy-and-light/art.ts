@@ -210,6 +210,15 @@ export function drawPieceTile(g: G, t: ThemeTokens, room: CrewRoom, tile: TileTy
 // Roles, in stage coordinates
 // ---------------------------------------------------------------------------
 
+/** How wide drawRoleWord's pill is. */
+export function roleWordWidth(g: G, t: ThemeTokens, role: Role, size: number): number {
+  g.save();
+  g.font = font(t, size);
+  const w = g.measureText(ROLE_NAME[role]).width + size * 1.3;
+  g.restore();
+  return w;
+}
+
 /** The role's word in a pill, for the start of a room. */
 export function drawRoleWord(g: G, t: ThemeTokens, role: Role, x: number, y: number, size: number, alpha: number): void {
   const text = ROLE_NAME[role];
