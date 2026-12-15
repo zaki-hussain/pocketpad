@@ -118,7 +118,7 @@ interface Puff {
 type Phase = 'ready' | 'playing' | 'break' | 'over';
 
 /** The doors' burst on a clear, in ms. */
-const BURST_MS = 900;
+const BURST_MS = 1300;
 /** Name tags: the kit's scale at zoom 1, and the room kept between two side by side. */
 const TAG_SCALE = 0.8;
 const TAG_GAP = 4;
@@ -698,7 +698,8 @@ export default defineGame<Saved>({
       }
       g.restore();
       tags.sort((a, b) => a.x - b.x);
-      for (let pass = 0; pass < 8; pass += 1) {
+      // Push overlapping neighbours apart, keeping every tag inside the view (one at an edge pushes the rest inward).
+      for (let pass = 0; pass < 16; pass += 1) {
         for (let i = 0; i < tags.length; i += 1) {
           for (let j = i + 1; j < tags.length; j += 1) {
             const a = tags[i]!;
@@ -709,12 +710,13 @@ export default defineGame<Saved>({
             b.x += need / 2;
           }
         }
+        for (const tag of tags) tag.x = clamp(tag.x, vp.x + tag.w / 2, vp.x + vp.w - tag.w / 2);
       }
       g.save();
       g.beginPath();
       g.rect(vp.x, vp.y, vp.w, vp.h);
       g.clip();
-      for (const tag of tags) ctx.hud.nameTag(g, tag.player, clamp(tag.x, vp.x + tag.w / 2, vp.x + vp.w - tag.w / 2), tag.y, { scale });
+      for (const tag of tags) ctx.hud.nameTag(g, tag.player, tag.x, tag.y, { scale });
       g.restore();
     };
 

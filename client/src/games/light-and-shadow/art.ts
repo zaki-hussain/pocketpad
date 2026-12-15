@@ -296,20 +296,20 @@ export function drawBeam(g: G, t: ThemeTokens, c: LightColors, lamp: Lamp, cols:
  * on any backdrop.
  */
 export function drawBurst(g: G, t: ThemeTokens, c: LightColors, x: number, y: number, tile: number, k: number): void {
-  const fade = 1 - k;
-  const r0 = tile * (0.45 + 0.8 * k);
-  const r1 = r0 + tile * 0.5 * fade;
+  const fade = 1 - k * k;
+  const r0 = tile * (0.5 + 1.2 * k);
+  const r1 = r0 + tile * (0.3 + 0.6 * (1 - k));
   g.save();
   g.lineCap = 'round';
   g.globalAlpha = fade;
   for (const [color, width] of [
-    [c.dark, tile * 0.16],
-    [c.light, tile * 0.08],
+    [c.dark, tile * 0.22],
+    [c.light, tile * 0.12],
   ] as const) {
     g.strokeStyle = color;
     g.lineWidth = width;
-    for (let i = 0; i < 10; i += 1) {
-      const a = (i / 10) * TAU + 0.3;
+    for (let i = 0; i < 12; i += 1) {
+      const a = (i / 12) * TAU + 0.26;
       g.beginPath();
       g.moveTo(x + Math.cos(a) * r0, y + Math.sin(a) * r0);
       g.lineTo(x + Math.cos(a) * r1, y + Math.sin(a) * r1);
@@ -317,9 +317,9 @@ export function drawBurst(g: G, t: ThemeTokens, c: LightColors, x: number, y: nu
     }
   }
   g.beginPath();
-  g.arc(x, y, tile * (0.3 + 1.3 * k), 0, TAU);
+  g.arc(x, y, tile * (0.4 + 2 * k), 0, TAU);
   g.strokeStyle = t.good;
-  g.lineWidth = tile * 0.07 * fade + 1;
+  g.lineWidth = tile * 0.12 * fade + 1;
   g.stroke();
   g.restore();
 }
