@@ -266,11 +266,28 @@ describe('controller', () => {
     expect(seen).toEqual(['p1']);
   });
 
-  it('rejects a malformed screen and a patch for a missing part', () => {
+  it('rejects a malformed screen', () => {
     const { probe } = setup();
     const twice: ControllerScreen = { ...GAMEPAD, right: [{ type: 'button', id: 'move', label: 'Oops' }] };
     expect(() => probe.ctx.controller.set('all', twice)).toThrow(/used twice/);
-    expect(() => probe.ctx.controller.patch('p1', 'nope', { title: 'x' })).toThrow(/not on the screen/);
+  });
+
+  it('skips a patch for a part not on a player\'s screen, with a warning while developing', () => {
+    const { probe, link } = setup();
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const before = link.sent.length;
+    probe.ctx.controller.set('p2', { template: 'message', status: { type: 'status', id: 'out', title: 'Out' } });
+    const sentBefore = link.sent.length;
+    // p2 is out: their screen has no hearts. The others' hearts still change.
+    expect(() => probe.ctx.controller.patch('all', 'status', { hearts: { filled: 1, total: 3 } })).not.toThrow();
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(String(warn.mock.calls[0]![0])).toMatch(/"status".*p2: skipped/);
+    expect(link.patchesTo('p1').at(-1)?.patch).toEqual({ hearts: { filled: 1, total: 3 } });
+    expect(link.patchesTo('p2')).toEqual([]);
+    expect(link.sent.length).toBeGreaterThan(sentBefore);
+    expect(before).toBeLessThan(sentBefore);
+    expect(() => probe.ctx.controller.patch('p1', 'nope', { title: 'x' })).not.toThrow();
+    warn.mockRestore();
   });
 
   it('takes the controllers away when the game is destroyed', () => {

@@ -451,7 +451,9 @@ export class ControllerDeck {
       const entry = this.entries.get(id);
       const part = entry?.screen ? findPart(entry.screen, partId) : undefined;
       if (!entry || !part) {
-        this.check([`patch for part "${partId}", which is not on the screen of player ${id}`]);
+        // Nothing to change: the player is on another screen (out, waiting, the
+        // round over). Skipped; a hint while developing, never an error.
+        if (import.meta.env?.DEV) console.warn(`Controller: patch for part "${partId}", which is not on the screen of player ${id}: skipped`);
         continue;
       }
       // Each player's copy gets its own values, so no two screens share an object.
