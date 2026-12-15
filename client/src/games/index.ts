@@ -8,8 +8,12 @@ import { manifest as flipRun } from './flip-run/manifest.ts';
 import { manifest as bumperBoats } from './bumper-boats/manifest.ts';
 import { manifest as boomToss } from './boom-toss/manifest.ts';
 import { manifest as flutterRush } from './flutter-rush/manifest.ts';
+import { manifest as kartDash } from './kart-dash/manifest.ts';
+import { manifest as kickabout } from './kickabout/manifest.ts';
+import { manifest as plankPanic } from './plank-panic/manifest.ts';
 import { manifest as heavyAndLight } from './heavy-and-light/manifest.ts';
 import { manifest as playground } from './playground/manifest.ts';
+import { manifest as snowballFort } from './snowball-fort/manifest.ts';
 import { manifest as rooftopRush } from './rooftop-rush/manifest.ts';
 import { manifest as tankTussle } from './tank-tussle/manifest.ts';
 import { manifest as pillowBrawl } from './pillow-brawl/manifest.ts';
@@ -22,6 +26,8 @@ import { manifest as bubbleDive } from './bubble-dive/manifest.ts';
 import { manifest as cannonIslands } from './cannon-islands/manifest.ts';
 import { manifest as gravityGrab } from './gravity-grab/manifest.ts';
 import { manifest as bounceBall } from './bounce-ball/manifest.ts';
+import { manifest as spinTops } from './spin-tops/manifest.ts';
+import { manifest as laneDash } from './lane-dash/manifest.ts';
 import { manifest as ropePals } from './rope-pals/manifest.ts';
 import { manifest as swingRush } from './swing-rush/manifest.ts';
 import { manifest as balloonDrift } from './balloon-drift/manifest.ts';
@@ -30,6 +36,9 @@ export const games = createRegistry([
   { manifest: timer, load: () => import('./timer/host.ts') },
   { manifest: flutterRush, load: () => import('./flutter-rush/host.ts') },
   { manifest: tankTussle, load: () => import('./tank-tussle/host.ts') },
+  { manifest: kartDash, load: () => import('./kart-dash/host.ts') },
+  { manifest: kickabout, load: () => import('./kickabout/host.ts') },
+  { manifest: plankPanic, load: () => import('./plank-panic/host.ts') },
   { manifest: heavyAndLight, load: () => import('./heavy-and-light/host.ts') },
   { manifest: boomToss, load: () => import('./boom-toss/host.ts') },
   // The SDK's worked example (docs/game-builder-guide.md): kept for development,
@@ -45,6 +54,9 @@ export const games = createRegistry([
   { manifest: cannonIslands, load: () => import('./cannon-islands/host.ts') },
   { manifest: gravityGrab, load: () => import('./gravity-grab/host.ts') },
   { manifest: bounceBall, load: () => import('./bounce-ball/host.ts') },
+  { manifest: spinTops, load: () => import('./spin-tops/host.ts') },
+  { manifest: snowballFort, load: () => import('./snowball-fort/host.ts') },
+  { manifest: laneDash, load: () => import('./lane-dash/host.ts') },
   { manifest: rooftopRush, load: () => import('./rooftop-rush/host.ts') },
   { manifest: ropePals, load: () => import('./rope-pals/host.ts') },
   { manifest: swingRush, load: () => import('./swing-rush/host.ts') },
