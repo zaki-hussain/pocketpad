@@ -491,8 +491,8 @@ export default defineGame<Saved>({
 
     /**
      * The entries of a chain a player may like. Someone who has left is no longer
-     * on the phones' roster, so their entries are shown by name (and a pencil for
-     * a drawing) rather than by a face the phone cannot draw.
+     * on the phones' roster, so their entries are shown by name (from the cast),
+     * asleep, rather than by a face the phone cannot draw.
      */
     const likeOptions = (chain: Chain, viewer: PlayerId): ChoiceOption[] => entryOptions(chain, viewer, { ctx, known: (id) => everyone.get(id) });
 
