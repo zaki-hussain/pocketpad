@@ -167,6 +167,8 @@ export function createWorld(level: Level, options: WorldOptions = {}): World {
   if (options.state) {
     const state = JSON.parse(JSON.stringify(options.state)) as WorldState;
     if (state.cells.length !== level.cols * level.rows) throw new Error('platform-kit: the saved world is for another level');
+    // A save from before a tuning field existed gets its default.
+    state.tuning = { ...DEFAULT_TUNING, ...state.tuning };
     return { state, level, tiles: level.tiles, hooks: options.hooks ?? {} };
   }
   const state: WorldState = {

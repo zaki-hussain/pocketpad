@@ -588,6 +588,13 @@ function accelerate(world: World, b: Body, dt: number, dtMs: number, events: Wor
     vx *= keep;
     vy *= keep;
   }
+  // A rise against the body's own gravity, forces included.
+  const maxRise = T('maxRise');
+  if (maxRise > 0) {
+    if (gax === 0) {
+      if (vx * gs < -maxRise) vx = -maxRise * gs;
+    } else if (vy * gs < -maxRise) vy = -maxRise * gs;
+  }
   const maxSpeed = T('maxSpeed');
   if (maxSpeed > 0) {
     const sp = Math.hypot(vx, vy);
