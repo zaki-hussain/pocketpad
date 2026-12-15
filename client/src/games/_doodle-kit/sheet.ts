@@ -132,13 +132,16 @@ export function drawInk(g: CanvasRenderingContext2D, drawing: Drawing, rect: Rec
   g.restore();
 }
 
+/** The smallest text the kit puts on the TV, px on the 1920×1080 stage. */
+export const TV_TEXT_MIN = 28;
+
 /**
  * Draws a card with a short text on it (a prompt, a description), filling
- * `area`. The text wraps onto lines between words and shrinks between
- * `maxFont` and `minFont` to fit. A word too long for the card goes a little
- * under `minFont` rather than split; past that it is cut short with an
- * ellipsis. Returns the card's rectangle. Never a guess in Sketch & Guess (see
- * the header).
+ * `area`. The text wraps onto lines between words, never inside one, and
+ * shrinks between `maxFont` and `minFont` (never under TV_TEXT_MIN) to fit.
+ * What still does not fit is cut short with an ellipsis: a word too long for
+ * the card, and the lines past the last that fits. Returns the card's
+ * rectangle. Never a guess in Sketch & Guess (see the header).
  */
 export function drawTextCard(g: CanvasRenderingContext2D, theme: ThemeTokens, text: string, area: Rect, style: CardStyle = {}): Rect {
   const card = { x: area.x, y: area.y, w: area.w, h: area.h };
@@ -155,7 +158,8 @@ export function drawTextCard(g: CanvasRenderingContext2D, theme: ThemeTokens, te
   outline(g, theme, card, radius, wobble, seed);
 
   const pad = Math.min(card.w, card.h) * 0.1;
-  const fit = fitText(g, theme, text, card.w - pad * 2, card.h - pad * 2, style.maxFont ?? 72, style.minFont ?? 28);
+  const min = Math.max(TV_TEXT_MIN, style.minFont ?? TV_TEXT_MIN);
+  const fit = fitText(g, theme, text, card.w - pad * 2, card.h - pad * 2, Math.max(min, style.maxFont ?? 72), min);
   g.font = fontOf(theme, fit.size);
   g.fillStyle = theme.ink;
   g.textAlign = 'center';
@@ -303,6 +307,33 @@ function hash(n: number): number {
   return (h >>> 0) / 4294967296;
 }
 
+/** The smallest a name tag is drawn (the HUD's tags are 28 px at 1). */
+export const TAG_MIN = 0.72;
+
+/** How wide the HUD draws a name tag at this scale (hud.ts drawNameTag). */
+export function tagWidth(g: CanvasRenderingContext2D, t: ThemeTokens, name: string, scale: number): number {
+  const size = 28 * scale;
+  g.save();
+  g.font = `${t['weight-display']} ${size}px ${t['font-display']}`;
+  const w = g.measureText(name).width + size * 1.1;
+  g.restore();
+  return w;
+}
+
+/**
+ * The name as it fits a tag `room` wide at this scale: whole, or cut short with
+ * an ellipsis; '' when not even a letter fits.
+ */
+export function fitTagName(g: CanvasRenderingContext2D, t: ThemeTokens, name: string, scale: number, room: number): string {
+  if (tagWidth(g, t, name, scale) <= room) return name;
+  const letters = [...name];
+  for (let n = letters.length - 1; n >= 1; n--) {
+    const short = `${letters.slice(0, n).join('').trimEnd()}…`;
+    if (tagWidth(g, t, short, scale) <= room) return short;
+  }
+  return '';
+}
+
 export function fontOf(theme: ThemeTokens, size: number): string {
   return `${theme['weight-display']} ${Math.round(size)}px ${theme['font-display']}`;
 }
@@ -314,67 +345,71 @@ interface TextFit {
 
 const fits = new Map<string, TextFit>();
 
-/** The biggest type size from `max` down to `min` at which `text` fits the box, and its lines. Remembered. */
+/**
+ * The biggest type size from `max` down to `min` at which `text` fits the box
+ * whole, and its lines; failing that, at `min`, with a word too wide cut short
+ * and the lines past the box ending on an ellipsis. Remembered.
+ */
 function fitText(g: CanvasRenderingContext2D, theme: ThemeTokens, text: string, maxW: number, maxH: number, max: number, min: number): TextFit {
   const key = `${text}|${Math.round(maxW)}|${Math.round(maxH)}|${max}|${min}|${theme['font-display']}|${theme['weight-display']}`;
   const known = fits.get(key);
   if (known) return known;
-  const lo = Math.max(8, Math.min(min, max));
   let fit: TextFit | null = null;
-  // Largest size where it fits without breaking a word.
-  for (let size = Math.max(lo, max); size >= lo && !fit; size -= 2) {
+  for (let size = max; size >= min && !fit; size -= 2) {
     g.font = fontOf(theme, size);
-    const { lines, broken } = wrap(g, text, maxW);
-    if (!broken && lines.length * size * LINE_HEIGHT <= maxH) fit = { size, lines };
-  }
-  // A single long word in a small card: go a little under `min` rather than split it.
-  for (let size = lo - 2; size >= Math.max(8, Math.round(lo * 0.6)) && !fit; size -= 2) {
-    g.font = fontOf(theme, size);
-    const { lines, broken } = wrap(g, text, maxW);
-    if (!broken && lines.length * size * LINE_HEIGHT <= maxH) fit = { size, lines };
+    const { lines, cut } = wrap(g, text, maxW);
+    if (!cut && lines.length * size * LINE_HEIGHT <= maxH) fit = { size, lines };
   }
   if (!fit) {
-    g.font = fontOf(theme, lo);
-    fit = { size: lo, lines: wrap(g, text, maxW).lines };
-  }
-  // Still too tall at the smallest size: keep what fits and end on an ellipsis.
-  const room = Math.max(1, Math.floor(maxH / (fit.size * LINE_HEIGHT)));
-  if (fit.lines.length > room) {
-    g.font = fontOf(theme, fit.size);
-    const kept = fit.lines.slice(0, room);
-    let last = `${kept[room - 1]!}…`;
-    while (last.length > 1 && g.measureText(last).width > maxW) last = `${last.slice(0, -2)}…`;
-    kept[room - 1] = last;
-    fit = { size: fit.size, lines: kept };
+    g.font = fontOf(theme, min);
+    const lines = wrap(g, text, maxW).lines;
+    const room = Math.max(1, Math.floor(maxH / (min * LINE_HEIGHT)));
+    if (lines.length > room) {
+      const kept = lines.slice(0, room);
+      kept[room - 1] = ellipsis(g, `${kept[room - 1]!}…`, maxW);
+      fit = { size: min, lines: kept };
+    } else fit = { size: min, lines };
   }
   if (fits.size > 300) fits.clear();
   fits.set(key, fit);
   return fit;
 }
 
-/** Greedy word wrap at the current font; a word too long for a line is broken where it must be (`broken`). */
-function wrap(g: CanvasRenderingContext2D, text: string, maxW: number): { lines: string[]; broken: boolean } {
+/**
+ * Greedy word wrap at the current font. Lines break between words only; a word
+ * wider than a line has a line of its own, cut short with an ellipsis (`cut`).
+ */
+function wrap(g: CanvasRenderingContext2D, text: string, maxW: number): { lines: string[]; cut: boolean } {
   const lines: string[] = [];
-  let broken = false;
+  let cut = false;
   let line = '';
-  for (const word of text.split(' ').filter((w) => w !== '')) {
+  for (const word of text.split(/\s+/).filter((w) => w !== '')) {
     const next = line ? `${line} ${word}` : word;
     if (g.measureText(next).width <= maxW) {
       line = next;
       continue;
     }
     if (line) lines.push(line);
-    line = '';
-    let rest = word;
-    while (g.measureText(rest).width > maxW && rest.length > 1) {
-      broken = true;
-      let cut = rest.length - 1;
-      while (cut > 1 && g.measureText(rest.slice(0, cut)).width > maxW) cut -= 1;
-      lines.push(rest.slice(0, cut));
-      rest = rest.slice(cut);
+    line = word;
+    if (g.measureText(word).width > maxW) {
+      cut = true;
+      lines.push(ellipsis(g, `${word}…`, maxW));
+      line = '';
     }
-    line = rest;
   }
   if (line) lines.push(line);
-  return { lines: lines.length > 0 ? lines : [''], broken };
+  return { lines: lines.length > 0 ? lines : [''], cut };
+}
+
+/**
+ * `text`, ending in an ellipsis, cut back until it fits `maxW` at the current
+ * font: whole words off the end first, then letters off a lone word.
+ */
+function ellipsis(g: CanvasRenderingContext2D, text: string, maxW: number): string {
+  let body = text.endsWith('…') ? text.slice(0, -1).trimEnd() : text;
+  const fits = (s: string): boolean => g.measureText(`${s}…`).width <= maxW;
+  while (body.includes(' ') && !fits(body)) body = body.slice(0, body.lastIndexOf(' ')).trimEnd();
+  const letters = [...body];
+  while (letters.length > 1 && !fits(letters.join(''))) letters.pop();
+  return `${letters.join('').trimEnd()}…`;
 }

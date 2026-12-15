@@ -5,7 +5,10 @@
 import { describe, expect, it } from 'vitest';
 import type { ChoiceOption, ControllerScreen, Drawing } from '../../shared/controller.ts';
 import game from '../../client/src/games/doodle-demo/host.ts';
-import { GONE_ICON, PAD_ID, PICK_ID, TEXT_ID } from '../../client/src/games/_doodle-kit/index.ts';
+import { GONE_ICON, PICK_ID, TEXT_ID, stepPadId } from '../../client/src/games/_doodle-kit/index.ts';
+
+/** The first step's pad: each drawing step has its own. */
+const PAD0 = stepPadId(0);
 import type { Chain } from '../../client/src/games/_doodle-kit/index.ts';
 import { player } from '../sdk/fakes.ts';
 import { playGame } from './harness.ts';
@@ -29,10 +32,10 @@ function phones(t: Run, streamOnly: string[] = []) {
       seen.set(p.id, rev);
       const c = screen.content;
       if (c.type === 'draw') {
-        t.link.event(p.id, PAD_ID, { n: 'stroke-start', c: INK, w: 12, x: 100, y: 100 });
-        t.link.event(p.id, PAD_ID, { n: 'stroke-add', p: [900, 900] });
-        t.link.event(p.id, PAD_ID, { n: 'stroke-end' });
-        if (!streamOnly.includes(p.id)) t.link.event(p.id, PAD_ID, { n: 'drawing', drawing: picture });
+        t.link.event(p.id, c.id, { n: 'stroke-start', c: INK, w: 12, x: 100, y: 100 });
+        t.link.event(p.id, c.id, { n: 'stroke-add', p: [900, 900] });
+        t.link.event(p.id, c.id, { n: 'stroke-end' });
+        if (!streamOnly.includes(p.id)) t.link.event(p.id, c.id, { n: 'drawing', drawing: picture });
       } else if (c.type === 'text') {
         t.link.event(p.id, TEXT_ID, { n: 'text', text: `words from ${p.id}` });
       } else if (c.type === 'choice' && c.options.length > 0) {
@@ -139,9 +142,9 @@ describe('the doodle demo', () => {
   it('leaves the phones alone on a refresh mid-step, and keeps the answers in and the time left', async () => {
     const t = playGame(game, { players: 4, options: { seconds: 20 }, seed: 3 }) as Run;
     t.go();
-    t.link.event('p1', PAD_ID, { n: 'drawing', drawing: picture });
-    t.link.event('p2', PAD_ID, { n: 'stroke-start', c: INK, w: 12, x: 300, y: 300 });
-    t.link.event('p2', PAD_ID, { n: 'stroke-add', p: [400, 400] });
+    t.link.event('p1', PAD0, { n: 'drawing', drawing: picture });
+    t.link.event('p2', PAD0, { n: 'stroke-start', c: INK, w: 12, x: 300, y: 300 });
+    t.link.event('p2', PAD0, { n: 'stroke-add', p: [400, 400] });
     t.run(6000);
     const saved = JSON.parse(JSON.stringify(t.saved()));
     expect(saved.stage).toBe('steps');
@@ -159,10 +162,10 @@ describe('the doodle demo', () => {
     if (form?.template !== 'form') return;
     expect(form.timer!.endsAt - again.link.now).toBeCloseTo(saved.phase.leftMs, -2);
     // At GO p2's pad sends its picture again; nobody presses Done this time.
-    again.link.event('p2', PAD_ID, { n: 'clear' });
-    again.link.event('p2', PAD_ID, { n: 'stroke-start', c: INK, w: 12, x: 300, y: 300 });
-    again.link.event('p2', PAD_ID, { n: 'stroke-add', p: [400, 400, 500, 450] });
-    again.link.event('p2', PAD_ID, { n: 'stroke-end' });
+    again.link.event('p2', PAD0, { n: 'clear' });
+    again.link.event('p2', PAD0, { n: 'stroke-start', c: INK, w: 12, x: 300, y: 300 });
+    again.link.event('p2', PAD0, { n: 'stroke-add', p: [400, 400, 500, 450] });
+    again.link.event('p2', PAD0, { n: 'stroke-end' });
     await again.runUntil(() => (again.saved()?.step ?? 0) >= 1, 60_000);
     const chains = again.saved()!.chains;
     const drawingBy = (id: string) => chains.flatMap((c) => c.entries).find((e) => e.author === id && e.kind === 'drawing');

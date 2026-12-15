@@ -21,6 +21,11 @@
 // chain's hold, `onDone`. `overview()` instead shows every chain at once,
 // small, with its marks: the board to vote from.
 //
+// A host refresh: the album keeps nothing. It is a new object with no place in
+// the show and no likes or votes, so checkpoint what it needs and set it again:
+// the chain it was on (`state().chain`, then `play(from)`) and every like and
+// vote (`mark` each again; for a likes list, `likeScreen`'s `selected` too).
+//
 // Authors are looked up with `options.player` (default `ctx.player`). A game
 // that wants players who left to keep their name and face passes its own
 // lookup that still knows them; an author nobody knows, or `null` (dealt by the
@@ -50,10 +55,10 @@ import type { ThemeTokens } from '../../../../shared/theme.ts';
 import { clamp, ease } from '../../sdk/helpers.ts';
 import type { Rect } from '../../sdk/helpers.ts';
 import type { Player } from '../../sdk/types.ts';
-import { belowHud } from './panel.ts';
+import { boardArea } from './panel.ts';
 import { replayDuration } from './replay.ts';
 import { chainTitle } from './screens.ts';
-import { drawSheet, drawTextCard, fitSheet, fontOf } from './sheet.ts';
+import { TAG_MIN, drawSheet, drawTextCard, fitSheet, fitTagName, fontOf, tagWidth } from './sheet.ts';
 import type { Chain, ChainEntry, KitContext } from './types.ts';
 
 export type AlbumStyle = 'flipbook' | 'reveal';
@@ -140,12 +145,16 @@ function entryTime(entry: ChainEntry, index: number, chain: Chain, options: Pick
 export interface EntryStyle {
   /** Drawing replay progress, 0..1. Default 1. */
   progress?: number;
-  /** The author, drawn with their avatar and name tag; null or undefined for none. */
+  /**
+   * The author, drawn with their avatar and name tag; null for none. Default:
+   * the entry's author, looked up with `ctx.player` (so nobody once they have left).
+   */
   author?: Player | null;
   /**
    * Keep the band for the author's row under the sheet, drawn or not. Default:
-   * when the entry has an author, even one no longer known (so every sheet in a
-   * grid is the same size), or `author` or `marks` are given.
+   * when there is an author to draw or `marks`. In a grid of your own, pass
+   * `entry.author !== null` so every sheet is the same size whether or not its
+   * author is still known.
    */
   row?: boolean;
   /** Likes to show on it: who gave them. */
@@ -160,16 +169,15 @@ export interface EntryStyle {
  * Draws one entry as the album does, inside `area`: a drawing as a sheet
  * (drawSheet) or words as a card (drawTextCard), and under it, never over it, a
  * row with its author's avatar and name tag and, when it has marks, a heart
- * with a count. The row's band is kept for any entry with an author, so sheets
- * side by side match in size (see `EntryStyle.row`). Returns the sheet or
- * card's rectangle. For layouts of your own.
+ * with a count. Returns the sheet or card's rectangle. For layouts of your own
+ * (see `EntryStyle.row` for a grid).
  */
 export function drawEntry(ctx: KitContext, g: CanvasRenderingContext2D, entry: ChainEntry, area: Rect, style: EntryStyle = {}): Rect {
   const t = ctx.theme;
-  const author = style.author ?? null;
+  const author = style.author !== undefined ? style.author : entry.author !== null ? (ctx.player(entry.author) ?? null) : null;
   const marks = style.marks?.length ?? 0;
   const row = entryRow(area);
-  const band = (style.row ?? (entry.author !== null || author !== null || marks > 0)) ? row.band : 0;
+  const band = (style.row ?? (author !== null || marks > 0)) ? row.band : 0;
   const inner = { x: area.x, y: area.y, w: area.w, h: Math.max(1, area.h - band) };
   const scale = style.scale ?? 1;
   const alpha = clamp(style.alpha ?? 1, 0, 1);
@@ -197,10 +205,14 @@ function entryRow(area: Rect): EntryRow {
   const avatar = clamp(Math.min(area.w, area.h) * 0.2, 44, 120);
   // Clear of the sheet's drop shadow (drawSheet's: 2.5% of its shorter side).
   const gap = Math.max(6, Math.min(area.w, area.h) * 0.025) + 4;
-  const tagScale = clamp(avatar / 80, 0.72, 1);
-  // The avatar's hat to its feet is about 0.9 of its size; a small avatar's tag (42 tall at scale 1) can reach lower.
-  return { avatar, gap, band: gap + Math.max(avatar * 0.92, avatar * 0.62 + 21 * tagScale), tagScale };
+  const tagScale = clamp(avatar / 80, TAG_MIN, 1);
+  // The avatar's hat to its feet is about 0.9 of its size; a small avatar's tag
+  // (42 tall at scale 1) or the likes (BADGE_MIN tall at least) can reach lower.
+  return { avatar, gap, band: gap + Math.max(avatar * 0.92, avatar * 0.62 + 21 * tagScale, avatar * 0.62 + BADGE_MIN / 2 + 2), tagScale };
 }
+
+/** The smallest height of a likes or votes badge: its count is then 28 px. */
+const BADGE_MIN = 46;
 
 /**
  * The author's avatar, their name tag beside it and the likes after that, in a
@@ -221,20 +233,21 @@ function drawEntryRow(
   const t = ctx.theme;
   const space = row.avatar * 0.1;
   const body = author ? row.avatar * 0.68 : 0;
-  let tagW = 0;
-  if (author) {
-    g.save();
-    g.font = fontOf(t, 28 * row.tagScale);
-    tagW = g.measureText(author.name).width + 28 * row.tagScale * 1.1;
-    g.restore();
-  }
-  const badgeH = clamp(row.avatar * 0.62, 36, 64);
-  const badgeW = marks > 0 ? badgeWidth(g, t, badgeH, marks) : 0;
-  const parts = [body, tagW, badgeW].filter((w) => w > 0);
+  const badge = clamp(row.avatar * 0.62, BADGE_MIN, 64);
+  const tagAt = (scale: number, name: string): number => tagWidth(g, t, name, scale);
+  const parts = [body, author ? tagAt(row.tagScale, author.name) : 0, marks > 0 ? badgeWidth(g, t, badge, marks) : 0].filter((w) => w > 0);
   const natural = parts.reduce((sum, w) => sum + w, 0) + space * (parts.length - 1);
-  // A row too wide for its cell shrinks rather than spill onto a neighbour.
+  // A row too wide for its cell shrinks rather than spill onto a neighbour, the
+  // avatar and gaps first; the tag and the count stop at sizes that still read,
+  // and the name gives way (an ellipsis) to whatever room is left.
   const fit = Math.min(1, area.w / Math.max(1, natural));
-  const width = natural * fit;
+  const tagScale = Math.max(TAG_MIN, row.tagScale * fit);
+  const badgeH = Math.max(BADGE_MIN, badge * fit);
+  const badgeW = marks > 0 ? badgeWidth(g, t, badgeH, marks) : 0;
+  const fixed = body * fit + badgeW + space * fit * (parts.length - 1);
+  const name = author ? fitTagName(g, t, author.name, tagScale, area.w - fixed) : '';
+  const tagW = name ? tagAt(tagScale, name) : 0;
+  const width = fixed + tagW;
   const left = clamp(rect.x + rect.w / 2 - width / 2, area.x, Math.max(area.x, area.x + area.w - width));
   const mid = rect.y + rect.h + row.gap + row.avatar * 0.56 * fit;
   const cx = rect.x + rect.w / 2;
@@ -245,16 +258,19 @@ function drawEntryRow(
     const [ax, ay] = at(x + (body * fit) / 2, mid);
     ctx.drawAvatar(g, author, ax, ay, row.avatar * fit * scale, { alpha, expression: author.connected ? 'happy' : 'asleep' });
     x += (body + space) * fit;
-    // The tag sits level with the avatar's body, a little below its centre.
-    const [tx, ty] = at(x + (tagW * fit) / 2, mid + row.avatar * 0.06 * fit);
-    ctx.hud.nameTag(g, author, tx, ty, { scale: row.tagScale * fit * scale, alpha });
-    x += (tagW + space) * fit;
+    if (name) {
+      // The tag sits level with the avatar's body, a little below its centre.
+      const [tx, ty] = at(x + tagW / 2, mid + row.avatar * 0.06 * fit);
+      ctx.hud.nameTag(g, name === author.name ? author : { ...author, name }, tx, ty, { scale: tagScale * scale, alpha });
+      x += tagW + space * fit;
+    }
   }
   if (marks > 0) {
-    const [bx, by] = at(x + badgeW * fit, mid + row.avatar * 0.06 * fit - (badgeH * fit) / 2);
-    drawBadge(g, t, bx, by, badgeH * fit * scale, marks, 'heart', alpha);
+    const [bx, by] = at(x + badgeW, mid + row.avatar * 0.06 * fit - badgeH / 2);
+    drawBadge(g, t, bx, by, badgeH * scale, marks, 'heart', alpha);
   }
 }
+
 
 /** How wide drawBadge draws a badge of height `h` with this count. */
 function badgeWidth(g: CanvasRenderingContext2D, t: ThemeTokens, h: number, count: number): number {
@@ -347,6 +363,11 @@ function gridCells(n: number, box: Rect, shape: number, gap: number): Rect[] {
   return cells;
 }
 
+/** `r` with `d` taken off every side. */
+function inset(r: Rect, d: number): Rect {
+  return { x: r.x + d, y: r.y + d, w: Math.max(1, r.w - d * 2), h: Math.max(1, r.h - d * 2) };
+}
+
 /** A small steady turn for each page, so a spread looks laid out by hand. */
 function tiltOf(chain: number, entry: number): number {
   const h = Math.sin((chain + 1) * 12.9898 + (entry + 1) * 78.233) * 43758.5453;
@@ -371,7 +392,10 @@ export class Album {
   private cancels: (() => void)[] = [];
   private readonly markMap = new Map<string, PlayerId[]>();
 
-  /** `chains` are shown in this order. Nothing happens until `play` or `overview`. */
+  /**
+   * `chains` are shown in this order. Nothing happens until `play` or
+   * `overview`. Nothing is kept over a host refresh: see the header.
+   */
   constructor(ctx: KitContext, chains: readonly Chain[], options: AlbumOptions) {
     this.ctx = ctx;
     this.chains = chains;
@@ -444,7 +468,7 @@ export class Album {
 
   /** Draws the album inside `area`: by default the safe area below the score strip. */
   render(g: CanvasRenderingContext2D, area?: Rect): void {
-    const box = area ?? belowHud(this.ctx.stage);
+    const box = area ?? boardArea(this.ctx);
     switch (this.phase) {
       case 'idle':
         return;
@@ -591,6 +615,7 @@ export class Album {
       const pop = this.phase === 'done' ? 1 : clamp((now - popFrom) / POP_MS, 0, 1);
       drawEntry(this.ctx, g, entry, cell, {
         author: this.author(entry),
+        row: entry.author !== null,
         progress: this.phase === 'done' ? 1 : this.progressOf(entry, k, since),
         marks: this.marks(this.chain, k),
         scale: 0.6 + 0.4 * ease.outBack(pop),
@@ -629,8 +654,10 @@ export class Album {
       const entry = chain.entries[k]!;
       const cell = thumbs[k]!;
       const current = k === this.shown - 1;
-      if (entry.kind === 'drawing') drawSheet(g, t, entry.drawing, cell, { scale: current ? 1.08 : 0.92, shadow: current, seed: k });
-      else drawTextCard(g, t, entry.text, fitSheet(1, cell), { scale: current ? 1.08 : 0.92, shadow: current, maxFont: 28, minFont: 20, seed: k });
+      // The others a little smaller, by their box rather than a scale, so their words stay 28 px.
+      const box = current ? cell : inset(cell, cell.w * 0.04);
+      if (entry.kind === 'drawing') drawSheet(g, t, entry.drawing, box, { scale: current ? 1.08 : 1, shadow: current, seed: k });
+      else drawTextCard(g, t, entry.text, fitSheet(1, box), { scale: current ? 1.08 : 1, shadow: current, maxFont: 28, minFont: 28, seed: k });
     }
 
     const k = this.shown - 1;
@@ -640,6 +667,7 @@ export class Album {
       const old = chain.entries[k - 1]!;
       drawEntry(this.ctx, g, old, { ...page, x: page.x - page.w * 0.14 * ease.inQuad(flip) }, {
         author: this.author(old),
+        row: old.author !== null,
         alpha: 1 - flip,
         tilt: -0.1 * flip,
         seed: this.chain * 100 + k - 1,
@@ -648,6 +676,7 @@ export class Album {
     const entry = chain.entries[k]!;
     drawEntry(this.ctx, g, entry, { ...page, x: page.x + page.w * 0.16 * (1 - ease.outCubic(flip)) }, {
       author: this.author(entry),
+      row: entry.author !== null,
       progress: this.progressOf(entry, k, since),
       marks: this.marks(this.chain, k),
       // Solid almost at once: a page landing on the pile, not a see-through one.
@@ -675,7 +704,8 @@ export class Album {
       g.translate(-cx, -cy);
       g.globalAlpha *= Math.min(1, pop * 2);
       const title = this.options.titles === false ? '' : chainTitle(chain);
-      const titleH = title ? Math.max(56, cell.h * 0.26) : 0;
+      // Room for two lines of 28 px words.
+      const titleH = title ? clamp(cell.h * 0.34, 56, 100) : 0;
       if (title) drawTextCard(g, t, title, { x: cell.x, y: cell.y, w: cell.w, h: titleH }, { maxFont: 40, minFont: 28, shadow: false, seed: i });
       const body = { x: cell.x, y: cell.y + titleH + 12, w: cell.w, h: cell.h - titleH - 12 };
       const firstDrawing = chain.entries.findIndex((e) => e.kind === 'drawing');

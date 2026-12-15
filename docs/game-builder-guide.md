@@ -480,6 +480,55 @@ rectangle for that reason.
 scores and the game state. Draw in seat order (`player.index`) so the picture is
 stable, and sort by y when things overlap.
 
+### Doodle kit
+
+The drawing games (Copycat, Sketch & Guess, Doodle Telephone) share
+`client/src/games/_doodle-kit/`: screens, private phases, the live board, the done
+panel, sheets, replays and the album. Its `index.ts` says which file does what, and
+`client/src/games/doodle-demo/` uses all of it in one short game.
+
+- **Under the strip.** With no area given, the kit draws in `boardArea(ctx)`: the
+  safe area below the score strip, as tall as the strip wraps for this game (the
+  platform kit's `playArea`: one row up to 10 players, two for 11 and 12). It is
+  fixed the first time it is asked, so nothing jumps when someone leaves. Scores of
+  100 or more make the cells wider: call `stripSize(ctx, { digits: 3 })` before the
+  first frame. Lay out your own boards in `boardArea(ctx)` (or
+  `belowHud(stage, { players })`) too. `BELOW_HUD` is only the one-row figure.
+- **Pad shape and paper.** `drawingPhase` takes each player's aspect and paper from
+  the pad on their screen unless you pass `aspect` and `bg`. A `LiveDrawings` of your
+  own needs them in its options (or `reset(id, { aspect, bg })`).
+- **One pad id per drawing step.** The phone keeps a pad when the next screen looks
+  the same (same template, a prompt, the same part ids). With one id for two drawing
+  steps in a row, a phone that drops across the change sends the last step's picture,
+  or its Done, into the next. Give each step its own: `stepPadId(step)` as the
+  screen's `pad.id` and as `drawingPhase`'s `partId`. The phase only hears its own
+  pad, and warns if the screen's pad has another id.
+- **`value` on a pad.** Only for a phone that comes back (a reload, a new phone) to
+  the picture the host has for it, whole and never thinned (`compactDrawing`).
+  `drawingPhase` does this for you (`restore`). Never on a host refresh: the pad still
+  has its picture and sends it again at GO, and a value with strokes it never drew
+  replaces it.
+- **The live board.** Give `LiveDrawings` the game clock: `{ time: ctx.time }`
+  (`drawingPhase` does). A resend (`clear`, then every stroke again) keeps the picture
+  on show the whole way, and a time-out in the middle keeps all of it. A `clear` with
+  no stroke after it blanks the page after `CLEAR_WAIT_MS`; a resend that stops short
+  (strokes undone offline) is the picture `RESEND_GAP_MS` after its last stroke.
+  Without `time` the waits run on the wall clock, through pauses. A resend never sends
+  `drawing`: only Done does.
+- **Players who left.** Phones only draw players still in the room. Pass
+  `{ ctx, known }` to `entryOptions` and `chainOptions` (`known` looks up the cast you
+  checkpoint), and the album a `player` lookup that still knows them, so they keep
+  their name. `drawEntry` without `author` looks the author up with `ctx.player`; in a
+  grid of your own pass `row: entry.author !== null` so every sheet is the same size.
+- **The album over a host refresh.** It keeps nothing: no place in the show, no likes
+  or votes. Checkpoint the chain it was on and every like and vote; after a refresh,
+  `mark` them all again and `play(from)`.
+- **Stored chains** hold thinned drawings (`compactDrawing`): smaller checkpoints, the
+  same on the TV. Keep them that way, and never send one back to a pad as its `value`.
+- **TV text.** Cards never go under 28 px (`TV_TEXT_MIN`) or split a word: what does
+  not fit ends on an ellipsis, and so does a name too long for its seat. Keep prompts
+  and descriptions to `PROMPT_LENGTH`.
+
 ## 8. An annotated example: Playground
 
 `client/src/games/playground/host.ts` is the smallest whole game: everyone runs around
