@@ -309,6 +309,37 @@ export function drawSpark(g: G, t: ThemeTokens, s: Spark, now: number): void {
 }
 
 // ---------------------------------------------------------------------------
+// Words
+// ---------------------------------------------------------------------------
+
+/**
+ * A word in the display font, centred on (x, y): `fill` inside a thick outline,
+ * like the countdown's numbers. Shrunk to fit `maxWidth`; `scale` grows it about its middle.
+ */
+export function drawWord(g: G, t: ThemeTokens, text: string, x: number, y: number, size: number, fill: string, look: { alpha?: number; scale?: number; maxWidth?: number } = {}): void {
+  const font = (px: number): string => `${t['weight-display']} ${px}px ${t['font-display']}`;
+  g.save();
+  g.font = font(size);
+  const width = g.measureText(text).width;
+  if (look.maxWidth && width > look.maxWidth) {
+    size *= look.maxWidth / width;
+    g.font = font(size);
+  }
+  g.translate(x, y);
+  g.scale(look.scale ?? 1, look.scale ?? 1);
+  g.globalAlpha = clamp(look.alpha ?? 1, 0, 1);
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  g.lineJoin = 'round';
+  g.lineWidth = Math.max(4, size * 0.13);
+  g.strokeStyle = t.outline;
+  g.strokeText(text, 0, 0);
+  g.fillStyle = fill;
+  g.fillText(text, 0, 0);
+  g.restore();
+}
+
+// ---------------------------------------------------------------------------
 // The library card
 // ---------------------------------------------------------------------------
 

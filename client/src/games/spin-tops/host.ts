@@ -6,7 +6,12 @@
 //
 // The rules live in world.ts; this file deals with the platform: phones, the
 // score strip, rounds, checkpoints and drawing. Each round is a checkpoint with
-// its seed, so a host refresh replays the round from the same start.
+// its seed, so a host refresh replays the round from the same start; each round's
+// end is one too, so a refresh in the break keeps the round just played.
+//
+// Nothing the HUD lays over the stage covers the bowl: it sits under the score
+// strip however that wraps, and the game's words (Wind down, who won) are drawn
+// on the bowl's floor, under the tops, instead of as banners.
 
 import { colorIndex } from '../../../../shared/palette.ts';
 import type { GamepadScreen, MessageScreen, StatusPanelPart } from '../../../../shared/controller.ts';
@@ -14,14 +19,14 @@ import type { PlayerId } from '../../../../shared/protocol.ts';
 import { defineGame } from '../../sdk/game.ts';
 import { clamp, createRandom, ease } from '../../sdk/helpers.ts';
 import type { Player } from '../../sdk/types.ts';
-import { RING_RADIUS, SPARK_MS, drawBowl, drawSpark, drawSpinRing, drawTop, wobbleOffset } from './art.ts';
+import { RIM_WIDTH, RING_RADIUS, RING_WIDTH, SPARK_MS, drawBowl, drawSpark, drawSpinRing, drawTop, drawWord, wobbleOffset } from './art.ts';
 import type { Scrape, Spark } from './art.ts';
 import { manifest } from './manifest.ts';
 import { BOOST_COOLDOWN_MS, CX, CY, DASH_SPEED, OUT_SHOW_MS, SPIN_MAX, WOBBLE_BELOW, World, bowlRadius, spawnSpots } from './world.ts';
 import type { Top, WorldEvents } from './world.ts';
 
 export interface Saved {
-  /** The round to play, from 1. */
+  /** The round to play, from 1. Past the last round: the game is decided. */
   round: number;
   /** The round's start: the same seed gives the same places round the bowl. */
   seed: number;
@@ -45,9 +50,79 @@ export const WIN_BONUS = 2;
 export const SPIN_PIPS = 5;
 /** A clash that costs this much spin buzzes the phone. */
 export const BUZZ_LOSS = 6;
+/**
+ * After the platform's GO: tops land and the GO card clears (900 ms) before
+ * anyone can move. Rounds 2 on have no platform countdown: they get our own
+ * Ready for READY_MS, then GO.
+ */
+export const CALM_MS = 1000;
+export const READY_MS = 1500;
+const GO_SHOW_MS = 700;
 const BREAK_MS = 2600;
 const RIDER_SIZE = 52;
 const DROP_MS = 550;
+/** A word on the bowl's floor (Wind down) shows this long. */
+const WORD_MS = 2600;
+/** Name tags: full size up to this many players, shrinking to TAG_MIN at twelve. */
+const TAG_ROOMY = 4;
+export const TAG_MIN = 0.72;
+
+// ---------------------------------------------------------------------------
+// Where the bowl goes: under the score strip, clear of the clock, inside the safe area
+// ---------------------------------------------------------------------------
+
+/**
+ * The score strip as the host lays it out (runner.css), measured on the TV
+ * under every theme: 54 down, 1534 wide, cells wrapping into rows 12 apart;
+ * cells 80 tall, or 68 with more than 8 players, widening with each digit of
+ * the score (the widest theme's widths, so a row here never holds more than on
+ * the TV). `clear` is the cells' drop shadow and a little air under the last row.
+ */
+const STRIP = { top: 54, width: 1534, gap: 12, tall: 80, short: 68, many: 8, cell: 118, digit: 27, cellSmall: 98, digitSmall: 22, clear: 16 } as const;
+/** The round clock's left edge (top right). The bowl stays left of it. */
+export const CLOCK_LEFT = 1682;
+/** The air left under the strip in `stripBottom`; a name tag may go up into it. */
+const STRIP_AIR = 8;
+/** The bottom of the TV-safe area. */
+export const SAFE_BOTTOM = 1026;
+
+/** Where the score strip ends, with air under it, for this many cells with scores of this many digits. */
+export function stripBottom(players: number, digits: number): number {
+  const small = players > STRIP.many;
+  const cell = small ? STRIP.cellSmall + STRIP.digitSmall * digits : STRIP.cell + STRIP.digit * digits;
+  const perRow = Math.max(1, Math.floor((STRIP.width + STRIP.gap) / (cell + STRIP.gap)));
+  const rows = Math.ceil(players / perRow);
+  return STRIP.top + rows * (small ? STRIP.short : STRIP.tall) + (rows - 1) * STRIP.gap + STRIP.clear;
+}
+
+/** The most points anyone can end with: every rival outlasted, and the win, every round. */
+export const maxPoints = (players: number, rounds: number): number => rounds * (players - 1 + WIN_BONUS);
+
+export interface BowlPlace {
+  /** The bowl's middle. */
+  cx: number;
+  cy: number;
+  /** Where the strip ends: nothing of the bowl goes above it. */
+  top: number;
+  /** The biggest bowl (inner radius) that fits, rim and all. */
+  maxRadius: number;
+}
+
+/**
+ * The bowl's place for a whole game, set from the players at the start: the
+ * count only falls, so the strip never grows and the bowl never moves. As near
+ * the stage's middle as it can be with its rim under the strip and inside the
+ * safe area; a bowl too big for that room is made smaller.
+ */
+export function bowlPlace(players: number, rounds: number): BowlPlace {
+  const top = stripBottom(players, String(maxPoints(players, rounds)).length);
+  const outer = Math.min(bowlRadius(players) + RIM_WIDTH, (SAFE_BOTTOM - top) / 2);
+  const cy = clamp(CY, top + outer, SAFE_BOTTOM - outer);
+  return { cx: CX, cy, top, maxRadius: Math.min(cy - top, SAFE_BOTTOM - cy) - RIM_WIDTH };
+}
+
+/** Name tags as big as the crowd leaves room for. */
+export const tagScale = (players: number): number => clamp(1 - ((1 - TAG_MIN) * (players - TAG_ROOMY)) / (12 - TAG_ROOMY), TAG_MIN, 1);
 
 interface Seat {
   player: Player;
@@ -62,7 +137,17 @@ interface Seat {
   shownWarn: boolean;
 }
 
-type Stage = 'ready' | 'fighting' | 'break' | 'over';
+/** ready: placed, before GO. calm: dropping in after GO, nobody moves yet. */
+type Stage = 'ready' | 'calm' | 'fighting' | 'break' | 'over';
+
+/** A word on the bowl's floor: Wind down, or the round's result. */
+interface FloorWord {
+  text: string;
+  /** A player's colour, or a theme token. */
+  fill: string | 'warn' | 'surface';
+  at: number;
+  until: number;
+}
 
 export const spinPips = (spin: number): number => clamp(Math.ceil((spin / SPIN_MAX) * SPIN_PIPS), 0, SPIN_PIPS);
 
@@ -71,6 +156,7 @@ export default defineGame<Saved>({
   create(ctx, resume) {
     const rounds = clamp(Math.round(Number(ctx.options.rounds ?? DEFAULT_ROUNDS)) || DEFAULT_ROUNDS, 1, 5);
     let round = resume?.round ?? 1;
+    const place = bowlPlace(ctx.players.length, rounds);
     const seats = new Map<PlayerId, Seat>();
     for (const player of ctx.players) {
       seats.set(player.id, {
@@ -90,9 +176,15 @@ export default defineGame<Saved>({
     let roundStart = 0;
     /** When the tops dropped in, or -1 before the first GO. */
     let droppedAt = -1;
+    /** When the calm ends and the fight starts. */
+    let fightAt = 0;
+    /** This round has our own Ready and GO (rounds 2 on), and when GO showed (-1: not yet). */
+    let ownGo = false;
+    let goAt = -1;
     let roundSize = 0;
     let windDown = false;
     let tense = false;
+    let word: FloorWord | null = null;
     const sparks: Spark[] = [];
     const scrapes: Scrape[] = [];
     let dead = false;
@@ -104,19 +196,22 @@ export default defineGame<Saved>({
 
     const playStatus = (seat: Seat): StatusPanelPart => {
       const spin = seat.top?.spin ?? SPIN_MAX;
+      const low = spin < WOBBLE_BELOW;
       return {
         type: 'status',
         id: 'state',
         icon: 'rotate',
+        ...(low ? { title: 'Low' } : {}),
         pips: { filled: spinPips(spin), total: SPIN_PIPS },
         score: seat.points,
-        tone: spin < WOBBLE_BELOW ? 'warn' : 'neutral',
+        tone: low ? 'warn' : 'neutral',
       };
     };
+    /** Boost stays off until the fight starts, so an early press never starts the phone's cooldown ring. */
     const playScreen = (seat: Seat): GamepadScreen => ({
       template: 'gamepad',
       left: { type: 'joystick', id: 'steer' },
-      right: [{ type: 'button', id: 'boost', label: 'Boost', icon: 'boost', cooldownMs: BOOST_COOLDOWN_MS }],
+      right: [{ type: 'button', id: 'boost', label: 'Boost', icon: 'boost', cooldownMs: BOOST_COOLDOWN_MS, ...(stage === 'fighting' ? {} : { disabled: true }) }],
       status: playStatus(seat),
     });
     const outScreen = (seat: Seat, text: string): MessageScreen => ({
@@ -145,7 +240,7 @@ export default defineGame<Saved>({
         if (pips === seat.shownPips && warn === seat.shownWarn) continue;
         seat.shownPips = pips;
         seat.shownWarn = warn;
-        ctx.controller.patch(seat.player, 'state', { pips: { filled: pips, total: SPIN_PIPS }, tone: warn ? 'warn' : 'neutral' });
+        ctx.controller.patch(seat.player, 'state', { pips: { filled: pips, total: SPIN_PIPS }, tone: warn ? 'warn' : 'neutral', title: warn ? 'Low' : null });
       }
     };
 
@@ -181,8 +276,8 @@ export default defineGame<Saved>({
       }
       const rng = createRandom(seed);
       const order = rng.shuffle(sorted());
-      world = new World(bowlRadius(order.length), events);
-      const spots = spawnSpots(order.length, world.radius, rng.angle());
+      world = new World(Math.min(bowlRadius(order.length), place.maxRadius), events, place.cx, place.cy);
+      const spots = spawnSpots(order.length, world.radius, rng.angle(), place.cx, place.cy);
       order.forEach((seat, i) => {
         seat.top = world!.addTop(seat.player.id, spots[i]!.x, spots[i]!.y, seat.player.index);
         seat.place = 0;
@@ -191,6 +286,7 @@ export default defineGame<Saved>({
       });
       roundSize = order.length;
       windDown = false;
+      word = null;
       sparks.length = 0;
       scrapes.length = 0;
       stage = 'ready';
@@ -199,17 +295,43 @@ export default defineGame<Saved>({
       return true;
     };
 
-    /** GO for a round: the clock, the checkpoint and the drop-in. */
-    const launchRound = (): void => {
-      stage = 'fighting';
-      roundStart = ctx.time.now();
-      droppedAt = roundStart;
+    const save = (): void => {
       const record = (key: 'points' | 'kos' | 'hardest'): Record<PlayerId, number> => Object.fromEntries(sorted().map((s) => [s.player.id, s[key]]));
       ctx.checkpoint({ round, seed, points: record('points'), kos: record('kos'), hardest: record('hardest') });
-      ctx.hud.timer({ endsAt: roundStart + ROUND_LIMIT_S * 1000, totalMs: ROUND_LIMIT_S * 1000 });
+    };
+
+    /**
+     * A round begins: the checkpoint, the score strip and the drop-in. Nobody
+     * moves until the calm is over: after the platform's GO (`own` false) the
+     * tops land and its GO card clears; otherwise our own Ready, then GO.
+     */
+    const launchRound = (own: boolean): void => {
+      const now = ctx.time.now();
+      stage = 'calm';
+      world!.calm = true;
+      droppedAt = now;
+      ownGo = own;
+      goAt = -1;
+      fightAt = now + (own ? READY_MS : CALM_MS);
+      save();
+      if (own) ctx.audio.sfx('countdown-1');
       if (tense) {
         tense = false;
         ctx.audio.music('action');
+      }
+      showScores();
+    };
+
+    /** The calm is over: sticks and Boost work, spin drains, and the clock starts. */
+    const beginFight = (now: number): void => {
+      stage = 'fighting';
+      world!.calm = false;
+      roundStart = now;
+      ctx.hud.timer({ endsAt: roundStart + ROUND_LIMIT_S * 1000, totalMs: ROUND_LIMIT_S * 1000 });
+      for (const seat of seats.values()) ctx.controller.patch(seat.player, 'boost', { disabled: null });
+      if (ownGo) {
+        goAt = now;
+        ctx.audio.sfx('countdown-go');
       }
       showScores();
     };
@@ -232,7 +354,7 @@ export default defineGame<Saved>({
         ctx.audio.sfx(top.out.how === 'rim' ? 'fall' : 'eliminated', note(seat));
         ctx.controller.set(seat.player, outScreen(seat, text));
         ctx.controller.buzz(seat.player, 'lose');
-        if (left.length >= 2) ctx.hud.banner(`${seat.player.name} is out`, { player: seat.player, tone: 'bad', ms: 1500 });
+        // No banner (it would cover the bowl): the top leaves with its name tag on.
       }
       // Every top still spinning outlasted these.
       for (const top of left) {
@@ -250,14 +372,15 @@ export default defineGame<Saved>({
       stage = 'break';
       world.calm = true;
       ctx.hud.timer(null);
+      const now = ctx.time.now();
       if (winner) {
         winner.points += WIN_BONUS;
         winner.place = 1;
         ctx.controller.set(winner.player, overScreen(winner, 'Round win'));
         ctx.controller.buzz(winner.player, 'win');
-        ctx.hud.banner(`${winner.player.name} wins`, { player: winner.player, tone: 'good' });
+        word = { text: `${winner.player.name} wins`, fill: winner.player.color.base, at: now, until: Infinity };
       } else {
-        ctx.hud.banner('Draw');
+        word = { text: 'Draw', fill: 'surface', at: now, until: Infinity };
       }
       for (const seat of seats.values()) {
         if (seat === winner || !seat.top) continue;
@@ -267,17 +390,19 @@ export default defineGame<Saved>({
       }
       ctx.audio.sfx('round-end');
       showScores();
+      // Saved now, points and all: a refresh in the break goes on to the next round.
+      round += 1;
+      seed = ctx.random.int(1, 2 ** 31 - 1);
+      save();
       ctx.time.after(BREAK_MS, () => {
         if (dead) return;
-        if (seats.size < 2 || round >= rounds) {
+        if (seats.size < 2 || round > rounds) {
           finishGame();
           return;
         }
-        round += 1;
-        seed = ctx.random.int(1, 2 ** 31 - 1);
         // The card runs on real time, so the game may have been quit meanwhile.
         void ctx.hud.interstitial(`Round ${round}`).then(() => {
-          if (!dead && stage === 'break' && prepareRound()) launchRound();
+          if (!dead && stage === 'break' && prepareRound()) launchRound(true);
         });
       });
     };
@@ -323,7 +448,7 @@ export default defineGame<Saved>({
       const hardest = best('hardest');
       const awards = [];
       if (kos && kos.kos > 0) awards.push({ playerId: kos.player.id, title: 'Most knock-outs', value: String(kos.kos) });
-      if (hardest && hardest.hardest > 0) awards.push({ playerId: hardest.player.id, title: 'Hardest hit', value: `${hardest.hardest}%` });
+      if (hardest && hardest.hardest > 0) awards.push({ playerId: hardest.player.id, title: 'Hardest hit', value: `-${hardest.hardest} spin` });
       ctx.end({ placements, awards });
     };
 
@@ -346,19 +471,30 @@ export default defineGame<Saved>({
       checkRoundEnd(ctx.time.now());
     });
 
-    if (seats.size >= 2) prepareRound();
+    // A refresh in the last break comes back to a game already decided.
+    if (seats.size >= 2 && round <= rounds) prepareRound();
 
     // --- The frame ---
 
     return {
       start() {
+        if (round > rounds) {
+          finishGame();
+          return;
+        }
         if (!world && !prepareRound()) return;
-        launchRound();
+        launchRound(false);
       },
 
       update(dt) {
         if (stage === 'over' || !world) return;
         const now = ctx.time.now();
+        if (stage === 'calm' && now >= fightAt) beginFight(now);
+        if (stage === 'ready' || stage === 'calm') {
+          // Landing, and waiting for GO: every top spins where it is.
+          world.idle(dt);
+          return;
+        }
         for (const seat of seats.values()) {
           const top = seat.top;
           if (!top || top.out) continue;
@@ -377,7 +513,7 @@ export default defineGame<Saved>({
           windDown = true;
           world.windDown = true;
           tense = true;
-          ctx.hud.banner('Wind down', { tone: 'warn' });
+          word = { text: 'Wind down', fill: 'warn', at: now, until: now + WORD_MS };
           ctx.audio.music('tense');
         }
         checkRoundEnd(now);
@@ -389,9 +525,21 @@ export default defineGame<Saved>({
         g.fillStyle = t['world-bg'];
         g.fillRect(0, 0, ctx.stage.width, ctx.stage.height);
         if (!world) return;
-        drawBowl(g, t, CX, CY, world.radius, now, scrapes, windDown && stage === 'fighting');
+        const { cx, cy, radius } = world;
+        drawBowl(g, t, cx, cy, radius, now, scrapes, windDown && stage === 'fighting');
+
+        // A word on the floor, under the tops, so it never hides one.
+        if (word && now < word.until) {
+          const fade = Math.min((now - word.at) / 180, (word.until - now) / 400, 1);
+          const fill = word.fill === 'warn' ? t.warn : word.fill === 'surface' ? t.surface : word.fill;
+          drawWord(g, t, word.text, cx, cy + radius * 0.46, 92, fill, { alpha: fade, scale: 0.85 + 0.15 * ease.outBack(clamp((now - word.at) / 260, 0, 1)), maxWidth: radius * 1.45 });
+        }
 
         const list = sorted().filter((s) => s.top);
+        const tagSize = tagScale(roundSize);
+        /** Name tags sit above the spin ring, but never up under the score strip. */
+        const tagAt = (y: number): number => Math.max(y - RING_RADIUS - RING_WIDTH / 2 - 6 - 21 * tagSize, place.top - STRIP_AIR + 21 * tagSize);
+        const tags: { seat: Seat; x: number; y: number; alpha: number }[] = [];
 
         // Tops that went out: sailing off past the rim, or tipping over.
         for (const s of list) {
@@ -408,6 +556,8 @@ export default defineGame<Saved>({
             drawTop(g, t, top.x, top.y, s.player.color, { turn: top.turn, spin: 0, seat: top.seat, lean, alpha: 1 - p * p }, now);
             ctx.drawAvatar(g, s.player, top.x, top.y - 6 - p * 44, RIDER_SIZE, { expression: 'hit', alpha: 1 - p });
           }
+          // Its name goes with it: who is out, without a banner over the bowl.
+          tags.push({ seat: s, x: top.x, y: tagAt(top.y), alpha: 1 - p * p });
         }
 
         const drop = droppedAt < 0 ? 1 : clamp((now - droppedAt) / DROP_MS, 0, 1);
@@ -431,13 +581,20 @@ export default defineGame<Saved>({
                   ? 'happy'
                   : 'idle';
           ctx.drawAvatar(g, s.player, x, y - 6, RIDER_SIZE, { expression });
+          tags.push({ seat: s, x: top.x, y: tagAt(top.y - lift), alpha: 1 });
         }
 
         for (const spark of sparks) drawSpark(g, t, spark, now);
 
-        for (const s of alive) {
-          const top = s.top!;
-          ctx.hud.nameTag(g, s.player, top.x, top.y - lift - RING_RADIUS - 24, { scale: 0.72 });
+        for (const tag of tags) ctx.hud.nameTag(g, tag.seat.player, tag.x, tag.y, { scale: tagSize, alpha: tag.alpha });
+
+        // Rounds 2 on: our own Ready while the tops land, then GO. Nothing moves under them.
+        if (stage === 'calm' && ownGo) {
+          const k = clamp((now - droppedAt) / 260, 0, 1);
+          drawWord(g, t, 'Ready', cx, cy, 150, t.surface, { alpha: k, scale: 1.5 - 0.5 * ease.outBack(k) });
+        } else if (goAt >= 0 && now - goAt < GO_SHOW_MS) {
+          const k = (now - goAt) / GO_SHOW_MS;
+          drawWord(g, t, 'GO', cx, cy, 220, t.surface, { alpha: 1 - ease.inQuad(k), scale: 0.7 + 0.5 * ease.outBack(Math.min(1, k * 2.5)) });
         }
       },
 

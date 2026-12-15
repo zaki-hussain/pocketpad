@@ -14,7 +14,7 @@ import { TAU, clamp } from '../../sdk/helpers.ts';
 // Tuning. Stage pixels, seconds and milliseconds.
 // ---------------------------------------------------------------------------
 
-/** The bowl's middle on the stage: centred, under the score strip. */
+/** The bowl's middle on the stage by default: centred, under a one-row score strip. The host moves it down under a taller strip. */
 export const CX = 960;
 export const CY = 594;
 export const TOP_RADIUS = 46;
@@ -64,6 +64,11 @@ export const DRAIN = 1.5;
 export const WIND_DRAIN = 5;
 /** The last top to hit you this recently gets the knock-out. */
 export const CREDIT_MS = 3000;
+/**
+ * Unless your own dash took you over the rim and the hit was longer ago than
+ * this: then it was your own doing, and nobody gets the knock-out.
+ */
+export const OWN_MS = 1000;
 /** How long a top that went out is still drawn: sailing off, or toppling. */
 export const OUT_SHOW_MS = 1000;
 /** The fastest a top sails on past the rim once it has gone over. */
@@ -75,10 +80,10 @@ export function bowlRadius(players: number): number {
 }
 
 /** Where a top is placed at the start of a round: evenly round a ring, the ring turned by `turn`. */
-export function spawnSpots(count: number, radius: number, turn: number): { x: number; y: number }[] {
+export function spawnSpots(count: number, radius: number, turn: number, cx = CX, cy = CY): { x: number; y: number }[] {
   return Array.from({ length: count }, (_, i) => {
     const a = turn + (i / count) * TAU;
-    return { x: CX + Math.cos(a) * radius * 0.62, y: CY + Math.sin(a) * radius * 0.62 };
+    return { x: cx + Math.cos(a) * radius * 0.62, y: cy + Math.sin(a) * radius * 0.62 };
   });
 }
 
@@ -124,6 +129,9 @@ export function wobbleOf(spin: number): number {
 
 export class World {
   readonly radius: number;
+  /** The bowl's middle on the stage. */
+  readonly cx: number;
+  readonly cy: number;
   readonly tops: Top[] = [];
   /** From wind down, spin drains fast. */
   windDown = false;
@@ -134,9 +142,11 @@ export class World {
   calm = false;
   private readonly events: WorldEvents;
 
-  constructor(radius: number, events: WorldEvents = {}) {
+  constructor(radius: number, events: WorldEvents = {}, cx = CX, cy = CY) {
     this.radius = radius;
     this.events = events;
+    this.cx = cx;
+    this.cy = cy;
   }
 
   addTop(id: string, x: number, y: number, seat = this.tops.length): Top {
@@ -215,6 +225,11 @@ export class World {
     return true;
   }
 
+  /** Before the fight: every top spins where it landed, going nowhere. */
+  idle(dt: number): void {
+    for (const top of this.live()) top.turn += (3 + (17 * top.spin) / SPIN_MAX) * dt;
+  }
+
   /** One step. Returns the tops that went out in it. */
   step(dt: number, now: number): Top[] {
     const drag = Math.exp(-DRAG * dt);
@@ -224,8 +239,8 @@ export class World {
       if (!this.calm) top.spin = Math.max(0, top.spin - (this.windDown ? WIND_DRAIN : DRAIN) * dt);
       this.push(top, dt, now);
       // The slope: nothing in the middle, SLOPE at the rim, steepening outward.
-      const dx = top.x - CX;
-      const dy = top.y - CY;
+      const dx = top.x - this.cx;
+      const dy = top.y - this.cy;
       const k = (SLOPE * Math.hypot(dx, dy)) / (this.radius * this.radius);
       top.vx -= k * dx * dt;
       top.vy -= k * dy * dt;
@@ -241,7 +256,7 @@ export class World {
     const gone: Top[] = [];
     for (const top of live) {
       if (this.rim(top)) {
-        top.out = { how: 'rim', at: now, by: this.credit(top, now) };
+        top.out = { how: 'rim', at: now, by: this.credit(top, now, 'rim') };
         // It sails a short way past the rim as it falls, not across the screen.
         const v = speed(top);
         if (v > OUT_SAIL) {
@@ -251,7 +266,7 @@ export class World {
         gone.push(top);
       } else if (top.spin <= 0 && !this.calm) {
         top.spin = 0;
-        top.out = { how: 'stopped', at: now, by: this.credit(top, now) };
+        top.out = { how: 'stopped', at: now, by: this.credit(top, now, 'stopped') };
         gone.push(top);
       }
     }
@@ -282,7 +297,7 @@ export class World {
       [ax, ay] = [ax * c - ay * s, ax * s + ay * c];
       // Its wander turns with time, starting from where it is in the bowl (so the
       // bowl stays fair: tops opposite each other wander opposite ways).
-      const drift = now / 260 + Math.atan2(top.y - CY, top.x - CX);
+      const drift = now / 260 + Math.atan2(top.y - this.cy, top.x - this.cx);
       ax += Math.cos(drift) * 140 * wobble;
       ay += Math.sin(drift) * 140 * wobble;
     }
@@ -354,16 +369,16 @@ export class World {
 
   /** True when the top goes over. Otherwise the rim bounces it back. */
   private rim(top: Top): boolean {
-    const dx = top.x - CX;
-    const dy = top.y - CY;
+    const dx = top.x - this.cx;
+    const dy = top.y - this.cy;
     const r = Math.hypot(dx, dy);
     if (r <= this.reach) return false;
     const nx = dx / r;
     const ny = dy / r;
     const out = top.vx * nx + top.vy * ny;
     if (out > LIP_SPEED && !this.calm) return true;
-    top.x = CX + nx * this.reach;
-    top.y = CY + ny * this.reach;
+    top.x = this.cx + nx * this.reach;
+    top.y = this.cy + ny * this.reach;
     if (out <= 0) return false;
     top.vx -= (1 + RIM_BOUNCE) * out * nx;
     top.vy -= (1 + RIM_BOUNCE) * out * ny;
@@ -374,7 +389,14 @@ export class World {
     return false;
   }
 
-  private credit(top: Top, now: number): string | null {
-    return top.hitBy && now - top.hitAt <= CREDIT_MS && this.get(top.hitBy) ? top.hitBy : null;
+  /**
+   * Who knocked this top out: the last top to hit it in the last CREDIT_MS. Not
+   * when its own dash, since that hit and more than OWN_MS after it, took it over the rim.
+   */
+  private credit(top: Top, now: number, how: OutHow): string | null {
+    if (!top.hitBy || now - top.hitAt > CREDIT_MS || !this.get(top.hitBy)) return null;
+    const dashedSince = top.dashUntil - DASH_MS > top.hitAt;
+    if (how === 'rim' && dashedSince && now - top.hitAt > OWN_MS) return null;
+    return top.hitBy;
   }
 }
