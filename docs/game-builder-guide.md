@@ -54,7 +54,7 @@ export const manifest: GameManifest = {
   id: 'tank-tussle',                 // the folder name: lowercase, digits, dashes
   name: 'Tank Tussle',
   pitch: 'Bounce shots, last tank wins',  // one line for the library card
-  category: 'arcade',                // 'arcade' | 'party' | 'drawing' | 'utility'
+  category: 'arcade',                // 'arcade' | 'puzzle' | 'battle' | 'party' | 'drawing' | 'utility' (puzzle: working together; battle: against each other)
   minPlayers: 2,
   maxPlayers: 8,                     // 12 at most
   minutes: 5,                        // typical length, for the card
@@ -103,7 +103,8 @@ The library then shows the card. The placeholder card for a planned game in
    (`ctx.controller.set`). `resume` is undefined unless the host page was refreshed
    mid-game (section 5).
 2. **The runner shows the shared screens**: how-to-play with your options, ready-up,
-   and the countdown. You draw nothing for these. A `utility` skips all of them.
+   and the countdown. They sit over your stage, and `render` already runs under the
+   countdown, so what `create` builds shows behind it. A `utility` skips all of them.
 3. **GO.** The runner calls `start()`, and the game clock starts.
 4. **The loop.** `update(dt)` runs at a fixed 60 steps a second, and `dt` is in
    **seconds** (1/60). `render(g, alpha)` runs once per displayed frame. `g` is a
@@ -174,7 +175,9 @@ Calls:
 
 - `set(who, screen)`: `who` is a player, an id, a list, or `'all'`; `null` clears the screen.
 - `patch(who, partId, props)` changes a few props of one part without resending the
-  screen. `null` removes a prop. Use it for frequent changes such as ammo, hearts,
+  screen. `null` removes a prop. The part must be on that player's screen: a patch
+  for one that isn't throws in development and tests, and is skipped with a warning
+  in production. Use it for frequent changes such as ammo, hearts,
   score or an icon.
 - `buzz(who, pattern)`: `'tap' | 'hit' | 'win' | 'lose' | 'turn'`, a vibration plus a phone sound.
 - `get(who)` is the screen a player has now, patches included. Tests use it.
@@ -228,10 +231,25 @@ file in `client/src/controller-kit/` says more):
   Something only this player sees. With `reveal: 'hold'` it stays covered until
   held down, and a covered card looks the same whatever it hides. It emits
   nothing and makes no sound.
-- `draw`: being finished (`PLAN.md` 0.1). A draw pad that leaves out `colors`,
-  `sizes` or `bg` uses `DRAW_PAD_INKS`, `DRAW_PAD_SIZES` and `DRAW_PAD_PAPER` from
-  `shared/controller.ts`, so host code can know a picture's paper before it is done
-  (added after the freeze).
+- `draw`: `{ type: 'draw', id, colors?, sizes?, bg?, aspect?, live?, submitLabel?, value?, locked? }`.
+  A drawing pad with inks, brushes, undo, clear and Done. It emits `drawing` on Done;
+  with `live` it also streams `stroke-start`, `stroke-add`, `stroke-end`, `undo` and
+  `clear` as they happen. At most 8 inks and 6 brushes (`DRAW_PAD_MAX_INKS`,
+  `DRAW_PAD_MAX_SIZES`); extras are ignored. Leave out `colors`, `sizes` or `bg` for
+  `DRAW_PAD_INKS`, `DRAW_PAD_SIZES` and `DRAW_PAD_PAPER`, so host code knows a picture's
+  paper before it is done.
+  - **Drops:** after a drop the pad repairs the host itself: it sends `clear`, then
+    every stroke again. Nothing drawn, undone or cleared offline is lost or comes back.
+  - **`value`:** while the same screen is up, the pad's own picture wins. A value made
+    only of strokes this pad drew is the host catching up; a stroke the pad never drew
+    replaces the picture; a blank value never wipes it. Lock and unlock to start over.
+    Never send back a thinned copy (`compactDrawing`) of what the player is still
+    drawing: its points differ, so it counts as a new picture. Save live pictures
+    unthinned, or don't send a value at all and let the pad repair the host.
+  - **Resuming after a refresh:** don't show a different screen before sending the draw
+    screen again, or the phone's picture is lost.
+  - **Painting on the TV:** use `paintInk` from `client/src/controller-kit/ink.ts`
+    (CSS-free, the same painter as the phone), so curves match.
 
 ### Input (`ctx.input`)
 
@@ -265,6 +283,10 @@ the game is paused or the big screen is away, as your game clock does.
 - `beat(everyMs, nextInMs?)`: a `beat` for a tap zone, the next beat `nextInMs` of game
   time from now. Phones count it on the server clock, which does not stop for a
   pause: send a fresh one when the game resumes. Added after the freeze.
+- `serverNow()`: the server's clock, the one phones count on, only for props set on
+  it: a button's `cooldownUntil` is `ctx.time.serverNow() + msLeft`. Phones hold a
+  cooldown still while the game is paused, so it ends when yours does. Never use it
+  for game logic. Added after the freeze.
 
 ### The HUD (`ctx.hud`)
 
