@@ -176,3 +176,16 @@ export function ordinal(place: number): string {
       return `${n}th`;
   }
 }
+
+/** How much shorter the controller must get, while a field has focus, to be the keyboard. */
+export const KEYBOARD_MIN_SQUEEZE = 120;
+
+/**
+ * Whether the keyboard has shrunk the page itself: Android's resize mode (an
+ * older Chrome, some in-app browsers), where nothing is cut because the whole
+ * page got shorter. `rest` is the controller's box before the field had focus.
+ * A change of width is the phone turning, not a keyboard.
+ */
+export function keyboardSqueezed(rest: Box, now: Box): boolean {
+  return Math.abs(now.width - rest.width) < 1 && rest.height - now.height >= KEYBOARD_MIN_SQUEEZE;
+}

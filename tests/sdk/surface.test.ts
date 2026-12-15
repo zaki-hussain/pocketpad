@@ -78,8 +78,8 @@ const surface = {
   stage: { width: true, height: true, safe: true, canvas: true, overlay: true, begin: true, toStage: true, onResize: true, reset: true } satisfies Keys<Stage>,
   controller: { set: true, patch: true, buzz: true, get: true } satisfies Keys<GameController>,
   input: { axis: true, held: true, pressed: true, released: true, on: true } satisfies Keys<GameInput>,
-  // `beat` added after the freeze, for Tug of War.
-  time: { now: true, after: true, every: true, timerBar: true, beat: true } satisfies Keys<GameTime>,
+  // `beat` added after the freeze, for Tug of War; `serverNow` for cooldowns set on the server clock.
+  time: { now: true, after: true, every: true, timerBar: true, beat: true, serverNow: true } satisfies Keys<GameTime>,
   audio: { sfx: true, music: true, say: true } satisfies Keys<GameAudio>,
   hud: { scores: true, timer: true, banner: true, interstitial: true, nameTag: true, frame: true, destroy: true } satisfies Keys<HudKit>,
   hudScore: { playerId: true, value: true, hearts: true, out: true } satisfies Keys<HudScore>,

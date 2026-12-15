@@ -249,11 +249,6 @@ export interface TextInputPart {
 }
 
 /**
- * Draw pad: a canvas with a few brushes and colours, undo, clear and done.
- * Emits: `drawing` when done. When `live` is set it also streams
- * `stroke-start`, `stroke-add`, `stroke-end`, `undo` and `clear` as they happen.
- */
-/**
  * The draw pad's defaults, used when a `DrawPadPart` leaves out `colors`, `sizes`
  * or `bg`. Here, not in the kit, so host code knows a picture's paper and inks
  * before it is finished (a drawing's colours are the player's art, not the
@@ -263,6 +258,11 @@ export const DRAW_PAD_INKS: readonly string[] = ['#2b2140', '#f0353d', '#ff8510'
 export const DRAW_PAD_SIZES: readonly number[] = [8, 18, 40];
 export const DRAW_PAD_PAPER = '#ffffff';
 
+/**
+ * Draw pad: a canvas with a few brushes and colours, undo, clear and done.
+ * Emits: `drawing` when done. When `live` is set it also streams
+ * `stroke-start`, `stroke-add`, `stroke-end`, `undo` and `clear` as they happen.
+ */
 export interface DrawPadPart {
   type: 'draw';
   id: PartId;
@@ -478,7 +478,12 @@ export const TEMPLATE_ORIENTATION: Record<TemplateId, Orientation> = {
  *   draw          stroke-start · stroke-add · stroke-end · undo · clear · drawing
  */
 export type PartEvent =
-  | { n: 'down' }
+  /**
+   * `again`: the phone is still holding a press it already sent, and says so
+   * because its screen came again (the host may have lost track in a drop).
+   * The SDK marks it held; games never see it as a new press. Added after the freeze.
+   */
+  | { n: 'down'; again?: true }
   | { n: 'up'; ms: number }
   | { n: 'pick'; ids: string[] }
   | { n: 'choose'; ids: string[] }

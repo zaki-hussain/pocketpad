@@ -198,7 +198,8 @@
   overflow: hidden;
 }
 
-.ppk-text.is-repeat:not(.is-locked) .ppk-text__trail {
+/* Locked too: a player who just guessed right still sees their guesses. */
+.ppk-text.is-repeat .ppk-text__trail {
   display: flex;
 }
 
@@ -265,6 +266,60 @@
   width: auto;
   max-width: min(100%, 11em);
   object-fit: contain;
+}
+
+/* ---- Sideways with the keyboard up: a drawing beside the field, not above it ----
+ * Over the keys of a sideways phone (in either keyboard mode) there is no
+ * height for a drawing above the field, so the form turns into two columns:
+ * the drawing as tall as the form; the timer, the words and the field beside
+ * it. Only when the space left is at least twice as wide as it is tall: an
+ * upright phone with its keyboard up is about square, and stays stacked. The
+ * spare height all goes to the last row, which is empty. */
+
+.ppk-stage:has(.ppk-text) {
+  container: ppk-text-stage / size;
+}
+
+@container ppk-text-stage (min-aspect-ratio: 2 / 1) {
+  .ppk[data-keyboard] .ppk-form:has(> .ppk-form__content > .ppk-text):has(> .ppk-prompt > .ppk-drawing) {
+    container-type: size;
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-rows: auto auto auto auto minmax(0, 1fr);
+    column-gap: 1em;
+    row-gap: 0;
+  }
+
+  .ppk[data-keyboard] .ppk-form:has(> .ppk-form__content > .ppk-text):has(> .ppk-prompt > .ppk-drawing) > *,
+  .ppk[data-keyboard] .ppk-form:has(> .ppk-form__content > .ppk-text) > .ppk-prompt:has(> .ppk-drawing) > * {
+    grid-column: 2;
+    margin-bottom: 0.5em;
+  }
+
+  .ppk[data-keyboard] .ppk-form:has(> .ppk-form__content > .ppk-text) > .ppk-prompt:has(> .ppk-drawing) {
+    display: contents;
+  }
+
+  .ppk[data-keyboard] .ppk-form:has(> .ppk-form__content > .ppk-text) > .ppk-prompt:has(> .ppk-drawing) > .ppk-prompt__text {
+    justify-self: start;
+    text-align: start;
+  }
+
+  .ppk[data-keyboard] .ppk-form:has(> .ppk-form__content > .ppk-text) > .ppk-prompt:has(> .ppk-drawing) > .pp-icon {
+    display: none;
+  }
+
+  .ppk[data-keyboard] .ppk-form:has(> .ppk-form__content > .ppk-text) > .ppk-prompt > .ppk-drawing {
+    grid-column: 1;
+    grid-row: 1 / -1;
+    align-self: start;
+    width: auto;
+    height: 100cqh;
+    max-width: 45cqw;
+    min-height: 0;
+    margin: 0;
+    object-fit: contain;
+  }
 }
 
 @keyframes ppk-text-shake {

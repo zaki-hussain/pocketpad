@@ -6,7 +6,9 @@ import type { ColorId } from '../../shared/palette.ts';
 import type { HostToPhone, PlayerPublic, RoomSnapshot } from '../../shared/protocol.ts';
 import { createControllerRuntime } from '../../client/src/controller-kit/index.ts';
 import type { Box, ControllerClient, ControllerRuntime } from '../../client/src/controller-kit/index.ts';
-import { CHOICE_FIT, faceAndText, fitChoices } from '../../client/src/controller-kit/choice.ts';
+import { readFileSync } from 'node:fs';
+import { CHOICE_FIT, faceAndText, fitChoices, labelSize } from '../../client/src/controller-kit/choice.ts';
+import type { LabelMetrics } from '../../client/src/controller-kit/choice.ts';
 import { Store } from '../../client/src/net/clients.ts';
 
 // ---------------------------------------------------------------------------
@@ -54,6 +56,8 @@ interface Harness {
   room: Store<RoomSnapshot | null>;
   sounds: string[];
   boxes: Map<string, Box>;
+  /** The link is down: events do not go out, and sendEvent says so. */
+  down: boolean;
 }
 
 let open: Harness[] = [];
@@ -73,6 +77,7 @@ function start(options: { players?: number; room?: Store<RoomSnapshot | null>; a
     room,
     sounds: [],
     boxes: new Map(),
+    down: false,
   };
   const client: ControllerClient = {
     onHostMessage(listener) {
@@ -80,6 +85,7 @@ function start(options: { players?: number; room?: Store<RoomSnapshot | null>; a
       return () => listeners.delete(listener);
     },
     sendEvent(partId, event, rev) {
+      if (out.down) return false;
       out.events.push([partId, event, rev]);
       return true;
     },
@@ -266,16 +272,14 @@ describe('choice list: picking', () => {
     expect(selectedIds(h)).toEqual(['d']);
   });
 
-  it('sends the same choice again on a second tap, and clears it when min is 0', () => {
+  it('sends one choice for a double tap, and clears it on a second tap when min is 0', () => {
     const h = start();
     h.host(['s', form({ options: WORDS }), 1]);
     tap(opt(h, 'a'));
     tap(opt(h, 'a'));
-    expect(sent(h)).toEqual([
-      { n: 'choose', ids: ['a'] },
-      { n: 'choose', ids: ['a'] },
-    ]);
-    expect(selectedIds(h)).toEqual(['a']);
+    expect(sent(h)).toEqual([{ n: 'choose', ids: ['a'] }]);
+    expect(h.sounds.filter((s) => s === 'confirm')).toHaveLength(1);
+    expect(chosenIds(h)).toEqual(['a']);
 
     const g = start();
     g.host(['s', form({ options: WORDS, min: 0 }), 1]);
@@ -286,6 +290,64 @@ describe('choice list: picking', () => {
       { n: 'choose', ids: [] },
     ]);
     expect(selectedIds(g)).toEqual([]);
+  });
+
+  it('shows a choice as sent only if it went out, and sends it on the next tap', () => {
+    const h = start();
+    h.host(['s', form({ options: WORDS }), 1]);
+    h.down = true;
+    tap(opt(h, 'a'));
+    expect(h.events).toEqual([]);
+    expect(selectedIds(h)).toEqual(['a']);
+    expect(chosenIds(h)).toEqual([]);
+    expect(h.sounds).not.toContain('confirm');
+    h.down = false;
+    tap(opt(h, 'a'));
+    expect(sent(h)).toEqual([{ n: 'choose', ids: ['a'] }]);
+    expect(chosenIds(h)).toEqual(['a']);
+
+    // With a confirm button it stays up, to press again.
+    const g = start();
+    g.host(['s', form({ options: PEOPLE, submitLabel: 'Vote' }), 1]);
+    tap(opt(g, 'p2'));
+    g.down = true;
+    tap(submit(g));
+    expect(g.events).toEqual([]);
+    expect(g.sounds).toContain('error');
+    expect(submit(g).disabled).toBe(false);
+    expect(submit(g).classList.contains('is-done')).toBe(false);
+    expect(chosenIds(g)).toEqual([]);
+    g.down = false;
+    tap(submit(g));
+    expect(sent(g)).toEqual([{ n: 'choose', ids: ['p2'] }]);
+    expect(submit(g).classList.contains('is-done')).toBe(true);
+  });
+
+  it('never offers a selection with a disabled option in it, even one the game sent', () => {
+    const options = [{ id: 'p1', playerId: 'p1' }, { id: 'p2', playerId: 'p2', disabled: true }, { id: 'p3', playerId: 'p3' }];
+    const h = start();
+    h.host(['s', form({ options, selected: ['p2'], submitLabel: 'Vote' }), 1]);
+    expect(selectedIds(h)).toEqual(['p2']);
+    expect(submit(h).disabled).toBe(true);
+    tap(submit(h));
+    expect(h.events).toEqual([]);
+    tap(opt(h, 'p3'));
+    expect(selectedIds(h)).toEqual(['p3']);
+    expect(submit(h).disabled).toBe(false);
+
+    // Several: the disabled one drops out as soon as the player adds another.
+    const g = start();
+    g.host(['s', form({ options, max: 2, selected: ['p1', 'p2'], submitLabel: 'Vote' }), 1]);
+    expect(submit(g).disabled).toBe(true);
+    tap(opt(g, 'p3'));
+    expect(selectedIds(g)).toEqual(['p1', 'p3']);
+    expect(submit(g).disabled).toBe(false);
+
+    // Tap-to-choose: the game's pick is shown but not ticked as made.
+    const t = start();
+    t.host(['s', form({ options, selected: ['p2'] }), 1]);
+    expect(selectedIds(t)).toEqual(['p2']);
+    expect(chosenIds(t)).toEqual([]);
   });
 
   it('reports every change as `pick` when live, before any `choose`', () => {
@@ -536,10 +598,47 @@ describe('choice list: reconnecting', () => {
     const h = start();
     h.host(['s', form({ options: WORDS, selected: ['b'] }), 1]);
     expect(chosenIds(h)).toEqual(['b']);
-    tap(opt(h, 'c'));
-    // The host has not caught up yet and sends its older screen: the new choice stays.
+    // The screen again, unchanged: the game still has it.
     h.host(['s', form({ options: WORDS, selected: ['b'] }), 2]);
+    expect(chosenIds(h)).toEqual(['b']);
+    tap(opt(h, 'c'));
     expect(chosenIds(h)).toEqual(['c']);
+    // The host sends its older screen: the new choice stays, open, and the next tap sends it again.
+    h.host(['s', form({ options: WORDS, selected: ['b'] }), 3]);
+    expect(selectedIds(h)).toEqual(['c']);
+    expect(chosenIds(h)).toEqual([]);
+    tap(opt(h, 'c'));
+    expect(h.events.at(-1)).toEqual(['c', { n: 'choose', ids: ['c'] }, 3]);
+    expect(chosenIds(h)).toEqual(['c']);
+  });
+
+  it('reopens a sent answer when the same screen comes again unlocked (GO, the host back), keeping it', () => {
+    const h = start();
+    const vote = form({ options: PEOPLE, submitLabel: 'Vote', live: true });
+    h.host(['s', vote, 1]);
+    tap(opt(h, 'p3'));
+    tap(submit(h));
+    expect(submit(h).classList.contains('is-done')).toBe(true);
+    // A patch is not the screen again: still sent.
+    h.host(['p', 'c', { peerPicks: { p3: ['p1'] } }, 1]);
+    expect(submit(h).classList.contains('is-done')).toBe(true);
+    // The deck sends the screen again: the vote reopens, with Mateo still picked.
+    h.host(['s', vote, 2]);
+    expect(selectedIds(h)).toEqual(['p3']);
+    expect(chosenIds(h)).toEqual([]);
+    expect(submit(h).disabled).toBe(false);
+    tap(submit(h));
+    expect(h.events.filter(([, e]) => e.n === 'choose')).toEqual([
+      ['c', { n: 'choose', ids: ['p3'] }, 1],
+      ['c', { n: 'choose', ids: ['p3'] }, 2],
+    ]);
+    // Once the game locks it, the screen again leaves it shut.
+    patch(h, { locked: true, selected: ['p3'] }, 2);
+    h.host(['s', form({ options: PEOPLE, submitLabel: 'Vote', live: true, locked: true, selected: ['p3'] }), 3]);
+    expect(chosenIds(h)).toEqual(['p3']);
+    expect(submit(h).disabled).toBe(true);
+    tap(opt(h, 'p1'));
+    expect(h.events).toHaveLength(3);
   });
 
   it('starts again from `selected` when opened after being locked: a new question', () => {
@@ -557,6 +656,51 @@ describe('choice list: reconnecting', () => {
     patch(h, { locked: true, selected: ['p3'] });
     patch(h, { locked: null });
     expect(selectedIds(h)).toEqual(['p3']);
+  });
+
+  it('sends the same answer again in a new round after a lock', () => {
+    const h = start();
+    const vote = form({ options: PEOPLE, submitLabel: 'Vote' });
+    h.host(['s', vote, 1]);
+    tap(opt(h, 'p3'));
+    tap(submit(h));
+    patch(h, { locked: true });
+    // The next round: the same layout, open again.
+    h.host(['s', vote, 2]);
+    expect(selectedIds(h)).toEqual([]);
+    tap(opt(h, 'p2'));
+    tap(opt(h, 'p3'));
+    expect(chosenIds(h)).toEqual([]);
+    expect(submit(h).disabled).toBe(false);
+    expect(submit(h).classList.contains('is-done')).toBe(false);
+    tap(submit(h));
+    expect(h.events).toEqual([
+      ['c', { n: 'choose', ids: ['p3'] }, 1],
+      ['c', { n: 'choose', ids: ['p3'] }, 2],
+    ]);
+    expect(chosenIds(h)).toEqual(['p3']);
+  });
+
+  it('sends the same answer again when the game clears `selected`, but keeps it sent when the game echoes it', () => {
+    const h = start();
+    h.host(['s', form({ options: PEOPLE, submitLabel: 'Vote' }), 1]);
+    tap(opt(h, 'p3'));
+    tap(submit(h));
+    // The game shows back what it got: still sent.
+    patch(h, { selected: ['p3'] });
+    expect(chosenIds(h)).toEqual(['p3']);
+    expect(submit(h).classList.contains('is-done')).toBe(true);
+    // A new round clears it.
+    patch(h, { selected: [] });
+    expect(selectedIds(h)).toEqual([]);
+    tap(opt(h, 'p3'));
+    expect(chosenIds(h)).toEqual([]);
+    expect(submit(h).disabled).toBe(false);
+    tap(submit(h));
+    expect(sent(h)).toEqual([
+      { n: 'choose', ids: ['p3'] },
+      { n: 'choose', ids: ['p3'] },
+    ]);
   });
 
   it('a fresh phone shows `selected` and `locked` from the props alone', () => {
@@ -604,6 +748,13 @@ describe('choice list: reconnecting', () => {
 // Fitting
 // ---------------------------------------------------------------------------
 
+/** Labels measured the way the part does without a canvas: a letter a little over half an em. */
+const words = (labels: string[], face = false): LabelMetrics[] =>
+  labels.map((label) => ({ words: label.split(' ').map((w) => w.length * 0.58), space: 0.28, face }));
+const people = (names: string[]): LabelMetrics[] => words(names, true);
+const LONG = ['Bartholomew', 'Maximiliana', 'Christopher', 'Wolfgang', 'Alexandria', 'Jo', 'Guinevere', 'Konstantinos', 'Priya', 'Oluwaseun', 'Evangeline', 'Mateo'];
+const WORDS40 = 'Apple Bridge Cactus Dragon Engine Falcon Guitar Hammock Igloo Jelly Kettle Ladder Magnet Noodle Octopus Parrot Rocket Saddle Tulip Walrus Anchor Banana Candle Donut Feather Glove Helmet Island Jacket Kite Lemon Mitten Nest Orange Pirate Quilt Robot Sandal Tiger Umbrella'.split(' ');
+
 describe('choice list: fitting', () => {
   // A 360 x 640 phone: the stage font is 360 / 23 px; a vote form with a prompt
   // and a timer leaves the options about 328 x 340.
@@ -644,9 +795,6 @@ describe('choice list: fitting', () => {
     const nine = fitChoices(9, 392, 540, 18.7, 'list')!;
     expect(nine.cols).toBe(2);
     expect(nine.cellH).toBeLessThanOrEqual(CHOICE_FIT.listMaxRowSplit * 18.7);
-    const sizes = faceAndText(nine, 18.7, 'list', true);
-    // The face leaves the name room for about eight letters.
-    expect(nine.cellW - sizes.face - 1.7 * 18.7).toBeGreaterThanOrEqual(sizes.text * 4.8 - 0.01);
     expect(fitChoices(4, 392, 540, 18.7, 'list')!.cols).toBe(1);
   });
 
@@ -654,7 +802,14 @@ describe('choice list: fitting', () => {
     const fit = fitChoices(40, W, H, EM, 'list')!;
     expect(fit.scroll).toBe(true);
     expect(fit.cols).toBe(3);
-    expect(fit.cellH).toBeCloseTo(CHOICE_FIT.listMinRow * EM);
+    expect(fit.cellH).toBeGreaterThanOrEqual(CHOICE_FIT.listMinRow * EM);
+    // The rows are sized so part of one shows at the foot: it reads as more below.
+    const rows = (H - CHOICE_FIT.scrollPad * EM) / (fit.cellH + CHOICE_FIT.listGap * EM);
+    expect(rows % 1).toBeCloseTo(CHOICE_FIT.peek, 2);
+    // A grid that scrolls does the same.
+    const grid = fitChoices(40, W, H, EM, 'grid', false, words(WORDS40))!;
+    expect([grid.layout, grid.scroll]).toEqual(['grid', true]);
+    expect(((H - CHOICE_FIT.scrollPad * EM) / (grid.cellH + CHOICE_FIT.gridGap * EM)) % 1).toBeCloseTo(CHOICE_FIT.peek, 2);
     expect(fitChoices(12, 0, 0, EM, 'list')).toBeNull();
   });
 
@@ -662,6 +817,95 @@ describe('choice list: fitting', () => {
     const fit = fitChoices(12, 780, 150, 17, 'list')!;
     expect(fit.scroll).toBe(false);
     expect(fit.cols).toBeGreaterThanOrEqual(4);
+  });
+
+  it('keeps twelve-letter names whole: fewer columns, a smaller face, a step down in size', () => {
+    const names = people(LONG);
+    // 430 x 932 upright: two columns, every name whole and readable.
+    const tall = fitChoices(12, 392, 540, 18.7, 'list', true, names)!;
+    expect([tall.cols, tall.scroll, tall.labelsFit]).toEqual([2, false, true]);
+    expect(Math.min(...tall.labels)).toBeGreaterThanOrEqual(CHOICE_FIT.textGood * 18.7 * 0.8);
+    // Short names step down with them, to within the spread, so the names read as one set.
+    const jo = tall.labels[LONG.indexOf('Jo')]!;
+    expect(jo).toBeLessThan(tall.text);
+    expect(jo).toBeCloseTo(Math.min(...tall.labels) * CHOICE_FIT.textSpread);
+    // 844 x 390 sideways: fewer, wider columns than plain names get, and still no scroll.
+    const wide = fitChoices(12, 780, 175, 17, 'list', true, names)!;
+    expect(wide.labelsFit).toBe(true);
+    expect(wide.scroll).toBe(false);
+    expect(wide.cols).toBeLessThan(fitChoices(12, 780, 175, 17, 'list', true, people(NAMES))!.cols + 1);
+    expect(wide.cols).toBeLessThanOrEqual(4);
+    // 360 x 640 under a ready bar: still two columns, not three narrow ones.
+    const squeezed = fitChoices(12, W, 280, EM, 'list', true, names)!;
+    expect(squeezed.cols).toBe(2);
+    expect(squeezed.labelsFit).toBe(true);
+  });
+
+  it('wraps long text options onto two lines at a space, in a list as in a grid', () => {
+    const titles = words(['a monkey eating spaghetti', 'a jellyfish with an umbrella', 'grandma on a skateboard']);
+    const fit = fitChoices(3, W, H, EM, 'list', false, titles)!;
+    expect(fit.labelsFit).toBe(true);
+    expect(Math.min(...fit.labels)).toBeGreaterThanOrEqual(CHOICE_FIT.textGood * EM);
+    // On one line the longest would not fit at that size: it is on two.
+    const width = fit.cellW - 4.1 * EM;
+    expect(titles[1]!.words.reduce((a, b) => a + b, 0) * fit.labels[1]!).toBeGreaterThan(width);
+  });
+
+  it('keeps the labels on one screen close in size: a short one does not tower over a long one', () => {
+    const titles = words([
+      'a sock escaping the washing machine', 'an elephant hiding behind a tree', 'a tractor pulling a giant carrot',
+      'an astronaut golfing on the moon', 'a dragon toasting marshmallows', 'grandma on a skateboard',
+      'a caterpillar putting on shoes', 'a squirrel with a treasure map', 'a lighthouse with a disco ball',
+      'a rain cloud following a person', 'a dolphin jumping through a hoop', 'a window cleaner on a skyscraper',
+    ]);
+    for (const [w, h] of [[W, H], [329, 365], [810, 235]] as const) {
+      const fit = fitChoices(12, w, h, EM, 'grid', false, titles)!;
+      expect(fit.labelsFit).toBe(true);
+      expect(Math.max(...fit.labels)).toBeLessThanOrEqual(Math.min(...fit.labels) * CHOICE_FIT.textSpread + 1e-9);
+    }
+    // Short names all fit at the top size, so nothing changes for them.
+    const names = fitChoices(12, W, H, EM, 'list', true, people(['Sam', 'Priya', 'Jo', 'Mateo', 'Aiko', 'Lena', 'Omar', 'Tunde', 'Freya', 'Kai', 'Noor', 'Bea']))!;
+    expect(new Set(names.labels).size).toBe(1);
+  });
+
+  it('never breaks inside a word: it steps down, or takes fewer columns', () => {
+    const m = words(['Octopus'])[0]!;
+    // Too narrow even at the floor: no fit, rather than "Octopu / s".
+    expect(labelSize(m, 30, 100, 20, 12, 3).fits).toBe(false);
+    const step = labelSize(m, 60, 100, 20, 12, 3);
+    expect(step.fits).toBe(true);
+    expect(m.words[0]! * step.px).toBeLessThanOrEqual(60.5);
+    // Two words wrap at the space.
+    const two = words(['Ice cream'])[0]!;
+    expect(labelSize(two, 50, 100, 16, 10, 3)).toEqual({ px: 16, fits: true });
+    // Thirty words in a grid: every word whole in its cell.
+    const grid = fitChoices(30, W, 414, EM, 'grid', false, words(WORDS40.slice(0, 30)))!;
+    expect(grid.labelsFit).toBe(true);
+  });
+
+  it('draws a grid that would have to scroll as rows, when rows fit', () => {
+    // Sideways and short: two rows of grid cells are too small, two rows of six names are not.
+    expect(fitChoices(12, 780, 130, 17, 'grid', true, people(NAMES))).toMatchObject({ layout: 'list', scroll: false, labelsFit: true });
+    // Where rows would scroll too, it stays a grid.
+    expect(fitChoices(40, W, H, EM, 'grid', false, words(WORDS40))!.layout).toBe('grid');
+  });
+
+  it('scrolls a grid from its first row: the scroll rule beats the grid centring', () => {
+    const style = document.createElement('style');
+    style.textContent = readFileSync(`${process.cwd()}/client/src/controller-kit/choice.css`, 'utf8');
+    document.head.append(style);
+    try {
+      const h = start();
+      h.host(['s', form({ options: WORDS, layout: 'grid' }), 1]);
+      const list = q(h, '.ppk-choice__list');
+      expect(q(h, '.ppk-choice').dataset.layout).toBe('grid');
+      list.classList.add('is-scroll');
+      expect(getComputedStyle(list).alignContent).toBe('start');
+      q(h, '.ppk-choice').dataset.layout = 'list';
+      expect(getComputedStyle(list).alignContent).toBe('start');
+    } finally {
+      style.remove();
+    }
   });
 
   it('sets the sizes on the list from the space it is given', () => {
