@@ -17,7 +17,8 @@
 // Mirroring a section swaps each pair.
 
 import type { LegendEntry, LevelSource } from '../_platform-kit/index.ts';
-import { stitchLevels } from '../_platform-kit/index.ts';
+import { playArea, stitchLevels } from '../_platform-kit/index.ts';
+import { MAX_PLAYERS } from '../../../../shared/limits.ts';
 import { createRandom } from '../../sdk/helpers.ts';
 import { BODY_H, BODY_W, CRUISE_Y, LAST_ONE_PACE, PACE, SECTIONS_PER_ROUND, STEER_RATE, STEER_SPEED } from './rules.ts';
 
@@ -144,15 +145,15 @@ export const SECTIONS: readonly Section[] = [
     rows: [
       '........................',
       '........................',
-      '##....##....##....##....',
-      '##..*.##..*.##..*.##....',
-      'vv....vv....vv....vv....',
+      '##......##......##......',
+      '##..*...##..*...##..*...',
+      'vv......vv......vv......',
       '........................',
       '........................',
       '........................',
-      '....##....##....##....##',
-      '....##....##....##....##',
-      '....vv....vv....vv....vv',
+      '......##......##......##',
+      '......##......##......##',
+      '......vv......vv......vv',
       '........................',
       '........................',
       '........................',
@@ -314,8 +315,8 @@ export const SECTIONS: readonly Section[] = [
       '........................',
       '..................*.....',
       '......................d.',
-      '########................',
-      'vvvvvvvv................',
+      '########.........#######',
+      'vvvvvvvv.........vvvvvvv',
       '........................',
       '........................',
     ],
@@ -691,8 +692,14 @@ export function jointFill(from: Door, to: Door, pace: number, tile = 64, mode: '
   return Math.max(0, Math.ceil((need - room) / tile));
 }
 
+/**
+ * Where the view starts to show the shaft, stage y: under the TV-safe margin
+ * and the score strip at its tallest (two rows, at 11 or 12 players), with
+ * the kit's own air under it. A doorway higher up the screen is not seen yet.
+ */
+export const SIGHT_TOP = playArea({ players: MAX_PLAYERS }).y;
 /** How far above a cruising balloon's envelope a player can see, less a margin: the most warning a doorway gives. */
-export const SIGHT = CRUISE_Y - BODY_H / 2 - 32;
+export const SIGHT = CRUISE_Y - BODY_H / 2 - SIGHT_TOP - 16;
 /** Seconds a player takes to see a doorway and start steering for it. */
 export const REACTION_S = 0.3;
 

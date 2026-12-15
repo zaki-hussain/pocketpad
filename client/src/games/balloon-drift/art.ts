@@ -69,9 +69,9 @@ export function drawEnvelope(g: CanvasRenderingContext2D, t: ThemeTokens, color:
   if (flame > 0) {
     // The burner's glow inside the mouth.
     g.beginPath();
-    g.ellipse(x, y + 24, 22, 30 * flame + 8, 0, 0, TAU);
+    g.ellipse(x, y + 18, 30, 44 * flame + 10, 0, 0, TAU);
     g.fillStyle = t.warn;
-    g.globalAlpha = 0.45 * flame;
+    g.globalAlpha = 0.6 * flame;
     g.fill();
     g.globalAlpha = 1;
   }
@@ -91,15 +91,22 @@ export function drawEnvelope(g: CanvasRenderingContext2D, t: ThemeTokens, color:
   g.fill();
 }
 
-/** A Puff's flame: a tongue of fire from the burner up into the mouth, `k` 0..1. */
+/**
+ * A Puff's flame: a tongue of fire from the mouth up into the envelope, `k`
+ * 0..1. Drawn over the rider, whose head sits in the mouth, so it shows.
+ */
 export function drawFlame(g: CanvasRenderingContext2D, t: ThemeTokens, x: number, y: number, k: number): void {
   if (k <= 0) return;
-  const h = 14 + 30 * k;
-  const by = y + 34;
+  const h = 26 + 44 * k;
+  const w = 9 + 5 * k;
+  const by = y + 24;
+  g.save();
+  g.lineJoin = 'round';
   g.beginPath();
-  g.moveTo(x - 9, by);
-  g.quadraticCurveTo(x - 11, by - h * 0.55, x, by - h);
-  g.quadraticCurveTo(x + 11, by - h * 0.55, x + 9, by);
+  g.moveTo(x - w, by);
+  g.quadraticCurveTo(x - w * 1.3, by - h * 0.5, x, by - h);
+  g.quadraticCurveTo(x + w * 1.3, by - h * 0.5, x + w, by);
+  g.quadraticCurveTo(x, by + 7, x - w, by);
   g.closePath();
   g.fillStyle = t.warn;
   g.fill();
@@ -107,12 +114,13 @@ export function drawFlame(g: CanvasRenderingContext2D, t: ThemeTokens, x: number
   g.strokeStyle = t.outline;
   g.stroke();
   g.beginPath();
-  g.moveTo(x - 4, by);
-  g.quadraticCurveTo(x - 5, by - h * 0.4, x, by - h * 0.62);
-  g.quadraticCurveTo(x + 5, by - h * 0.4, x + 4, by);
+  g.moveTo(x - w * 0.45, by);
+  g.quadraticCurveTo(x - w * 0.6, by - h * 0.35, x, by - h * 0.6);
+  g.quadraticCurveTo(x + w * 0.6, by - h * 0.35, x + w * 0.45, by);
   g.closePath();
   g.fillStyle = t['world-item'];
   g.fill();
+  g.restore();
 }
 
 /** The ropes from the mouth to the basket. `slack` 0..1 lets them dangle (a falling basket). */
@@ -173,8 +181,8 @@ export function drawBalloon(
   g.scale(BALLOON_SCALE, BALLOON_SCALE);
   drawRopes(g, t, 0, 0);
   drawEnvelope(g, t, color, 0, 0, flame);
-  drawFlame(g, t, 0, 0, flame);
   rider(0, RIDER_DY, RIDER_SIZE);
+  drawFlame(g, t, 0, 0, flame);
   drawBasket(g, t, 0, 0);
   g.restore();
 }
@@ -227,6 +235,22 @@ export function drawBird(g: CanvasRenderingContext2D, t: ThemeTokens, x: number,
   g.save();
   g.translate(x, y);
   g.scale(dir, 1);
+  // A pale halo round the whole bird: nothing on a light sky, an edge on a dark one.
+  g.beginPath();
+  g.moveTo(-22, -2);
+  g.lineTo(-36, -10);
+  g.lineTo(-34, 8);
+  g.closePath();
+  g.ellipse(-2, 2, 26, 15, 0, 0, TAU);
+  g.moveTo(32, -7);
+  g.arc(20, -7, 12, 0, TAU);
+  g.moveTo(29, -11);
+  g.lineTo(44, -5);
+  g.lineTo(29, -1);
+  g.lineJoin = 'round';
+  g.lineWidth = w + 8;
+  g.strokeStyle = t['world-item'];
+  g.stroke();
   // Tail.
   g.beginPath();
   g.moveTo(-22, -2);
@@ -282,6 +306,8 @@ export function drawBird(g: CanvasRenderingContext2D, t: ThemeTokens, x: number,
 /** A spike ball, `r` to the tips of its spikes, turned by `spin`. */
 export function drawSpikeBall(g: CanvasRenderingContext2D, t: ThemeTokens, x: number, y: number, r: number, spin: number): void {
   const inner = r * 0.62;
+  g.save();
+  g.lineJoin = 'round';
   g.beginPath();
   for (let i = 0; i < 10; i++) {
     const a = spin + (i / 10) * TAU;
@@ -290,7 +316,8 @@ export function drawSpikeBall(g: CanvasRenderingContext2D, t: ThemeTokens, x: nu
     g.lineTo(x + Math.cos(b) * inner, y + Math.sin(b) * inner);
   }
   g.closePath();
-  g.fillStyle = t['world-void'];
+  // The spikes in world-item, as the shaft's spike tiles are drawn: they read on any sky.
+  g.fillStyle = t['world-item'];
   g.fill();
   g.lineWidth = line(t, 0.9);
   g.strokeStyle = t.outline;
@@ -299,16 +326,18 @@ export function drawSpikeBall(g: CanvasRenderingContext2D, t: ThemeTokens, x: nu
   g.arc(x, y, inner * 0.92, 0, TAU);
   g.fillStyle = t['world-void'];
   g.fill();
+  g.stroke();
   g.beginPath();
   g.arc(x - inner * 0.3, y - inner * 0.3, inner * 0.22, 0, TAU);
   g.fillStyle = t['world-bg'];
   g.globalAlpha = 0.5;
   g.fill();
-  g.globalAlpha = 1;
+  g.restore();
 }
 
 /** A five-pointed star pickup. */
 export function drawStar(g: CanvasRenderingContext2D, t: ThemeTokens, x: number, y: number, r: number, turn = 0): void {
+  g.save();
   g.beginPath();
   for (let i = 0; i < 10; i++) {
     const a = turn - Math.PI / 2 + (i / 10) * TAU;
@@ -333,12 +362,13 @@ export function drawStar(g: CanvasRenderingContext2D, t: ThemeTokens, x: number,
   g.fillStyle = t['world-item'];
   g.globalAlpha *= 0.85;
   g.fill();
-  g.globalAlpha /= 0.85;
+  g.restore();
 }
 
 /** The thorn row along the bottom of the view, tips at `tipY`, from x0 to x1, down to `bottom`. Stage coordinates. */
 export function drawThorns(g: CanvasRenderingContext2D, t: ThemeTokens, x0: number, x1: number, tipY: number, bottom: number, shift: number): void {
   const base = tipY + (bottom - tipY) * 0.5;
+  g.save();
   g.fillStyle = t['world-wall-edge'];
   g.fillRect(x0, base, x1 - x0, bottom - base);
   const step = 46;
@@ -360,6 +390,7 @@ export function drawThorns(g: CanvasRenderingContext2D, t: ThemeTokens, x0: numb
   g.moveTo(x0, base + 6);
   g.lineTo(x1, base + 6);
   g.stroke();
+  g.restore();
 }
 
 /** A dotted line across the shaft between two sections. World coordinates. */
@@ -407,6 +438,7 @@ export function drawFinish(g: CanvasRenderingContext2D, t: ThemeTokens, x0: numb
  */
 export function drawRail(g: CanvasRenderingContext2D, t: ThemeTokens, x: number, top: number, bottom: number, ticks: readonly number[], progress: number): void {
   const at = (k: number): number => bottom - (bottom - top) * k;
+  g.save();
   g.lineCap = 'round';
   g.lineWidth = 10;
   g.strokeStyle = t['world-shadow'];
@@ -455,6 +487,7 @@ export function drawRail(g: CanvasRenderingContext2D, t: ThemeTokens, x: number,
   g.fillStyle = t['world-wall'];
   g.fill();
   g.stroke();
+  g.restore();
 }
 
 /** Rock walls for the card: a filled band with an edge facing the shaft. */

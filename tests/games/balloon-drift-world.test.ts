@@ -4,6 +4,8 @@
 // built from test sections, so each rule is checked on its own.
 
 import { describe, expect, it } from 'vitest';
+import game from '../../client/src/games/balloon-drift/host.ts';
+import type { Saved } from '../../client/src/games/balloon-drift/host.ts';
 import { cameraBounds, overlapsSolid, playArea, removePlatform, tileAt } from '../../client/src/games/_platform-kit/index.ts';
 import {
   balloonBody,
@@ -17,10 +19,11 @@ import {
   upIds,
 } from '../../client/src/games/balloon-drift/drift.ts';
 import type { Drift, DriftEvent } from '../../client/src/games/balloon-drift/drift.ts';
-import { COLS, INNER_COLS, WALL_COLS, assembleShaft, planShaft } from '../../client/src/games/balloon-drift/levels.ts';
+import { COLS, INNER_COLS, SIGHT_TOP, WALL_COLS, assembleShaft, planShaft } from '../../client/src/games/balloon-drift/levels.ts';
 import type { Section } from '../../client/src/games/balloon-drift/levels.ts';
 import { BODY_H, BODY_W, CEILING, CRUISE_Y, LAST_ONE_PACE, PACE, PUFF_ACCEPT_MS } from '../../client/src/games/balloon-drift/rules.ts';
 import { STEP_MS, clamp, rectsOverlap } from '../../client/src/sdk/helpers.ts';
+import { playGame } from './harness.ts';
 
 const EMPTY = '.'.repeat(INNER_COLS);
 /** A test section: open, with some rows replaced. */
@@ -30,6 +33,8 @@ function section(name: string, rows: Record<number, string> = {}): Section {
 function shaft(...sections: Section[]) {
   return assembleShaft(sections.map((s) => ({ section: s, mirrored: false })));
 }
+/** Seeded shafts a round the test pilot climbs: 120 in all. */
+const PILOT_SEEDS = 40;
 const players = (n: number): string[] => Array.from({ length: n }, (_, i) => `p${i + 1}`);
 
 function run(d: Drift, ms: number, stick: (id: string) => number = () => 0, until?: (e: DriftEvent[]) => boolean): DriftEvent[] {
@@ -54,7 +59,10 @@ function screenY(d: Drift, id: string): number {
  */
 export function autopilotFor(d: Drift): (id: string) => number {
   const tile = d.level.tile;
+  /** The highest row a player sees: SIGHT over a cruising envelope, under the score strip. Above it, the pilot knows nothing. */
+  let seen = 0;
   const blocked = (col: number, row: number): boolean => {
+    if (row < seen) return false;
     const kind = tileAt(d.world, col, row).kind;
     if (kind === 'solid' || kind === 'hazard') return true;
     const cell = { x: col * tile, y: row * tile, w: tile, h: tile };
@@ -76,6 +84,7 @@ export function autopilotFor(d: Drift): (id: string) => number {
   return (id) => {
     const body = balloonBody(d, id);
     if (!body) return 0;
+    seen = Math.ceil((cameraBounds(d.cam).y + SIGHT_TOP) / tile);
     const top = Math.floor((body.y - body.h / 2) / tile);
     const bottom = Math.floor((body.y + body.h / 2) / tile);
     const col = Math.floor(body.x / tile);
@@ -299,9 +308,47 @@ describe('balloon drift world', () => {
     expect(play()).toEqual(play());
   });
 
-  it('can be climbed to the sky by steering for the gaps, in every round, even by the last one up', { timeout: 60_000 }, () => {
+  it('through the host: reaching the sky is saved at once, so a refresh while the balloons float away keeps it', () => {
+    // A seed this pilot climbs alone, then the same climb through the host, the pilot
+    // flying a copy of the round in step with the game (the same seed, sticks and steps).
+    const climbs = (seed: number): boolean => {
+      const d = createDrift(1, seed, ['p1']);
+      return run(d, 120_000, autopilotFor(d), (e) => e.some((x) => x.type === 'sky' || x.type === 'pop')).some((x) => x.type === 'sky');
+    };
+    let seed = 1;
+    while (!climbs(seed)) seed++;
+    const resume: Saved = { round: 1, seed, points: { p1: 4 }, stars: { p1: 1 }, summits: { p1: 0 } };
+    const t = playGame<Saved>(game, { players: 1, resume });
+    t.go();
+    const copy = createDrift(1, seed, ['p1']);
+    const pilot = autopilotFor(copy);
+    let points = 4;
+    let stars = 1;
+    let sky = false;
+    for (let ms = 0; ms < 120_000 && !sky; ms += STEP_MS) {
+      t.link.axis('p1', 'steer', pilot('p1'), 0);
+      const x = t.ctx.input.axis('p1', 'steer').x;
+      t.run(STEP_MS);
+      for (const e of stepDrift(copy, () => x, STEP_MS)) {
+        if (e.type === 'section') points += 1;
+        if (e.type === 'star') {
+          points += 1;
+          stars += 1;
+        }
+        if (e.type === 'sky') sky = true;
+      }
+    }
+    expect(sky).toBe(true);
+    expect(t.hud.banners).toContain('P1 made it');
+    // Saved in the step it happened, long before the round's end at SKY_HOLD_MS.
+    expect(t.saved()).toEqual({ round: 2, seed, points: { p1: points + 3 }, stars: { p1: stars }, summits: { p1: 1 } });
+    t.session.destroy();
+  });
+
+  it('can be climbed to the sky by steering for the gaps seen under the score strip, in every round, even by the last one up', { timeout: 120_000 }, () => {
+    const failed: string[] = [];
     for (const round of [1, 2, 3]) {
-      for (let seed = 1; seed <= 12; seed++) {
+      for (let seed = 1; seed <= PILOT_SEEDS; seed++) {
         // Two balloons, one gone: the last one up climbs at the steepest pace.
         const d = createDrift(round, seed, ['p1', 'p2'], planShaft(round, seed));
         removeBalloon(d, 'p2');
@@ -309,9 +356,11 @@ describe('balloon drift world', () => {
         for (const bird of d.birds.splice(0)) removePlatform(d.world, bird.id);
         const events = run(d, 120_000, autopilotFor(d), (e) => e.some((x) => x.type === 'sky' || x.type === 'pop'));
         const end = events.find((x) => x.type === 'sky' || x.type === 'pop');
-        const where = d.plan.sections[d.sectionsDone]?.name ?? 'the sky';
-        expect(end, `round ${round}, seed ${seed}, in ${where} ${JSON.stringify(end)} x ${Math.round(balloonBody(d, 'p1')?.x ?? 0)} y ${Math.round(screenY(d, 'p1'))} mirrored ${d.plan.sections[d.sectionsDone]?.mirrored}`).toEqual({ type: 'sky', ids: ['p1'] });
+        if (end?.type === 'sky') continue;
+        const at = d.plan.sections[d.sectionsDone];
+        failed.push(`round ${round}, seed ${seed}, in ${at ? `${at.name}${at.mirrored ? ' (mirrored)' : ''}` : 'the sky'}: ${JSON.stringify(end)} at x ${Math.round(balloonBody(d, 'p1')?.x ?? 0)}`);
       }
     }
+    expect(failed).toEqual([]);
   });
 });

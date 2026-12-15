@@ -3,7 +3,7 @@
 // how a round's shaft is put together.
 
 import { describe, expect, it } from 'vitest';
-import { KIT_LEGEND } from '../../client/src/games/_platform-kit/index.ts';
+import { KIT_LEGEND, playArea } from '../../client/src/games/_platform-kit/index.ts';
 import {
   COLS,
   INNER_COLS,
@@ -16,6 +16,8 @@ import {
   SKY_ROWS,
   SKY_ROWS_DATA,
   PAD_DOOR,
+  SIGHT,
+  SIGHT_TOP,
   WALL_COLS,
   assembleShaft,
   crossingTime,
@@ -32,7 +34,7 @@ import {
   wrap,
 } from '../../client/src/games/balloon-drift/levels.ts';
 import type { Section } from '../../client/src/games/balloon-drift/levels.ts';
-import { BODY_W, SECTIONS_PER_ROUND, STEER_SPEED } from '../../client/src/games/balloon-drift/rules.ts';
+import { BODY_H, BODY_W, CRUISE_Y, SECTIONS_PER_ROUND, STEER_SPEED } from '../../client/src/games/balloon-drift/rules.ts';
 
 const EMPTY = '.'.repeat(INNER_COLS);
 
@@ -183,6 +185,31 @@ describe('balloon drift sections', () => {
         }
       }
     }
+  });
+
+  it('shows each spiked doorway inside a section under the score strip in time to steer to it from the one below', () => {
+    // A row a spike ball bobs through is open almost all the way across: a balloon comes through it from the doorway under it.
+    const open = (w: { gaps: [number, number][] }): boolean => w.gaps.reduce((n, [a, b]) => n + b - a + 1, 0) >= INNER_COLS - 4;
+    for (const section of SECTIONS) {
+      for (const rows of [section.rows, mirrorRows(section.rows)]) {
+        const ways = doorwaysOf(rows, 'drawn');
+        for (let i = 1; i < ways.length; i++) {
+          const above = ways[i]!;
+          let j = i - 1;
+          while (j > 0 && open(ways[j]!)) j--;
+          const below = ways[j]!;
+          const from = { gaps: below.gaps, clear: 0, deadly: below.deadly };
+          const to = { gaps: above.gaps, clear: 0, deadly: above.deadly };
+          expect(inSight(from, to, worstPace(3)), `${section.name}, rows ${below.top} to ${above.bottom}`).toBe(true);
+        }
+      }
+    }
+  });
+
+  it('counts sight from under the score strip at its tallest, not the top of the screen', () => {
+    expect(SIGHT_TOP).toBe(playArea({ players: 12 }).y);
+    expect(SIGHT_TOP).toBeGreaterThan(200);
+    expect(SIGHT).toBeLessThanOrEqual(CRUISE_Y - BODY_H / 2 - SIGHT_TOP);
   });
 
   it('finds doorways and how far apart their gaps are', () => {

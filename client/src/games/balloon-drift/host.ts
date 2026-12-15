@@ -44,6 +44,9 @@ export const SKY_HOLD_MS = 1800;
 const FLAME_MS = 450;
 const HAPPY_MS = 600;
 const SCRAP_MS = 900;
+/** "Sam popped" banners show only with this many balloons or fewer still up, one at a time, for this long. */
+export const POP_BANNER_LEFT = 5;
+export const POP_BANNER_MS = 1400;
 /** The progress rail on the right wall, in stage y (right of the score strip, which stops at x 1630). */
 const RAIL_TOP = 260;
 const RAIL_BOTTOM = 960;
@@ -109,20 +112,26 @@ export default defineGame<Saved>({
       }
     };
 
-    /** Saves the totals so far, with `next` the round a refresh plays (past ROUNDS: the game is over). */
-    const save = (next: number): void => {
+    /**
+     * Saves the totals so far, with `next` the round a refresh plays (past
+     * ROUNDS: the game is over). `withRound`: this round is decided (the sky)
+     * and counts too, before finishRound adds it in.
+     */
+    const save = (next: number, withRound = false): void => {
       const list = sorted();
+      const made = (s: Seat): number => (withRound && balloon(s)?.phase === 'made' ? 1 : 0);
       ctx.checkpoint({
         round: next,
         seed,
-        points: Object.fromEntries(list.map((s) => [s.player.id, s.points])),
-        stars: Object.fromEntries(list.map((s) => [s.player.id, s.stars])),
-        summits: Object.fromEntries(list.map((s) => [s.player.id, s.summits])),
+        points: Object.fromEntries(list.map((s) => [s.player.id, s.points + (withRound ? s.roundPoints : 0)])),
+        stars: Object.fromEntries(list.map((s) => [s.player.id, s.stars + (withRound ? s.roundStars : 0)])),
+        summits: Object.fromEntries(list.map((s) => [s.player.id, s.summits + made(s)])),
       });
     };
 
-    const beginRound = (): void => {
-      setUpRound();
+    /** `fresh`: the round's shaft was just built (in create), so it is not built twice. */
+    const beginRound = (fresh = false): void => {
+      if (!fresh) setUpRound();
       stage = 'playing';
       save(round);
       for (const s of sorted()) ctx.controller.set(s.player, flyScreen(total(s)));
@@ -182,7 +191,20 @@ export default defineGame<Saved>({
       });
       ctx.controller.set(s.player, poppedScreen(s.place, cause, total(s)));
       ctx.controller.buzz(s.player, 'lose');
-      ctx.hud.banner(`${s.player.name} popped`, { player: s.player, tone: 'bad', ms: 1500 });
+    };
+
+    /**
+     * Banners for the balloons that popped in one step. In a crowd the dimmed
+     * strip and the falling baskets say it; with few left, one banner at a
+     * time, a burst merged into one, so banners never stack over the shaft.
+     */
+    let bannerUntil = Number.NEGATIVE_INFINITY;
+    const bannerPops = (list: Seat[]): void => {
+      if (list.length === 0 || upIds(drift).length > POP_BANNER_LEFT || ctx.time.now() < bannerUntil) return;
+      bannerUntil = ctx.time.now() + POP_BANNER_MS;
+      const one = list.length === 1 ? list[0]! : null;
+      if (one) ctx.hud.banner(`${one.player.name} popped`, { player: one.player, tone: 'bad', ms: POP_BANNER_MS });
+      else ctx.hud.banner(`${list.length} popped`, { tone: 'bad', ms: POP_BANNER_MS });
     };
 
     const madeIt = (list: Seat[]): void => {
@@ -193,6 +215,8 @@ export default defineGame<Saved>({
         ctx.controller.buzz(s.player, 'win');
       }
       ctx.audio.sfx('goal');
+      // The round is decided: a refresh during the float away keeps it.
+      save(round + 1, true);
       if (list.length === 1) ctx.hud.banner(`${list[0]!.player.name} made it`, { player: list[0]!.player, tone: 'good' });
       else ctx.hud.banner('Made it', { tone: 'good' });
       ctx.time.after(SKY_HOLD_MS, () => {
@@ -231,7 +255,7 @@ export default defineGame<Saved>({
       start() {
         // A refresh in the last break comes back to a game already played.
         if (round > ROUNDS) finishGame();
-        else beginRound();
+        else beginRound(true);
       },
 
       update() {
@@ -243,10 +267,14 @@ export default defineGame<Saved>({
         }
         const events = stepDrift(drift, (id) => ctx.input.axis(id, STEER).x, STEP_MS);
         let scores = false;
+        const pops: Seat[] = [];
         for (const e of events) {
           if (e.type === 'pop') {
             const s = seats.get(e.id);
-            if (s) popped(s, e.cause);
+            if (s) {
+              popped(s, e.cause);
+              pops.push(s);
+            }
             scores = true;
           } else if (e.type === 'star') {
             const s = seats.get(e.id);
@@ -274,6 +302,7 @@ export default defineGame<Saved>({
             ctx.audio.sfx('bounce', { gain: 0.6 });
           }
         }
+        bannerPops(pops);
         if (scores) showScores();
         checkRoundEnd();
       },

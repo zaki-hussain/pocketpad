@@ -3,7 +3,7 @@
 // kicks and disconnects.
 
 import { afterEach, describe, expect, it } from 'vitest';
-import game from '../../client/src/games/balloon-drift/host.ts';
+import game, { POP_BANNER_LEFT } from '../../client/src/games/balloon-drift/host.ts';
 import type { Saved } from '../../client/src/games/balloon-drift/host.ts';
 import type { GamepadScreen, MessageScreen, StatusPanelPart } from '../../shared/controller.ts';
 import { playGame, settle } from './harness.ts';
@@ -71,6 +71,15 @@ describe('Balloon Drift', () => {
     expect(t.hud.banners.some((b) => b.endsWith('popped'))).toBe(true);
     expect(t.sfx).toContain('hit');
     expect(t.link.to(first)).toContainEqual(['b', 'lose']);
+  });
+
+  it('keeps pop banners off the shaft in a crowd: none while many are up, then one at a time', async () => {
+    const t = start({ players: 12 });
+    const outs = (): number => t.hud.scores.at(-1)!.filter((s) => s.out).length;
+    await t.runUntil(() => outs() >= 3, 60_000);
+    if (outs() <= 12 - POP_BANNER_LEFT - 1) expect(t.hud.banners.filter((b) => b.endsWith('popped'))).toEqual([]);
+    await t.runUntil(() => t.saved()?.round === 2, 120_000);
+    expect(t.hud.banners.filter((b) => b.endsWith('popped')).length).toBeLessThanOrEqual(POP_BANNER_LEFT);
   });
 
   for (const n of [1, 12]) {
