@@ -54,7 +54,7 @@ export const manifest: GameManifest = {
   id: 'tank-tussle',                 // the folder name: lowercase, digits, dashes
   name: 'Tank Tussle',
   pitch: 'Bounce shots, last tank wins',  // one line for the library card
-  category: 'arcade',                // 'arcade' | 'party' | 'drawing' | 'utility'
+  category: 'arcade',                // 'arcade' | 'puzzle' | 'battle' | 'party' | 'drawing' | 'utility' (puzzle: working together; battle: against each other)
   minPlayers: 2,
   maxPlayers: 8,                     // 12 at most
   minutes: 5,                        // typical length, for the card
@@ -65,6 +65,11 @@ export const manifest: GameManifest = {
   // options: [...]                  // see below
 };
 ```
+
+`parts` lists each kind of part once. The thumbnail is drawn on a 776×184 canvas, which
+the card shows about 92 px tall with the sides cropped: keep what matters between about
+x 120 and 656. There is no `ctx` there, so draw avatars with `drawAvatar` from
+`client/src/avatar/index.ts`, as Tank Tussle's `art.ts` does.
 
 `options` are settings the host chooses on the how-to-play screen. They arrive as
 `ctx.options[id]`:
@@ -98,7 +103,8 @@ The library then shows the card. The placeholder card for a planned game in
    (`ctx.controller.set`). `resume` is undefined unless the host page was refreshed
    mid-game (section 5).
 2. **The runner shows the shared screens**: how-to-play with your options, ready-up,
-   and the countdown. You draw nothing for these. A `utility` skips all of them.
+   and the countdown. They sit over your stage, and `render` already runs under the
+   countdown, so what `create` builds shows behind it. A `utility` skips all of them.
 3. **GO.** The runner calls `start()`, and the game clock starts.
 4. **The loop.** `update(dt)` runs at a fixed 60 steps a second, and `dt` is in
    **seconds** (1/60). `render(g, alpha)` runs once per displayed frame. `g` is a
@@ -152,7 +158,8 @@ send the same layout again.
 Parts you will use most (all fields are in `shared/controller.ts`):
 
 - `button`: `{ type: 'button', id, label, icon?, variant?, chargeMs?, cooldownMs?, cooldownUntil?, pips?, disabled? }`.
-  It sends `down`, then `up` with `ms`. `pips` are small markers on it, such as shots left.
+  It sends `down`, then `up` with `ms`. `ms` is how long it was held and can be longer
+  than `chargeMs`, so clamp it. `pips` are small markers on it, such as shots left.
 - `joystick`: `{ type: 'joystick', id, mode?: 'analog' | '8way' | 'horizontal', deadZone? }`. Read it with `ctx.input.axis`.
 - `tap`: `{ type: 'tap', id, label?, icon?, disabled?, beat?, team? }`. It sends `down` and `up`.
   `beat` pulses the zone in time with the TV: build it with `ctx.time.beat(everyMs, nextInMs?)`,
@@ -168,15 +175,81 @@ Calls:
 
 - `set(who, screen)`: `who` is a player, an id, a list, or `'all'`; `null` clears the screen.
 - `patch(who, partId, props)` changes a few props of one part without resending the
-  screen. `null` removes a prop. Use it for frequent changes such as ammo, hearts,
+  screen. `null` removes a prop. The part must be on that player's screen: a patch
+  for one that isn't throws in development and tests, and is skipped with a warning
+  in production. Use it for frequent changes such as ammo, hearts,
   score or an icon.
 - `buzz(who, pattern)`: `'tap' | 'hit' | 'win' | 'lose' | 'turn'`, a vibration plus a phone sound.
 - `get(who)` is the screen a player has now, patches included. Tests use it.
 
+**Patch while players hold or answer, never set.** `set` gives the phone a new screen,
+and the platform drops anything the phone sent from the screen it replaced: a button's
+`up`, a guess, a vote. So while a button may be held or an answer typed, change things
+with `patch` (a hint, ammo, a "Close!"), and keep `set` for the moments the situation
+really changes (round start, knocked out, round won, the answer locked).
+
+A screen you `set` in `create` is on the phones during the how-to card, under a Ready
+button, for players to try. Nothing a phone sends reaches the game before GO, so
+practice input and early answers never count. At GO, and whenever the host's own link
+comes back, every phone gets its screen again, unchanged: an answer the game never
+received reopens on the phone, and stays shut only where the game patched it
+`locked: true`. Events from the copy it replaced still count.
+
+Any screen may add `quiet: true`: the phone then makes no sound and no vibration while
+it is up (taps, parts and `buzz` alike). Use it where a sound would give a secret away,
+such as Mafia's night, and give every player the same so the silence says nothing.
+Added after the freeze.
+
 Status `tone` is `'neutral' | 'good' | 'bad' | 'warn'`. Icons are the list `ICON_IDS` in
-`shared/controller.ts`. Not every part is built yet. Tap, button, joystick, status and
-timer are done. Tilt shows a joystick for now. Choice, text, draw and card are
-placeholders until their wave (`PLAN.md` 9.3).
+`shared/controller.ts`.
+
+The other parts (fields in `shared/controller.ts`; the header comment of each part's
+file in `client/src/controller-kit/` says more):
+
+- `tilt`: `{ type: 'tilt', id, axes?: 'x' | 'xy', maxAngle?, allowSwitch? }`. Read it with
+  `ctx.input.axis` like a joystick. The part asks for motion permission, takes the
+  way the phone is held when tilt starts as centre (each new tilt part starts
+  again), and falls back to a stick where there is no sensor or the player declines.
+  `allowSwitch` (default true) lets the player swap to the stick for good.
+- `choice`: `{ type: 'choice', id, options, min?, max?, submitLabel?, live?, selected?, peerPicks?, layout?, locked? }`.
+  Sends `choose` with the ids, and `pick` on every change when `live`. With `max` 1
+  and no `submitLabel` a tap chooses at once; with a `submitLabel` a button confirms.
+  An option with `playerId` shows that player: that is a vote. `peerPicks` shows
+  other players' picks as small faces (Mafia's night). It fits twelve players on a
+  small phone and scrolls only past that. To close the question, patch
+  `{ locked: true, selected }`; to ask a new one, set a new screen or patch a new
+  `selected` with `locked` off.
+- `text`: `{ type: 'text', id, maxLength, placeholder?, submitLabel?, repeat?, value?, locked? }`.
+  Sends `text`. Without `repeat` it locks itself after a send, showing what was
+  sent; keep it shut by patching `{ locked: true, value }`, or the screen sent again
+  at GO or a reconnect reopens it (the answer may never have arrived). With `repeat`
+  (guessing) it clears and stays open, with a trail of the last guesses; to close
+  it after a right guess, patch `locked: true` and it shows that guess. What a
+  player is typing survives patches and reconnects; only a new `value` replaces it.
+  `maxLength` counts characters as people see them (an emoji is one).
+- `card`: `{ type: 'card', id, title?, text?, icon?, tone?, players?, drawing?, reveal? }`.
+  Something only this player sees. With `reveal: 'hold'` it stays covered until
+  held down, and a covered card looks the same whatever it hides. It emits
+  nothing and makes no sound.
+- `draw`: `{ type: 'draw', id, colors?, sizes?, bg?, aspect?, live?, submitLabel?, value?, locked? }`.
+  A drawing pad with inks, brushes, undo, clear and Done. It emits `drawing` on Done;
+  with `live` it also streams `stroke-start`, `stroke-add`, `stroke-end`, `undo` and
+  `clear` as they happen. At most 8 inks and 6 brushes (`DRAW_PAD_MAX_INKS`,
+  `DRAW_PAD_MAX_SIZES`); extras are ignored. Leave out `colors`, `sizes` or `bg` for
+  `DRAW_PAD_INKS`, `DRAW_PAD_SIZES` and `DRAW_PAD_PAPER`, so host code knows a picture's
+  paper before it is done.
+  - **Drops:** after a drop the pad repairs the host itself: it sends `clear`, then
+    every stroke again. Nothing drawn, undone or cleared offline is lost or comes back.
+  - **`value`:** while the same screen is up, the pad's own picture wins. A value made
+    only of strokes this pad drew is the host catching up; a stroke the pad never drew
+    replaces the picture; a blank value never wipes it. Lock and unlock to start over.
+    Never send back a thinned copy (`compactDrawing`) of what the player is still
+    drawing: its points differ, so it counts as a new picture. Save live pictures
+    unthinned, or don't send a value at all and let the pad repair the host.
+  - **Resuming after a refresh:** don't show a different screen before sending the draw
+    screen again, or the phone's picture is lost.
+  - **Painting on the TV:** use `paintInk` from `client/src/controller-kit/ink.ts`
+    (CSS-free, the same painter as the phone), so curves match.
 
 ### Input (`ctx.input`)
 
@@ -189,6 +262,16 @@ placeholders until their wave (`PLAN.md` 9.3).
 
 Part ids are yours to choose. The same id on every player's screen is normal.
 
+**Holds across a pause.** While the game is frozen (paused, or the host's link down),
+`down` and `up` events are not delivered, but `held` keeps the truth. A game that
+starts something on `down` and ends it on `up` (a charge, an aim, a hold to drive) must
+check `held` in `update` and in `paused(false)`, and drop a hold whose button is no
+longer down, or it stays charging after the resume (Boom Toss found this). After a
+drop, a phone still holding a button says so when its screen comes again, and `held`
+turns true again without a new `down` reaching your handlers (added after the freeze).
+A button's cooldown ring on the phone (`cooldownMs`, `cooldownUntil`) stands still while
+the game is paused or the big screen is away, as your game clock does.
+
 ### Time (`ctx.time`)
 
 - `now()`: game-clock milliseconds since GO. It stops while paused. Use it for every
@@ -200,6 +283,10 @@ Part ids are yours to choose. The same id on every player's screen is normal.
 - `beat(everyMs, nextInMs?)`: a `beat` for a tap zone, the next beat `nextInMs` of game
   time from now. Phones count it on the server clock, which does not stop for a
   pause: send a fresh one when the game resumes. Added after the freeze.
+- `serverNow()`: the server's clock, the one phones count on, only for props set on
+  it: a button's `cooldownUntil` is `ctx.time.serverNow() + msLeft`. Phones hold a
+  cooldown still while the game is paused, so it ends when yours does. Never use it
+  for game logic. Added after the freeze.
 
 ### The HUD (`ctx.hud`)
 
@@ -220,19 +307,30 @@ These are shared furniture, so every game looks related:
 
 - The stage is always 1920×1080 logical pixels, scaled to fit the screen.
   `ctx.stage.safe` is the area inside the 5% margin that every TV shows. Keep
-  anything that matters inside it, and leave the top strip (to about y 150) to the
-  score strip.
+  anything that matters inside it, and leave the top of the stage to the score strip:
+  one row reaches about y 150; from about 6 players it wraps to a second row, which
+  reaches about y 226 at 7–8 players (full-size cells) and about y 202 from 9 (small
+  ones). Measure with the scores you will really show. A team game may leave the strip out and draw its own scoreboard
+  there (Kickabout).
 - `ctx.drawAvatar(g, player, x, y, size, options)` draws a player. Options:
   `expression` (`'idle' | 'happy' | 'hit' | 'asleep'` and the rest in `shared/avatar.ts`),
   `rotation`, `scaleX`, `scaleY`, `flip`, `alpha`, `ring`, `shadow`. Players are
   always drawn with this, in their own colour. Dress them for your world (in a tank,
-  with wings), but keep the face and colour clear.
+  with wings), but keep the face and colour clear. Leave `ring` out unless you need
+  it: a dark theme rings every player on its own (below), and `ring: false` turns that off.
+- Theme hooks (optional, not tokens; set in a theme's block, documented in `shared/theme.ts`):
+  - `--avatar-paper`: the avatar's eye whites and face lines. Unset, `surface`.
+  - `--avatar-ring`: a theme that sets it rings every canvas avatar in that colour, and `ring: true` uses it. Unset, `ring: true` rings in the paper colour.
+  - `sparse` on a theme's sound set: the music drops its quick lead 16ths and every percussion hit a mood does not mark `KEEP`.
 - `ctx.theme`: every colour that is not a player's comes from here, read each frame
   (the theme can change). For the game world use `world-bg`, `world-ground`,
   `world-ground-2`, `world-wall`, `world-wall-edge`, `world-void`, `world-line`,
   `world-item` and `world-shadow`. Team games use `team-1` and `team-2` for each side
-  (added after the freeze). Also `outline`, `good`, `bad`, `warn`,
-  `outline-width` and `radius-s/m/l`. The full list is in `shared/theme.ts`.
+  (added after the freeze). Also `outline`, `good`, `bad`, `warn`, `glow` (0 in
+  most themes), `outline-width` and `radius-s/m/l`. The full list is in `shared/theme.ts`.
+  `outline` is dark ink in every theme, for keylines around things; a mark drawn
+  straight onto the floor needs a colour that stands out from `world-ground` in dark
+  themes too, such as `world-item`.
 - `ctx.stage.overlay` is a DOM layer over the canvas in the same 1920×1080
   coordinates, and it can be clicked. Use it for host-screen controls (the Timer) or
   text-heavy screens. Build with the helpers in `client/src/ui/` (`button`,
@@ -270,6 +368,8 @@ boundary**. After a host refresh, `create(ctx, resume)` receives the last checkp
 the countdown runs again, and the game picks up from there. For an action game that
 means **the round starts over** with the earlier rounds' scores kept. Save what
 cannot be rebuilt (round number, points, stats for awards, seeds), not positions.
+Save when a round ends as well as when it begins, or a refresh in the break loses the
+win, and every 10 s or so in a long phase (a match clock, a goalless spell).
 
 ```ts
 ctx.checkpoint({ round, seed, wins: { p1: 1, p2: 0 }, hits: { p1: 2, p2: 0 } });
@@ -330,6 +430,7 @@ const beginRound = (): void => {
 const finishRound = (winner: Seat | null): void => {
   if (stage !== 'playing') return;      // two endings in one frame: only the first counts
   stage = 'break';
+  ctx.checkpoint({ round, ...scores }); // the win is saved before the break
   ctx.hud.banner(winner ? `${winner.player.name} wins` : 'Draw', winner ? { player: winner.player, tone: 'good' } : {});
   ctx.audio.sfx('round-end');
   ctx.time.after(2600, () => {
@@ -494,7 +595,7 @@ t.run(1000);                               // one second of game time
 t.screen('p1');                            // that phone's screen, patches included
 t.avatarOf('p1');                          // where p1's avatar was drawn last frame, with its options
 t.hud.scores.at(-1); t.hud.banners;        // what the HUD was asked to show
-t.sfx; t.saved();                          // sounds played; the last checkpoint
+t.sfx; t.saved();                          // sounds played; the last checkpoint (null once the game has ended)
 await t.runUntil(() => t.session.state === 'ended', 300_000);  // lets promises (interstitials) run
 await settle(); t.ended[0];                // { type: 'finished', result: { placements, awards } }
 t.link.remove('p2'); t.link.disconnect('p3'); t.link.reconnect('p3');
@@ -522,8 +623,11 @@ TV distance, does the knocked-out phone say what happened, is anything drawn out
 the safe area. Bots press buttons and steer at random. The dev wall at `/wall.html`
 is also what a person uses to try your game from a laptop.
 
-**Before you hand back:** `corepack pnpm typecheck`, `corepack pnpm test` and
-`corepack pnpm build` all pass, and the checklist in section 6 holds.
+**Before you hand back:** `corepack pnpm typecheck` and `corepack pnpm build` pass,
+your game's tests pass, and the checklist in section 6 holds. Building alone, run the
+whole suite too (`corepack pnpm test`); in a wave of parallel builders the lead runs it
+at each merge. Editing a source file while `look.mjs` runs reloads the host mid-game,
+so take screenshots between edits.
 
 ## 10. Handing back
 

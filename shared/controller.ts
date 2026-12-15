@@ -249,6 +249,19 @@ export interface TextInputPart {
 }
 
 /**
+ * The draw pad's defaults, used when a `DrawPadPart` leaves out `colors`, `sizes`
+ * or `bg`. Here, not in the kit, so host code knows a picture's paper and inks
+ * before it is finished (a drawing's colours are the player's art, not the
+ * theme's). Added after the freeze.
+ */
+export const DRAW_PAD_INKS: readonly string[] = ['#2b2140', '#f0353d', '#ff8510', '#ffcb3d', '#12a446', '#2456ec', '#8b3ddb', '#8a5522'];
+export const DRAW_PAD_SIZES: readonly number[] = [8, 18, 40];
+export const DRAW_PAD_PAPER = '#ffffff';
+/** A draw pad shows at most this many inks and brushes: the first of `colors` and `sizes`. Added after the freeze. */
+export const DRAW_PAD_MAX_INKS = 8;
+export const DRAW_PAD_MAX_SIZES = 6;
+
+/**
  * Draw pad: a canvas with a few brushes and colours, undo, clear and done.
  * Emits: `drawing` when done. When `live` is set it also streams
  * `stroke-start`, `stroke-add`, `stroke-end`, `undo` and `clear` as they happen.
@@ -256,9 +269,9 @@ export interface TextInputPart {
 export interface DrawPadPart {
   type: 'draw';
   id: PartId;
-  /** Ink colours as CSS hex strings. Omit for the kit's default set. */
+  /** Ink colours as CSS hex strings, at most DRAW_PAD_MAX_INKS (8). Omit for the kit's default set. */
   colors?: string[];
-  /** Brush widths in drawing units (see `Stroke.w`). Omit for the default set. */
+  /** Brush widths in drawing units (see `Stroke.w`), at most DRAW_PAD_MAX_SIZES (6). Omit for the default set. */
   sizes?: number[];
   /** Paper colour. Omit for the default. */
   bg?: string;
@@ -267,7 +280,13 @@ export interface DrawPadPart {
   live?: boolean;
   /** Default "Done". */
   submitLabel?: string;
-  /** What to show, e.g. after a reconnect. */
+  /**
+   * What to show, e.g. after a reconnect. While the same screen is up the pad's
+   * own picture wins: a value made only of strokes this pad drew is the host
+   * catching up (the pad streams again what the host lacks); a value with a
+   * stroke the pad never drew replaces its picture. A blank value does not wipe
+   * a pad with strokes: lock and unlock it to start over.
+   */
   value?: Drawing;
   locked?: boolean;
 }
@@ -387,8 +406,20 @@ export type AxisPart = JoystickPart | TiltPart;
 /** A controller never has more action buttons than this (PLAN 1.2). */
 export const MAX_ACTION_BUTTONS = 3;
 
+/** What every screen may also say, whatever its template. */
+export interface ScreenOptions {
+  /**
+   * No sound and no vibration from this phone while the screen is up: not from
+   * taps, not from the kit's parts, not from `buzz`. For moments when a sound
+   * would give a secret away, such as Mafia's night, where neighbours must not
+   * hear who is choosing. Give every player the same, so silence says nothing.
+   * Added after the freeze.
+   */
+  quiet?: boolean;
+}
+
 /** Landscape: stick or tilt on the left, one to three buttons on the right. */
-export interface GamepadScreen {
+export interface GamepadScreen extends ScreenOptions {
   template: 'gamepad';
   left: AxisPart;
   /** 1 to MAX_ACTION_BUTTONS buttons, most important first. */
@@ -397,7 +428,7 @@ export interface GamepadScreen {
 }
 
 /** Either orientation: the whole screen is one tap zone. */
-export interface TapScreen {
+export interface TapScreen extends ScreenOptions {
   template: 'tap';
   zone: TapZonePart;
   status?: StatusPanelPart;
@@ -412,7 +443,7 @@ export interface FormPrompt {
 }
 
 /** Portrait: a prompt, one content part, and an optional action at the bottom. */
-export interface FormScreen {
+export interface FormScreen extends ScreenOptions {
   template: 'form';
   prompt?: FormPrompt;
   timer?: TimerBarPart;
@@ -422,7 +453,7 @@ export interface FormScreen {
 }
 
 /** Either orientation: nothing to do but read. */
-export interface MessageScreen {
+export interface MessageScreen extends ScreenOptions {
   template: 'message';
   status: StatusPanelPart;
   timer?: TimerBarPart;
@@ -456,7 +487,12 @@ export const TEMPLATE_ORIENTATION: Record<TemplateId, Orientation> = {
  *   draw          stroke-start · stroke-add · stroke-end · undo · clear · drawing
  */
 export type PartEvent =
-  | { n: 'down' }
+  /**
+   * `again`: the phone is still holding a press it already sent, and says so
+   * because its screen came again (the host may have lost track in a drop).
+   * The SDK marks it held; games never see it as a new press. Added after the freeze.
+   */
+  | { n: 'down'; again?: true }
   | { n: 'up'; ms: number }
   | { n: 'pick'; ids: string[] }
   | { n: 'choose'; ids: string[] }

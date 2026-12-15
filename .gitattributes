@@ -1,0 +1,3 @@
+# Many builders each add one game to the registry at once: keep every side's lines
+# when their merges touch the same spot (git's built-in union merge).
+client/src/games/index.ts merge=union
