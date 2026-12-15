@@ -455,6 +455,107 @@ describe('Bumper Boats pool', () => {
     expect(fighters.filter((run) => run.by === 'h').length).toBeGreaterThanOrEqual(4);
   });
 
+  it('credits a dunk only to a real ram: not to a drifting boat, and not after the window', () => {
+    // Drifting into a boat with the motor idle is no ram.
+    const { pool, clock, bumps } = makePool(POOL_MAX, false);
+    pool.close();
+    pool.strength = 0;
+    const a = pool.addBoat('a', CX - 200, CY - 200, 0);
+    const b = pool.addBoat('b', CX - 200 + 2 * BOAT_RADIUS + 8, CY - 200, 0);
+    a.vx = 300;
+    for (let i = 0; i < 20 && bumps.length === 0; i++) clock.run(STEP);
+    expect(bumps[0]).toMatchObject({ rammer: null });
+    expect(b.hitBy).toBe(null);
+    // Pushing with the stick but carried slower than the water is no ram either.
+    pool.steer(a, 1, 0);
+    a.vx = 20;
+    b.vx = 0;
+    clock.run(STEP);
+    expect(b.hitBy).toBe(null);
+
+    // A ram counts for DUNK_MS, then the boat goes in by itself.
+    const late = makePool();
+    const v = late.pool.addBoat('v', CX + 300, CY, 0);
+    const r = late.pool.addBoat('r', CX - 300, CY, 0);
+    v.hitBy = 'r';
+    v.hitAt = late.clock.now - DUNK_MS - 1;
+    v.x = CX + 10;
+    late.clock.run(STEP);
+    expect(late.sunk).toEqual([[{ id: 'v', by: null }]]);
+    expect(r.out).toBe(false);
+  });
+
+  it('gives no credit to boats going in together, but keeps it for a rammer gone in since', () => {
+    const { pool, clock, sunk } = makePool();
+    const a = pool.addBoat('a', CX + 20, CY, 0);
+    const b = pool.addBoat('b', CX - 20, CY + 30, 0);
+    a.hitBy = 'b';
+    a.hitAt = clock.now;
+    b.hitBy = 'a';
+    b.hitAt = clock.now;
+    clock.run(STEP);
+    expect(sunk).toEqual([
+      [
+        { id: 'a', by: null },
+        { id: 'b', by: null },
+      ],
+    ]);
+
+    const again = makePool();
+    const r = again.pool.addBoat('r', CX + 10, CY, 0);
+    const v = again.pool.addBoat('v', CX + 300, CY, 0);
+    v.hitBy = 'r';
+    v.hitAt = again.clock.now;
+    again.clock.run(STEP);
+    expect(r.out).toBe(true);
+    v.x = CX - 10;
+    again.clock.run(STEP);
+    expect(again.sunk).toEqual([[{ id: 'r', by: null }], [{ id: 'v', by: 'r' }]]);
+  });
+
+  it('stops pulling the moment the round is over', () => {
+    const { pool, clock, sunk } = makePool();
+    const b = pool.addBoat('a', CX + FOAM_START - 15, CY, 0);
+    pool.close();
+    clock.run(2000);
+    expect(sunk).toEqual([]);
+    expect(dist(b)).toBeGreaterThan(FOAM_START - 16);
+    expect(speed(b)).toBeLessThan(1);
+  });
+
+  it('lets two boats that keep ramming each other part and settle, never faster than the cap', () => {
+    const { pool, clock, bumps } = makePool(POOL_MAX, false);
+    pool.close();
+    pool.strength = 0;
+    const a = pool.addBoat('a', CX - 150, CY - 150, 0);
+    const b = pool.addBoat('b', CX + 150, CY - 150, Math.PI);
+    let fastest = 0;
+    const at = (x: { x: number; y: number }, y: { x: number; y: number }): [number, number] => {
+      const d = Math.hypot(y.x - x.x, y.y - x.y) || 1;
+      return [(y.x - x.x) / d, (y.y - x.y) / d];
+    };
+    clock.run(8000, () => {
+      pool.steer(a, ...at(a, b));
+      pool.steer(b, ...at(b, a));
+      pool.boost(a, clock.now);
+      pool.boost(b, clock.now);
+      fastest = Math.max(fastest, speed(a), speed(b));
+    });
+    expect(fastest).toBeLessThanOrEqual(SPEED_CAP + 1e-9);
+    // Without boosts the bumps die away, and they just lean on each other.
+    clock.run(3000, () => {
+      pool.steer(a, ...at(a, b));
+      pool.steer(b, ...at(b, a));
+    });
+    const before = bumps.length;
+    clock.run(2000, () => {
+      pool.steer(a, ...at(a, b));
+      pool.steer(b, ...at(b, a));
+    });
+    expect(bumps.length).toBe(before);
+    expect(Math.hypot(a.x - b.x, a.y - b.y)).toBeCloseTo(2 * BOAT_RADIUS, 0);
+  });
+
   /**
    * The lead's worry: boats bounce off each other with more energy than they
    * met with, so a crowd pressed together could pump itself up. Contacts slower
@@ -643,7 +744,8 @@ describe('Bumper Boats', () => {
       steerAt(t, 'p3', POOL_X, POOL_Y);
       return status(t, 'p3').title === 'Pull';
     }, 10_000);
-    expect(status(t, 'p3').tone).toBe('warn');
+    expect(status(t, 'p3')).toMatchObject({ tone: 'warn', icon: 'boost' });
+    expect(t.link.to('p3')).toContainEqual(['b', 'turn']);
     await t.runUntil(() => {
       holdOut(t, 'p1');
       holdOut(t, 'p2');
@@ -695,6 +797,83 @@ describe('Bumper Boats', () => {
     expect(t.hud.scores.at(-1)!.find((s) => s.playerId === 'p1')!.value).toBe(2);
   });
 
+  /**
+   * p1 hunts p2: it keeps clear of the foam ring, drives at p2 and boosts when
+   * close (once only, if `once`), then swerves off along the rim. Returns when it boosted.
+   */
+  function hunter(t: Play, boostedAt: number, once = false): number {
+    const a = boatOf(t, 'p1');
+    const b = boatOf(t, 'p2');
+    if (!a || !b) return boostedAt;
+    const d = Math.hypot(a.x - POOL_X, a.y - POOL_Y) || 1;
+    if (d < FOAM_START + 60) holdOut(t, 'p1');
+    else if (t.link.now - boostedAt < 500) t.link.axis('p1', 'steer', -(a.y - POOL_Y) / d, (a.x - POOL_X) / d);
+    else {
+      steerAt(t, 'p1', b.x, b.y);
+      if (Math.hypot(b.x - a.x, b.y - a.y) < 200 && t.link.now - boostedAt > BOOST_COOLDOWN_MS + 50 && !(once && boostedAt > 0)) {
+        boost(t, 'p1');
+        return t.link.now;
+      }
+    }
+    return boostedAt;
+  }
+
+  it('knocks out a boat hugging the tyres with a boosted ram, and the tyres fling it in to be dunked', async () => {
+    const t = start({ players: 2 });
+    let boostedAt = -1e9;
+    let mashed = false;
+    const took = await t.runUntil(() => {
+      holdOut(t, 'p2');
+      boostedAt = hunter(t, boostedAt);
+      // Knocked out (drawn dizzy, with the hit face), p2's phone buzzes; its Boost waits for the motor.
+      if (!mashed && t.sfx.includes('kick')) {
+        mashed = true;
+        expect(t.avatarOf('p2')!.options.expression).toBe('hit');
+        expect(t.link.to('p2')).toContainEqual(['b', 'hit']);
+      }
+      return t.screen('p2')?.template === 'message';
+    }, GROW_FROM_S * 1000);
+    expect(took).toBeLessThan(GROW_FROM_S * 1000);
+    expect(status(t, 'p2')).toMatchObject({ title: 'Out', text: 'by P1' });
+    expect(status(t, 'p1')).toMatchObject({ title: 'Round win', score: 2 });
+  });
+
+  it("fires a Boost pressed while knocked out as the motor comes back, and restarts the button's ring", async () => {
+    const t = start({ players: 2 });
+    let boostedAt = -1e9;
+    let pressedAt = -1;
+    await t.runUntil(() => {
+      holdOut(t, 'p2');
+      boostedAt = hunter(t, boostedAt, pressedAt > 0);
+      if (pressedAt < 0 && t.sfx.includes('kick')) {
+        boost(t, 'p2');
+        pressedAt = t.link.now;
+      }
+      return pressedAt > 0 && t.link.now - pressedAt > 2000;
+    }, 20_000);
+    // The press was held until the motor came back, and the button's ring starts again from then.
+    const patch = t.link.patchesTo('p2').find((p) => p.partId === 'boost');
+    expect((patch?.patch as { cooldownUntil?: number } | undefined)?.cooldownUntil).toBeGreaterThan(pressedAt + BOOST_COOLDOWN_MS + 100);
+    // It got out of the pull.
+    expect(t.screen('p2')!.template).toBe('gamepad');
+  });
+
+  it('keeps the sound of a pile-up down to a bump now and then', () => {
+    const t = start({ players: 12 });
+    const ids = Array.from({ length: 12 }, (_, i) => `p${i + 1}`);
+    const drive = (ms: number): void => {
+      for (let i = 0; i < ms / STEP; i++) {
+        for (const id of ids) steerAt(t, id, POOL_X, POOL_Y - POOL_MAX);
+        t.run(STEP);
+      }
+    };
+    drive(6000);
+    const before = t.sfx.length;
+    drive(3000);
+    const bumps = t.sfx.slice(before).filter((s) => s === 'bounce' || s === 'hit');
+    expect(bumps.length).toBeLessThanOrEqual(6);
+  });
+
   it('grows the whirlpool until nowhere is safe, so holding out at the rim only lasts so long', async () => {
     const t = start({ players: 3 });
     await t.runUntil(() => {
@@ -703,6 +882,9 @@ describe('Bumper Boats', () => {
     }, (ROUND_LIMIT_S - 5) * 1000);
     expect(t.hud.banners).toContain('Whirlpool grows');
     expect(t.sfx).toContain('whoosh');
+    // Held in the pull as the whirlpool grows, the phones keep buzzing.
+    const buzzes = ['p1', 'p2', 'p3'].map((id) => t.link.to(id).filter((d) => d[0] === 'b' && d[1] === 'turn').length);
+    expect(Math.max(...buzzes)).toBeGreaterThanOrEqual(3);
   });
 
   it('calls it a draw when the last boats go in together', async () => {

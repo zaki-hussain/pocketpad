@@ -39,6 +39,9 @@ export const ROUNDS = 3;
 export const ROUND_LIMIT_S = 100;
 const BREAK_MS = 2600;
 const RIDER_SIZE = 56;
+/** A boat flung by the tyres grows by this much at the top of its hop, and rises this many px. */
+const HOP_SCALE = 0.3;
+const HOP_RISE = 26;
 /** A boat's phone buzzes for a hard ram at most this often. */
 const BUZZ_GAP_MS = 400;
 /** A pile-up makes at most one bump sound this often, and one tyre sound. */
@@ -406,22 +409,28 @@ export default defineGame<Saved>({
           ctx.drawAvatar(g, s.player, x, y - 4 * scale, RIDER_SIZE * scale, { expression: 'hit', alpha: 1 - 0.5 * p, rotation: -p * 6 });
         }
 
-        const alive = list.filter((s) => !s.boat!.out).sort((a, b) => a.boat!.y - b.boat!.y);
+        // Boats flung by the tyres are in the air: drawn last, bigger and higher, their shadow left on the water.
+        const lift = (s: Seat): number => pool!.hopHeight(s.boat!, now);
+        const alive = list.filter((s) => !s.boat!.out).sort((a, b) => Math.sign(lift(a)) - Math.sign(lift(b)) || a.boat!.y - b.boat!.y);
         for (const s of alive) {
           const b = s.boat!;
+          const up = lift(s);
           g.beginPath();
-          g.ellipse(b.x + 4, b.y + 9, BOAT_RADIUS + 4, BOAT_RADIUS - 2, 0, 0, Math.PI * 2);
+          g.ellipse(b.x + 4, b.y + 9, (BOAT_RADIUS + 4) * (1 - 0.2 * up), (BOAT_RADIUS - 2) * (1 - 0.2 * up), 0, 0, Math.PI * 2);
           g.fillStyle = t['world-shadow'];
           g.fill();
         }
         for (const s of alive) {
           const b = s.boat!;
-          drawWake(g, t, b.x, b.y, b.vx, b.vy, clamp(1 - (now - b.boostAt) / 500, 0, 1), now);
+          if (lift(s) === 0) drawWake(g, t, b.x, b.y, b.vx, b.vy, clamp(1 - (now - b.boostAt) / 500, 0, 1), now);
         }
         for (const s of alive) {
           const b = s.boat!;
+          const up = lift(s);
+          const size = 1 + HOP_SCALE * up;
+          const y = b.y - HOP_RISE * up;
           const since = (now - b.bumpAt) / 1000;
-          drawBoat(g, t, b.x, b.y, b.heading, b.spin, s.player.color, { wobble: clamp(1 - since / 0.45, 0, 1), since });
+          drawBoat(g, t, b.x, y, b.heading, b.spin, s.player.color, { wobble: clamp(1 - since / 0.45, 0, 1), since, scale: size });
           const winner = stage === 'break' && s.place === 1;
           const knocked = now < b.knockedUntil || b.heldAt > -1e9;
           const expression = !s.player.connected
@@ -433,9 +442,9 @@ export default defineGame<Saved>({
                 : now - b.boostAt < 500
                   ? 'happy'
                   : 'idle';
-          ctx.drawAvatar(g, s.player, b.x, b.y - 4, RIDER_SIZE, { expression });
+          ctx.drawAvatar(g, s.player, b.x, y - 4 * size, RIDER_SIZE * size, { expression });
           if (b.anchored) drawAnchor(g, t, b.x, b.y);
-          if (knocked) drawDizzy(g, t, b.x, b.y - RIDER_SIZE * 0.55, now, b.heldAt > -1e9 ? 1 : clamp((b.knockedUntil - now) / (KNOCK_MS * 0.3), 0, 1));
+          if (knocked) drawDizzy(g, t, b.x, y - RIDER_SIZE * 0.62 * size, now, b.heldAt > -1e9 ? 1 : clamp((b.knockedUntil - now) / (KNOCK_MS * 0.3), 0, 1));
         }
         drawRipples(g, t, pool.ripples, now);
         const scale = tagScale(roundSize);

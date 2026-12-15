@@ -54,6 +54,9 @@ export const TYRE_HOLD_MS = 150;
 export const TYRE_KICK = 2.3;
 /** The hop lasts this long, longer (up to twice) while it would land on a boat. Airborne, it touches nobody. */
 export const HOP_MS = 360;
+/** Boats overlapping this deep can only have landed on each other; they slide apart this far a pass. */
+const LANDED_OVERLAP = BOAT_RADIUS;
+const SLIDE_APART = 6;
 /** Where the pull equals a full engine, at the start of a round. */
 export const FOAM_START = 105;
 /** The foam ring grows to this fraction of the pool's radius: right out to the tyres, so in the end nowhere is safe. */
@@ -475,6 +478,15 @@ export class Pool {
     const ib = b.heldAt > -1e9 ? 0 : 1 / (now < b.heavyUntil ? HEAVY_MASS : 1);
     if (ia + ib === 0) return;
     const share = ia / (ia + ib);
+    if (overlap > LANDED_OVERLAP) {
+      // One came down from a hop on top of the other: they slide apart over a few frames, no bump.
+      const step = Math.min(overlap, SLIDE_APART);
+      a.x -= nx * step * share;
+      a.y -= ny * step * share;
+      b.x += nx * step * (1 - share);
+      b.y += ny * step * (1 - share);
+      return;
+    }
     a.x -= nx * overlap * share;
     a.y -= ny * overlap * share;
     b.x += nx * overlap * (1 - share);
