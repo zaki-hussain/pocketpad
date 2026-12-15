@@ -27,7 +27,7 @@ Nothing is blocking. These were open and are now settled.
 
 ## 0.1 Status
 
-Last updated 2026-12-15. Phases 1 and 2 are merged into `main`, after the user's first play test; their branches, `phase-1-platform` and `phase-2-games`, are kept. Phase 3 is on the branch `phase-3-games`, taken from `main`, with five games in final checks (see "Phase 3" below); it is not merged into `main` until the user has played it.
+Last updated 2026-12-15. Phases 1 and 2 are merged into `main`, after the user's first play test; their branches, `phase-1-platform` and `phase-2-games`, are kept. Phase 3 is merged into `main` too, on 2026-12-15, once every piece had passed its checks (the user asked for it to be merged when done, after playing an early test build); its branch `phase-3-games` is kept (see "Phase 3" below).
 
 **Phase 1 (platform): built, checked, and used by the user in the Phase 2 play test.** Type-check is clean, 488 tests pass, the production build succeeds, a clean clone builds and starts from the documented commands, and the full loop (join by QR link, customise, a Playground round, results, refreshes on both sides, a server restart) was driven in headless Chrome against the production build.
 
@@ -97,7 +97,7 @@ Platform changes made for Phase 2: the timer part has a `clock` look; a utility 
 - Host volume, mute and theme are saved in the browser; a player's mute is saved on the phone.
 - In development builds the host exposes `window.__pocketpad` and `window.__pocketpadRunner()` for driving a live room from the console or from a script.
 
-**Phase 3 (the library): built and checked, five games in final checks.** Type-check is clean, TESTS tests pass and the production build succeeds. The library has 41 entries: Timer and 40 games, 28 of them added during the phase (6.13–6.40). The user has not played Phase 3 yet.
+**Phase 3 (the library): built and checked.** Type-check is clean, 4,355 tests pass (2 skipped: the tests of planned "coming soon" cards, now that every planned game is real) and the production build succeeds. The library has 41 entries: Timer and 40 games, 28 of them added during the phase (6.13–6.40). The user has played an early test build (`phase-3-playtest`), not the finished phase.
 
 | Piece | Where | State |
 |-------|-------|-------|
@@ -108,12 +108,10 @@ Platform changes made for Phase 2: the timer part has a `clock` look; a utility 
 | Lobby playground | `client/src/host/playground.ts`, `floor.ts` | Done (5.4) |
 | Platform kit | `client/src/games/_platform-kit/` | Done; under 14 games (6.41) |
 | Doodle kit | `client/src/games/_doodle-kit/` | Done; under the three drawing games (6.7, 6.41) |
-| Kickabout, Plank Panic, Boom Toss, Paint Grab, Tug of War, Kart Dash, Sketch & Guess, Copycat | `client/src/games/<id>/` | Done (6.4–6.12, with notes where the build differs) |
+| Kickabout, Kart Dash, Mafia, Sketch & Guess, Copycat, Doodle Telephone, Plank Panic, Boom Toss, Paint Grab, Tug of War | `client/src/games/<id>/` | Done (6.4–6.12, with notes where the build differs) |
 | Battle games: Paint Brawl, Dodgeball, Snowball Fort, Crumble Floor, Crack Up, Crown Grab, Bumper Boats, Pillow Brawl, Water Fight, Spin Tops, Cannon Islands | `client/src/games/<id>/` | Done (6.13–6.23) |
 | Races and runs: Lane Dash, Flip Run, Rooftop Rush, Wall Hop, Swing Rush, Bounce Ball, Balloon Drift, Bubble Dive, Gravity Grab | `client/src/games/<id>/` | Done (6.24–6.32) |
-| Puzzle crews: Heavy & Light, Light & Shadow, Magnet Mates, Rope Pals, Twist Maze | `client/src/games/<id>/` | Done (6.33–6.36, 6.39) |
-| Mafia, Doodle Telephone | `p3/mafia`, `p3/doodle-telephone` | In final checks |
-| Block Builders, Colour Gates, Escape Crew | `p3x/block-builders`, `p3x/colour-gates`, `p3x/escape-crew` | In final checks |
+| Puzzle crews: Heavy & Light, Light & Shadow, Magnet Mates, Rope Pals, Colour Gates, Block Builders, Twist Maze, Escape Crew | `client/src/games/<id>/` | Done (6.33–6.40) |
 
 **Phase 3, how it was run.** Run by a lead session, with every wave at once (the user's choice) and one real dependency: the three drawing games start once the doodle kit's API is merged.
 
@@ -1008,7 +1006,7 @@ Design: [`client/src/games/rope-pals/DESIGN.md`](client/src/games/rope-pals/DESI
 
 ### 6.37 Colour Gates (open the way for each other)
 
-Design: [`client/src/games/colour-gates/DESIGN.md`](client/src/games/colour-gates/DESIGN.md) (on `p3x/colour-gates` until merged).
+Design: [`client/src/games/colour-gates/DESIGN.md`](client/src/games/colour-gates/DESIGN.md).
 
 - **Players:** 2–12 in crews of 2–4; close colours (Grape and Orchid, Sky and Teal) are kept in different crews. Each member also has a mark (star, heart, moon, bolt), so their gates read by shape as well as colour.
 - **Rules:** each player has gates in their colour that only they can walk through. Their plates, pressed only by them, open those gates for everyone and raise the lifts tied to them. Nobody can be hurt; players pass through each other. Every level makes each member hold the way open for someone. All exit slots filled for 0.6 s clears it.
@@ -1016,12 +1014,12 @@ Design: [`client/src/games/colour-gates/DESIGN.md`](client/src/games/colour-gate
 - **Phone:** `gamepad`: joystick (left-right), **Jump**, **Reset**; the player's mark and levels cleared.
 - **TV:** one crew fills the screen; two in bands one above the other; three in a 2×2 grid with a race board. Gates solid, or dashed when open.
 - **Results:** by levels cleared, then who cleared their last one first. Awards: Gatekeeper, First home.
-- **Joining and leaving:** a kicked player's colour goes neutral (gates open, plates work for anyone, lifts rise under a rider), so even a crew of one can finish. A dropped phone's colour goes neutral after 15 s and comes back with them.
-- **Tuning to try:** run and jump, lift speeds, gate time, exit time, the 15 s before a sleeper's colour goes neutral.
+- **Joining and leaving:** a dropped phone keeps its colour: its gates stay shut, its plates stay its own and the exit waits, so the crew waits for them (drawn asleep, so the host can kick). A kicked or departed player's colour goes neutral (gates open, plates work for anyone), and once anyone in a crew has gone, lifts also rise under a rider, so even a crew of one can finish. *Changed in the build:* sleepers used to go neutral after 15 s, which let one player finish alone while the rest put their phones down.
+- **Tuning to try:** run and jump, lift speeds, gate time, exit time.
 
 ### 6.38 Block Builders (build it before the flood)
 
-Design: [`client/src/games/block-builders/DESIGN.md`](client/src/games/block-builders/DESIGN.md) (on `p3x/block-builders` until merged).
+Design: [`client/src/games/block-builders/DESIGN.md`](client/src/games/block-builders/DESIGN.md).
 
 - **Players:** 2–12 in crews of 2–4.
 - **Rules:** walk left and right and climb one-tile steps; there is no jump, so every gap and ledge has to be built. Each player carries one kind of block: **Brick**, **Plank**, **Post** or **Steps**. **Place** drops one into the column in front of you; a ghost shows where it will land, and a block landing on a crewmate lifts them. Each level uses two kinds, two blocks of each, with gates only the right kind can pass, so both kinds and every holder are needed. Water rises towards the door's sill: touching it, or it reaching the sill, floods the try, the blocks crumble, and the crew tries again with the water a little slower.
@@ -1047,7 +1045,7 @@ Design: [`client/src/games/twist-maze/DESIGN.md`](client/src/games/twist-maze/DE
 
 ### 6.40 Escape Crew (share clues, beat the clock)
 
-Design: [`client/src/games/escape-crew/DESIGN.md`](client/src/games/escape-crew/DESIGN.md) (on `p3x/escape-crew` until merged).
+Design: [`client/src/games/escape-crew/DESIGN.md`](client/src/games/escape-crew/DESIGN.md).
 
 - **Players:** 2–12 in crews of 2–4; host option **Crews** (at least one per four players, at most four). One crew plays the clock; several race on copies of the same room.
 - **Rules:** a timed escape room on the TV, three locks to a room. A lock's code is 3 or 4 symbols from 6–8 keys. Its 4–5 clues are dealt over the crew's phones and every clue is needed, so the code only comes out of talking. Three kinds of lock: *Order* (logic clues), *Code* (a coded message on the TV, the key split over the phones) and *Dial* (a wheel; the phones hold the start and the turns). A keyholder, a different one each lock, taps the code. A wrong code jams the keypad for 4 s, doubling up to 16 s. A **Hint** vote shows one more symbol for +30 s.
@@ -1056,7 +1054,7 @@ Design: [`client/src/games/escape-crew/DESIGN.md`](client/src/games/escape-crew/
 - **TV:** each crew's room in its own panel: the lock objects, picture frames, boards or wheels, the slots filling as the keyholder taps. Never a clue.
 - **Results:** by rooms escaped, then total time. Awards: Fastest lock, Clean run.
 - **Joining and leaving:** a dropped player keeps their clue and is left out of Hint votes; a keyholder away 5 s passes the keypad on. A kicked player's clues go to whoever holds fewest. A host refresh comes back to the same lock with the same hands.
-- **Secrets:** a clue exists only on its holder's phone. Each crew's copy swaps the symbols, so an answer overheard from another crew is useless.
+- **Secrets:** a clue exists only on its holder's phone. *Changed in the build:* every crew draws each lock on its own: its own code, its own panel order and its own clue pattern from the lock's family, dealt in shuffled order. So another crew's code, panel, hints or overheard clues, or an earlier game of the same room, leave a player exactly the codes their own hand allows. Every hand a player can hold leaves at least 6 codes (3-slot locks 8, 4-slot locks 20–30, dials 6–8).
 - **Tuning to try:** room clocks, the last call, jam times, the Hint's cost and votes, how long a keyholder can be away.
 
 ### 6.41 The shared game kits
