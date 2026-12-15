@@ -348,13 +348,13 @@ export interface BarEntry {
   face(x: number, y: number, size: number): void;
 }
 
-/**
- * Each colour's share of the floor along the top, biggest first, with the
- * unpainted floor as the bar's own track. `hidden` covers it for the last seconds.
- */
 /** The share bar's numbers: the smallest text the TV shows. */
 const BAR_TEXT = 28;
 
+/**
+ * Each colour's share of the floor in `bar`, biggest first, with the
+ * unpainted floor as the bar's own track. `hidden` covers it for the last seconds.
+ */
 export function drawShareBar(g: G, t: ThemeTokens, bar: Rect, entries: readonly BarEntry[], hidden: boolean, now: number): void {
   const { x, y, w, h } = bar;
   const line = num(t['outline-width'], 3);
