@@ -17,8 +17,8 @@ export const ROWS = 13;
 export const CREEK = 30;
 export const MID = 960;
 export const HALF_W = COLS * BLOCK;
-/** The whole field, below the score strip and the pennants. */
-export const FIELD: Rect = { x: MID - HALF_W - CREEK / 2, y: 214, w: HALF_W * 2 + CREEK, h: ROWS * BLOCK };
+/** The whole field, below the score strip, the pennants and the round clock (which reaches y 198), its bottom row inside the TV-safe area. */
+export const FIELD: Rect = { x: MID - HALF_W - CREEK / 2, y: 234, w: HALF_W * 2 + CREEK, h: ROWS * BLOCK };
 
 /** A side's own half, where its players walk. */
 export function halfOf(side: Side): Rect {

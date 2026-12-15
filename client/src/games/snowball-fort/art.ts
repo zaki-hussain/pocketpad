@@ -434,15 +434,57 @@ function starPath(g: G, x: number, y: number, r: number): void {
   g.closePath();
 }
 
-export const PENNANT_TOP = 136;
+/** The top of the pennant poles: below a one-row score strip (about y 141 with its shadow), the flags above the field's snow bank. */
+export const PENNANT_TOP = FIELD.y - 86;
 
-/** A pennant for each side, its flag pointing away from the creek, with a star per round won. */
-export function drawPennants(g: G, t: ThemeTokens, wins: Readonly<Record<Side, number>>, total: number, glow: Side | null, now: number): void {
+/** A small figure and how many of a side are still standing, centred on (x, y). */
+function drawStanding(g: G, t: ThemeTokens, x: number, y: number, count: number): void {
+  g.save();
+  g.lineWidth = 2.5;
+  g.strokeStyle = t['world-wall-edge'];
+  g.fillStyle = t['world-item'];
+  if (count === 0) g.globalAlpha = 0.5;
+  const fx = x - 11;
+  g.beginPath();
+  g.arc(fx, y - 8, 7, 0, TAU);
+  g.fill();
+  g.stroke();
+  g.beginPath();
+  g.moveTo(fx - 11, y + 14);
+  g.quadraticCurveTo(fx - 11, y, fx, y);
+  g.quadraticCurveTo(fx + 11, y, fx + 11, y + 14);
+  g.closePath();
+  g.fill();
+  g.stroke();
+  g.font = `${t['weight-display']} 34px ${t['font-display']}`;
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  g.lineJoin = 'round';
+  g.lineWidth = 5;
+  g.strokeText(String(count), x + 13, y + 2);
+  g.fillText(String(count), x + 13, y + 2);
+  g.restore();
+}
+
+/**
+ * A pennant for each side, its flag pointing away from the creek: how many of
+ * the side are still standing (when `standing` is given), then a star per
+ * round won.
+ */
+export function drawPennants(
+  g: G,
+  t: ThemeTokens,
+  wins: Readonly<Record<Side, number>>,
+  total: number,
+  glow: Side | null,
+  now: number,
+  standing: Readonly<Record<Side, number>> | null,
+): void {
   const line = t['outline-width'] * 1.4;
   for (const side of [1, 2] as const) {
     const dir = side === 1 ? -1 : 1;
     const pole = MID + dir * 26;
-    const flagW = 96 + total * 56;
+    const flagW = 96 + (total + 1) * 56;
     const top = PENNANT_TOP + 4;
     const h = 56;
     const wave = Math.sin(now / 300 + side) * 3;
@@ -473,8 +515,9 @@ export function drawPennants(g: G, t: ThemeTokens, wins: Readonly<Record<Side, n
       g.stroke();
       g.globalAlpha = 1;
     }
+    if (standing) drawStanding(g, t, pole + dir * 46, top + h / 2 + wave * 0.3, standing[side]);
     for (let i = 0; i < total; i++) {
-      const sx = pole + dir * (44 + i * 56);
+      const sx = pole + dir * (44 + (i + 1) * 56);
       starPath(g, sx, top + h / 2 + wave * (i + 1) * 0.3, 19);
       g.lineWidth = 2.5;
       g.strokeStyle = t['world-wall-edge'];

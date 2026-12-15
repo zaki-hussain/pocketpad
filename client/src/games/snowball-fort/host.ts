@@ -8,7 +8,9 @@
 //
 // The rules live in world.ts, the sides in teams.ts; this file deals with the
 // platform: phones, the score strip, rounds, checkpoints and drawing. Each round
-// is a checkpoint, so a host refresh replays the round in the same fort.
+// is saved as it starts, so a host refresh replays it in the same fort, and
+// again as it ends with the win counted, so a refresh in the break goes on to
+// the next round (or, after the deciding win, to the results).
 
 import { colorIndex } from '../../../../shared/palette.ts';
 import type { ControllerScreen, MessageScreen, StatusPanelPart } from '../../../../shared/controller.ts';
@@ -30,7 +32,7 @@ import {
   drawSplat,
   drawTeamRing,
 } from './art.ts';
-import { BLOCK, FORTS, rival, spawnSpots } from './field.ts';
+import { BLOCK, FIELD, FORTS, rival, spawnSpots } from './field.ts';
 import type { Side } from './field.ts';
 import { manifest } from './manifest.ts';
 import { dealSides, edgeFor, evenSides, sideCounts } from './teams.ts';
@@ -39,7 +41,7 @@ import { World } from './world.ts';
 import type { Edge, Snowballer, WorldEvents } from './world.ts';
 
 export interface Saved {
-  /** The round to play, from 1. */
+  /** The round to play, from 1. Once the game is decided (a side on WIN_ROUNDS, or past MAX_ROUNDS), the results are next. */
   round: number;
   /** The forts in play order, as indexes into FORTS: round n is played in forts[(n - 1) % length]. */
   forts: number[];
@@ -66,11 +68,20 @@ export const THAW_EVERY_S = 4;
 /** Both sides still standing now: the larger share of hearts left wins. */
 export const ROUND_LIMIT_S = 90;
 const BREAK_MS = 2600;
-/** The most players whose hearts fit on one row of the score strip. */
-const STRIP_HEARTS = 6;
+/**
+ * The score strip's room for one row (stage px), and a cell's width with
+ * `n` hearts (about 113 + 40n, measured under the four themes, gaps 12).
+ */
+const STRIP_ROOM = 1510;
+const stripCell = (n: number): number => 113 + 40 * n + 12;
 const AVATAR = 64;
 /** How far above the feet an avatar's middle is drawn. */
 const STAND = 26;
+/** Name tags: 0.8 is about 22 px; out players' tags never smaller than the platform's 0.72 (about 20 px). */
+const TAG_SCALE = 0.8;
+const OUT_TAG_SCALE = 0.72;
+/** A tag never reaches above the field's snow bank, into the pennants, the clock or the score strip. */
+const TAG_CEILING = FIELD.y - 16;
 
 export const SIDE_NAME: Record<Side, string> = { 1: 'Left', 2: 'Right' };
 
@@ -80,6 +91,8 @@ interface Seat {
   hits: number;
   walls: number;
   guy: Snowballer | null;
+  /** This round's place, by the order of going out: everyone still standing, plus one. */
+  place: number;
 }
 
 type Stage = 'fighting' | 'break' | 'over';
@@ -99,6 +112,7 @@ export default defineGame<Saved>({
         hits: resume?.hits[player.id] ?? 0,
         walls: resume?.walls[player.id] ?? 0,
         guy: null,
+        place: 0,
       });
     }
     let world: World | null = null;
@@ -170,10 +184,16 @@ export default defineGame<Saved>({
         id: 'state',
         icon: seat.side === 1 ? 'arrow-left' : 'arrow-right',
         title: 'Out',
+        place: seat.place,
         tone: 'bad',
         pips: winsMeter(seat),
         ...(by ? { text: `by ${by}` } : {}),
       },
+    });
+    /** A refresh after the deciding win: the side's place until the results. */
+    const doneScreen = (seat: Seat, place: number): MessageScreen => ({
+      template: 'message',
+      status: { type: 'status', id: 'state', ...(place === 1 ? { icon: 'crown' as const } : {}), place, pips: winsMeter(seat) },
     });
     const endScreen = (seat: Seat, how: 'win' | 'lost' | 'draw'): MessageScreen => ({
       template: 'message',
@@ -186,15 +206,16 @@ export default defineGame<Saved>({
     });
 
     /**
-     * The strip: Left's players, then Right's, each with their hearts. With
-     * more than STRIP_HEARTS players the hearts would wrap the strip onto a
-     * second row, over the pennants and the field, so it shows faces only;
-     * the hearts are still under everyone on the field.
+     * The strip: Left's players, then Right's, each with their hearts. When
+     * the hearts would wrap the strip onto a second row (above 6 players, or
+     * 6 with a side's extra hearts), over the pennants and the field, it shows
+     * faces only; the hearts are still under everyone on the field.
      */
     const showScores = (): void => {
-      const withHearts = seats.size <= STRIP_HEARTS;
+      const list = [...onSide(1), ...onSide(2)];
+      const withHearts = list.reduce((w, s) => w + stripCell(hearts(s).total), -12) <= STRIP_ROOM;
       ctx.hud.scores(
-        [...onSide(1), ...onSide(2)].map((s) => ({
+        list.map((s) => ({
           playerId: s.player.id,
           hearts: withHearts ? hearts(s) : undefined,
           out: !!s.guy?.out,
@@ -218,6 +239,14 @@ export default defineGame<Saved>({
         ctx.audio.sfx('hit', note(thrower));
         if (!seat) return;
         if (target.out) {
+          // Everyone still standing, plus one; whoever went out in this same step shares it.
+          seat.place = (world ? world.standing(1).length + world.standing(2).length : 0) + 1;
+          for (const other of seats.values()) {
+            if (other !== seat && other.guy?.out && other.guy.outAt === target.outAt && other.place > seat.place) {
+              other.place = seat.place;
+              ctx.controller.patch(other.player, 'state', { place: seat.place });
+            }
+          }
           ctx.controller.set(seat.player, outScreen(seat, thrower?.player.name));
           ctx.controller.buzz(seat.player, 'lose');
           ctx.audio.sfx('eliminated', note(seat));
@@ -253,6 +282,7 @@ export default defineGame<Saved>({
         const edge = edgeOf(side);
         list.forEach((seat, i) => {
           seat.guy = world!.addPlayer(seat.player.id, side, spots[i]!.x, spots[i]!.y, edge);
+          seat.place = 0;
         });
       }
       stage = 'fighting';
@@ -298,19 +328,27 @@ export default defineGame<Saved>({
       }
       ctx.audio.sfx('round-end');
       showScores();
+      // Saved before the break, the win counted: a refresh now goes on to the next round, or to the results.
+      round += 1;
+      ctx.checkpoint(save());
       ctx.time.after(BREAK_MS, () => {
         if (dead) return;
-        if (seats.size < 2 || Math.max(wins[1], wins[2]) >= WIN_ROUNDS || round >= MAX_ROUNDS) {
+        if (seats.size < 2 || decided()) {
           finishGame();
           return;
         }
-        round += 1;
         // The card runs on real time, so the game may have been quit meanwhile.
-        void ctx.hud.interstitial(`Round ${round}`, { subtitle: `${wins[1]} – ${wins[2]}` }).then(() => {
+        void ctx.hud.interstitial(`Round ${round}`, { subtitle: `${SIDE_NAME[1]} ${wins[1]} – ${wins[2]} ${SIDE_NAME[2]}` }).then(() => {
           if (!dead && stage === 'break') beginRound();
         });
       });
     };
+
+    /** A side has its WIN_ROUNDS, or every round has been played. */
+    const decided = (): boolean => Math.max(wins[1], wins[2]) >= WIN_ROUNDS || round > MAX_ROUNDS;
+
+    /** Each side's place in the game: the side with more round wins first; level, both first. */
+    const sidePlace = (side: Side): number => (wins[side] >= wins[rival(side)] ? 1 : 2);
 
     /** At the time limit: the side with the larger share of its starting hearts left. */
     const byHeartsLeft = (): Side | null => {
@@ -375,13 +413,16 @@ export default defineGame<Saved>({
     });
 
     // Phones get their controllers now, so they can try them on the how-to screen.
-    for (const seat of seats.values()) ctx.controller.set(seat.player, playScreen(seat));
+    // After a refresh that came after the deciding win, they keep their side's place until the results.
+    const over = decided();
+    for (const seat of seats.values()) ctx.controller.set(seat.player, over ? doneScreen(seat, sidePlace(seat.side)) : playScreen(seat));
 
     // --- The frame ---
 
     return {
       start() {
-        beginRound();
+        if (over) finishGame();
+        else beginRound();
       },
 
       update(dt) {
@@ -429,21 +470,20 @@ export default defineGame<Saved>({
         g.fillStyle = t['world-bg'];
         g.fillRect(0, 0, ctx.stage.width, ctx.stage.height);
         drawField(g, t);
-        drawPennants(g, t, wins, WIN_ROUNDS, stage === 'break' ? lastWinner : null, now);
+        const standing = world ? { 1: world.standing(1).length, 2: world.standing(2).length } : null;
+        drawPennants(g, t, wins, WIN_ROUNDS, stage === 'break' ? lastWinner : null, now, standing);
         if (!world) return;
         const w = world;
         const colorOf = (id: string) => seats.get(id)?.player.color ?? { base: t['world-item'], dark: t.outline };
 
-        // On the ground: splats, heaps, shadows, landing rings, the rings under standing players.
+        // On the ground: splats, heaps, shadows, the rings under standing players.
         for (const s of w.splats) drawSplat(g, t, s.x, s.y, now - s.at, 5000);
         for (const b of w.blocks) if (b.layers <= 0) drawBlock(g, t, b, now);
         for (const b of w.balls) drawBallShadow(g, t, b.x, b.y, b.h);
-        for (const b of w.balls) drawLanding(g, t, b.ring, colorOf(b.owner.id), 0.5, 0, now);
         const aims = sorted().flatMap((s) => {
           const path = s.guy ? w.aimPath(s.guy, now) : null;
           return path && s.guy ? [{ seat: s, guy: s.guy, path }] : [];
         });
-        for (const a of aims) drawLanding(g, t, a.path.end, a.seat.player.color, 0.95, w.charge(a.guy, now) >= 1 ? 1 : 0, now);
         for (const s of sorted()) if (s.guy && !s.guy.out) drawTeamRing(g, t, s.guy.x, s.guy.y, s.side);
 
         // Blocks and players, back to front.
@@ -482,21 +522,27 @@ export default defineGame<Saved>({
         things.sort((a, b) => a.y - b.y);
         for (const thing of things) thing.draw();
 
+        // Landing rings over the walls and players, so no wall hides where a snowball will come down.
+        for (const b of w.balls) drawLanding(g, t, b.ring, colorOf(b.owner.id), 0.5, 0, now);
+        for (const a of aims) drawLanding(g, t, a.path.end, a.seat.player.color, 0.95, w.charge(a.guy, now) >= 1 ? 1 : 0, now);
+
         // In the air: snowballs, puffs, and the arcs of throws being wound up.
         for (const b of [...w.balls].sort((a, c) => a.y - c.y)) drawBall(g, t, b.x, b.y, b.h, colorOf(b.owner.id));
         for (const p of w.puffs) drawPuff(g, t, p, now);
         for (const a of aims) drawAimArc(g, t, a.path.sx, a.path.sy, a.path.tx, a.path.ty, a.path.arc, a.path.end, a.seat.player.color);
 
-        // Hearts and name tags last, so nothing hides whose avatar is whose.
+        // Hearts and name tags last, so nothing hides whose avatar is whose. A tag
+        // goes over the head, or under the feet (and hearts) near the top edge.
+        const tagAt = (above: number, below: number, scale: number): number => (above - 21 * scale < TAG_CEILING ? below : above);
         for (const s of sorted()) {
           const guy = s.guy;
           if (!guy) continue;
           if (guy.out) {
-            ctx.hud.nameTag(g, s.player, guy.x, guy.y - 72, { scale: 0.6, alpha: 0.55 });
+            ctx.hud.nameTag(g, s.player, guy.x, tagAt(guy.y - 72, guy.y + 40, OUT_TAG_SCALE), { scale: OUT_TAG_SCALE, alpha: 0.55 });
             continue;
           }
           drawHearts(g, t, guy.x, guy.y + 30, guy.hearts, guy.maxHearts);
-          ctx.hud.nameTag(g, s.player, guy.x, guy.y - STAND - 46, { scale: 0.72 });
+          ctx.hud.nameTag(g, s.player, guy.x, tagAt(guy.y - STAND - 46, guy.y + 62, TAG_SCALE), { scale: TAG_SCALE });
         }
       },
 

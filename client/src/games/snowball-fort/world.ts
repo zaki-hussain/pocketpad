@@ -7,12 +7,17 @@
 // above every wall and comes down in an arc, so it is only low as it lands:
 // then it hits the first thing it meets, a block of the other fort taller
 // than it is at that point, or an enemy. Teammates and your own fort's walls
-// never stop it. Drawing lifts things by
-// height × LIFT.
+// never stop it.
+//
+// Each standing block also casts a shadow away from the thrower, SHADOW px
+// per layer deep: a snowball that would come down in it clips the block
+// instead, and a player standing in it is never hit by that thrower's
+// snowballs. So the landing ring is honest: dashed on a block means nobody is
+// hit, and a hugged wall is real cover. Drawing lifts things by height × LIFT.
 
 import { circleRectHit, clamp, lerp, pushOut, separateCircles } from '../../sdk/helpers.ts';
 import type { Rect } from '../../sdk/helpers.ts';
-import { BLOCK, FIELD, cellRect, halfOf } from './field.ts';
+import { BLOCK, FIELD, cellRect, halfOf, rival } from './field.ts';
 import type { Fort, Side } from './field.ts';
 
 // ---------------------------------------------------------------------------
@@ -50,6 +55,8 @@ export const LAYERS = 3;
 export const LAYER_HEIGHT = 26;
 /** On screen, a height is drawn this many pixels up per pixel. */
 export const LIFT = 0.7;
+/** How far behind a standing block (widened by a snowball) its shadow reaches, per layer left. */
+export const SHADOW = 20;
 /** A snowball's path is checked every this many pixels along the ground. */
 const SWEEP_STEP = 5;
 
@@ -115,10 +122,13 @@ export interface Ball {
   born: number;
   /** How far along its flight, 0 to 1. */
   s: number;
+  /** Its path is checked at n points (one every SWEEP_STEP px); the first k are done. */
+  n: number;
+  k: number;
   x: number;
   y: number;
   h: number;
-  /** Where it was going to end when thrown, shown on the TV until it does. */
+  /** Where it will end, as things stand: shown on the TV until it does. */
   ring: Landing;
 }
 
@@ -166,6 +176,35 @@ export function blockHeight(block: Block): number {
 
 export function blockRect(block: Block): Rect {
   return { x: block.x, y: block.y, w: BLOCK, h: BLOCK };
+}
+
+/** How many points along a throw of this length its path is checked at. */
+function pointsFor(len: number): number {
+  return Math.max(1, Math.ceil(len / SWEEP_STEP));
+}
+
+/**
+ * Where the segment from (sx, sy) along (dx, dy), for s from 0 to 1, is inside
+ * the box: the s it goes in and comes out at, or null if it misses.
+ */
+function crossing(sx: number, sy: number, dx: number, dy: number, x0: number, y0: number, x1: number, y1: number): { in: number; out: number } | null {
+  let lo = 0;
+  let hi = 1;
+  for (const [p, d, a, b] of [
+    [sx, dx, x0, x1],
+    [sy, dy, y0, y1],
+  ] as const) {
+    if (Math.abs(d) < 1e-9) {
+      if (p < a || p > b) return null;
+      continue;
+    }
+    const t0 = (a - p) / d;
+    const t1 = (b - p) / d;
+    lo = Math.max(lo, Math.min(t0, t1));
+    hi = Math.min(hi, Math.max(t0, t1));
+    if (lo > hi) return null;
+  }
+  return { in: lo, out: hi };
 }
 
 const SPLAT_LIFE_MS = 5000;
@@ -285,23 +324,6 @@ export class World {
     return { arc: Math.max(MIN_ARC, ARC * reach), flightMs: lerp(FLIGHT_MS[0], FLIGHT_MS[1], clamp(reach / MAX_REACH, 0, 1)) };
   }
 
-  /**
-   * The first block of the other side's fort that a snowball thrown by `side`
-   * runs into while lower than the block, between `s0` and `s1` of the way
-   * along; null if it gets past every one. A side's own walls never stop its
-   * snowballs.
-   */
-  wallOnPath(side: Side, sx: number, sy: number, tx: number, ty: number, arc: number, s0: number, s1: number): { s: number; block: Block } | null {
-    const len = Math.hypot(tx - sx, ty - sy);
-    const steps = Math.max(1, Math.ceil(((s1 - s0) * len) / SWEEP_STEP));
-    for (let i = 1; i <= steps; i++) {
-      const s = s0 + ((s1 - s0) * i) / steps;
-      const block = this.blockAt(side, sx + (tx - sx) * s, sy + (ty - sy) * s, heightAt(s, arc));
-      if (block) return { s, block };
-    }
-    return null;
-  }
-
   /** A standing block not of `side`'s fort whose footprint (widened by a snowball) holds this point, and that is taller than `h`. */
   private blockAt(side: Side, x: number, y: number, h: number): Block | null {
     for (const b of this.blocks) {
@@ -311,18 +333,75 @@ export class World {
     return null;
   }
 
+  /**
+   * The standing block of `side`'s fort that shades the point (x, y) from a
+   * snowball thrown at (sx, sy): the line between them crosses the block
+   * (widened by a snowball) and comes out of it at most SHADOW px per layer
+   * before the point. `s` is where it comes out, as a share of the way.
+   * The block nearest the thrower wins.
+   */
+  shade(side: Side, sx: number, sy: number, x: number, y: number): { block: Block; s: number } | null {
+    const dx = x - sx;
+    const dy = y - sy;
+    const len = Math.hypot(dx, dy);
+    if (len < 1e-6) return null;
+    let best: { block: Block; s: number } | null = null;
+    const m = BALL_RADIUS;
+    for (const b of this.blocks) {
+      if (b.side !== side || b.layers <= 0) continue;
+      const span = crossing(sx, sy, dx, dy, b.x - m, b.y - m, b.x + BLOCK + m, b.y + BLOCK + m);
+      if (!span || span.in <= 0) continue;
+      if ((1 - span.out) * len > SHADOW * b.layers) continue;
+      if (!best || span.out < best.s) best = { block: b, s: span.out };
+    }
+    return best;
+  }
+
+  /** Is `p` in the shadow of one of their own fort's blocks, from a snowball thrown at (sx, sy)? */
+  covered(p: Snowballer, sx: number, sy: number): boolean {
+    return this.shade(p.side, sx, sy, p.x, p.y) !== null;
+  }
+
+  /**
+   * Where a snowball thrown by `side` from (sx, sy) towards (tx, ty) ends, as
+   * the walls stand now, checking its path from point `k0` of its n on: the
+   * first block lower down than it is, or the block whose shadow it would come
+   * down in (it clips the top), or the ground.
+   */
+  endOf(side: Side, sx: number, sy: number, tx: number, ty: number, arc: number, k0 = 0): Landing {
+    const n = pointsFor(Math.hypot(tx - sx, ty - sy));
+    const clip = this.clipFor(side, sx, sy, tx, ty, arc);
+    for (let k = k0 + 1; k <= n; k++) {
+      const end = this.meets(side, sx, sy, tx, ty, arc, k / n, clip);
+      if (end) return end;
+    }
+    return { x: tx, y: ty, h: 0, block: null };
+  }
+
+  /** The block a snowball coming down at (tx, ty) clips, because that spot is in its shadow, and where. */
+  private clipFor(side: Side, sx: number, sy: number, tx: number, ty: number, arc: number): { s: number; end: Landing } | null {
+    const shade = this.shade(rival(side), sx, sy, tx, ty);
+    if (!shade) return null;
+    const { s, block } = shade;
+    return { s, end: { x: sx + (tx - sx) * s, y: sy + (ty - sy) * s, h: Math.min(heightAt(s, arc), blockHeight(block)), block } };
+  }
+
+  /** What a snowball meets `s` of the way along its path, if anything stops it there. */
+  private meets(side: Side, sx: number, sy: number, tx: number, ty: number, arc: number, s: number, clip: { s: number; end: Landing } | null): Landing | null {
+    if (clip && s >= clip.s) return clip.end;
+    const x = sx + (tx - sx) * s;
+    const y = sy + (ty - sy) * s;
+    const h = heightAt(s, arc);
+    const block = this.blockAt(side, x, y, h);
+    return block ? { x, y, h, block } : null;
+  }
+
   /** Where the throw being wound up would end now, walls included, or null when not winding up. */
   aimPath(p: Snowballer, now: number): { sx: number; sy: number; tx: number; ty: number; arc: number; end: Landing } | null {
     if (p.aimFrom < 0 || p.out) return null;
     const to = this.target(p, this.charge(p, now));
     const { arc } = World.arcFor(to.reach);
-    return { sx: p.x, sy: p.y, tx: to.x, ty: to.y, arc, end: this.landing(p.side, p.x, p.y, to.x, to.y, arc) };
-  }
-
-  private landing(side: Side, sx: number, sy: number, tx: number, ty: number, arc: number): Landing {
-    const wall = this.wallOnPath(side, sx, sy, tx, ty, arc, 0, 1);
-    if (!wall) return { x: tx, y: ty, h: 0, block: null };
-    return { x: sx + (tx - sx) * wall.s, y: sy + (ty - sy) * wall.s, h: heightAt(wall.s, arc), block: wall.block };
+    return { sx: p.x, sy: p.y, tx: to.x, ty: to.y, arc, end: this.endOf(p.side, p.x, p.y, to.x, to.y, arc) };
   }
 
   /** Lets the snowball go. Null when not winding up. */
@@ -343,10 +422,12 @@ export class World {
       flightMs,
       born: now,
       s: 0,
+      n: pointsFor(to.reach),
+      k: 0,
       x: p.x,
       y: p.y,
       h: HAND_HEIGHT,
-      ring: this.landing(p.side, p.x, p.y, to.x, to.y, arc),
+      ring: this.endOf(p.side, p.x, p.y, to.x, to.y, arc),
     };
     this.balls.push(ball);
     this.events.thrown(p);
@@ -404,30 +485,33 @@ export class World {
     }
   }
 
+  /**
+   * Moves a snowball on to where the clock says it is, checking its path at
+   * the same points the aim did, so it ends where its ring said it would.
+   */
   private fly(ball: Ball, now: number): void {
+    const side = ball.owner.side;
+    const { sx, sy, tx, ty, arc, n } = ball;
     const s1 = clamp((now - ball.born) / ball.flightMs, 0, 1);
-    const len = Math.hypot(ball.tx - ball.sx, ball.ty - ball.sy);
-    const steps = Math.max(1, Math.ceil(((s1 - ball.s) * len) / SWEEP_STEP));
-    const s0 = ball.s;
-    for (let i = 1; i <= steps; i++) {
-      const s = s0 + ((s1 - s0) * i) / steps;
+    const clip = this.clipFor(side, sx, sy, tx, ty, arc);
+    while (ball.k < n && (ball.k + 1) / n <= s1 + 1e-9) {
+      ball.k += 1;
+      const s = ball.k / n;
       ball.s = s;
-      ball.x = ball.sx + (ball.tx - ball.sx) * s;
-      ball.y = ball.sy + (ball.ty - ball.sy) * s;
-      ball.h = heightAt(s, ball.arc);
-      if (s >= 1) {
-        ball.h = 0;
-        this.land(ball, now);
-        return;
-      }
-      const block = this.blockAt(ball.owner.side, ball.x, ball.y, ball.h);
-      if (block) {
+      ball.x = sx + (tx - sx) * s;
+      ball.y = sy + (ty - sy) * s;
+      ball.h = heightAt(s, arc);
+      const end = this.meets(side, sx, sy, tx, ty, arc, s, clip);
+      if (end?.block) {
+        ball.x = end.x;
+        ball.y = end.y;
+        ball.h = end.h;
         this.end(ball);
-        this.chip(block, ball.owner, now);
-        this.puffs.push({ kind: 'block', x: ball.x, y: ball.y, h: ball.h, at: now });
+        this.chip(end.block, ball.owner, now);
+        this.puffs.push({ kind: 'block', x: end.x, y: end.y, h: end.h, at: now });
         return;
       }
-      if (ball.h < PLAYER_HEIGHT) {
+      if (ball.k < n && ball.h < PLAYER_HEIGHT) {
         const target = this.enemyNear(ball, ball.x, ball.y, PLAYER_RADIUS + BALL_RADIUS, now);
         if (target) {
           this.end(ball);
@@ -437,14 +521,27 @@ export class World {
         }
       }
     }
+    if (ball.k >= n) {
+      ball.h = 0;
+      this.land(ball, now);
+      return;
+    }
+    ball.s = s1;
+    ball.x = sx + (tx - sx) * s1;
+    ball.y = sy + (ty - sy) * s1;
+    ball.h = heightAt(s1, arc);
+    // The walls may have changed since the throw: the ring shows where it ends now.
+    ball.ring = this.endOf(side, sx, sy, tx, ty, arc, ball.k);
   }
 
   private land(ball: Ball, now: number): void {
     this.end(ball);
+    ball.x = ball.tx;
+    ball.y = ball.ty;
     this.puffs.push({ kind: 'ground', x: ball.x, y: ball.y, h: 0, at: now });
     this.splats.push({ x: ball.x, y: ball.y, at: now, owner: ball.owner.id });
     for (const p of [...this.players.values()]) {
-      if (!this.canHit(ball.owner, p, now)) continue;
+      if (!this.canHit(ball, p, now)) continue;
       if (Math.hypot(p.x - ball.x, p.y - ball.y) <= SPLAT_RADIUS + PLAYER_RADIUS) this.hit(p, ball, now);
     }
   }
@@ -453,15 +550,16 @@ export class World {
     this.balls = this.balls.filter((b) => b !== ball);
   }
 
-  private canHit(owner: Snowballer, p: Snowballer, now: number): boolean {
-    return !p.out && p.side !== owner.side && now >= p.safeUntil;
+  /** An enemy of the thrower, not safe from a recent hit, and not in cover from where it was thrown. */
+  private canHit(ball: Ball, p: Snowballer, now: number): boolean {
+    return !p.out && p.side !== ball.owner.side && now >= p.safeUntil && !this.covered(p, ball.sx, ball.sy);
   }
 
   private enemyNear(ball: Ball, x: number, y: number, range: number, now: number): Snowballer | null {
     let best: Snowballer | null = null;
     let bestD = range;
     for (const p of this.players.values()) {
-      if (!this.canHit(ball.owner, p, now)) continue;
+      if (!this.canHit(ball, p, now)) continue;
       const d = Math.hypot(p.x - x, p.y - y);
       if (d <= bestD) {
         best = p;

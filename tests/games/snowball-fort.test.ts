@@ -17,6 +17,7 @@ import {
   PLAYER_RADIUS,
   RELOAD_MS,
   SAFE_MS,
+  SHADOW,
   WALK_SPEED,
   World,
   heightAt,
@@ -33,11 +34,13 @@ const DT = 1 / 60;
 // ---------------------------------------------------------------------------
 
 describe('Snowball Fort field', () => {
-  it('fits inside the TV-safe area, below the score strip, with the creek in the middle', () => {
+  it('fits inside the TV-safe area, below the score strip and the clock, with the creek in the middle', () => {
     expect(FIELD.x).toBeGreaterThanOrEqual(96);
     expect(FIELD.x + FIELD.w).toBeLessThanOrEqual(1824);
-    expect(FIELD.y).toBeGreaterThanOrEqual(200);
-    expect(FIELD.y + FIELD.h).toBeLessThanOrEqual(1000);
+    // A top-row avatar (hats too, 37 px over its middle, 26 over the feet) clears the clock, which reaches y 198 with its lip.
+    expect(FIELD.y + PLAYER_RADIUS - 26 - 37).toBeGreaterThanOrEqual(198);
+    // A bottom-row player's hearts (9 px under y + 30) stay inside the TV-safe area.
+    expect(FIELD.y + FIELD.h - PLAYER_RADIUS + 39).toBeLessThanOrEqual(1080 - 54);
     expect(FIELD.x + FIELD.w / 2).toBe(MID);
     expect(halfOf(1).x + halfOf(1).w).toBe(MID - CREEK / 2);
     expect(halfOf(2).x).toBe(MID + CREEK / 2);
@@ -331,23 +334,91 @@ describe('Snowball Fort world', () => {
     const block = world.blocks.find((b) => b.side === 2)!;
     const from = { x: 500, y: block.y + BLOCK / 2 };
     const shadow = (): number => {
-      // The furthest landing spot behind the block that the block still stops.
+      // The furthest landing spot behind the block that ends on the block.
       let last = 0;
       for (let d = 2; d < 200; d += 2) {
         const tx = block.x + BLOCK + d;
         const reach = tx - from.x;
-        const wall = world.wallOnPath(1, from.x, from.y, tx, from.y, World.arcFor(reach).arc, 0, 1);
-        if (wall) last = d;
+        if (world.endOf(1, from.x, from.y, tx, from.y, World.arcFor(reach).arc).block) last = d;
       }
       return last;
     };
     const full = shadow();
     block.layers = 1;
     const low = shadow();
-    expect(full).toBeGreaterThan(40);
+    expect(full).toBeGreaterThanOrEqual(BALL_RADIUS + SHADOW * LAYERS - 2);
     expect(low).toBeLessThan(full - 25);
     expect(heightAt(0, 100)).toBe(HAND_HEIGHT);
     expect(heightAt(1, 100)).toBe(0);
+  });
+
+  it('never lets a lob hit whoever hugs the back of a full block, from a thrower they hide from; a dashed ring hits nobody', () => {
+    // The checker saw two of three lobs at a hugged wall hit the hugger: aimed a little long or to the side, the splat reached round the wall.
+    let lobs = 0;
+    let dashed = 0;
+    for (const [tx0, oy] of [
+      [MID - CREEK / 2 - 40, 0],
+      [MID - 260, 40],
+      [MID - 260, -40],
+      [MID - 520, 0],
+      [MID - 520, 90],
+    ] as const) {
+      for (let dx = -50; dx <= 50; dx += 25) {
+        for (let dy = -50; dy <= 50; dy += 25) {
+          const { world, clock, hits, chips } = makeWorld(oneBlock(8, 6));
+          const block = world.blocks.find((b) => b.side === 2)!;
+          const hugger = world.addPlayer('h', 2, block.x + BLOCK + PLAYER_RADIUS, block.y + BLOCK / 2);
+          const a = world.addPlayer('a', 1, tx0, hugger.y + oy);
+          throwAt(world, clock, a, hugger.x + dx, hugger.y + dy);
+          const ring = { ...world.balls[0]!.ring };
+          clock.run(1200);
+          lobs += 1;
+          expect(hits).toEqual([]);
+          if (ring.block) {
+            dashed += 1;
+            expect(chips).toEqual([{ block, by: 'a' }]);
+          } else {
+            // A solid ring: the snowball comes down right there.
+            expect(world.splats.at(-1)).toMatchObject({ x: ring.x, y: ring.y });
+          }
+        }
+      }
+    }
+    expect(lobs).toBe(125);
+    expect(dashed).toBeGreaterThan(40);
+  });
+
+  it('gives no cover to someone well back from a wall, or beside it', () => {
+    const { world, clock, hits } = makeWorld(oneBlock(8, 6));
+    const block = world.blocks.find((b) => b.side === 2)!;
+    const back = world.addPlayer('back', 2, block.x + BLOCK + BALL_RADIUS + SHADOW * LAYERS + PLAYER_RADIUS + 10, block.y + BLOCK / 2);
+    const beside = world.addPlayer('beside', 2, block.x + BLOCK / 2, block.y + BLOCK + PLAYER_RADIUS + 30);
+    const a = world.addPlayer('a', 1, 500, back.y);
+    expect(world.covered(back, a.x, a.y)).toBe(false);
+    expect(world.covered(beside, a.x, a.y)).toBe(false);
+    throwAt(world, clock, a, back.x, back.y);
+    clock.run(1200);
+    a.reloadUntil = 0;
+    throwAt(world, clock, a, beside.x, beside.y);
+    clock.run(1200);
+    expect(hits.map((h) => h.target)).toEqual(['back', 'beside']);
+  });
+
+  it('moves the ring on when the wall in the way falls before the snowball gets there', () => {
+    const { world, clock, hits } = makeWorld(oneBlock(8, 6));
+    const block = world.blocks.find((b) => b.side === 2)!;
+    const hugger = world.addPlayer('h', 2, block.x + BLOCK + PLAYER_RADIUS, block.y + BLOCK / 2);
+    const a = world.addPlayer('a', 1, 400, hugger.y);
+    throwAt(world, clock, a, hugger.x, hugger.y);
+    const ball = world.balls[0]!;
+    expect(ball.ring.block).toBe(block);
+    clock.run(100);
+    block.layers = 0;
+    clock.run(1000 / 60);
+    expect(ball.ring.block).toBeNull();
+    expect(ball.ring.x).toBeCloseTo(hugger.x, 0);
+    clock.run(1200);
+    expect(hits).toEqual([{ target: 'h', by: 'a', out: false }]);
   });
 
   it('knocks a block down in three hits; a heap stops nothing', () => {
@@ -578,9 +649,15 @@ describe('Snowball Fort', () => {
       bot.step();
       return status(t, 'p2').title === 'Out';
     }, 30_000);
-    expect(status(t, 'p2')).toMatchObject({ title: 'Out', text: 'by P1', tone: 'bad' });
+    expect(status(t, 'p2')).toMatchObject({ title: 'Out', place: 2, text: 'by P1', tone: 'bad' });
     expect(status(t, 'p1')).toMatchObject({ title: 'Round win', icon: 'crown', pips: { filled: 1, total: WIN_ROUNDS } });
     expect(t.hud.banners.at(-1)).toBe(`${sideOf(t, 'p1') === 1 ? 'Left' : 'Right'} wins`);
+    // The deciding win is saved before the break: a refresh now would go to the results.
+    await t.runUntil(() => {
+      bot.step();
+      return (t.saved()?.wins[sideOf(t, 'p1') - 1] ?? 0) === WIN_ROUNDS;
+    }, 120_000);
+    expect(t.saved()!.round).toBe(3);
     await t.runUntil(() => {
       bot.step();
       return t.session.state === 'ended';
@@ -600,6 +677,15 @@ describe('Snowball Fort', () => {
     const right = ids(12).filter((id) => sides[id] === 2);
     expect(left).toHaveLength(6);
     const bots = left.map((id) => new Thrower(t, id));
+    // Round 1: each of Right goes out with their place in the round, the last one out 7th.
+    await t.runUntil(() => {
+      for (const b of bots) b.step();
+      return t.saved()?.round === 2;
+    }, 150_000);
+    const places = right.map((id) => status(t, id)).map((st) => (st.title === 'Out' ? st.place : undefined));
+    for (const place of places) expect(place).toBeGreaterThanOrEqual(7);
+    for (const place of places) expect(place).toBeLessThanOrEqual(12);
+    expect(Math.min(...(places as number[]))).toBe(7);
     await t.runUntil(() => {
       for (const b of bots) b.step();
       return t.session.state === 'ended';
@@ -644,7 +730,7 @@ describe('Snowball Fort', () => {
     expect(outcome.result.awards).toEqual([]);
   });
 
-  it('saves each round with its sides and forts, and a refresh replays it with the wins kept', async () => {
+  it('saves each round as it starts and as it ends, and a refresh in the break goes on to the next round with the win kept', async () => {
     const t = start({ players: 2 });
     const first = t.saved()!;
     expect(first).toMatchObject({ round: 1, wins: [0, 0] });
@@ -654,6 +740,9 @@ describe('Snowball Fort', () => {
       bot.step();
       return t.saved()?.round === 2;
     }, 60_000);
+    // Saved as the round ended, in the break, before the card for the next one.
+    expect(t.hud.banners.at(-1)).toMatch(/wins$/);
+    expect(t.hud.interstitials).toEqual([]);
     const saved = t.saved()!;
     const side = first.sides.p1!;
     expect(saved.wins[side - 1]).toBe(1);
@@ -665,6 +754,60 @@ describe('Snowball Fort', () => {
     expect(back.saved()).toEqual(saved);
     expect(status(back, 'p1').pips).toEqual({ filled: 1, total: WIN_ROUNDS });
     expect(status(back, 'p1').title).toBe(side === 1 ? 'Left' : 'Right');
+  });
+
+  it('goes to the results after a refresh that came after the deciding win', async () => {
+    const saved: Saved = { round: 3, forts: [2, 0, 1, 3], sides: { p1: 2, p2: 1, p3: 2 }, wins: [1, 2], hits: { p1: 5, p2: 1, p3: 2 }, walls: { p1: 0, p2: 4, p3: 1 } };
+    const t = playGame(game, { players: 3, resume: saved });
+    active.push(t);
+    // Under the platform's countdown, the phones keep their side's place; nobody gets a Throw button.
+    expect(status(t, 'p1')).toMatchObject({ place: 1, icon: 'crown', pips: { filled: 2, total: WIN_ROUNDS } });
+    expect(status(t, 'p2')).toMatchObject({ place: 2, pips: { filled: 1, total: WIN_ROUNDS } });
+    expect(t.screen('p3')!.template).toBe('message');
+    t.go();
+    await settle();
+    const outcome = t.ended[0]!;
+    if (outcome.type !== 'finished') throw new Error('not finished');
+    expect(outcome.result.placements.map((g) => [...g].sort())).toEqual([['p1', 'p3'], ['p2']]);
+    expect(outcome.result.awards).toEqual([
+      { playerId: 'p1', title: 'Most hits', value: '5' },
+      { playerId: 'p2', title: 'Wall breaker', value: '4' },
+    ]);
+  });
+
+  it('keeps the strip to one row: hearts only while they fit', () => {
+    const six = start({ players: 6 });
+    expect(six.hud.scores.at(-1)!.every((s) => s.hearts?.total === HEARTS)).toBe(true);
+    const seven = start({ players: 7 });
+    expect(seven.hud.scores.at(-1)!.every((s) => s.hearts === undefined)).toBe(true);
+    // Seven down to six by a kick from the bigger side: the smaller side's extra hearts would wrap it.
+    const sides = seven.saved()!.sides;
+    const big = ids(7).find((id) => sides[id] === 1)!;
+    seven.link.remove(big);
+    seven.run(100);
+    expect(seven.hud.scores.at(-1)).toHaveLength(6);
+    expect(seven.hud.scores.at(-1)!.every((s) => s.hearts === undefined)).toBe(true);
+  });
+
+  it('keeps every name tag on the field and at least 0.72 scale, up the top edge too', () => {
+    const t = start({ players: 4 });
+    const tags = new Map<string, { y: number; scale: number }>();
+    t.ctx.hud.nameTag = (_g, player, _x, y, o) => void tags.set(player.id, { y, scale: o?.scale ?? 1 });
+    for (const id of ids(4)) t.link.axis(id, 'move', 0, -1);
+    t.run(3000);
+    // One of each side is on the top row (the other is stopped behind them).
+    expect(ids(4).filter((id) => where(t, id)!.y < FIELD.y + PLAYER_RADIUS + 2)).toHaveLength(2);
+    for (const [, tag] of tags) {
+      expect(tag.scale).toBeGreaterThanOrEqual(0.72);
+      expect(tag.y - 21 * tag.scale).toBeGreaterThanOrEqual(FIELD.y - 16);
+    }
+    expect(tags.size).toBe(4);
+    // Lower down, over the head.
+    for (const id of ids(4)) t.link.axis(id, 'move', 0, 1);
+    t.run(1000);
+    for (const id of ids(4)) t.link.axis(id, 'move', 0, 0);
+    t.run(100);
+    for (const id of ids(4)) expect(tags.get(id)!.y).toBeLessThan(where(t, id)!.y - 40);
   });
 
   it('takes a kicked player out at once; a side left empty loses the round', () => {
@@ -692,7 +835,8 @@ describe('Snowball Fort', () => {
     t.link.remove(right[1]!);
     t.run(100);
     // Right's last player is alone against three; a refresh of the sides comes at the next round.
-    await t.runUntil(() => t.saved()?.round === 2, (ROUND_LIMIT_S + 10) * 1000);
+    await t.runUntil(() => t.hud.interstitials.length > 0, (ROUND_LIMIT_S + 10) * 1000);
+    await t.runUntil(() => sideCounts(t.saved()!.sides)[2] === 2, 5000);
     const now = t.saved()!.sides;
     expect(sideCounts(now)).toEqual({ 1: 2, 2: 2 });
     const moved = ids(6).find((id) => sides[id] === 1 && now[id] === 2)!;
