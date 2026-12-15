@@ -3,9 +3,14 @@
 // of block, the crew's stock of each, where the water starts and how long it
 // takes to reach the door's sill, and a scripted build the tests play through.
 //
-// Every level needs both kinds, so no one can finish it alone; on levels 1, 2,
-// 3 and 6 a kind also needs more blocks than one of its two holders carries
-// (tests/games/block-builders-levels.test.ts checks both with a solver).
+// Each level has two of each kind, and two gates for each kind that need one
+// block apiece and that the other kind cannot pass: a crew needs both kinds,
+// and when a kind is split between two holders, both must place. Low ceilings
+// keep the other kind out (a post needs three rows of room, steps two, and a
+// plank's step needs head room), deep water keeps posts and bricks from
+// standing in for a bridge, and the top edge is a ceiling, so nobody climbs out
+// over the grid. tests/games/block-builders-levels.test.ts checks all of this
+// with the crew search in levelgrid.ts.
 
 import type { LevelSource } from '../_platform-kit/level.ts';
 import type { KindId } from './blocks.ts';
@@ -42,132 +47,148 @@ const plan = (text: string): PlanStep[] =>
       return { kind: m[1] as KindId, col: Number(m[2]), facing: m[3] === '>' ? 1 : -1 };
     });
 
+/** Nobody stands above the grid: the top edge is a ceiling. */
+const EDGES = { top: 'solid' } as const;
+
 export const LEVELS: readonly BuildLevel[] = [
   {
-    // Three puddles to plank over, then a bank of bricks up to the door.
+    // Two flooded gaps to plank over, then a cave where a plank would block the
+    // way and the hole takes both bricks.
     source: {
       name: 'Puddles',
       legend: LEGEND,
+      edges: EDGES,
       grid: [
-        '..................',
-        '................EE',
-        '................##',
-        '................##',
-        'SSSS............##',
-        '####..#..#..######',
-        '####..#..#..######',
-        '####..#..#..######',
-        '####..#..#..######',
+        '...........####...',
+        '...........####...',
+        '...........####...',
+        '...........####...',
+        'SSSS............EE',
+        '####..#..###..####',
+        '####..#..###..####',
+        '####..#..####.####',
+        '####..#..####.####',
         '##################',
       ],
     },
     kinds: ['plank', 'brick'],
-    stock: { plank: 3, brick: 4 },
-    water: 8,
+    stock: { plank: 2, brick: 2 },
+    water: 7,
     floodSec: 80,
-    plan: plan('plank@2> plank@5> plank@8> brick@13> brick@14> brick@14>'),
+    plan: plan('plank@3> plank@6> brick@11> brick@11>'),
   },
   {
-    // A flooded ditch: posts stand in it flush with the banks. Bricks up to the door.
+    // A cave first, too low for posts: both bricks fill its hole. Then two
+    // flooded ditches, a post in each.
     source: {
       name: 'Ditch',
       legend: LEGEND,
+      edges: EDGES,
       grid: [
-        '..................',
-        '................EE',
-        '................##',
-        '................##',
-        'SSSS............##',
-        '####.....#########',
-        '####.....#########',
-        '####.....#########',
-        '##################',
+        '########..........',
+        '########..........',
+        '########..........',
+        '########..........',
+        'SSSS............EE',
+        '#####..##..#..####',
+        '#####..##..#..####',
+        '######.##..#..####',
+        '######.###########',
         '##################',
       ],
     },
     kinds: ['post', 'brick'],
-    stock: { post: 5, brick: 4 },
+    stock: { post: 2, brick: 2 },
     water: 7,
     floodSec: 90,
-    plan: plan('post@3> post@4> post@5> post@6> brick@13> brick@14> brick@14>'),
+    plan: plan('brick@4> brick@4> post@8> post@11>'),
   },
   {
-    // A low cave: no room for steps, so bricks fill the hole. Then a cliff four high.
+    // A cave too low for steps: both bricks fill its hole. Then down to the
+    // floor and up two cliffs, three high each, a flight of steps for each.
     source: {
       name: 'Cave',
       legend: LEGEND,
+      edges: EDGES,
       grid: [
-        '..................',
-        '................EE',
-        '###########.....##',
-        '###########.....##',
-        '###########.....##',
-        'SSSS............##',
-        '######..##########',
-        '######..##########',
-        '######..##########',
+        '########..........',
+        '########........EE',
+        '########.......###',
+        'SSSS...........###',
+        '#####..#.......###',
+        '#####..#....######',
+        '######.#....######',
+        '######.#....######',
+        '######.###########',
         '##################',
       ],
     },
     kinds: ['steps', 'brick'],
-    stock: { steps: 2, brick: 4 },
+    stock: { steps: 2, brick: 2 },
     water: 8,
     floodSec: 100,
-    plan: plan('brick@5> brick@5> brick@5> steps@15< steps@13>'),
+    plan: plan('brick@4> brick@4> steps@9> steps@12>'),
   },
   {
-    // A wide lake: posts stand on the bottom as stilts and planks rest on them.
+    // Two gaps over deep water to plank over (a post would stand under the
+    // water), then a low tunnel with two ditches, a post dropped into each
+    // through a gap in the roof.
     source: {
       name: 'Stilts',
       legend: LEGEND,
+      edges: EDGES,
       grid: [
-        '..................',
-        '..................',
-        '..................',
-        '................EE',
-        'SSSS............##',
-        '####...........###',
-        '####...........###',
-        '####...........###',
-        '####...........###',
+        '............####..',
+        '............####..',
+        '............##.#..',
+        '............##.#..',
+        'SSSS............EE',
+        '####..#..##..#..##',
+        '####..#..##..#..##',
+        '####..#..##..#..##',
+        '####..#..#########',
         '##################',
       ],
     },
     kinds: ['plank', 'post'],
-    stock: { plank: 5, post: 3 },
-    water: 7,
+    stock: { plank: 2, post: 2 },
+    water: 5,
     floodSec: 60,
-    plan: plan('plank@2> post@5> plank@5> post@8> plank@8> post@11> plank@11>'),
+    plan: plan('plank@3> plank@6> post@10> post@13>'),
   },
   {
-    // Another flooded ditch, deeper, then the door on a shelf three up.
+    // Two flooded ditches, a post in each, then a wall and the door's shelf,
+    // three high each: a flight of steps for each.
     source: {
       name: 'Shelf',
       legend: LEGEND,
+      edges: EDGES,
       grid: [
         '..................',
         '................EE',
-        '................##',
-        '................##',
-        'SSSS............##',
-        '####....##########',
-        '####....##########',
-        '####....##########',
-        '####....##########',
+        '............#...##',
+        '............#...##',
+        'SSSS........#...##',
+        '####..#..#########',
+        '####..#..#########',
+        '####..#..#########',
+        '##################',
         '##################',
       ],
     },
     kinds: ['post', 'steps'],
-    stock: { post: 5, steps: 2 },
+    stock: { post: 2, steps: 2 },
     water: 7,
     floodSec: 90,
-    plan: plan('post@3> post@4> post@5> post@6> steps@13>'),
+    plan: plan('post@3> post@6> steps@9> steps@13>'),
   },
   {
-    // Two gaps to plank, then a cliff four high: every block counts.
+    // Two gaps to plank, then a cliff four high: two flights of steps, one on
+    // the other.
     source: {
       name: 'Summit',
       legend: LEGEND,
+      edges: EDGES,
       grid: [
         '..................',
         '................EE',

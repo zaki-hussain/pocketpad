@@ -20,7 +20,7 @@
 //
 // Positions are cells: a body's centre's column and its feet's row.
 
-import { BODY_SIZE, FALL_GRAVITY, GRAVITY, MAX_FALL, TILE } from '../_platform-kit/index.ts';
+import { AIR_ACCEL, BODY_SIZE, FALL_GRAVITY, GRAVITY, MAX_FALL, TILE } from '../_platform-kit/index.ts';
 import type { LevelSource } from '../_platform-kit/level.ts';
 import { landing } from './blocks.ts';
 import type { GridCell, KindId, Landing } from './blocks.ts';
@@ -119,15 +119,35 @@ export function fallSeconds(depth: number): number {
   return depth <= CAP_D ? Math.sqrt((2 * depth) / FALL_G) : CAP_S + (depth - CAP_D) / MAX_FALL;
 }
 
-/** How far the centre can get sideways while falling `depth`, at walking speed. */
+/** How far the centre can get sideways while falling `depth`: at walking speed from the start, or from standing still (`still`), speeding up at the kit's air acceleration. */
 const RANGE: number[] = [];
-function sideways(depth: number): number {
+const RANGE_STILL: number[] = [];
+const TOP_SPEED_S = WALK_SPEED / AIR_ACCEL;
+function across(t: number, still: boolean): number {
+  if (!still) return WALK_SPEED * t;
+  return t <= TOP_SPEED_S ? 0.5 * AIR_ACCEL * t * t : 0.5 * WALK_SPEED * TOP_SPEED_S + WALK_SPEED * (t - TOP_SPEED_S);
+}
+function sideways(depth: number, still = false): number {
   const k = depth / TILE;
+  const table = still ? RANGE_STILL : RANGE;
   if (Number.isInteger(k) && k >= 0 && k < 64) {
-    while (RANGE.length <= k) RANGE.push(WALK_SPEED * fallSeconds(RANGE.length * TILE) + 1e-6);
-    return RANGE[k]!;
+    while (table.length <= k) table.push(across(fallSeconds(table.length * TILE), still) + 1e-6);
+    return table[k]!;
   }
-  return WALK_SPEED * fallSeconds(depth) + 1e-6;
+  return across(fallSeconds(depth), still) + 1e-6;
+}
+
+/** The least a body falls while its centre goes `dist` sideways (the kit falls a little faster than this). */
+function dropFor(dist: number, still: boolean): number {
+  if (dist <= 0) return 0;
+  let t: number;
+  if (!still) t = dist / WALK_SPEED;
+  else {
+    const ramp = 0.5 * WALK_SPEED * TOP_SPEED_S;
+    t = dist <= ramp ? Math.sqrt((2 * dist) / AIR_ACCEL) : TOP_SPEED_S + (dist - ramp) / WALK_SPEED;
+  }
+  const t1 = Math.min(t, CAP_S);
+  return Math.max(0, 0.5 * FALL_G * t1 * t1 + MAX_FALL * (t - t1) - 2);
 }
 
 /**
@@ -139,6 +159,8 @@ export interface Fall {
   xa: number;
   xb: number;
   y0: number;
+  /** It started standing still (stepped back, pushed): no speed sideways yet. A walk-off starts at walking speed. */
+  still?: boolean;
 }
 
 /** Where a body can be. Cells are its centre's column and its feet's row. */
@@ -151,6 +173,8 @@ export interface Reach {
   xa: Float64Array;
   xb: Float64Array;
   y0: Float64Array;
+  /** 1 where any such fall started at walking speed (else all started still). */
+  moving: Uint8Array;
 }
 
 let marks = new Int32Array(0);
@@ -166,6 +190,7 @@ export function explore(grid: PlainGrid, stand: Iterable<number>, falls: Iterabl
     xa: new Float64Array(n),
     xb: new Float64Array(n),
     y0: new Float64Array(n),
+    moving: new Uint8Array(n),
   };
   if (marks.length < n) marks = new Int32Array(n);
   const solid = (c: number, r: number): boolean => isSolid(grid, c, r);
@@ -204,12 +229,13 @@ export function explore(grid: PlainGrid, stand: Iterable<number>, falls: Iterabl
       }
       continue;
     }
-    const { cell, xa, xb, y0 } = launches.pop()!;
+    const { cell, xa, xb, y0, still = false } = launches.pop()!;
     markGen += 1;
     const gen = markGen;
     // How far the centre can be from where it started while the feet are still in row r.
-    const range = (r: number): number => sideways((r + 1) * TILE - y0);
-    const reachX = (x: number, r: number): boolean => Math.max(0, x - xb, xa - x) <= range(r);
+    const range = (r: number): number => sideways((r + 1) * TILE - y0, still);
+    // While the feet are in row r, can the centre get as far as x going way d? (It is somewhere in the cell already.)
+    const reachX = (x: number, d: number, r: number): boolean => (d > 0 ? xb + range(r) >= x : xa - range(r) <= x);
     q.length = 0;
     q.push(cell);
     marks[cell] = gen;
@@ -224,17 +250,19 @@ export function explore(grid: PlainGrid, stand: Iterable<number>, falls: Iterabl
         reach.xa[i] = xa;
         reach.xb[i] = xb;
         reach.y0[i] = y0;
+        reach.moving[i] = still ? 0 : 1;
       } else {
         reach.xa[i] = Math.min(reach.xa[i]!, xa);
         reach.xb[i] = Math.max(reach.xb[i]!, xb);
         reach.y0[i] = Math.min(reach.y0[i]!, y0);
+        if (!still) reach.moving[i] = 1;
       }
       if (solid(c, r + 1)) addStand(c, r);
       for (const d of [1, -1]) {
         const nc = c + d;
         if (nc < 0 || nc >= cols) continue;
         // Its box reaches into the next column once the centre is half a body from the boundary.
-        const touch = reachX((d > 0 ? (c + 1) * TILE : c * TILE) - d * HALF_W, r);
+        const touch = reachX((d > 0 ? (c + 1) * TILE : c * TILE) - d * HALF_W, d, r);
         // Over the corner of the next column's ground.
         if (touch && solid(nc, r + 1) && !solid(nc, r)) addStand(nc, r);
         if (solid(nc, r)) {
@@ -243,7 +271,7 @@ export function explore(grid: PlainGrid, stand: Iterable<number>, falls: Iterabl
           continue;
         }
         const j = i + d;
-        if (marks[j] !== gen && reachX(d > 0 ? nc * TILE : (nc + 1) * TILE, r)) {
+        if (marks[j] !== gen && reachX(d > 0 ? nc * TILE : (nc + 1) * TILE, d, r)) {
           marks[j] = gen;
           q.push(j);
         }
@@ -262,15 +290,23 @@ export function atDoor(grid: PlainGrid, reach: Reach): boolean {
   return grid.exit.some((c) => reach.stand[c.row * grid.cols + c.col] === 1);
 }
 
+/** The highest its feet can be in air cell `i`: no higher than the row's top, and as low as getting to this column from where the fall began takes. */
+function feetIn(reach: Reach, i: number, cols: number): number {
+  const c = i % cols;
+  const r = (i - c) / cols;
+  const dist = Math.max(0, c * TILE - reach.xb[i]!, reach.xa[i]! - (c + 1) * TILE);
+  return Math.max(r * TILE + 1, reach.y0[i]! + dropFor(dist, !reach.moving[i]));
+}
+
 /**
  * Where the placer carries on from after placing from cell `i` of `reach`,
  * facing `facing`, a block that landed in `cells`. Standing, it stays standing
  * (stepped back if the block clips it, still over its own cell). In the air,
- * placing does not change how it moves, unless the block may meet its box (the
- * cell in front at its feet's row or the one above): then it was stepped back
- * out of the way, or was already clear, and falls on from rest. A body within a
- * pixel of a block it just placed counts as clipped. One over an edge at the
- * moment it walked off may still be standing on the corner behind.
+ * placing does not change how it moves; but where the block meets its box (the
+ * cell in front at its feet's row or the one above) the kit steps it back out
+ * of the way and it falls on from standing still (a body within a pixel of the
+ * block counts as met). One over an edge at the moment it walked off may still
+ * be standing on the corner behind.
  */
 function placerAfter(grid: PlainGrid, reach: Reach, i: number, facing: 1 | -1, cells: readonly GridCell[], stand: number[], falls: Fall[]): void {
   if (reach.stand[i]) {
@@ -283,16 +319,12 @@ function placerAfter(grid: PlainGrid, reach: Reach, i: number, facing: 1 | -1, c
   const xa = reach.xa[i]!;
   const xb = reach.xb[i]!;
   const y0 = reach.y0[i]!;
+  const still = !reach.moving[i];
+  falls.push({ cell: i, xa, xb, y0, still });
   const front = c + facing;
   if (cells.some((k) => k.col === front && (k.row === r || k.row === r - 1))) {
-    // Anywhere in its cell it could be by now, short of the block.
-    const range = sideways((r + 1) * TILE - y0);
-    const lo = Math.max(c * TILE, xa - range);
-    const hi = Math.min((c + 1) * TILE, xb + range);
     const back = facing > 0 ? (c + 1) * TILE - HALF_W - 0.5 : c * TILE + HALF_W + 0.5;
-    falls.push({ cell: i, xa: facing > 0 ? Math.min(lo, back) : back, xb: facing > 0 ? back : Math.max(hi, back), y0: Math.max(y0, r * TILE + 1) });
-  } else {
-    falls.push({ cell: i, xa, xb, y0 });
+    falls.push({ cell: i, xa: back, xb: back, y0: feetIn(reach, i, cols), still: true });
   }
   if (y0 >= (r + 1) * TILE) {
     if (xa <= c * TILE + HALF_W && c > 0 && reach.stand[i - 1]) stand.push(i - 1);
@@ -321,21 +353,23 @@ interface Member {
 }
 
 // Exact: a fall's numbers are kept as they are (a rounded edge could reach a ledge the real one cannot).
-const fallKey = (f: Fall): string => `${f.cell}:${f.xa}:${f.xb}:${f.y0}`;
+const fallKey = (f: Fall): string => `${f.cell}:${f.xa}:${f.xb}:${f.y0}:${f.still ? 1 : 0}`;
 
+// Cells as bits, 15 to a character from U+0100 up, so no character is ever a separator of a key.
+const BITS = 15;
+const BASE = 0x100;
 function packBits(a: Uint8Array): string {
   let out = '';
-  for (let i = 0; i < a.length; i += 16) {
+  for (let i = 0; i < a.length; i += BITS) {
     let v = 0;
-    for (let k = 0; k < 16 && i + k < a.length; k += 1) v |= (a[i + k]! & 1) << k;
-    out += String.fromCharCode(v);
+    for (let k = 0; k < BITS && i + k < a.length; k += 1) v |= (a[i + k]! & 1) << k;
+    out += String.fromCharCode(BASE + v);
   }
   return out;
 }
-
 function unpackBits(s: string, n: number): Uint8Array {
   const a = new Uint8Array(n);
-  for (let i = 0; i < n; i += 1) a[i] = (s.charCodeAt(i >> 4) >> (i & 15)) & 1;
+  for (let i = 0; i < n; i += 1) a[i] = ((s.charCodeAt(Math.floor(i / BITS)) - BASE) >> i % BITS) & 1;
   return a;
 }
 
@@ -352,7 +386,7 @@ function encode(node: Node): string {
 
 function decode(key: string, n: number): Node {
   const [grid, left, ...members] = key.split('\u0001');
-  const len = Math.ceil(n / 16);
+  const len = Math.ceil(n / BITS);
   return {
     grid: unpackBits(grid!, n),
     left: left!.split(',').map(Number),
@@ -364,8 +398,8 @@ function decode(key: string, n: number): Node {
               .slice(len)
               .split(';')
               .map((f) => {
-                const [cell, xa, xb, y0] = f.split(':').map(Number);
-                return { cell: cell!, xa: xa!, xb: xb!, y0: y0! };
+                const [cell, xa, xb, y0, still] = f.split(':').map(Number);
+                return { cell: cell!, xa: xa!, xb: xb!, y0: y0!, still: still === 1 };
               })
           : [],
     })),
@@ -395,17 +429,77 @@ function cellsOf(stand: Uint8Array): number[] {
   return out;
 }
 
+const EPS = 1e-4;
+
+/** A body's box (centre x, feet y) meets solid ground: the kit's solidAt over tiles. */
+function boxSolid(grid: PlainGrid, x: number, feet: number): boolean {
+  const c0 = Math.floor((x - HALF_W + EPS) / TILE);
+  const c1 = Math.floor((x + HALF_W - EPS) / TILE);
+  const r0 = Math.floor((feet - BODY_SIZE + EPS) / TILE);
+  const r1 = Math.floor((feet - EPS) / TILE);
+  for (let r = r0; r <= r1; r += 1) for (let c = c0; c <= c1; c += 1) if (isSolid(grid, c, r)) return true;
+  return false;
+}
+
+/** Where the kit's unstick (physics.ts) puts a body stuck at (x, feet): the shortest way out, up to two tiles; null if none. */
+function unstuck(grid: PlainGrid, x: number, feet: number): { x: number; feet: number } | null {
+  const tries: { ax: 0 | 1; dir: number }[] = [
+    { ax: 1, dir: -1 },
+    { ax: 0, dir: -1 },
+    { ax: 0, dir: 1 },
+    { ax: 1, dir: 1 },
+  ];
+  let best: { ax: 0 | 1; d: number } | null = null;
+  for (const { ax, dir } of tries) {
+    const half = ax === 0 ? HALF_W : BODY_SIZE / 2;
+    const p = ax === 0 ? x : feet - BODY_SIZE / 2;
+    for (let k = 0; k <= 4; k += 1) {
+      const edge = dir > 0 ? Math.ceil((p - half) / TILE + EPS) * TILE + k * TILE : Math.floor((p + half) / TILE - EPS) * TILE - k * TILE;
+      let d = dir > 0 ? edge - (p - half) : edge - (p + half);
+      if (dir * d < 0) continue;
+      d += dir * EPS * 2;
+      if (Math.abs(d) > 2 * TILE) break;
+      if (best && Math.abs(d) >= Math.abs(best.d)) break;
+      if (!(ax === 0 ? boxSolid(grid, x + d, feet) : boxSolid(grid, x, feet + d))) {
+        best = { ax, d };
+        break;
+      }
+    }
+  }
+  if (!best) return null;
+  return best.ax === 0 ? { x: x + best.d, feet } : { x, feet: feet + best.d };
+}
+
 /**
- * A crewmate who could be anywhere in `reach` when `cells` land. Where a body
- * meets the block and the top has room, it is lifted on top: one way per
- * distinct spot. Where the top has no room, the kit pushes the body out of the
- * block the shortest way, up to two tiles: it may then be falling from rest in
- * any free cell that near (all such pushes together).
+ * A crewmate who could be anywhere in `reach` when `cells` land (the grid
+ * `grid` has them). Where a body meets the block and the top has room, it is
+ * lifted on top: one way per distinct spot. Where it has not, the kit pushes
+ * it out the shortest way (unstick): tried here for positions all over the
+ * cell, a pixel or two apart, and kept as falls from rest, all together one
+ * outcome.
  */
 function liftsOnto(grid: PlainGrid, reach: Reach, cells: readonly GridCell[]): { lifts: number[][]; pushed: Fall[] } {
-  const { cols, rows } = grid;
+  const cols = grid.cols;
   const lifts = new Map<string, number[]>();
-  const pushed = new Map<number, Fall>();
+  const pushed = new Map<string, Fall>();
+  const push = (x: number, feet: number): void => {
+    const cell = Math.floor((feet - 1) / TILE) * cols + Math.floor(x / TILE);
+    const f = pushed.get(`${cell}`);
+    if (f) {
+      f.xa = Math.min(f.xa, x);
+      f.xb = Math.max(f.xb, x);
+      f.y0 = Math.min(f.y0, feet);
+    } else pushed.set(`${cell}`, { cell, xa: x, xb: x, y0: feet, still: true });
+  };
+  const meetsBlock = (x: number, feet: number): number[] => {
+    const out: number[] = [];
+    for (const c of cells) {
+      const rx = c.col * TILE + 1;
+      const ry = c.row * TILE + 1;
+      if (x - HALF_W < rx + TILE - 2 && x + HALF_W > rx && feet - BODY_SIZE < ry + TILE - 2 && feet > ry && !out.includes(c.col)) out.push(c.col);
+    }
+    return out;
+  };
   for (let i = 0; i < reach.stand.length; i += 1) {
     if (!reach.stand[i] && !reach.air[i]) continue;
     const col = i % cols;
@@ -418,13 +512,21 @@ function liftsOnto(grid: PlainGrid, reach: Reach, cells: readonly GridCell[]): {
     const to = hit.filter((hc) => !isSolid(grid, hc, top - 1) && isSolid(grid, hc, top)).map((hc) => (top - 1) * cols + hc);
     if (to.length > 0) lifts.set(to.sort((x, y) => x - y).join(','), to);
     if (to.length === hit.length) continue;
-    for (let d = -2; d <= 2; d += 1) {
-      for (const [c, r] of [
-        [col + d, row],
-        [col, row + d],
-      ] as const) {
-        if (c < 0 || c >= cols || r < 0 || r >= rows || isSolid(grid, c, r)) continue;
-        pushed.set(r * cols + c, { cell: r * cols + c, xa: c * TILE, xb: (c + 1) * TILE, y0: r * TILE + 1 });
+    // Where the lift has no room, the kit leaves the body inside and unstick pushes it out.
+    const feetFrom = reach.air[i] ? feetIn(reach, i, cols) : (row + 1) * TILE;
+    const feetTo = (row + 1) * TILE;
+    for (let x = col * TILE; x < (col + 1) * TILE; x += 2) {
+      for (let feet = feetFrom; ; feet = Math.min(feetTo, feet + 4)) {
+        const met = meetsBlock(x, feet);
+        if (met.length > 0) {
+          const lt = Math.min(...cells.filter((c) => met.includes(c.col)).map((c) => c.row));
+          const liftedFeet = lt * TILE - 0.5;
+          if (boxSolid(grid, x, liftedFeet)) {
+            const out = unstuck(grid, x, feet);
+            if (out) push(out.x, out.feet);
+          }
+        }
+        if (feet >= feetTo) break;
       }
     }
   }
@@ -462,7 +564,7 @@ export function crewSolve(source: LevelSource, hands: readonly Stock[], options:
     const kept = new Map<string, Fall>();
     for (const f of falls) {
       const i = f.cell;
-      if (plain.stand[i] || (plain.air[i] && plain.xa[i]! <= f.xa && plain.xb[i]! >= f.xb && plain.y0[i]! <= f.y0)) continue;
+      if (plain.stand[i] || (plain.air[i] && plain.xa[i]! <= f.xa && plain.xb[i]! >= f.xb && plain.y0[i]! <= f.y0 && (plain.moving[i] || f.still))) continue;
       kept.set(fallKey(f), f);
     }
     if (kept.size === 0) return { stand: plain.stand, falls: [] };
