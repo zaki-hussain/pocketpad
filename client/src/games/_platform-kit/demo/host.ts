@@ -4,6 +4,7 @@
 //   teams   one copy of the room per team of up to four, side by side
 //   run     an auto-scrolling runner: fall behind the screen's edge and you are out
 // Gems score 1, the swinging gem 3, the exit 5. The lever opens the gate.
+// The Backdrop option shows one backdrop in every round, for looking at them.
 
 import { colorIndex } from '../../../../../shared/palette.ts';
 import { defineGame } from '../../../sdk/game.ts';
@@ -55,6 +56,7 @@ const SWING_GEM = 3;
 const EXIT = 5;
 const GEM_BACK_MS = 8000;
 const SWING_SIZE = 40;
+const BACKDROPS: readonly Backdrop[] = ['plain', 'hills', 'city', 'cave', 'sky'];
 
 export default defineGame<Saved>({
   manifest,
@@ -290,6 +292,8 @@ export default defineGame<Saved>({
     });
 
     const backdrops: Record<Mode, Backdrop> = { shared: 'hills', teams: 'cave', run: 'city' };
+    const chosen = String(ctx.options.backdrop ?? 'auto');
+    const backdropOf = (m: Mode): Backdrop => (BACKDROPS.includes(chosen as Backdrop) ? (chosen as Backdrop) : backdrops[m]);
 
     return {
       start() {
@@ -309,16 +313,21 @@ export default defineGame<Saved>({
         for (const copy of copies) {
           const { world, level } = copy;
           drawScene(g, ctx, world, viewOf(copy.cam, alpha), alpha, {
-            backdrop: backdrops[mode],
+            backdrop: backdropOf(mode),
             bodies: {
               inactive: true,
               alpha: (b) => (copy.done.includes(b.id) ? 0.8 : 1),
               expression: (b) => (copy.done.includes(b.id) ? 'happy' : b.hazard ? 'hit' : undefined),
             },
             under: (gg) => {
-              for (const exit of thingsOf(level, 'exit')) drawMarker(gg, t, 'exit', exit.x, exit.y - 8, TILE * 1.2, { on: copy.open || mode === 'run' });
+              for (const exit of thingsOf(level, 'exit')) {
+                drawMarker(gg, t, 'exit', exit.x, exit.y - 8, TILE * 1.2, { on: copy.open || mode === 'run' });
+                // A plate before the door, down once someone is through.
+                drawMarker(gg, t, 'plate', exit.x - TILE, exit.y, TILE * 0.8, { on: copy.done.length > 0 });
+              }
               const lever = thingsOf(level, 'switch')[0];
               if (lever) drawMarker(gg, t, 'switch', lever.x, lever.y, TILE, { on: copy.open });
+              for (const lamp of thingsOf(level, 'lamp')) drawMarker(gg, t, 'lamp', lamp.x, lamp.y, TILE * 0.8, { on: copy.open });
               for (const anchor of thingsOf(level, 'anchor')) drawMarker(gg, t, 'anchor', anchor.x, anchor.y, TILE * 0.6);
               for (const gem of thingsOf(level, 'gem')) {
                 if (copy.taken.has(gem.id)) continue;
