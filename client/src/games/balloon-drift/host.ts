@@ -44,8 +44,8 @@ export const SKY_HOLD_MS = 1800;
 const FLAME_MS = 450;
 const HAPPY_MS = 600;
 const SCRAP_MS = 900;
-/** The progress rail on the right wall, in stage y: its flag clears a score strip of two rows. */
-const RAIL_TOP = 290;
+/** The progress rail on the right wall, in stage y (right of the score strip, which stops at x 1630). */
+const RAIL_TOP = 260;
 const RAIL_BOTTOM = 960;
 
 /** `sky`: the view reached the sky and the balloons are floating away. */

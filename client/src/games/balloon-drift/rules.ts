@@ -46,10 +46,10 @@ export const STEER_SPEED = 440;
 export const STEER_RATE = 3.2;
 
 /**
- * Balloons are held this far below the top of the view: under the score strip
- * even when it wraps to two rows (about y 226 at 7 or 8 players).
+ * Balloons are held at least this far below the top of the view, and under
+ * the score strip when it wraps to more rows (the kit's playArea, drift.ts).
  */
-export const CEILING = 244;
+export const CEILING = 200;
 /** The thorns reach this far up from the bottom of the view. */
 export const THORN_REACH = 80;
 

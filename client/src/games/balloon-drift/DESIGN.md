@@ -32,7 +32,7 @@ Hot-air balloons float up a tall rocky shaft that scrolls up by itself. Each bal
   - Floating: cruising height at stage y 640. Below it a balloon rises back at up to 110 px/s faster than the view; above it, it sinks back at up to 70 px/s; vertical speed follows at a rate of 3/s. Bob ±10 px, every 2.2 s.
   - Puff: 520 px/s upward on top of the float (about 3 tiles of climb) and 300 px/s along the stick; 2000 ms cooldown.
   - Steering: top speed 440 px/s, reached at a rate of 3.2/s (about 1400 px/s² from rest).
-  - Ceiling 244 px below the top of the view, so a balloon stays under the score strip even at two rows; thorns touch 80 px above its bottom.
+  - Ceiling 200 px below the top of the view, or lower to stay under the score strip when it wraps to two rows (the kit's `playArea`: 218 at 12 players); thorns touch 80 px above its bottom.
   - Balloon: drawn 1.15× its 150-tall layout (envelope about 100 × 110, rider 66, over the kit's 56 px floor); body 82 × 172; spikes hurt only 10 px into their cell, so near misses feel like misses.
   - Bumps: 0.6 of the closing speed, at least 140 px/s. Birds: 180, 230, 280 px/s by tier; swoopers ±1 tile. Gusts: 380 px/s at a pull of 1.8/s. Sliders: 110 px/s.
   - Points: section 1, star 1, sky 3. Break after a round: 2.6 s, then the round card.

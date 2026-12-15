@@ -4,9 +4,10 @@
 // built from test sections, so each rule is checked on its own.
 
 import { describe, expect, it } from 'vitest';
-import { cameraBounds, overlapsSolid, removePlatform, tileAt } from '../../client/src/games/_platform-kit/index.ts';
+import { cameraBounds, overlapsSolid, playArea, removePlatform, tileAt } from '../../client/src/games/_platform-kit/index.ts';
 import {
   balloonBody,
+  ceilingFor,
   createDrift,
   paceOf,
   puff,
@@ -17,7 +18,7 @@ import {
 import type { Drift, DriftEvent } from '../../client/src/games/balloon-drift/drift.ts';
 import { COLS, INNER_COLS, WALL_COLS, assembleShaft, planShaft } from '../../client/src/games/balloon-drift/levels.ts';
 import type { Section } from '../../client/src/games/balloon-drift/levels.ts';
-import { BODY_W, CRUISE_Y, LAST_ONE_PACE, PACE, PUFF_ACCEPT_MS } from '../../client/src/games/balloon-drift/rules.ts';
+import { BODY_H, BODY_W, CEILING, CRUISE_Y, LAST_ONE_PACE, PACE, PUFF_ACCEPT_MS } from '../../client/src/games/balloon-drift/rules.ts';
 import { STEP_MS, clamp, rectsOverlap } from '../../client/src/sdk/helpers.ts';
 
 const EMPTY = '.'.repeat(INNER_COLS);
@@ -240,6 +241,23 @@ describe('balloon drift world', () => {
     expect(screenY(d, 'p1')).toBeLessThan(screenY(d, 'p2') - 100);
     run(d, PUFF_ACCEPT_MS);
     expect(puff(d, 'p1')).toBe(true);
+  });
+
+  it('holds a balloon thrown upwards under the score strip, lower when it wraps to two rows', () => {
+    for (const [n, ceiling] of [[2, CEILING], [12, playArea({ players: 12 }).y]] as const) {
+      expect(ceilingFor(n)).toBe(ceiling);
+      const d = createDrift(1, 3, players(n), shaft(section('A'), section('B'), section('C')));
+      run(d, 2000);
+      let top = Infinity;
+      for (let t = 0; t < 1500; t += STEP_MS) {
+        balloonBody(d, 'p1')!.vy = -1500;
+        stepDrift(d, () => 0, STEP_MS);
+        top = Math.min(top, screenY(d, 'p1') - (BODY_H / 2) * (1080 / cameraBounds(d.cam).h));
+      }
+      expect(top).toBeGreaterThanOrEqual(ceiling - 0.5);
+      expect(top).toBeLessThan(ceiling + 1);
+    }
+    expect(playArea({ players: 12 }).y).toBeGreaterThan(CEILING);
   });
 
   it('bumps balloons that drift into each other apart', () => {

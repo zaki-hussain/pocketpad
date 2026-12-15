@@ -24,6 +24,7 @@ import {
   makeTileset,
   overlaps,
   parseLevel,
+  playArea,
   removeBody,
   stepWorld,
   thingRect,
@@ -119,6 +120,8 @@ export interface Drift {
   readonly stars: Star[];
   /** How many started: with one, nobody is waited for. */
   readonly size: number;
+  /** Stage y balloons are held under: CEILING, or lower to clear a score strip of more rows. */
+  readonly ceiling: number;
   /** The view's top at the start, and where it stops for the sky. */
   readonly startTop: number;
   readonly stopTop: number;
@@ -186,6 +189,7 @@ export function createDrift(round: number, seed: number, ids: readonly string[],
     birds: [],
     stars: thingsOf(level, 'star').map((thing) => ({ thing, takenAt: null })),
     size: ids.length,
+    ceiling: ceilingFor(ids.length),
     startTop: view.y,
     stopTop: plan.finishY - FINISH_STOP_Y * k,
     sectionsDone: 0,
@@ -195,6 +199,11 @@ export function createDrift(round: number, seed: number, ids: readonly string[],
   };
   for (const thing of thingsOf(level, 'bird')) drift.birds.push(makeBird(drift, thing));
   return drift;
+}
+
+/** Where balloons are held for `players` on the score strip, stage y. */
+export function ceilingFor(players: number): number {
+  return Math.max(CEILING, playArea({ players }).y);
 }
 
 /** A bird flies back and forth between the rock either side of it, at its tier's speed. */
@@ -363,7 +372,7 @@ export function stepDrift(d: Drift, stick: (id: string) => number, dtMs: number)
   const floating = upIds(d)
     .map((id) => getBody(d.world, id))
     .filter((b): b is Body => b !== undefined && b.active);
-  holdInView(d.cam, d.world, floating, { hold: true, margin: CEILING * k });
+  holdInView(d.cam, d.world, floating, { hold: true, margin: d.ceiling * k });
 
   for (const e of events) {
     if (e.type === 'hazard') {
