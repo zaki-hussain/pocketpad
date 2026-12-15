@@ -28,16 +28,57 @@ import type { ThemeTokens } from '../../../../shared/theme.ts';
 import { clamp, ease, pulse } from '../../sdk/helpers.ts';
 import type { Rect } from '../../sdk/helpers.ts';
 import type { Player, Stage } from '../../sdk/types.ts';
-import { fontOf } from './sheet.ts';
+import { playArea } from '../_platform-kit/camera.ts';
+import { TAG_MIN, fitTagName, fontOf } from './sheet.ts';
 import type { KitContext } from './types.ts';
 
-/** Where the score strip ends: the default area starts below it. */
+/** Where a score strip of one row ends, with room to spare: no kit area starts above it. */
 export const BELOW_HUD = 170;
 
-/** The safe area below the score strip: where the kit draws when not told otherwise. */
-export function belowHud(stage: Pick<Stage, 'safe'>): Rect {
-  const top = Math.max(stage.safe.y, BELOW_HUD);
+/** How big the score strip gets: its cells, and the characters in its longest score (default 2, up to 99). */
+export interface StripSize {
+  players?: number;
+  digits?: number;
+}
+
+/**
+ * The safe area below the score strip, however many rows it wraps to for
+ * `strip` (the platform kit's `playArea`): one row up to 10 players, two for
+ * 11 and 12. Without `strip`, one row.
+ */
+export function belowHud(stage: Pick<Stage, 'safe'>, strip: StripSize = {}): Rect {
+  const wrapped = strip.players === undefined ? 0 : playArea({ players: strip.players, digits: strip.digits }).y;
+  const top = Math.max(stage.safe.y, BELOW_HUD, wrapped);
   return { x: stage.safe.x, y: top, w: stage.safe.w, h: stage.safe.y + stage.safe.h - top };
+}
+
+/** Each game's strip, fixed the first time the kit lays out under it. */
+const strips = new WeakMap<object, StripSize>();
+
+/**
+ * The score strip the kit keeps clear of in this game. Default: as many cells
+ * as `ctx.players` the first time it is asked, two digits. Set it before the
+ * first frame when scores run to three digits, or the strip shows players who
+ * have left. It stays the same for the whole game, so nothing jumps when a
+ * player leaves.
+ */
+export function stripSize(ctx: Pick<KitContext, 'players'>, size?: StripSize): StripSize {
+  if (size) strips.set(ctx, { players: size.players ?? ctx.players.length, digits: size.digits });
+  let known = strips.get(ctx);
+  if (!known) {
+    known = { players: ctx.players.length };
+    strips.set(ctx, known);
+  }
+  return known;
+}
+
+/**
+ * Where the kit draws when not told otherwise: the safe area below this
+ * game's score strip (`stripSize`). Pass it to anything you lay out yourself
+ * so it lines up with the kit's own.
+ */
+export function boardArea(ctx: Pick<KitContext, 'players' | 'stage'>): Rect {
+  return belowHud(ctx.stage, stripSize(ctx));
 }
 
 /** How long a tick takes to pop in, ms of game time. */
@@ -109,10 +150,10 @@ export class DonePanel {
 
   /**
    * Draws the panel inside `area`: by default the safe area below the score
-   * strip (from y = BELOW_HUD). Call it from the game's `render`.
+   * strip (`boardArea`). Call it from the game's `render`.
    */
   render(g: CanvasRenderingContext2D, area?: Rect, layout: PanelLayout = 'full'): void {
-    const box = area ?? belowHud(this.ctx.stage);
+    const box = area ?? boardArea(this.ctx);
     if (layout === 'row') {
       this.drawRow(g, box);
       return;
@@ -159,7 +200,7 @@ export class DonePanel {
       const inRow = Math.min(cols, n - row * cols);
       const col = i - row * cols;
       const x0 = box.x + (box.w - inRow * cellW) / 2;
-      this.drawSeat(g, player, i, x0 + (col + 0.5) * cellW, y0 + row * cellH + size * 0.6, size, true);
+      this.drawSeat(g, player, i, x0 + (col + 0.5) * cellW, y0 + row * cellH + size * 0.6, size, cellW);
     });
   }
 
@@ -168,14 +209,19 @@ export class DonePanel {
     if (n === 0 || box.w <= 0 || box.h <= 0) return;
     const names = box.h >= 110;
     const size = Math.min(box.h * (names ? 0.6 : 0.84), box.w / n / 1.25, 140);
-    const cellW = size * 1.25;
+    // Spread along the box, up to a little air either side, so the names have room.
+    const cellW = Math.max(size * 1.25, Math.min(box.w / n, size * 2.6));
     const x0 = box.x + (box.w - n * cellW) / 2;
     const cy = names ? box.y + size * 0.58 : box.y + box.h / 2;
-    this.list.forEach((player, i) => this.drawSeat(g, player, i, x0 + (i + 0.5) * cellW, cy, size, names));
+    this.list.forEach((player, i) => this.drawSeat(g, player, i, x0 + (i + 0.5) * cellW, cy, size, names ? cellW : 0));
   }
 
-  /** One avatar: asleep while away, happy and ticked when done, bobbing gently while at work. */
-  private drawSeat(g: CanvasRenderingContext2D, player: Player, index: number, x: number, y: number, size: number, name: boolean): void {
+  /**
+   * One avatar: asleep while away, happy and ticked when done, bobbing gently
+   * while at work. Its name tag under it, kept inside `room` (its seat's
+   * width; 0 for no tag), the name cut short if it must be.
+   */
+  private drawSeat(g: CanvasRenderingContext2D, player: Player, index: number, x: number, y: number, size: number, room: number): void {
     const now = this.ctx.time.now();
     const doneAt = this.done.get(player.id);
     const done = doneAt !== undefined;
@@ -189,7 +235,11 @@ export class DonePanel {
       shadow: this.ctx.theme['world-shadow'],
     });
     if (done) drawTick(g, this.ctx.theme, x + size * 0.38, y - size * 0.3, size * 0.21 * ease.outBack(t));
-    if (name) this.ctx.hud.nameTag(g, player, x, y + size * 0.68, { scale: clamp(size / 150, 0.7, 1.1) });
+    if (room <= 0) return;
+    const scale = clamp(size / 150, TAG_MIN, 1.1);
+    // A little air between neighbours' tags.
+    const name = fitTagName(g, this.ctx.theme, player.name, scale, room - 10);
+    if (name) this.ctx.hud.nameTag(g, name === player.name ? player : { ...player, name }, x, y + size * 0.68, { scale });
   }
 }
 
