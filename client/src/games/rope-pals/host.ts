@@ -696,6 +696,14 @@ export default defineGame<Saved>({
           const view = viewOf(crew.cam, alpha);
           drawBackdrop(g, t, view, 'hills');
           if (crew.ids.length > 0) drawCrew(g, crew, alpha, view);
+          else {
+            // A kick broke this crew up mid-level: its copy stands empty, faded, until the next level.
+            g.save();
+            g.globalAlpha = 0.55;
+            g.fillStyle = t['world-bg'];
+            g.fillRect(view.viewport.x, view.viewport.y, view.viewport.w, view.viewport.h);
+            g.restore();
+          }
           // A frame round the column.
           g.save();
           g.beginPath();
