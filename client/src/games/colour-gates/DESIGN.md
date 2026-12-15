@@ -11,7 +11,7 @@ Side view. Every player has gates in their own colour that only they can walk th
 ## Rules
 - **Gates**: blocks in a player's colour, with that player's mark on every tile. Solid for everyone except their owner, who walks (or drops) through. Doors, ledges and floors can all be gates.
 - **Plates**: floor buttons in a player's colour and mark. Only the owner presses one, by standing on it. While it is pressed, every gate of that colour stands open for everyone, and lifts tied to it rise.
-- **Lifts**: neutral moving platforms with a colour band and mark; they rise while that colour's plate is pressed and sink back when it is let go. Anyone rides them. A crew down to one member (the rest kicked or gone) also has every lift rise while they ride it, so they can always get back up.
+- **Lifts**: neutral moving platforms with a colour band and mark; they rise while that colour's plate is pressed and sink back when it is let go. Anyone rides them. Once someone has left the crew (kicked or gone; not asleep), every lift also rises while a member rides it, so the rest can always get back up.
 - **Exit**: an arch with one slot per crew member. A member stands in it to fill their slot; stepping out empties it. All slots full for 0.6 s clears the level.
 - Players pass through each other: no stacking, no shoving. There are no pits or hazards; nobody dies.
 - A gate never closes on someone standing in it; it waits until they are out.
@@ -55,7 +55,7 @@ Joystick, big button, status panel.
 
 ## Joining
 - Late joiners watch and play from the next game (platform).
-- Kicked: gone at once. Their colour goes neutral in their copy: gates stand open, their plates work for anyone, the exit stops waiting for them. A crew left with one member plays on alone, lifts rising under them as they ride (every version can be finished alone that way).
+- Kicked: gone at once. Their colour goes neutral in their copy: gates stand open, their plates work for anyone, the exit stops waiting for them, and lifts rise under a rider. The rest play on, and a crew of one plays on alone (every version can be finished that way, by any part of the crew left).
 - Disconnected: asleep where they stand, drawn asleep (a sleeper on a plate keeps it pressed). Their colour stays theirs however long they sleep: their gates stay shut, their plates stay theirs and the exit waits for them, so the crew waits (the host can kick a sleeper who never comes back). Reconnecting, they carry on where they stand. A player already disconnected when the host refreshes is asleep from the refresh.
 - Host refresh: each crew restarts its current level; crews, levels cleared, clear times, awards and time left are kept. Checkpoint whenever any crew starts or clears a level; in the pause after a clear the crew is saved on its next level, so a refresh never replays or skips one.
 

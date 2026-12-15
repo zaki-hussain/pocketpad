@@ -9,8 +9,9 @@
 //           is gone, kicked or left: the slot is then "neutral"). A sleeper
 //           keeps their colour: the crew waits for them to wake
 //   lifts   movers tagged with a slot: up while its plate is pressed, back down
-//           when let go; a crew down to one member also has every lift rise
-//           while they ride it, so they can always get back up
+//           when let go; once someone has left the crew (kicked or gone, not
+//           asleep), every lift also rises while a member rides it, so the
+//           rest can always get back up
 //   exit    cleared when every member still in the crew stands in it for
 //           EXIT_HOLD_MS (sleepers too)
 //   reset   a vote: more than half the awake crew within VOTE_MS
@@ -345,10 +346,11 @@ export function stepCopy(copy: Copy, dtMs: number, now: number): CopyEvent[] {
     }
   }
 
-  // Lifts follow their slot's plates. A crew down to one member (the rest
-  // kicked or gone) also has a lift rise while they ride it (and a moment
-  // after a hop).
-  const selfDriven = counted(copy).length === 1;
+  // Lifts follow their slot's plates. Once someone has left the crew (kicked
+  // or gone; sleepers do not count), a lift also rises while a member rides
+  // it (and a moment after a hop): a member's own plate may be out of their
+  // reach with the gone member's floor standing open (Trapdoors).
+  const selfDriven = copy.members.some((m) => m.gone);
   for (const slot of SLOTS) {
     const lifts = liftsOf(copy, slot);
     if (lifts.length === 0) continue;

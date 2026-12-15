@@ -266,7 +266,7 @@ describe('Colour Gates rules', () => {
     expect(copy.held[2]).toBe(false);
   });
 
-  it('lets lifts rise under a rider only for a crew down to one', async () => {
+  it('lets lifts rise under a rider once someone has left the crew, not for sleepers', async () => {
     const { removeMember, setAsleep } = await import('../../client/src/games/colour-gates/rules.ts');
     const LIFT = 1;
     /** How far the first lift rose with p1 riding it for 3 s. */
@@ -288,6 +288,8 @@ describe('Colour Gates rules', () => {
     expect(rise(kicked)).toBeGreaterThan(2 * TILE);
     const three = createCopy(['p1', 'p2', 'p3'], LIFT, 3);
     removeMember(three, 'p3');
-    expect(rise(three)).toBeCloseTo(0, 0);
+    expect(rise(three)).toBeGreaterThan(2 * TILE);
+    const full = createCopy(['p1', 'p2', 'p3'], LIFT, 3);
+    expect(rise(full)).toBeCloseTo(0, 0);
   });
 });

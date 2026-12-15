@@ -364,9 +364,9 @@ describe('Colour Gates on the platform', () => {
     await t.runUntil(() => t.saved()!.cleared[0] === 1, 5000);
   }, 60_000);
 
-  // A crew can be left with one player by kicks or leaves in a race. Their
-  // colours go neutral; the lone player's way out may be up a lift tied to a
-  // missing partner's plate, which rises under the last member as they ride.
+  // A crew can be left short, or with one player, by kicks or leaves in a
+  // race. The missing colours go neutral; the way out may be up a lift tied
+  // to a plate nobody left can press, which now rises under a rider.
   it('lets a player left alone by a kick in a race finish Lift', async () => {
     const crews = [
       ['p1', 'p2', 'p3'],
@@ -381,6 +381,28 @@ describe('Colour Gates on the platform', () => {
     t.run(2500);
     await walk(t, 'p4', 7);
     await t.runUntil(() => t.saved()!.cleared[1] === 2, 5000);
+  }, 30_000);
+
+  it('lets a crew of three left two by a kick finish Trapdoors', async () => {
+    const crews = [
+      ['p1', 'p2', 'p3'],
+      ['p4', 'p5'],
+    ];
+    const t = playGame(game, { players: 5, resume: saveFor(crews, { levels: [2, 2], cleared: [2, 2], clearedAt: [10_000, 11_000], elapsed: 20_000 }) });
+    t.go();
+    t.run(FIRST_PLAY_MS);
+    t.link.remove('p2');
+    t.run(100);
+    // p2's floor stands open, so p1 drops into the hall too; p1's plate is up
+    // above, out of anyone's reach, so the lift rises under its rider.
+    await walk(t, 'p1', 21);
+    t.run(2500);
+    await walk(t, 'p1', 17);
+    t.run(2500);
+    await walk(t, 'p3', 21);
+    t.run(2500);
+    await walk(t, 'p3', 18);
+    await t.runUntil(() => t.saved()!.cleared[0] === 3, 5000);
   }, 30_000);
 
   it('lets a player left alone by a kick in a race finish Trapdoors', async () => {
