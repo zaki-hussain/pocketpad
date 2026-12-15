@@ -21,6 +21,7 @@ import {
   getPlatform,
   holdInView,
   makeTileset,
+  moveBody,
   overlaps,
   parseLevel,
   removeBody,
@@ -39,7 +40,10 @@ import {
   CAMERA_MAX,
   CAMERA_START,
   CAMERA_WAIT_MS,
+  CATCH_MS,
   CLIMB_SPEED,
+  CURTAIN_CHASE,
+  CURTAIN_CLEAR,
   CURTAIN_DOWN_ABOVE,
   CURTAIN_FLICK,
   CURTAIN_LIFT,
@@ -106,12 +110,14 @@ export interface Acrobat {
   /** Safe until this run time after a lost heart. */
   safeUntil: number;
   hitAt: number;
+  /** The last step the curtain held it. */
+  caughtAt: number;
   /** The ring it holds, and since when; null when holding none. */
   ring: string | null;
   heldSince: number;
   /** The last ring it grabbed: only a new ring adds speed. */
   lastRing: string | null;
-  /** Its last let-go, until it grabs again or lands: for regrabs and the flight's length. */
+  /** Its last let-go, until it grabs again, lands, or the net or the curtain sends it on: for regrabs and the flight's length. */
   letGo: { ring: string; at: number; x: number } | null;
   /** Has moved: it stands still on the start pedestal until it holds or the camera goes. */
   started: boolean;
@@ -137,6 +143,9 @@ export interface Run {
   /** Ms since the round began. */
   time: number;
   cameraGoing: boolean;
+  /** The curtain's leading edge in the world, now and a step ago (for drawing between steps). */
+  curtain: number;
+  curtainWas: number;
   /** After the round: nothing costs a heart or scores; everyone just plays on. */
   calm: boolean;
 }
@@ -175,7 +184,8 @@ export function createRun(seed: number, players: readonly PlayerId[], course: Le
     acrobats.set(id, newAcrobat(id));
   });
   const camera = createCamera(world, { mode: 'scroll', axis: 'x', dir: 1, speed: 0, accel: 0, maxSpeed: CAMERA_MAX, lead: CAMERA_LEAD });
-  return { seed, level, world, camera, acrobats, rings, stars, time: 0, cameraGoing: false, calm: false };
+  const curtain = cameraBounds(camera).x + CURTAIN_WIDTH;
+  return { seed, level, world, camera, acrobats, rings, stars, time: 0, cameraGoing: false, curtain, curtainWas: curtain, calm: false };
 }
 
 /**
@@ -202,6 +212,7 @@ function newAcrobat(id: PlayerId): Acrobat {
     cause: null,
     safeUntil: 0,
     hitAt: -1e9,
+    caughtAt: -1e9,
     ring: null,
     heldSince: 0,
     lastRing: null,
@@ -265,6 +276,8 @@ export function stepRun(run: Run, holding: (id: PlayerId) => boolean, dtMs = STE
     if (!body) continue;
     const hold = holding(a.id);
     if (hold) a.started = true;
+    // A curtain's flick may outrun the top speed for its safe moment.
+    if (body.tune && now >= a.safeUntil) body.tune = null;
     if (a.ring && !hold) letGo(run, a, body, events);
     else if (!a.ring && hold) grab(run, a, body, events);
     else if (a.ring && onFeet(world, body)) kick(run, a, body);
@@ -279,27 +292,32 @@ export function stepRun(run: Run, holding: (id: PlayerId) => boolean, dtMs = STE
   const bodies = world.state.bodies.filter((b) => b.active);
   updateCamera(camera, world, bodies, dtMs);
 
-  // The curtain flicks anyone it touches forward, then pushes along whoever is still behind it.
-  const left = cameraBounds(camera).x + CURTAIN_WIDTH;
+  // The curtain stays put while the camera waits, then sweeps after the view
+  // until it is on its left edge, going by how fast the camera really moved
+  // this step (its own speed, or the leader's push). It flicks anyone it
+  // touches forward, faster than it sweeps; the net bounces them up.
+  const pace = Math.max(camera.speed, (camera.x - camera.px) / dt);
+  const onView = cameraBounds(camera).x + CURTAIN_WIDTH;
+  run.curtainWas = run.curtain;
+  run.curtain = Math.min(onView, run.cameraGoing ? run.curtain + (pace + CURTAIN_CHASE) * dt : run.curtain);
+  const edge = run.curtain;
+  const sweep = (run.curtain - run.curtainWas) / dt;
   const goingOut: Acrobat[] = [];
   for (const a of run.acrobats.values()) {
     if (a.out) continue;
     const body = getBody(world, a.id);
     if (!body) continue;
-    if (body.x - body.w / 2 < left) {
-      dropRope(run, a);
-      body.vx = Math.max(body.vx, camera.speed + CURTAIN_FLICK);
-      // Up and over what blocks you, or under it if it hangs from the roof.
-      body.vy = body.wall === 1 && body.y < CURTAIN_DOWN_ABOVE ? CURTAIN_LIFT : -CURTAIN_LIFT;
-      hurt(run, a, body, 'curtain', events, goingOut);
+    if (body.x - body.w / 2 < edge) {
+      flick(run, a, body, edge, sweep, events, goingOut);
     } else if (body.y > NET_Y && body.vy > 0) {
       dropRope(run, a);
       body.vy = -NET_BOUNCE;
-      body.vx = Math.max(body.vx, camera.speed + NET_PUSH);
+      body.vx = Math.max(body.vx, pace + NET_PUSH);
       hurt(run, a, body, 'net', events, goingOut);
     }
   }
-  holdInView(camera, world, world.state.bodies.filter((b) => b.active), { push: true, hold: true });
+  // Stragglers are pushed along where the curtain will be, inside a TV's cropped edge, not under it.
+  holdInView(camera, world, world.state.bodies.filter((b) => b.active), { push: true, hold: true, margin: CURTAIN_WIDTH });
 
   // Stars and streaks.
   for (const a of run.acrobats.values()) {
@@ -409,12 +427,32 @@ function letGo(run: Run, a: Acrobat, body: Body, events: RunEvent[]): void {
   events.push({ type: 'letgo', id: a.id, great });
 }
 
-/** Lets go without a let-go: the net or the curtain tore it off. */
+/** Lets go without a let-go: the net or the curtain tore it off. A flight in progress ends there too. */
 function dropRope(run: Run, a: Acrobat): void {
+  a.letGo = null;
   if (!a.ring) return;
   removeLink(run.world, ropeId(a.id));
   a.ring = null;
-  a.letGo = null;
+}
+
+/**
+ * The curtain caught it: out past the cloth at once (as far as rock allows),
+ * and faster than the curtain sweeps (`sweep`, per second), past the top speed
+ * while it is safe, so it really gets clear. Touches in a row are one catch:
+ * one heart or bounce, one lift.
+ */
+function flick(run: Run, a: Acrobat, body: Body, edge: number, sweep: number, events: RunEvent[], goingOut: Acrobat[]): void {
+  const fresh = run.time - a.caughtAt > CATCH_MS;
+  a.caughtAt = run.time;
+  dropRope(run, a);
+  const need = edge + CURTAIN_CLEAR - (body.x - body.w / 2);
+  const blocked = moveBody(run.world, body, need, 0).x < need - 0.5;
+  const forward = Math.max(sweep, run.camera.speed) + CURTAIN_FLICK;
+  body.vx = Math.max(body.vx, forward);
+  body.tune = { maxSpeed: Math.max(TOP_SPEED, Math.hypot(forward, CURTAIN_LIFT)) };
+  // Up and over what blocks you, or under it if it hangs from the roof.
+  if (fresh || blocked) body.vy = blocked && body.y < CURTAIN_DOWN_ABOVE ? CURTAIN_LIFT : -CURTAIN_LIFT;
+  if (fresh) hurt(run, a, body, 'curtain', events, goingOut);
 }
 
 function hurt(run: Run, a: Acrobat, body: Body, cause: Cause, events: RunEvent[], goingOut: Acrobat[]): void {

@@ -111,6 +111,49 @@ describe('Swing Rush', () => {
     expect(t.saved()!.seed).not.toBe(first.seed);
   });
 
+  it('saves the round just played before the break, with the next round’s course, and a refresh plays that one', async () => {
+    const t = start({ players: 2 });
+    const first = t.saved()!;
+    await t.runUntil(() => t.saved()!.round === 2, 200_000);
+    const saved = t.saved()!;
+    // Banked at once: the round's stars and the win, as the strip shows them.
+    expect(t.hud.interstitials).toEqual([]);
+    const strip = t.hud.scores.at(-1)!;
+    expect(saved.points).toEqual(Object.fromEntries(strip.map((e) => [e.playerId, e.value])));
+    expect(saved.points.p1! + saved.points.p2!).toBeGreaterThan(0);
+    expect(saved.seed).not.toBe(first.seed);
+    // The refresh: round 2 at once on the course saved for it, the points kept.
+    const again = start({ players: 2, resume: saved });
+    expect(again.saved()).toEqual(saved);
+    expect(again.hud.scores.at(-1)!.map((e) => e.value)).toEqual(strip.map((e) => e.value));
+    expect(again.screen('p1')?.template).toBe('tap');
+    // And without one, round 2 is played on that same course.
+    await t.runUntil(() => t.hud.interstitials.length > 0 && t.screen('p1')?.template === 'tap', 20_000);
+    expect(t.saved()).toEqual(saved);
+  });
+
+  it('goes to the results on a refresh in the last break, points kept', async () => {
+    const saved: Saved = { round: ROUNDS + 1, seed: 999, points: { p1: 4, p2: 11 }, greats: { p1: 6, p2: 2 }, longest: { p1: 300, p2: 720 } };
+    const t = playGame(game, { players: 2, resume: saved });
+    active.push(t);
+    // Under the platform's countdown: the final points, and places on the phones, no Grab.
+    expect(t.hud.scores.at(-1)!.map((e) => e.value)).toEqual([4, 11]);
+    expect(t.screen('p1')?.template).toBe('message');
+    expect(status(t, 'p2')).toMatchObject({ place: 1, icon: 'crown', score: 11 });
+    expect(status(t, 'p1')).toMatchObject({ place: 2, score: 4 });
+    t.go();
+    await settle();
+    const outcome = t.ended[0]!;
+    expect(outcome.type).toBe('finished');
+    if (outcome.type !== 'finished') return;
+    expect(outcome.result.placements).toEqual([['p2'], ['p1']]);
+    expect(outcome.result.awards).toEqual([
+      expect.objectContaining({ title: 'Best timing', playerId: 'p1' }),
+      expect.objectContaining({ title: 'Longest flight', playerId: 'p2', value: '12 m' }),
+    ]);
+    expect(t.hud.interstitials).toEqual([]);
+  });
+
   it('resumes a round on the same course with the points kept', () => {
     const saved: Saved = { round: 2, seed: 12345, points: { p1: 5, p2: 1 }, greats: { p1: 2, p2: 0 }, longest: { p1: 600, p2: 0 } };
     const t = start({ players: 2, resume: saved });

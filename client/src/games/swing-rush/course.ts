@@ -58,7 +58,7 @@ export const START: LevelSource = chunk('start', [
   '.........................*....',
   '..............................',
   '..............................', // 10
-  '..AAAAAAAAAAAAAAAAAAA.........',
+  '...AAAAAAAAAAAAAAAAAA.........',
   'HHHHHHHHHHHHHHHHHHHHHH..=====.',
   'HHHHHHHHHHHHHHHHHHHHHH...HH...',
   'HHHHHHHHHHHHHHHHHHHHHH...HH...',

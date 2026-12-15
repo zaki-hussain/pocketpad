@@ -1,14 +1,15 @@
 // Swing Rush's circus, drawn from theme tokens only: the tent's back wall and
 // roof, rings on chains, stars, the safety net, the curtain, and the effects
 // in a player's colour (rope, streak, sparkle, pop). The kit draws the bricks,
-// planks and movers. Shared by the game and its library card.
+// planks and movers. Shared by the game and its library card. Lines the theme
+// styles (outlines, chains, the net) go by its `outline-width`.
 
 import type { ThemeTokens } from '../../../../shared/theme.ts';
 import type { Rect } from '../../sdk/helpers.ts';
 import { TAU } from '../../sdk/helpers.ts';
 import { playerColor } from '../../../../shared/palette.ts';
 import { drawAvatar } from '../../avatar/index.ts';
-import { CURTAIN_WIDTH, NET_Y } from './rules.ts';
+import { NET_Y } from './rules.ts';
 
 export const RING_RADIUS = 21;
 
@@ -64,7 +65,7 @@ export function drawChain(g: CanvasRenderingContext2D, t: ThemeTokens, x: number
   if (bottom <= top) return;
   g.save();
   g.strokeStyle = t['world-line'];
-  g.lineWidth = 5;
+  g.lineWidth = t['outline-width'] * 2;
   g.lineCap = 'round';
   g.setLineDash([9, 7]);
   g.beginPath();
@@ -76,14 +77,15 @@ export function drawChain(g: CanvasRenderingContext2D, t: ThemeTokens, x: number
 
 /** A ring to grab. `glow` (0..1) lights it while someone holds it. World coordinates. */
 export function drawRing(g: CanvasRenderingContext2D, t: ThemeTokens, x: number, y: number, glow = 0): void {
+  const band = 7 + glow * 3;
   g.lineCap = 'round';
   g.beginPath();
   g.arc(x, y, RING_RADIUS, 0, TAU);
   g.strokeStyle = t['world-wall-edge'];
-  g.lineWidth = 13;
+  g.lineWidth = band + t['outline-width'] * 2;
   g.stroke();
   g.strokeStyle = t['world-item'];
-  g.lineWidth = 7 + glow * 3;
+  g.lineWidth = band;
   g.stroke();
 }
 
@@ -118,7 +120,7 @@ export function drawNet(g: CanvasRenderingContext2D, t: ThemeTokens, x0: number,
   const start = Math.floor(x0 / cell) * cell - cell;
   g.save();
   g.strokeStyle = t['world-line'];
-  g.lineWidth = 3;
+  g.lineWidth = t['outline-width'];
   g.globalAlpha = 0.85;
   g.beginPath();
   for (let x = start; x < x1 + cell; x += cell) {
@@ -129,7 +131,7 @@ export function drawNet(g: CanvasRenderingContext2D, t: ThemeTokens, x0: number,
   }
   g.stroke();
   g.globalAlpha = 1;
-  g.lineWidth = 7;
+  g.lineWidth = t['outline-width'] * 2;
   g.lineCap = 'round';
   g.beginPath();
   g.moveTo(x0, NET_Y);
@@ -140,27 +142,34 @@ export function drawNet(g: CanvasRenderingContext2D, t: ThemeTokens, x0: number,
   g.restore();
 }
 
-/** The curtain sweeping in at the left of the view, folds rippling. Stage coordinates. */
-export function drawCurtain(g: CanvasRenderingContext2D, t: ThemeTokens, viewport: Rect, timeMs: number): void {
-  const x = viewport.x;
-  const w = CURTAIN_WIDTH;
+/**
+ * The curtain sweeping in from the left of the view, its edge at stage x
+ * `edge`, `width` deep (the cloth runs on off the left), folds rippling. Stage
+ * coordinates.
+ */
+export function drawCurtain(g: CanvasRenderingContext2D, t: ThemeTokens, viewport: Rect, edge: number, width: number, timeMs: number): void {
+  if (edge < viewport.x - 40) return;
+  const x = viewport.x - 20;
   const top = viewport.y;
   const bottom = viewport.y + viewport.h;
   g.save();
+  g.beginPath();
+  g.rect(viewport.x, viewport.y, viewport.w, viewport.h);
+  g.clip();
   // A soft shadow it throws onto the ring.
   g.fillStyle = t['world-shadow'];
   g.globalAlpha = 0.45;
-  g.fillRect(x + w, top, 26, bottom - top);
+  g.fillRect(edge, top, 26, bottom - top);
   g.globalAlpha = 1;
   // The cloth, its edge rippling.
   g.beginPath();
   g.moveTo(x, top);
-  g.lineTo(x + w, top);
+  g.lineTo(edge, top);
   const waves = 9;
   for (let i = 0; i <= waves; i++) {
     const y = top + ((bottom - top) * i) / waves;
     const wobble = Math.sin(timeMs / 260 + i * 1.3) * 7;
-    g.lineTo(x + w + wobble, y);
+    g.lineTo(edge + wobble, y);
   }
   g.lineTo(x, bottom);
   g.closePath();
@@ -169,14 +178,15 @@ export function drawCurtain(g: CanvasRenderingContext2D, t: ThemeTokens, viewpor
   g.lineWidth = t['outline-width'];
   g.strokeStyle = t.outline;
   g.stroke();
-  // Folds.
+  // Folds, the band's width apart.
   g.strokeStyle = t['world-wall-edge'];
-  g.lineWidth = 8;
+  g.lineWidth = t['outline-width'] * 2.5;
   g.lineCap = 'round';
-  for (const fx of [0.3, 0.68]) {
+  for (let i = 0; edge - width * (0.32 + i * 0.4) > x; i++) {
+    const fx = edge - width * (0.32 + i * 0.4);
     g.beginPath();
-    g.moveTo(x + w * fx, top);
-    g.lineTo(x + w * fx + Math.sin(timeMs / 330 + fx * 5) * 4, bottom);
+    g.moveTo(fx, top);
+    g.lineTo(fx + Math.sin(timeMs / 330 + i * 1.9) * 4, bottom);
     g.stroke();
   }
   g.restore();

@@ -4,12 +4,15 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { getLink, stitchLevels, teleport } from '../../client/src/games/_platform-kit/index.ts';
+import { PLAY_AREA, cameraBounds, getLink, stitchLevels, teleport } from '../../client/src/games/_platform-kit/index.ts';
 import type { LevelSource } from '../../client/src/games/_platform-kit/index.ts';
 import { CHUNKS, EASY, HARD, LEGEND, MEDIUM, START, startOrder } from '../../client/src/games/swing-rush/course.ts';
 import {
   CAMERA_WAIT_MS,
+  CATCH_MS,
+  CURTAIN_CLEAR,
   CURTAIN_FLICK,
+  CURTAIN_WIDTH,
   HEARTS,
   NET_Y,
   REGRAB_MS,
@@ -125,7 +128,7 @@ describe('Swing Rush round', () => {
     expect(bodyOf(run, 'p1')!.y).toBeLessThan(NET_Y + 40);
   });
 
-  it('flicks anyone the curtain catches forward, for a heart', () => {
+  it('flicks anyone the curtain catches forward and out from behind it, for a heart', () => {
     const run = createRun(3, ['p1'], course(...EASY));
     stepFor(run, 200, nobody);
     const b = bodyOf(run, 'p1')!;
@@ -133,6 +136,109 @@ describe('Swing Rush round', () => {
     const events = stepFor(run, STEP_MS, nobody);
     expect(events.find((e) => e.type === 'heart')).toMatchObject({ cause: 'curtain' });
     expect(b.vx).toBeGreaterThanOrEqual(CURTAIN_FLICK);
+    expect(b.x - b.w / 2).toBeGreaterThanOrEqual(run.curtain + CURTAIN_CLEAR - 1);
+  });
+
+  it('reaches well inside a TV’s cropped edge with the curtain', () => {
+    expect(CURTAIN_WIDTH).toBeGreaterThanOrEqual(PLAY_AREA.x + 50);
+  });
+
+  it('flicks a catch clear of the curtain, faster than the camera really moves, for one heart', () => {
+    const run = createRun(11, ['p1', 'p2'], course(...EASY, ...EASY));
+    const lead = swinger(run);
+    const holding: Holding = (id) => (id === 'p1' ? lead(id) : false);
+    const pace = (): number => (run.camera.x - run.camera.px) / (STEP_MS / 1000);
+    // p1 swings on and pulls the camera along, well past its own speed.
+    stepFor(run, 4000, holding);
+    while (pace() < run.camera.speed + CURTAIN_FLICK + 100 && run.time < 20_000) stepRun(run, holding);
+    // p2, idle, may have been caught already: a fresh start for it.
+    const a = run.acrobats.get('p2')!;
+    a.hearts = HEARTS;
+    a.safeUntil = 0;
+    a.caughtAt = -1e9;
+    const b = bodyOf(run, 'p2')!;
+    teleport(b, cameraBounds(run.camera).x + 40, 500);
+    const caught = stepRun(run, holding).filter((e) => e.id === 'p2');
+    expect(pace()).toBeGreaterThan(run.camera.speed + 300);
+    expect(caught).toEqual([{ type: 'heart', id: 'p2', cause: 'curtain' }]);
+    expect(b.x - b.w / 2).toBeGreaterThanOrEqual(run.curtain + CURTAIN_CLEAR - 1);
+    expect(b.vx).toBeGreaterThanOrEqual(pace() + CURTAIN_FLICK - 1);
+    // Safe for the moment: it pulls away, and nothing more happens to it.
+    const after = stepFor(run, 500, holding).filter((e) => e.id === 'p2' && e.type !== 'star');
+    expect(after).toEqual([]);
+    expect(b.x - b.w / 2 - run.curtain).toBeGreaterThan(150);
+    expect(a.hearts).toBe(HEARTS - 1);
+  });
+
+  it('counts touches in a row as one catch: one heart, no bounce every step', () => {
+    const run = createRun(3, ['p1'], course(...EASY));
+    stepFor(run, 200, nobody);
+    const b = bodyOf(run, 'p1')!;
+    const events: RunEvent[] = [];
+    for (let t = 0; t < CATCH_MS; t += STEP_MS) {
+      teleport(b, run.curtain - 60, 400);
+      events.push(...stepRun(run, nobody));
+    }
+    expect(events.map((e) => e.type)).toEqual(['heart']);
+  });
+
+  it('keeps the curtain where it is while the camera waits, then sweeps it after the view', () => {
+    const run = createRun(11, ['p1']);
+    const start = run.curtain;
+    stepFor(run, CAMERA_WAIT_MS - 100, swinger(run));
+    // The leader has pulled the view along, but the curtain stays put.
+    expect(cameraBounds(run.camera).x).toBeGreaterThan(200);
+    expect(run.curtain).toBe(start);
+    stepFor(run, 6000, swinger(run));
+    expect(run.curtain).toBeCloseTo(cameraBounds(run.camera).x + CURTAIN_WIDTH, 6);
+  });
+
+  it('gives twelve decent swingers a start with nobody caught at once, and rounds that last', () => {
+    const ids = Array.from({ length: 12 }, (_, i) => `p${i + 1}`);
+    for (const seed of [21, 22, 23]) {
+      const run = createRun(seed, ids);
+      const events = stepFor(run, 8000, swinger(run));
+      expect(events.filter((e) => e.type === 'out'), `seed ${seed}`).toEqual([]);
+    }
+    for (const seed of [21, 22, 23]) {
+      const run = createRun(seed, ids);
+      const early = stepFor(run, 3000, swinger(run)).filter((e) => e.type === 'heart' || e.type === 'out');
+      expect(early, `seed ${seed}`).toEqual([]);
+    }
+    for (const seed of [31, 32, 33, 34]) {
+      const run = createRun(seed, ids);
+      const holding = swinger(run);
+      while (run.time < ROUND_LIMIT_MS && stillIn(run).length > 1) stepRun(run, holding);
+      expect(run.time, `seed ${seed}`).toBeGreaterThan(30_000);
+    }
+  });
+
+  it('ends a flight at the net: only a let-go to the next grab is a flight', () => {
+    const run = createRun(3, ['p1']);
+    let phase = 'swing' as 'swing' | 'fall' | 'regrab';
+    let bouncedAt = -1;
+    const holding: Holding = (id) => {
+      const a = run.acrobats.get(id)!;
+      if (phase === 'swing') {
+        if (a.ring && run.time - a.heldSince > 250) phase = 'fall';
+        return phase === 'swing';
+      }
+      if (phase === 'fall' && bouncedAt >= 0 && run.time - bouncedAt > 150) phase = 'regrab';
+      return phase === 'regrab';
+    };
+    let regrabbed = false;
+    while (!regrabbed && run.time < 12_000) {
+      for (const e of stepRun(run, holding)) {
+        if (e.type === 'heart' && bouncedAt < 0) bouncedAt = run.time;
+        if (e.type === 'grab' && phase === 'regrab') regrabbed = true;
+      }
+    }
+    expect(regrabbed).toBe(true);
+    expect(run.acrobats.get('p1')!.longest).toBe(0);
+    // A let-go caught by the next ring is one.
+    const flyer = createRun(3, ['p1']);
+    stepFor(flyer, 6000, swinger(flyer));
+    expect(flyer.acrobats.get('p1')!.longest).toBeGreaterThan(200);
   });
 
   it('puts you out after three hearts, placed behind those still in', () => {
@@ -214,7 +320,7 @@ describe('Swing Rush round', () => {
       expect(a.greats, `seed ${seed}`).toBeGreaterThan(20);
       expect(a.roundStars, `seed ${seed}`).toBeGreaterThan(10);
     }
-    expect(whole).toBeGreaterThanOrEqual(6);
+    expect(whole).toBeGreaterThanOrEqual(8);
   });
 
   describe('every chunk can be crossed', () => {

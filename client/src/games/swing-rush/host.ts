@@ -7,7 +7,9 @@
 // The rules of a round live in run.ts on the platform kit; this file is the
 // round loop, the phones, the score strip, sounds and the picture. Each round
 // starts from a checkpoint holding its course seed, so a host refresh replays
-// the same course with the earlier rounds' points kept.
+// the same course with the earlier rounds' points kept; a round just finished
+// is saved at once with the next one's seed, so a refresh in the break goes on
+// to the next round (or the results) rather than replaying it.
 
 import type { ControllerScreen } from '../../../../shared/controller.ts';
 import { colorIndex } from '../../../../shared/palette.ts';
@@ -35,6 +37,7 @@ import { manifest } from './manifest.ts';
 import {
   AVATAR_SIZE,
   AVATAR_SMALL,
+  CURTAIN_WIDTH,
   HEARTS,
   ROOF_BOTTOM,
   ROUNDS,
@@ -52,7 +55,7 @@ import { TRAIL_MS, bodyOf, createRun, removeAcrobat, ringById, stepRun, stillIn 
 import type { Acrobat, Run, RunEvent } from './run.ts';
 
 export interface Saved {
-  /** The round to play, from 1. */
+  /** The round to play, from 1; past the last round, the results are next. */
   round: number;
   /** That round's course. */
   seed: number;
@@ -98,7 +101,8 @@ export default defineGame<Saved>({
   manifest,
   create(ctx, resume) {
     let round = resume?.round ?? 1;
-    let resumeSeed: number | null = resume?.seed ?? null;
+    /** The course of the round to play next (or being played). */
+    let seed = resume?.seed ?? ctx.random.int(1, 2 ** 31 - 1);
     const seats = new Map<PlayerId, Seat>();
     for (const player of ctx.players) {
       seats.set(player.id, {
@@ -154,6 +158,17 @@ export default defineGame<Saved>({
       template: 'message',
       status: { type: 'status', id: 'state', icon: 'crown', title: 'Round win', score: total(s), tone: 'good' },
     });
+    /** All rounds played (a refresh in the last break): the points and the place, until the results. */
+    const doneScreen = (s: Seat, place: number): ControllerScreen => ({
+      template: 'message',
+      status: {
+        type: 'status',
+        id: 'state',
+        ...(seats.size > 1 ? { place } : {}),
+        ...(seats.size > 1 && place === 1 ? { icon: 'crown' as const } : {}),
+        score: s.points,
+      },
+    });
 
     const showScores = (): void => {
       ctx.hud.scores(
@@ -168,8 +183,6 @@ export default defineGame<Saved>({
 
     /** Builds the round's course and lines everyone up; a resumed round gets its own course back. */
     const setUpRound = (): void => {
-      const seed = resumeSeed ?? ctx.random.int(1, 2 ** 31 - 1);
-      resumeSeed = null;
       run = createRun(
         seed,
         sorted().map((s) => s.player.id),
@@ -178,18 +191,23 @@ export default defineGame<Saved>({
       for (const s of seats.values()) ctx.controller.set(s.player, swingScreen(s, acrobatOf(s)!));
     };
 
-    const beginRound = (): void => {
-      stage = 'swinging';
-      startedWith = run.acrobats.size;
+    /** The round to play next, its course and the banked points. */
+    const save = (): void => {
       const list = sorted();
       ctx.checkpoint({
         round,
-        seed: run.seed,
+        seed,
         points: Object.fromEntries(list.map((s) => [s.player.id, s.points])),
         greats: Object.fromEntries(list.map((s) => [s.player.id, s.greats])),
         longest: Object.fromEntries(list.map((s) => [s.player.id, s.longest])),
       });
-      for (const s of list) ctx.controller.set(s.player, swingScreen(s, acrobatOf(s)!));
+    };
+
+    const beginRound = (): void => {
+      stage = 'swinging';
+      startedWith = run.acrobats.size;
+      save();
+      for (const s of sorted()) ctx.controller.set(s.player, swingScreen(s, acrobatOf(s)!));
       showScores();
     };
 
@@ -223,13 +241,16 @@ export default defineGame<Saved>({
         const stars = [...run.acrobats.values()][0]?.stars.size ?? 0;
         ctx.hud.banner(stars === 1 ? '1 star' : `${stars} stars`, { player: alone.player });
       }
+      // Saved before the break: a refresh now goes on to the next round, or to the results.
+      round += 1;
+      seed = ctx.random.int(1, 2 ** 31 - 1);
+      save();
       ctx.time.after(BREAK_MS, () => {
         if (dead) return;
-        if (round >= ROUNDS) {
+        if (round > ROUNDS) {
           finishGame();
           return;
         }
-        round += 1;
         // The card runs on real time, so the game may have been quit meanwhile.
         void ctx.hud.interstitial(`Round ${round}`).then(() => {
           if (dead || stage !== 'break') return;
@@ -313,6 +334,16 @@ export default defineGame<Saved>({
     });
 
     setUpRound();
+    if (round > ROUNDS) {
+      // A refresh in the last break: the game is played; the phones keep their places until the results.
+      stage = 'over';
+      let ahead = 0;
+      for (const tier of placementsByPoints(sorted().map((s) => ({ id: s.player.id, points: s.points })))) {
+        for (const id of tier) ctx.controller.set(seats.get(id)!.player, doneScreen(seats.get(id)!, ahead + 1));
+        ahead += tier.length;
+      }
+      showScores();
+    }
 
     // --- The picture ---
 
@@ -389,7 +420,9 @@ export default defineGame<Saved>({
 
     return {
       start() {
-        beginRound();
+        // A refresh in the last break comes back to a game already played.
+        if (round > ROUNDS) finishGame();
+        else beginRound();
       },
 
       update() {
@@ -443,6 +476,11 @@ export default defineGame<Saved>({
             if (star.x < x0 || star.x > x1) continue;
             drawStar(g, t, star.x, star.y + Math.sin(spin * 2 + star.x) * 4, 24, Math.sin(spin + star.x) * 0.25);
           }
+        });
+        // The curtain, under the acrobats: whoever it catches is seen being flicked out.
+        const edge = worldToStage(view.camera, view.viewport, { x: lerp(run.curtainWas, run.curtain, alpha), y: 0 }).x;
+        drawCurtain(g, t, view.viewport, edge, CURTAIN_WIDTH * view.camera.zoom, run.time);
+        withCamera(g, view.camera, view.viewport, () => {
           for (const s of list) {
             const a = acrobatOf(s);
             if (!a || a.out || a.trail.length < 2) continue;
@@ -461,7 +499,6 @@ export default defineGame<Saved>({
             else drawPop(g, s.player.color.base, f.x, f.y, (run.time - f.at) / POP_MS);
           }
         });
-        drawCurtain(g, t, view.viewport, run.time);
         drawTags(g, view, alpha);
       },
 

@@ -95,10 +95,19 @@ export const CAMERA_MAX = 560;
 /** How far across the view the leader may get before the camera moves on for them. */
 export const CAMERA_LEAD = 0.7;
 
-/** The curtain's band at the left of the view; touching it costs a heart and flicks you forward. */
-export const CURTAIN_WIDTH = 70;
+/**
+ * The curtain's band at the left of the view, reaching well inside a TV's
+ * cropped edge; touching it costs a heart and flicks you forward.
+ */
+export const CURTAIN_WIDTH = 150;
+/** The flick: out past the cloth at once by this much, and forward this much faster than the curtain really moves (up, or down past a low beam). */
+export const CURTAIN_CLEAR = 30;
 export const CURTAIN_FLICK = 500;
 export const CURTAIN_LIFT = 700;
+/** Touches closer together than this are one catch: one heart (or bounce), one lift. */
+export const CATCH_MS = 300;
+/** The curtain stays where it is while the camera waits, then sweeps after the view this much faster than the camera, until it reaches it. */
+export const CURTAIN_CHASE = 400;
 /** Stuck against something above this height, the curtain pushes you down past it instead of up. */
 export const CURTAIN_DOWN_ABOVE = (ROOF_BOTTOM + NET_Y) / 2;
 /** The net bounces you up at this speed, and at least this much faster than the camera. */
