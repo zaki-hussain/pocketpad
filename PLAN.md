@@ -27,7 +27,7 @@ Nothing is blocking. These were open and are now settled.
 
 ## 0.1 Status
 
-Last updated 2026-12-15. Phases 1 and 2 are merged into `main`, after the user's first play test; their branches, `phase-1-platform` and `phase-2-games`, are kept. Phase 3 is merged into `main` too, on 2026-12-15, once every piece had passed its checks (the user asked for it to be merged when done, after playing an early test build); its branch `phase-3-games` is kept (see "Phase 3" below).
+Last updated 2026-12-15. Phases 1 and 2 are merged into `main`, after the user's first play test. Phase 3 is merged into `main` too, on 2026-12-15, once every piece had passed its checks (the user asked for it to be merged when done, after playing an early test build; see "Phase 3" below). The phase branches are deleted: each phase's end is the second parent of its merge into `main` (Phase 3 `dec64d0^2`, Phases 1 and 2 `a83a5b3^2`), and Phase 1's end, which has no merge of its own, is the tag `phase-1`.
 
 **Phase 1 (platform): built, checked, and used by the user in the Phase 2 play test.** Type-check is clean, 488 tests pass, the production build succeeds, a clean clone builds and starts from the documented commands, and the full loop (join by QR link, customise, a Playground round, results, refreshes on both sides, a server restart) was driven in headless Chrome against the production build.
 
