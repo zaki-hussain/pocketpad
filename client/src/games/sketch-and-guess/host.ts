@@ -51,11 +51,12 @@ import {
   placementsFromPoints,
   revealOrder,
   sanitizeText,
+  stripSize,
   watchScreen,
 } from '../_doodle-kit/index.ts';
 import { bodyFont, clipText, displayFont, drawBubble, drawCardBack, drawHintTiles, drawPencil, drawTick, pop } from './art.ts';
 import { manifest } from './manifest.ts';
-import { CLOSE_NOTE_MS, DRAW_SECONDS, FEED_SIZE, Match, PICK_MS, passesFor } from './rules.ts';
+import { ARTIST_MAX, CLOSE_NOTE_MS, DRAW_SECONDS, FEED_SIZE, GUESS_MAX, Match, PICK_MS, passesFor } from './rules.ts';
 import type { MatchSave, Phase } from './rules.ts';
 
 /**
@@ -85,9 +86,6 @@ export const TENSE_FROM_S = 10;
 export const MAX_SHARED_AWARD = 2;
 /** Shown in the empty guess box after a close guess. */
 export const CLOSE_NOTE = 'Close!';
-/** How the kit's `hintText` separates words, and the space that keeps a word on one line. */
-const WORD_SEPARATOR = '   ';
-const NO_BREAK = '\u00a0';
 /** The oldest wrong guesses in the TV's feed fade to this, and no lower: still readable in every theme. */
 export const FEED_FADE_MIN = 0.78;
 
@@ -96,6 +94,11 @@ export const FEED_FADE_MIN = 0.78;
  * onto a second row (sooner with a wide theme font, such as Arcade's), so
  * everything starts lower.
  */
+/** The most one player can score in a game: the most a guess or a drawing gets, once a turn. */
+export function maxScore(playerCount: number, passes: number): number {
+  return Math.max(GUESS_MAX, ARTIST_MAX) * playerCount * passes;
+}
+
 export function layout(playerCount: number): { board: Rect; hint: Rect; artist: Rect; feed: Rect; row: Rect } {
   const top = playerCount > 6 ? 250 : 196;
   const bottom = 1016;
@@ -117,6 +120,8 @@ export default defineGame<Saved>({
   create(ctx, resume) {
     const drawMs = Number(ctx.options.seconds ?? DRAW_SECONDS.default) * 1000;
     const passes = Number(ctx.options.rounds ?? passesFor(ctx.players.length));
+    // A player can score at most 10 a turn, and every player has a turn each pass.
+    stripSize(ctx, { digits: maxScore(ctx.players.length, passes) >= 100 ? 3 : 2 });
     const dealer = new WordDealer(ctx.random, { used: resume?.usedWords });
     // With the game clock the board keeps its picture through the pad's resend
     // (after a drop, or at GO after a host refresh) instead of blinking blank.
@@ -146,12 +151,8 @@ export default defineGame<Saved>({
 
     const status = (part: Omit<StatusPanelPart, 'type' | 'id'>): StatusPanelPart => ({ type: 'status', id: STATUS_ID, ...part });
 
-    /** The hint in the guess box. A word's blanks never split across two lines (no-break spaces inside a word). */
-    const phoneHint = (): string =>
-      hintText(match.word(), match.shownPositions())
-        .split(WORD_SEPARATOR)
-        .map((w) => w.replaceAll(' ', NO_BREAK))
-        .join(WORD_SEPARATOR);
+    /** The hint in the guess box. The kit holds a word's blanks together (no-break spaces inside a word). */
+    const phoneHint = (): string => hintText(match.word(), match.shownPositions());
 
     /** Every screen is built from what the rules say this phone may know. */
     const screenFor = (player: Player): ControllerScreen => {

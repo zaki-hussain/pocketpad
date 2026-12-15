@@ -14,7 +14,8 @@ vi.mock('../../client/src/games/_doodle-kit/index.ts', async (importOriginal) =>
 
 import * as kit from '../../client/src/games/_doodle-kit/index.ts';
 import { PAD_ID, PICK_ID, TEXT_ID } from '../../client/src/games/_doodle-kit/index.ts';
-import game, { BOARD_ASPECT, CLOSE_NOTE, layout } from '../../client/src/games/sketch-and-guess/host.ts';
+import game, { BOARD_ASPECT, CLOSE_NOTE, layout, maxScore } from '../../client/src/games/sketch-and-guess/host.ts';
+import { playArea } from '../../client/src/games/_platform-kit/camera.ts';
 import type { Saved } from '../../client/src/games/sketch-and-guess/host.ts';
 import { hintLayout } from '../../client/src/games/sketch-and-guess/art.ts';
 import { ARTIST_AWAY_MS, GRACE_MS, PICK_MS, REVEAL_MS, hintTimes, judgeGuess } from '../../client/src/games/sketch-and-guess/rules.ts';
@@ -531,6 +532,18 @@ describe('Sketch & Guess: whole games', () => {
     expect(outcome.result.awards?.filter((a) => a.title === 'Top artist')).toEqual([]);
     expect(outcome.result.awards?.filter((a) => a.title === 'Quickest guess')).toHaveLength(1);
   }, 30_000);
+});
+
+describe('Sketch & Guess: the TV under the score strip', () => {
+  it('keeps everything below the strip, even when scores reach three digits', () => {
+    for (let n = 3; n <= 12; n += 1) {
+      const digits = maxScore(n, 3) >= 100 ? 3 : 2;
+      const L = layout(n);
+      for (const area of [L.board, L.hint, L.artist]) expect(area.y, `${n} players`).toBeGreaterThanOrEqual(playArea({ players: n, digits }).y);
+    }
+    expect(maxScore(10, 1)).toBe(100);
+    expect(maxScore(4, 2)).toBeLessThan(100);
+  });
 });
 
 describe('Sketch & Guess: every word in the list', () => {
