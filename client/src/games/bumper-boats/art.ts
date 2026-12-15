@@ -335,14 +335,14 @@ export function drawDizzy(g: G, t: ThemeTokens, x: number, y: number, now: numbe
   g.save();
   g.globalAlpha = alpha;
   g.lineJoin = 'round';
-  g.lineWidth = 2.5;
+  g.lineWidth = 3;
   g.fillStyle = t['world-item'];
   g.strokeStyle = t['world-wall-edge'];
   for (let k = 0; k < 3; k++) {
     const a = now / 160 + (k / 3) * TAU;
-    const sx = x + Math.cos(a) * 30;
-    const sy = y + Math.sin(a) * 9;
-    const r = 9 + 2 * Math.sin(a);
+    const sx = x + Math.cos(a) * 34;
+    const sy = y + Math.sin(a) * 10;
+    const r = 12 + 2.5 * Math.sin(a);
     g.beginPath();
     for (let p = 0; p < 10; p++) {
       const pr = p % 2 === 0 ? r : r * 0.45;

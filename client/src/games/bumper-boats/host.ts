@@ -444,7 +444,7 @@ export default defineGame<Saved>({
                   : 'idle';
           ctx.drawAvatar(g, s.player, b.x, y - 4 * size, RIDER_SIZE * size, { expression });
           if (b.anchored) drawAnchor(g, t, b.x, b.y);
-          if (knocked) drawDizzy(g, t, b.x, y - RIDER_SIZE * 0.62 * size, now, b.heldAt > -1e9 ? 1 : clamp((b.knockedUntil - now) / (KNOCK_MS * 0.3), 0, 1));
+          if (knocked) drawDizzy(g, t, b.x, y - RIDER_SIZE * 0.7 * size, now, b.heldAt > -1e9 ? 1 : clamp((b.knockedUntil - now) / (KNOCK_MS * 0.3), 0, 1));
         }
         drawRipples(g, t, pool.ripples, now);
         const scale = tagScale(roundSize);
