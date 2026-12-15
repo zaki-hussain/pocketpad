@@ -11,9 +11,9 @@ import type { Rect } from '../../sdk/helpers.ts';
 import { TAU, clamp } from '../../sdk/helpers.ts';
 import { AVATAR_SIZE, arcAt, leapFor } from './tuning.ts';
 
-/** The left edge's shadow: how wide (stage px) and how dark at the edge. */
+/** The left edge's shadow: how wide (stage px), and coats of the shadow token at the edge. */
 const EDGE_SHADOW_BAND = 90;
-const EDGE_SHADOW_ALPHA = 0.6;
+const EDGE_SHADOW_COATS = 3;
 
 /** Which ends of a run of cells get round corners. */
 export interface Ends {
@@ -231,13 +231,12 @@ export function drawChargeDots(g: CanvasRenderingContext2D, t: ThemeTokens, x: n
 export function drawEdgeShadow(g: CanvasRenderingContext2D, t: ThemeTokens, x: number, top: number, bottom: number): void {
   g.save();
   g.fillStyle = t['world-shadow'];
-  // Thin strips, each a touch fainter: no step shows.
+  // Thin strips, each a touch fainter: no step shows. The token is see-through, so each strip goes on a few times.
   const strips = 30;
   const w = EDGE_SHADOW_BAND / strips;
   for (let i = 0; i < strips; i++) {
-    const k = 1 - (i + 0.5) / strips;
-    g.globalAlpha = EDGE_SHADOW_ALPHA * k * k;
-    g.fillRect(x + i * w, top, w, bottom - top);
+    g.globalAlpha = (1 - (i + 0.5) / strips) ** 1.5;
+    for (let n = 0; n < EDGE_SHADOW_COATS; n++) g.fillRect(x + i * w, top, w, bottom - top);
   }
   g.restore();
 }
