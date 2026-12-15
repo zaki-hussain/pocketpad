@@ -32,7 +32,7 @@ Hot-air balloons float up a tall rocky shaft that scrolls up by itself. Each bal
   - Floating: cruising height at stage y 640. Below it a balloon rises back at up to 110 px/s faster than the view; above it, it sinks back at up to 70 px/s; vertical speed follows at a rate of 3/s. Bob ±10 px, every 2.2 s.
   - Puff: 520 px/s upward on top of the float (about 3 tiles of climb) and 300 px/s along the stick; 2000 ms cooldown.
   - Steering: top speed 440 px/s, reached at a rate of 3.2/s (about 1400 px/s² from rest).
-  - Ceiling 200 px below the top of the view; thorns touch 80 px above its bottom.
+  - Ceiling 244 px below the top of the view, so a balloon stays under the score strip even at two rows; thorns touch 80 px above its bottom.
   - Balloon: drawn 1.15× its 150-tall layout (envelope about 100 × 110, rider 66, over the kit's 56 px floor); body 82 × 172; spikes hurt only 10 px into their cell, so near misses feel like misses.
   - Bumps: 0.6 of the closing speed, at least 140 px/s. Birds: 180, 230, 280 px/s by tier; swoopers ±1 tile. Gusts: 380 px/s at a pull of 1.8/s. Sliders: 110 px/s.
   - Points: section 1, star 1, sky 3. Break after a round: 2.6 s, then the round card.
@@ -40,7 +40,7 @@ Hot-air balloons float up a tall rocky shaft that scrolls up by itself. Each bal
   - Late joiners watch and play from the next game (platform).
   - Kicked: the balloon vanishes at once (no pop), the strip updates, and the round ends if no balloon is left.
   - Disconnected: with the stick at rest the balloon just floats at cruising height, drawn asleep; hazards still pop it. On return, control comes back; a phone that missed its pop gets the Popped screen.
-  - Host refresh: the round starts over with earlier rounds kept. The checkpoint holds the round, the seed, points, stars and summits.
+  - Host refresh: the round starts over with earlier rounds kept. The checkpoint holds the round, the seed, points, stars and summits, saved as each round starts and ends; a refresh in the break plays the next round, and one after the last round goes to the results.
 - **Secrets:** none.
 - **Kit use:**
   - Level data: each section is a `LevelSource` with one shared legend: rock and spike tiles from the kit's legend, and the game's own markers: stars, birds (heading left or right, swooping or not), spike balls (bobbing up and down; hazard movers), sliding blocks (solid movers) and gusts (wind zones). 18 sections in three tiers of six (Breeze, Gusty, Storm) in `levels.ts`. Every section starts and ends with two clear rows, so any two stack.
