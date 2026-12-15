@@ -422,7 +422,7 @@ export class World {
       flightMs,
       born: now,
       s: 0,
-      n: pointsFor(to.reach),
+      n: pointsFor(Math.hypot(to.x - p.x, to.y - p.y)),
       k: 0,
       x: p.x,
       y: p.y,
