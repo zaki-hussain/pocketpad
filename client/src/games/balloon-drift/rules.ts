@@ -45,8 +45,11 @@ export const PUFF_ACCEPT_MS = 1850;
 export const STEER_SPEED = 440;
 export const STEER_RATE = 3.2;
 
-/** Balloons are held this far below the top of the view (under the score strip). */
-export const CEILING = 200;
+/**
+ * Balloons are held this far below the top of the view: under the score strip
+ * even when it wraps to two rows (about y 226 at 7 or 8 players).
+ */
+export const CEILING = 244;
 /** The thorns reach this far up from the bottom of the view. */
 export const THORN_REACH = 80;
 

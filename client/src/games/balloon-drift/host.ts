@@ -44,6 +44,9 @@ export const SKY_HOLD_MS = 1800;
 const FLAME_MS = 450;
 const HAPPY_MS = 600;
 const SCRAP_MS = 900;
+/** The progress rail on the right wall, in stage y: its flag clears a score strip of two rows. */
+const RAIL_TOP = 290;
+const RAIL_BOTTOM = 960;
 
 /** `sky`: the view reached the sky and the balloons are floating away. */
 type Stage = 'playing' | 'sky' | 'break' | 'over';
@@ -97,7 +100,7 @@ export default defineGame<Saved>({
     // --- Rounds ---
 
     const setUpRound = (): void => {
-      drift = createDrift(round, seed, sorted().map((s) => s.player.id));
+      drift = createDrift(Math.min(round, ROUNDS), seed, sorted().map((s) => s.player.id));
       lastBump = Number.NEGATIVE_INFINITY;
       for (const s of seats.values()) {
         s.roundPoints = 0;
@@ -106,18 +109,23 @@ export default defineGame<Saved>({
       }
     };
 
-    const beginRound = (): void => {
-      setUpRound();
-      stage = 'playing';
+    /** Saves the totals so far, with `next` the round a refresh plays (past ROUNDS: the game is over). */
+    const save = (next: number): void => {
       const list = sorted();
       ctx.checkpoint({
-        round,
+        round: next,
         seed,
         points: Object.fromEntries(list.map((s) => [s.player.id, s.points])),
         stars: Object.fromEntries(list.map((s) => [s.player.id, s.stars])),
         summits: Object.fromEntries(list.map((s) => [s.player.id, s.summits])),
       });
-      for (const s of list) ctx.controller.set(s.player, flyScreen(total(s)));
+    };
+
+    const beginRound = (): void => {
+      setUpRound();
+      stage = 'playing';
+      save(round);
+      for (const s of sorted()) ctx.controller.set(s.player, flyScreen(total(s)));
       showScores();
     };
 
@@ -131,6 +139,8 @@ export default defineGame<Saved>({
         s.roundPoints = 0;
         s.roundStars = 0;
       }
+      // A refresh in the break comes back to the next round, this one kept.
+      save(round + 1);
       showScores();
       ctx.time.after(BREAK_MS, () => {
         if (dead) return;
@@ -219,7 +229,9 @@ export default defineGame<Saved>({
 
     return {
       start() {
-        beginRound();
+        // A refresh in the last break comes back to a game already played.
+        if (round > ROUNDS) finishGame();
+        else beginRound();
       },
 
       update() {
@@ -331,7 +343,7 @@ export default defineGame<Saved>({
 
         // Stage coordinates: the thorns, the rail and the name tags.
         drawThorns(g, t, 0, STAGE_WIDTH, STAGE_HEIGHT - THORN_REACH, STAGE_HEIGHT, 0);
-        drawRail(g, t, STAGE_WIDTH - 144, 260, 960, sectionMarks(drift), progressOf(drift));
+        drawRail(g, t, STAGE_WIDTH - 144, RAIL_TOP, RAIL_BOTTOM, sectionMarks(drift), progressOf(drift));
         for (const s of list) {
           if (balloon(s)?.phase !== 'up') continue;
           const body = balloonBody(drift, s.player.id);

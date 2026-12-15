@@ -105,6 +105,42 @@ describe('Balloon Drift', () => {
     expect((back.screen('p1') as GamepadScreen).template).toBe('gamepad');
   });
 
+  it('saves at the end of a round too, so a refresh in the break plays the next round', async () => {
+    const t = start({ players: 2 });
+    await t.runUntil(() => t.saved()?.round === 2, 120_000);
+    // Still in the break, before the next round's card: round 1's points are kept.
+    expect(t.hud.interstitials).toEqual([]);
+    const saved = t.saved()!;
+    expect(saved.round).toBe(2);
+    const strip = t.hud.scores.at(-1)!;
+    for (const id of ids(2)) expect(saved.points[id]).toBe(Number(strip.find((s) => s.playerId === id)!.value));
+  });
+
+  it('comes back from a refresh after the last round straight to the results', async () => {
+    const resume: Saved = { round: 4, seed: 5, points: { p1: 3, p2: 7 }, stars: { p1: 2, p2: 0 }, summits: { p1: 0, p2: 1 } };
+    const t = start({ players: 2, resume });
+    await t.runUntil(() => t.session.state === 'ended', 10_000);
+    await settle();
+    const outcome = t.ended[0]!;
+    expect(outcome.type).toBe('finished');
+    if (outcome.type !== 'finished') return;
+    expect(outcome.result.placements).toEqual([['p2'], ['p1']]);
+    expect(outcome.result.awards).toEqual([
+      { playerId: 'p1', title: 'Most stars', value: '2' },
+      { playerId: 'p2', title: 'Most summits', value: '1' },
+    ]);
+  });
+
+  it('shows a phone that was away when its balloon popped the Popped screen when it is back', async () => {
+    const t = start({ players: 4 });
+    for (const id of ids(4)) t.link.disconnect(id);
+    await t.runUntil(() => ids(4).some((id) => status(t, id).title === 'Popped'), 60_000);
+    const gone = ids(4).find((id) => status(t, id).title === 'Popped')!;
+    t.link.reconnect(gone);
+    t.run(100);
+    expect(status(t, gone)).toMatchObject({ title: 'Popped', tone: 'bad' });
+  });
+
   it('takes a kicked player out at once', () => {
     const t = start({ players: 3 });
     t.run(1000);
