@@ -39,8 +39,85 @@ import type { World } from './world.ts';
 
 /** The whole stage. The default viewport: the world runs under the score strip. */
 export const FULL_VIEW: Readonly<Rect> = { x: 0, y: 0, w: STAGE_WIDTH, h: STAGE_HEIGHT };
-/** Inside the TV-safe margin and below the score strip: where split views go by default. */
+/**
+ * Inside the TV-safe margin and below a one-row score strip: where split views
+ * go by default. Its top-right corner is under the round clock: a game that
+ * shows the clock, or whose strip wraps to more rows, needs playArea().
+ */
 export const PLAY_AREA: Readonly<Rect> = { x: 96, y: 150, w: 1728, h: 876 };
+
+/**
+ * The score strip and the round clock, as the host lays them out (runner.css),
+ * measured on the TV under every theme. The strip starts 54 down and runs from
+ * x 96 to 290 short of the right edge (1534 wide), wrapping its cells into rows
+ * 12 apart; cells are 80 tall, or 68 when it shows more than 8 players, and
+ * grow with the characters of their value. Widths are the widest theme's
+ * (Arcade's pixel font, then Sketchbook's and Midnight's), so a row here never
+ * holds more cells than on the TV.
+ */
+const STRIP = { top: 54, left: 96, width: 1534, gap: 12, tall: 80, short: 68, many: 8 } as const;
+/** A cell's width: a face and padding, plus so much per character of its value; full size and small. */
+const CELL = { base: 118, char: 27, baseSmall: 98, charSmall: 22 } as const;
+/** Under the strip's last row: its cells' drop shadow (up to 8) and a little air. */
+const STRIP_CLEAR = 16;
+/** The round clock in the top-right corner (ctx.hud.timer): its left edge, and its bottom with the drop shadow. */
+const CLOCK = { left: 1682, bottom: 198 } as const;
+/** Room kept between the clock and the play area. */
+const CLOCK_CLEAR = 12;
+
+export interface PlayAreaOptions {
+  /** Cells in the strip (usually ctx.players.length): works out how many rows it wraps to. */
+  players?: number;
+  /** Characters in the longest value a cell shows: 2 for scores up to 99 (the default), 3 up to 999. */
+  digits?: number;
+  /** Width of one cell, if it is wider than its digits make it (hearts): wins over `digits`. */
+  cellWidth?: number;
+  /** Rows in the strip, if the game knows them (0: no strip shown); wins over `players`. */
+  rows?: number;
+  /** The round clock shows (ctx.hud.timer): keep clear of it too. */
+  clock?: boolean;
+  /**
+   * With `clock`: the shape that will be fitted into the area (width / height).
+   * The area then stops short of the clock instead of going under it, if that
+   * shows this shape bigger. Without it the area goes under the clock.
+   */
+  aspect?: number;
+}
+
+/**
+ * Inside the TV-safe margin and clear of the score strip, however many rows it
+ * wraps to, and of the round clock if it shows: pass it to splitViews, or use
+ * it as a viewport. Up to 8 players with scores below 100 and no clock gives
+ * PLAY_AREA; 12 players wrap to two rows.
+ *
+ *   splitViews(teams.length, level.width / level.height, playArea({ players: ctx.players.length, clock: true }))
+ *   createCamera(world, { mode: 'fit', viewport: playArea({ players: n, clock: true, aspect: level.width / level.height }) })
+ *   playArea({ players: n, cellWidth: 260 })   // cells with three hearts each
+ */
+export function playArea(options: PlayAreaOptions = {}): Rect {
+  const players = Math.max(0, Math.floor(options.players ?? 1));
+  const small = players > STRIP.many;
+  let rows = options.rows;
+  if (rows === undefined) {
+    const chars = Math.max(1, Math.floor(options.digits ?? 2));
+    const cell = options.cellWidth ?? (small ? CELL.baseSmall + CELL.charSmall * chars : CELL.base + CELL.char * chars);
+    const perRow = Math.max(1, Math.floor((STRIP.width + STRIP.gap) / (cell + STRIP.gap)));
+    rows = Math.ceil(players / perRow);
+  }
+  rows = Math.max(0, Math.floor(rows));
+  const bottom = PLAY_AREA.y + PLAY_AREA.h;
+  const tall = small ? STRIP.short : STRIP.tall;
+  const top = rows === 0 ? STRIP.top : Math.max(PLAY_AREA.y, STRIP.top + rows * tall + (rows - 1) * STRIP.gap + STRIP_CLEAR);
+  const area = { x: PLAY_AREA.x, y: top, w: PLAY_AREA.w, h: bottom - top };
+  const underClock = CLOCK.bottom + CLOCK_CLEAR;
+  if (!options.clock || top >= underClock) return area;
+  const under = { ...area, y: underClock, h: bottom - underClock };
+  const aspect = options.aspect;
+  if (aspect === undefined || !(aspect > 0)) return under;
+  const beside = { ...area, w: CLOCK.left - CLOCK_CLEAR - area.x };
+  const shows = (r: Rect): number => Math.min(r.w / aspect, r.h);
+  return shows(beside) > shows(under) + 1e-6 ? beside : under;
+}
 
 export type CameraMode = 'fit' | 'follow' | 'scroll';
 
