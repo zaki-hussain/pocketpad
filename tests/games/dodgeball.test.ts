@@ -291,6 +291,11 @@ describe('Dodgeball', () => {
     expect(hasBall(t, 'p1')).toBe(true);
     t.run(3100);
     expect(hasBall(t, 'p1')).toBe(false);
+    // And it stays down: asleep, they never pick it up again.
+    const pickups = t.sfx.filter((s) => s === 'pickup').length;
+    t.run(5000);
+    expect(hasBall(t, 'p1')).toBe(false);
+    expect(t.sfx.filter((s) => s === 'pickup').length).toBe(pickups);
     t.link.reconnect('p1');
     t.run(100);
     expect(t.avatarOf('p1')!.options.expression).not.toBe('asleep');

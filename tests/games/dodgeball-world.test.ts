@@ -537,4 +537,76 @@ describe('Dodgeball world', () => {
     });
     expect(results[0]).toEqual(results[1]);
   });
+
+  describe('a sleeping player (phone gone) with a ball', () => {
+    const reach = PLAYER_RADIUS + BALL_RADIUS;
+    /** Where to stand, facing which way: [name, x, y, facing], for a team on a court closed `closed` steps. */
+    const spots = (team: Team, closed: number): [string, number, number, number][] => {
+      const back = team === 0 ? COURT.x + closed * CLOSE_STEP_PX : COURT.x + COURT.w - closed * CLOSE_STEP_PX;
+      const inward = team === 0 ? 1 : -1;
+      const toBack = team === 0 ? Math.PI : 0;
+      const toLine = team === 0 ? 0 : Math.PI;
+      const top = COURT.y + PLAYER_RADIUS;
+      const bottom = COURT.y + COURT.h - PLAYER_RADIUS;
+      const mid = (back + MID_X) / 2;
+      return [
+        ['the start spot', back + inward * 90, top + 100, toLine],
+        ['the bench-return spot', back + inward * (PLAYER_RADIUS + 24), midY, toLine],
+        ['the back wall', back + inward * PLAYER_RADIUS, midY + 120, toLine],
+        ['the top wall', mid, top, Math.PI / 2],
+        ['the bottom wall', mid, bottom, -Math.PI / 2],
+        ['the centre line', MID_X - inward * PLAYER_RADIUS, midY - 120, toBack],
+        ['a back corner', back + inward * PLAYER_RADIUS, top, toLine + (team === 0 ? 1 : -1) * Math.PI / 4],
+        ['the middle of the half', mid, midY, toLine],
+      ];
+    };
+
+    for (const team of [0, 1] as Team[]) {
+      for (const closed of [0, 4]) {
+        for (const [name, x, y, facing] of spots(team, closed)) {
+          it(`drops it out of reach and never picks it up again: ${team === 0 ? 'left' : 'right'}, at ${name}${closed ? ', walls closed in' : ''}`, () => {
+            const { world, log, clock } = makeWorld();
+            for (let k = 0; k < closed; k++) world.closeStep();
+            const d = world.addDodger('d', team, x, y);
+            d.facing = facing;
+            const ball = world.addBall(0, 0);
+            world.give(d, ball, clock.now);
+            d.asleep = true;
+            // As the host runs it: the stick at rest, the ball let go after 3 s.
+            for (let i = 0; i < 10 * 60; i++) {
+              world.move(d, 0, 0, STEP_SECONDS, clock.now);
+              if (d.ball && clock.now >= 3000) world.dropBall(d);
+              clock.tick();
+            }
+            expect(d.ball).toBeNull();
+            expect(ball.state).toBe('loose');
+            expect(log.sounds).not.toContain('pickup');
+            expect(Math.hypot(ball.x - d.x, ball.y - d.y)).toBeGreaterThan(reach);
+            // On their own side, inside the court.
+            expect(team === 0 ? ball.x <= MID_X : ball.x >= MID_X).toBe(true);
+            expect(ball.y).toBeGreaterThanOrEqual(COURT.y + BALL_RADIUS);
+            expect(ball.y).toBeLessThanOrEqual(COURT.y + COURT.h - BALL_RADIUS);
+            // Awake again, they can walk over and take it.
+            d.asleep = false;
+            d.x = ball.x;
+            d.y = ball.y;
+            clock.tick();
+            expect(d.ball).toBe(ball);
+          });
+        }
+      }
+    }
+
+    it('never picks one up in their sleep, even standing on it; a teammate can', () => {
+      const { world, clock } = makeWorld();
+      const d = world.addDodger('d', 0, 640, midY);
+      d.asleep = true;
+      const ball = world.addBall(640, midY);
+      clock.wait(500);
+      expect(d.ball).toBeNull();
+      const mate = world.addDodger('m', 0, 640, midY + 20);
+      clock.tick();
+      expect(mate.ball).toBe(ball);
+    });
+  });
 });

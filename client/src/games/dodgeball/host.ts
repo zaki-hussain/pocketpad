@@ -375,6 +375,7 @@ export default defineGame<Saved>({
           const stick = ctx.input.axis(seat.player, 'move');
           world.move(d, stick.x, stick.y, dt, now);
           // A phone gone for a while lets go of its ball, so it isn't stuck out of play.
+          d.asleep = !seat.player.connected;
           if (seat.player.connected) seat.asleepSince = null;
           else {
             seat.asleepSince ??= now;

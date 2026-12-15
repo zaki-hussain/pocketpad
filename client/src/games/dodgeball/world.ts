@@ -48,6 +48,8 @@ export const DEAD_BOUNCE = 0.35;
 export const WALL_BOUNCE = 0.5;
 /** Speed of a ball bouncing off the player it knocked out. */
 export const REBOUND_SPEED = 260;
+/** A dropped ball lands this far from the player's centre, out of their reach. */
+export const DROP_PX = PLAYER_RADIUS + BALL_RADIUS + 14;
 
 /** Catch window, early side: a tap, and a full charge. */
 export const EARLY_TAP_MS = 60;
@@ -141,6 +143,8 @@ export interface Dodger {
   thrownAt: number;
   /** Moved this step, for drawing a little bob. */
   moving: boolean;
+  /** Their phone has gone (the host says): they stand still and never pick up a ball. */
+  asleep: boolean;
 }
 
 /** `loose` on the floor (harmless); `held`; `live` in flight; `stuck` on a player, waiting to be caught or count. */
@@ -259,6 +263,7 @@ export class World {
       caughtAt: -Infinity,
       thrownAt: -Infinity,
       moving: false,
+      asleep: false,
     };
     this.dodgers.set(id, d);
     return d;
@@ -407,18 +412,35 @@ export class World {
     return best ? Math.atan2(best.y - d.y, best.x - d.x) : d.facing;
   }
 
-  /** Drops a held ball at the player's feet. */
+  /**
+   * Drops a held ball just out of the player's reach: behind them, or, if a wall
+   * or the centre line is in the way, toward the middle of their half.
+   */
   dropBall(d: Dodger): void {
     const ball = d.ball;
     if (!ball) return;
     d.ball = null;
     ball.state = 'loose';
     ball.holder = null;
-    const back = d.facing + Math.PI;
-    ball.x = d.x + Math.cos(back) * (PLAYER_RADIUS + BALL_RADIUS + 2);
-    ball.y = d.y + Math.sin(back) * (PLAYER_RADIUS + BALL_RADIUS + 2);
-    ball.vx = Math.cos(back) * 120;
-    ball.vy = Math.sin(back) * 120;
+    let angle = d.facing + Math.PI;
+    const spot = (a: number) => ({ x: d.x + Math.cos(a) * DROP_PX, y: d.y + Math.sin(a) * DROP_PX });
+    const behind = spot(angle);
+    const inside = (p: { x: number; y: number }): boolean =>
+      p.x >= this.backX(0) + BALL_RADIUS &&
+      p.x <= this.backX(1) - BALL_RADIUS &&
+      p.y >= COURT.y + BALL_RADIUS &&
+      p.y <= COURT.y + COURT.h - BALL_RADIUS &&
+      (d.team === 0 ? p.x <= MID_X - BALL_RADIUS : p.x >= MID_X + BALL_RADIUS);
+    if (!inside(behind)) {
+      const cx = (this.backX(d.team) + MID_X) / 2;
+      const cy = COURT.y + COURT.h / 2;
+      if (Math.hypot(cx - d.x, cy - d.y) > 1) angle = Math.atan2(cy - d.y, cx - d.x);
+    }
+    const at = spot(angle);
+    ball.x = at.x;
+    ball.y = at.y;
+    ball.vx = Math.cos(angle) * 120;
+    ball.vy = Math.sin(angle) * 120;
     this.keepBallIn(ball);
     if (d.status === 'in') this.events.holding(d);
   }
@@ -476,9 +498,9 @@ export class World {
       if (now - ball.stuckAt > lateMs(ball.charge) + EPS) this.landHit(ball, d, now);
     }
 
-    // Walk over a loose ball on your side to pick it up.
+    // Walk over a loose ball on your side to pick it up. Not in your sleep.
     for (const d of this.dodgers.values()) {
-      if (d.status !== 'in' || d.ball) continue;
+      if (d.status !== 'in' || d.ball || d.asleep) continue;
       for (const ball of this.balls) {
         if (ball.state !== 'loose') continue;
         if (d.team === 0 ? ball.x > MID_X + BALL_RADIUS : ball.x < MID_X - BALL_RADIUS) continue;
