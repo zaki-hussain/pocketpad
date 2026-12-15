@@ -524,6 +524,47 @@ describe('Copycat: refreshes, leavers and latecomers', () => {
     for (const entry of entries) expect(entry.drawing.strokes.length).toBeGreaterThan(0);
   });
 
+  it('drops the ballot of a player kicked during the vote, and leaves them out of the placements', async () => {
+    const t = start({ players: 4 });
+    await playUntil(t, 'vote');
+    // p4 votes for p1, then is kicked. Then p1 and p3 vote for p2, and p2 for p3.
+    t.link.event('p4', voteOf(t.screen('p4'))!.content.id, { n: 'choose', ids: ['p1'] });
+    t.run(200);
+    expect(t.saved()!.vote!.answers).toHaveProperty('p4');
+    t.link.remove('p4');
+    t.run(200);
+    expect(t.saved()!.vote!.answers).not.toHaveProperty('p4');
+    const result = await playToEnd(t, { vote: (id) => [id === 'p1' ? 'p2' : id === 'p2' ? 'p3' : 'p2'] });
+    expect(result.placements).toEqual([['p2'], ['p3'], ['p1']]);
+    // Its chain stayed on the board, with every drawing in it.
+    expect(finalSave(t).chains.find((c) => c.owner === 'p4')).toBeDefined();
+  });
+
+  it('takes a player kicked on the results off the score strip and out of the placements', async () => {
+    const t = start({ players: 4 });
+    await playUntil(t, 'results', undefined, { vote: (id) => [id === 'p4' ? 'p1' : 'p4'] });
+    expect(t.hud.scores.at(-1)!.map((s) => s.playerId)).toContain('p4');
+    t.link.remove('p4');
+    t.run(200);
+    expect(t.hud.scores.at(-1)!.map((s) => s.playerId)).toEqual(['p1', 'p2', 'p3']);
+    const result = await playToEnd(t);
+    expect(result.placements).toEqual([['p1'], ['p2', 'p3']]);
+  });
+
+  it('carries on after a host refresh on the pass card, with the step just drawn kept', async () => {
+    const t = start({ players: 3 });
+    for (const id of seats(3)) t.link.event(id, 'pad', { n: 'drawing', drawing: scribble(inkOf(id, 0)) });
+    // `run` lets no promise in, so the game stays on the pass card.
+    t.run(2000);
+    expect(t.hud.interstitials).toEqual(['Pass!']);
+    const saved = t.saved()!;
+    expect(saved).toMatchObject({ stage: 'draw', step: 1, phase: null });
+    for (const chain of saved.chains) expect(drawingEntries(chain)).toHaveLength(1);
+    const back = start({ players: 3, resume: saved });
+    for (const id of seats(3)) expect(padOf(back.screen(id))!.prompt?.drawing).toBeDefined();
+    expect(padOf(back.screen('p1'))!.timer!.durationMs).toBe(40_000);
+  });
+
   it('draws a player whose phone has gone asleep, and gives their pad back with the picture so far', () => {
     const t = start({ players: 3 });
     const ink = '#2456ec';
