@@ -4,7 +4,7 @@
 
 import { afterEach, describe, expect, it } from 'vitest';
 
-import game, { CLOSE_FROM_MS, ROUND_MS, WIN_ROUNDS } from '../../client/src/games/dodgeball/host.ts';
+import game, { CLOSE_FROM_MS, MAX_ROUNDS, ROUND_MS, WIN_ROUNDS } from '../../client/src/games/dodgeball/host.ts';
 import type { Saved } from '../../client/src/games/dodgeball/host.ts';
 import { CATCH_LOCK_MS, CHARGE_MS, COURT, MID_X } from '../../client/src/games/dodgeball/world.ts';
 import type { ButtonPart, GamepadScreen, MessageScreen, StatusPanelPart } from '../../shared/controller.ts';
@@ -192,6 +192,48 @@ describe('Dodgeball', () => {
     expect(status(back, 'p1').pips).toEqual({ filled: 1, total: WIN_ROUNDS });
   });
 
+  it('saves the next round as a round ends, so a refresh in the break goes on to it with the score kept', async () => {
+    const t = start({ players: 2 });
+    await playUntil(t, ['p1'], () => t.hud.banners.includes('Left wins'), 120_000);
+    // Still in the break: no card yet.
+    expect(t.hud.interstitials).toEqual([]);
+    const saved = t.saved()!;
+    expect(saved).toMatchObject({ round: 2, wins: [1, 0], hits: { p1: 1, p2: 0 } });
+
+    const back = start({ players: 2, resume: saved });
+    expect(back.saved()).toEqual(saved);
+    expect(status(back, 'p1').pips).toEqual({ filled: 1, total: WIN_ROUNDS });
+    expect(back.screen('p1')!.template).toBe('gamepad');
+    expect(back.session.state).not.toBe('ended');
+  });
+
+  it('goes straight to the results when refreshed after the deciding round', async () => {
+    const t = start({ players: 2 });
+    await playUntil(t, ['p1'], () => t.hud.banners.filter((b) => b === 'Left wins').length === WIN_ROUNDS, 600_000);
+    const saved = t.saved()!;
+    expect(saved).toMatchObject({ round: WIN_ROUNDS + 1, wins: [WIN_ROUNDS, 0] });
+
+    const back = start({ players: 2, resume: saved });
+    await settle();
+    expect(back.session.state).toBe('ended');
+    const outcome = back.ended[0]!;
+    expect(outcome.type).toBe('finished');
+    if (outcome.type !== 'finished') return;
+    expect(outcome.result.placements).toEqual([['p1'], ['p2']]);
+    expect(outcome.result.awards).toEqual([{ playerId: 'p1', title: 'Most hits', value: String(WIN_ROUNDS) }]);
+    expect(back.hud.interstitials).toEqual([]);
+  });
+
+  it('goes straight to the results when refreshed after the last round, level: a draw', async () => {
+    const saved: Saved = { round: MAX_ROUNDS + 1, teams: { p1: 0, p2: 1 }, wins: [2, 2], hits: { p1: 3, p2: 2 }, catches: { p1: 0, p2: 1 } };
+    const back = start({ players: 2, resume: saved });
+    await settle();
+    expect(back.session.state).toBe('ended');
+    const outcome = back.ended[0]!;
+    if (outcome.type !== 'finished') throw new Error('not finished');
+    expect(outcome.result.placements).toEqual([['p1', 'p2']]);
+  });
+
   it('plays to three round wins with two players, then places the winning side first', async () => {
     const t = start({ players: 2 });
     await playUntil(t, ['p1'], () => t.session.state === 'ended', 600_000);
@@ -226,8 +268,10 @@ describe('Dodgeball', () => {
     expect(t.hud.scores.at(-1)!.map((s) => s.playerId)).toEqual(['p1', 'p3', 'p5', 'p4']);
     t.link.remove('p4');
     // The right side is empty: the left wins the round, and one of them crosses over.
-    await t.runUntil(() => t.saved()?.round === 2, 10_000);
+    await t.runUntil(() => t.hud.interstitials.includes('Round 2'), 10_000);
+    await settle();
     expect(t.hud.banners).toContain('Left wins');
+    expect(t.saved()!.round).toBe(2);
     expect(t.saved()!.teams).toEqual({ p1: 0, p3: 0, p5: 1 });
     expect(status(t, 'p5').icon).toBe('arrow-right');
   });

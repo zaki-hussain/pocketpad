@@ -5,7 +5,9 @@
 //
 // The rules, the catch judging included, live in world.ts; this file deals with
 // the platform: teams, phones, the score strip, rounds, checkpoints and drawing.
-// Each round is a checkpoint, so a host refresh replays the round from its start.
+// Each round starts with a checkpoint, so a host refresh replays the round from
+// its start; each round's end saves the next one, so a refresh in the break goes
+// on to it, or to the results once the match is decided.
 
 import { colorIndex } from '../../../../shared/palette.ts';
 import type { GamepadScreen, IconId, MessageScreen } from '../../../../shared/controller.ts';
@@ -235,6 +237,18 @@ export default defineGame<Saved>({
       // The score strip waits for GO: before it, the how-to screen has the top of the TV.
     };
 
+    /** The match so far, to play on from round `next`. */
+    const save = (next: number): Saved => ({
+      round: next,
+      teams: Object.fromEntries(sorted().map((s) => [s.player.id, s.team])),
+      wins: [wins[0], wins[1]],
+      hits: Object.fromEntries(sorted().map((s) => [s.player.id, s.hits])),
+      catches: Object.fromEntries(sorted().map((s) => [s.player.id, s.catches])),
+    });
+
+    /** A side has its round wins, or the last round has been played. */
+    const decided = (): boolean => Math.max(wins[0], wins[1]) >= WIN_ROUNDS || round > MAX_ROUNDS;
+
     const beginRound = (): void => {
       if (seats.size < 2) {
         finishGame();
@@ -244,13 +258,7 @@ export default defineGame<Saved>({
       roundStart = ctx.time.now();
       for (const seat of seats.values()) ctx.controller.patch(seat.player, 'throw', { disabled: !seat.dodger?.ball });
       ctx.hud.timer({ endsAt: roundStart + ROUND_MS, totalMs: ROUND_MS });
-      ctx.checkpoint({
-        round,
-        teams: Object.fromEntries(sorted().map((s) => [s.player.id, s.team])),
-        wins: [wins[0], wins[1]],
-        hits: Object.fromEntries(sorted().map((s) => [s.player.id, s.hits])),
-        catches: Object.fromEntries(sorted().map((s) => [s.player.id, s.catches])),
-      });
+      ctx.checkpoint(save(round));
       showScores();
     };
 
@@ -266,6 +274,8 @@ export default defineGame<Saved>({
       } else {
         ctx.hud.banner('Draw');
       }
+      // A refresh in the break goes on to the next round, or to the results.
+      ctx.checkpoint(save(round + 1));
       for (const seat of seats.values()) {
         seat.chargeFrom = null;
         ctx.controller.set(seat.player, endScreen(seat, winner));
@@ -275,11 +285,11 @@ export default defineGame<Saved>({
       showScores();
       ctx.time.after(BREAK_MS, () => {
         if (dead) return;
-        if (seats.size < 2 || Math.max(wins[0], wins[1]) >= WIN_ROUNDS || round >= MAX_ROUNDS) {
+        round += 1;
+        if (seats.size < 2 || decided()) {
           finishGame();
           return;
         }
-        round += 1;
         // The card runs on real time, so the game may have been quit meanwhile.
         void ctx.hud.interstitial(`Round ${round}`, { subtitle: `${wins[0]} – ${wins[1]}` }).then(() => {
           if (dead || stage !== 'break') return;
@@ -351,7 +361,9 @@ export default defineGame<Saved>({
 
     return {
       start() {
-        beginRound();
+        // Refreshed after the deciding round: straight to the results.
+        if (decided()) finishGame();
+        else beginRound();
       },
 
       update(dt) {
