@@ -49,7 +49,7 @@ import {
 } from './art.ts';
 import type { Paint } from './art.ts';
 import { formCrews, markOf } from './crews.ts';
-import { AVATAR_SCALE, MIN_AVATAR_PX, POINTER_PX, fanOut, layoutFor } from './layout.ts';
+import { AVATAR_SCALE, MIN_AVATAR_PX, POINTER_PX, fanOut, layoutFor, stackTags } from './layout.ts';
 import type { CopyLayout } from './layout.ts';
 import { LEVELS } from './levels.ts';
 import type { CrewSize } from './levels.ts';
@@ -475,8 +475,8 @@ export default defineGame<Saved>({
       );
       const shift = (sign: number): void =>
         bodies.forEach((b, i) => {
-          b.x += sign * fan[i]!.dx;
-          b.px += sign * fan[i]!.dx;
+          b.x += sign * fan[i]!;
+          b.px += sign * fan[i]!;
         });
       shift(1);
       try {
@@ -539,7 +539,7 @@ export default defineGame<Saved>({
             expression: (body, player) => (!player.connected ? 'asleep' : copy.home.has(body.id) || run.phase === 'clear' || run.phase === 'done' ? 'happy' : undefined),
           },
         });
-        drawTags(g, view, bodies, fan, alpha);
+        drawTags(g, view, bodies, alpha);
       } finally {
         shift(-1);
       }
@@ -604,24 +604,27 @@ export default defineGame<Saved>({
      * Name tags as the kit draws them (just above the head, no smaller than its
      * floor), except that a bunch's tags stack one above another.
      */
-    const drawTags = (g: CanvasRenderingContext2D, view: View, bodies: readonly Body[], fan: readonly { rank: number }[], alpha: number): void => {
+    const drawTags = (g: CanvasRenderingContext2D, view: View, bodies: readonly Body[], alpha: number): void => {
       const vp = view.viewport;
       const zoom = view.camera.zoom;
       const scale = clamp(0.8 * zoom, Math.min(0.8, TAG_MIN_SCALE), 0.8);
-      const pill = 28 * scale * 1.5 + 4;
+      const text = 28 * scale;
+      const row = text * 1.5 + 4;
+      const t = ctx.theme;
       g.save();
+      g.font = `${t['weight-display']} ${text}px ${t['font-display']}`;
+      const tags = bodies.flatMap((b) => {
+        const player = ctx.player(b.id);
+        if (!player || !b.active) return [];
+        const size = Math.max(Math.max(b.w, b.h) * AVATAR_SCALE, MIN_AVATAR_PX / zoom);
+        const head = worldToStage(view.camera, vp, { x: lerp(b.px, b.x, alpha), y: lerp(b.py, b.y, alpha) + b.h / 2 - size });
+        return [{ player, x: head.x, y: head.y - 22 * scale, w: g.measureText(player.name).width + text * 1.1 + 4 }];
+      });
+      const rows = stackTags(tags, row);
       g.beginPath();
       g.rect(vp.x, vp.y, vp.w, vp.h);
       g.clip();
-      bodies.forEach((b, i) => {
-        const player = ctx.player(b.id);
-        if (!player || !b.active) return;
-        const size = Math.max(Math.max(b.w, b.h) * AVATAR_SCALE, MIN_AVATAR_PX / zoom);
-        const x = lerp(b.px, b.x, alpha);
-        const y = lerp(b.py, b.y, alpha);
-        const head = worldToStage(view.camera, vp, { x, y: y + b.h / 2 - size });
-        ctx.hud.nameTag(g, player, head.x, head.y - 22 * scale - fan[i]!.rank * pill, { scale });
-      });
+      tags.forEach((tag, i) => ctx.hud.nameTag(g, tag.player, tag.x, tag.y - rows[i]! * row, { scale }));
       g.restore();
     };
 

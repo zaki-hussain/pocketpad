@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { CLOSE_COLOURS, MARKS, areClose, clashes, formCrews, markOf, spreadColours } from '../../client/src/games/colour-gates/crews.ts';
-import { AVATAR_SCALE, COPY_ZOOM, FAN, LEVEL_W, MIN_AVATAR_PX, POINTER_PX, areaFor, avatarPx, fanOut, layoutFor } from '../../client/src/games/colour-gates/layout.ts';
+import { AVATAR_SCALE, COPY_ZOOM, FAN, LEVEL_W, MIN_AVATAR_PX, POINTER_PX, areaFor, avatarPx, fanOut, layoutFor, stackTags } from '../../client/src/games/colour-gates/layout.ts';
 import { COLS, CREW_SIZES, LEVELS, ROWS, THING_TYPES } from '../../client/src/games/colour-gates/levels.ts';
 import { tileset } from '../../client/src/games/colour-gates/rules.ts';
 import { awards, placeOf, placements } from '../../client/src/games/colour-gates/scoring.ts';
@@ -262,15 +262,21 @@ describe('Colour Gates layout', () => {
       w,
       w,
     );
-    expect(out[0]!.dx).toBeCloseTo(-w * FAN / 2);
-    expect(out[1]!.dx).toBeCloseTo((w * FAN) / 2);
-    expect(out.slice(0, 2).map((o) => o.rank)).toEqual([0, 1]);
-    expect(out.slice(2)).toEqual([
-      { dx: 0, rank: 0 },
-      { dx: 0, rank: 0 },
-    ]);
+    expect(out[0]).toBeCloseTo(-w * FAN / 2);
+    expect(out[1]).toBeCloseTo((w * FAN) / 2);
+    expect(out.slice(2)).toEqual([0, 0]);
     const three = fanOut([{ x: 0, y: 0 }, { x: 0, y: 0 }, { x: 0, y: 0 }], w, w);
-    expect(three.map((o) => o.rank)).toEqual([0, 1, 2]);
-    expect(three[1]!.dx).toBe(0);
+    expect(three[1]).toBe(0);
+    expect(three[2]! - three[1]!).toBeCloseTo(w * FAN);
+  });
+
+  it('stacks name tags that would cover each other, lowest staying put', () => {
+    const row = 40;
+    // Three on one spot climb in order; one far off stays.
+    expect(stackTags([{ x: 0, y: 500, w: 100 }, { x: 10, y: 500, w: 100 }, { x: 20, y: 500, w: 100 }, { x: 600, y: 500, w: 100 }], row)).toEqual([0, 1, 2, 0]);
+    // A tag just above and beside a lower one (someone mid-jump) moves up, the lower one does not.
+    expect(stackTags([{ x: 50, y: 480, w: 100 }, { x: 0, y: 500, w: 100 }], row)).toEqual([1, 0]);
+    // Clear of each other: nobody moves.
+    expect(stackTags([{ x: 0, y: 500, w: 100 }, { x: 0, y: 300, w: 100 }, { x: 101, y: 500, w: 100 }], row)).toEqual([0, 0, 0]);
   });
 });

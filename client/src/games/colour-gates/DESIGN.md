@@ -32,7 +32,7 @@ Side view. Every player has gates in their own colour that only they can walk th
 - 3 crews: a 2 x 2 grid at 56 px tiles, each camera following its crew; the fourth cell is the race board (one row per crew: its faces and level pips). Four copies never happen: crews hold up to four, so 12 players make three crews.
 - Every view sits in the kit's play area for the players the game starts with: clear of the score strip (two rows at 11-12 players) and of the round clock, and never moving during the game.
 - In split views avatars are drawn at least 56 px across (the copies are zoomed rather than shrunk), and a member outside their copy's view shows as a 60 px face with a pointer at its edge.
-- Members on one spot (they pass through each other) are drawn fanned out sideways, their name tags stacked, so nobody hides behind a crew-mate.
+- Members on one spot (they pass through each other) are drawn fanned out sideways, and name tags that would cover each other stack upwards, so nobody hides behind a crew-mate.
 - Each copy shows "3/5" in its corner. The score strip shows each player's crew's levels cleared.
 - At a glance: gates solid or dashed-open, plates up or sunk and glowing, exit slots filling in colour, reset icons over voters, last-call clock.
 - Each avatar wears its mark as a small badge beside the name tag, so a player can match themselves to their gates by shape as well as colour.

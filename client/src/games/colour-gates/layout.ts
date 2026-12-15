@@ -105,11 +105,10 @@ export function avatarPx(zoom: number): number {
 /**
  * Members pass through each other, so several can stand on one spot. Bodies
  * closer than about half a body each way form a bunch; a bunch is drawn
- * spread sideways (FAN of a body apart, in the order given) and its name tags
- * stack upwards. Returns, per point, the sideways shift in world units and how
- * many tags up its tag goes.
+ * spread sideways, FAN of a body apart in the order given. Returns, per
+ * point, the sideways shift in world units.
  */
-export function fanOut(points: readonly { x: number; y: number }[], w: number, h: number): { dx: number; rank: number }[] {
+export function fanOut(points: readonly { x: number; y: number }[], w: number, h: number): number[] {
   const n = points.length;
   const group = points.map((_, i) => i);
   const find = (i: number): number => (group[i] === i ? i : (group[i] = find(group[i]!)));
@@ -120,14 +119,34 @@ export function fanOut(points: readonly { x: number; y: number }[], w: number, h
       if (Math.abs(a.x - b.x) < w * 0.6 && Math.abs(a.y - b.y) < h * 0.6) group[find(j)] = find(i);
     }
   }
-  const out = points.map(() => ({ dx: 0, rank: 0 }));
+  const out = points.map(() => 0);
   const bunches = new Map<number, number[]>();
   for (let i = 0; i < n; i += 1) bunches.set(find(i), [...(bunches.get(find(i)) ?? []), i]);
   for (const members of bunches.values()) {
     if (members.length < 2) continue;
     members.forEach((i, k) => {
-      out[i] = { dx: (k - (members.length - 1) / 2) * w * FAN, rank: k };
+      out[i] = (k - (members.length - 1) / 2) * w * FAN;
     });
   }
   return out;
+}
+
+/**
+ * Name tags never cover each other: lowest first (then in the order given),
+ * each tag that would overlap one already placed goes up a row until it is
+ * clear. Tags are centred on x, with y their centre. Returns rows up, per tag.
+ */
+export function stackTags(tags: readonly { x: number; y: number; w: number }[], row: number): number[] {
+  const order = tags.map((_, i) => i).sort((a, b) => tags[b]!.y - tags[a]!.y || a - b);
+  const placed: { x: number; y: number; w: number }[] = [];
+  const rows = tags.map(() => 0);
+  for (const i of order) {
+    const t = tags[i]!;
+    let up = 0;
+    const hits = (y: number): boolean => placed.some((p) => Math.abs(p.y - y) < row && Math.abs(p.x - t.x) < (p.w + t.w) / 2);
+    while (hits(t.y - up * row) && up < tags.length) up += 1;
+    rows[i] = up;
+    placed.push({ x: t.x, y: t.y - up * row, w: t.w });
+  }
+  return rows;
 }
