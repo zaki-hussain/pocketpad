@@ -7,6 +7,7 @@ import {
   BODY_SIZE,
   FULL_VIEW,
   PLAY_AREA,
+  TAG_MIN_SCALE,
   TILE,
   addBody,
   addLink,
@@ -23,6 +24,7 @@ import {
   isBehind,
   makeTileset,
   parseLevel,
+  playArea,
   readPad,
   requestJump,
   shakeCamera,
@@ -156,6 +158,34 @@ describe('platform kit cameras', () => {
     expect(ahead.x + ahead.w / 2).toBeLessThanOrEqual(b.x + b.w + 1e-6);
   });
 
+  it('keeps its own margin at each edge, or one for both', () => {
+    const world = worldOf(runner(200));
+    const cam = createCamera(world, { mode: 'scroll', axis: 'x', speed: 400 });
+    const b = cameraBounds(cam);
+    const place = (): Body[] => [addBody(world, { id: `back${world.state.bodies.length}`, x: b.x + 10, y: 7.5 * T }), addBody(world, { id: `front${world.state.bodies.length}`, x: b.x + b.w - 10, y: 7.5 * T })];
+    const [back1, front1] = place() as [Body, Body];
+    holdInView(cam, world, [back1, front1], { push: true, hold: true, margin: 100 });
+    expect(back1.x - back1.w / 2).toBeCloseTo(b.x + 100, 6);
+    expect(front1.x + front1.w / 2).toBeCloseTo(b.x + b.w - 100, 6);
+    const [back2, front2] = place() as [Body, Body];
+    holdInView(cam, world, [back2, front2], { push: true, hold: true, margin: { back: 60, front: 300 } });
+    expect(back2.x - back2.w / 2).toBeCloseTo(b.x + 60, 6);
+    expect(front2.x + front2.w / 2).toBeCloseTo(b.x + b.w - 300, 6);
+    const [back3, front3] = place() as [Body, Body];
+    holdInView(cam, world, [back3, front3], { push: true, hold: true, margin: { front: 200 } });
+    expect(back3.x - back3.w / 2).toBeCloseTo(b.x, 6);
+    expect(front3.x + front3.w / 2).toBeCloseTo(b.x + b.w - 200, 6);
+    // A climber scrolling up: back is the bottom edge, front the top.
+    const tower = worldOf(Array.from({ length: 60 }, (_, r) => (r === 59 ? '#'.repeat(30) : '.'.repeat(30))));
+    const up = createCamera(tower, { mode: 'scroll', axis: 'y', dir: -1, speed: 200 });
+    const ub = cameraBounds(up);
+    const low = addBody(tower, { id: 'low', x: 15 * T, y: ub.y + ub.h - 10, control: 'free', tune: { gravity: 0 } });
+    const high = addBody(tower, { id: 'high', x: 15 * T, y: ub.y + 10, control: 'free', tune: { gravity: 0 } });
+    holdInView(up, tower, [low, high], { push: true, hold: true, margin: { back: 50, front: 150 } });
+    expect(low.y + low.h / 2).toBeCloseTo(ub.y + ub.h - 50, 6);
+    expect(high.y - high.h / 2).toBeCloseTo(ub.y + 150, 6);
+  });
+
   it('interpolates between updates and shakes without moving the world', () => {
     const world = worldOf(runner(100));
     const cam = createCamera(world, { mode: 'scroll', axis: 'x', speed: 600 });
@@ -194,6 +224,74 @@ describe('platform kit split views', () => {
       });
     }
   }
+
+  it('keeps the play area clear of the score strip as it wraps', () => {
+    const bottom = PLAY_AREA.y + PLAY_AREA.h;
+    // One row: PLAY_AREA, up to 8 players with scores below 100.
+    expect(playArea()).toEqual(PLAY_AREA);
+    expect(playArea({ players: 8 })).toEqual(PLAY_AREA);
+    expect(playArea({ rows: 1 })).toEqual(PLAY_AREA);
+    // Three digits wrap 8 full-size cells (80 tall) to two rows: 54 + 80 + 12 + 80, then clearance.
+    expect(playArea({ players: 8, digits: 3 })).toEqual({ x: 96, y: 242, w: 1728, h: bottom - 242 });
+    // More than 8: small cells (68 tall). One row still clears PLAY_AREA's top.
+    expect(playArea({ players: 10 })).toEqual(PLAY_AREA);
+    // 12 players wrap to two rows, whatever the scores: 54 + 68 + 12 + 68, then clearance.
+    for (const digits of [1, 2, 3]) expect(playArea({ players: 12, digits })).toEqual({ x: 96, y: 218, w: 1728, h: bottom - 218 });
+    // Wide cells wrap sooner: 7 players with hearts in two rows of 80-tall cells.
+    expect(playArea({ players: 7, cellWidth: 260 })).toEqual({ x: 96, y: 242, w: 1728, h: bottom - 242 });
+    expect(playArea({ players: 12, cellWidth: 260 }).y).toBe(54 + 3 * 68 + 2 * 12 + 16);
+    // No strip: the whole TV-safe area.
+    expect(playArea({ rows: 0 })).toEqual({ x: 96, y: 54, w: 1728, h: bottom - 54 });
+    expect(playArea({ players: 0 })).toEqual({ x: 96, y: 54, w: 1728, h: bottom - 54 });
+    // Split views inside it stay clear of the strip.
+    for (const v of splitViews(3, 16 / 9, playArea({ players: 12 }))) expect(v.y).toBeGreaterThanOrEqual(218);
+  });
+
+  it('never fits more score cells in a row than the TV does, under any theme', () => {
+    // Cell widths measured on the host (runner.css) for values of 1, 2 and 3 characters.
+    const measured: Record<string, { full: number[]; small: number[] }> = {
+      cute: { full: [141.2, 164.6, 188.9], small: [116.6, 135.8, 155.6] },
+      midnight: { full: [141, 164.4, 190.5], small: [115.8, 134.8, 156.3] },
+      sketchbook: { full: [140.2, 166.4, 192.5], small: [115.4, 136.8, 158.3] },
+      arcade: { full: [142.8, 169.5, 196.3], small: [117.9, 139.8, 161.7] },
+    };
+    const top = (rows: number, small: boolean): number => Math.max(PLAY_AREA.y, 54 + rows * (small ? 68 : 80) + (rows - 1) * 12 + 16);
+    for (const [theme, widths] of Object.entries(measured)) {
+      for (let players = 1; players <= 12; players += 1) {
+        for (const digits of [1, 2, 3]) {
+          const small = players > 8;
+          const cell = (small ? widths.small : widths.full)[digits - 1]!;
+          const rows = Math.ceil(players / Math.floor((1534 + 12) / (cell + 12)));
+          expect(playArea({ players, digits }).y, `${theme}, ${players} players, ${digits} digits`).toBeGreaterThanOrEqual(top(rows, small));
+        }
+      }
+    }
+  });
+
+  it('keeps the play area clear of the round clock in the top-right corner', () => {
+    const bottom = PLAY_AREA.y + PLAY_AREA.h;
+    const clock = { x: 1682, y: 44, w: 142, h: 154 };
+    const overlaps = (a: Rect, b: Rect): boolean => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+    expect(overlaps(PLAY_AREA, clock)).toBe(true);
+    // Under the clock, by default.
+    expect(playArea({ clock: true })).toEqual({ x: 96, y: 210, w: 1728, h: bottom - 210 });
+    expect(playArea({ rows: 0, clock: true })).toEqual({ x: 96, y: 210, w: 1728, h: bottom - 210 });
+    // A strip of two rows already clears it.
+    expect(playArea({ players: 12, clock: true })).toEqual(playArea({ players: 12 }));
+    expect(playArea({ players: 8, digits: 3, clock: true })).toEqual(playArea({ players: 8, digits: 3 }));
+    // A 16:9 level shows bigger beside the clock than under it; a long runner, under it.
+    const beside = playArea({ players: 4, clock: true, aspect: 16 / 9 });
+    expect(beside).toEqual({ x: 96, y: 150, w: 1574, h: 876 });
+    expect(playArea({ players: 4, clock: true, aspect: 3 })).toEqual(playArea({ clock: true }));
+    for (const players of [1, 4, 8, 9, 12]) {
+      for (const aspect of [undefined, 0.5, 1, 16 / 9, 2, 4]) {
+        const area = playArea({ players, clock: true, aspect });
+        expect(overlaps(area, clock)).toBe(false);
+        expect(area.y).toBeGreaterThanOrEqual(playArea({ players }).y);
+        for (const v of splitViews(2, aspect ?? 1, area)) expect(overlaps(v, clock)).toBe(false);
+      }
+    }
+  });
 
   it('puts tall levels side by side, wide ones in a stack, and four squares in a grid', () => {
     const tall = splitViews(2, 0.5);
@@ -317,7 +415,12 @@ describe('platform kit drawing', () => {
     expect(cam.zoom).toBeLessThan(0.5);
     drawScene(fakeCanvas().g, art, world, viewOf(cam), 1);
     for (const a of art.avatars) expect(a.size * cam.zoom).toBeCloseTo(AVATAR_MIN_PX, 6);
-    for (const t of art.tags) expect(t.scale).toBeCloseTo(0.6, 6);
+    // Name tags stay at the 20 px floor (28 px type x 0.72), unless the game asks for less.
+    expect(TAG_MIN_SCALE * 28).toBeGreaterThanOrEqual(20);
+    for (const t of art.tags) expect(t.scale).toBeCloseTo(TAG_MIN_SCALE, 6);
+    art.tags.length = 0;
+    drawScene(fakeCanvas().g, art, world, viewOf(cam), 1, { tags: { minScale: 0.5 } });
+    for (const t of art.tags) expect(t.scale).toBeCloseTo(0.5, 6);
     art.avatars.length = 0;
     drawScene(fakeCanvas().g, art, world, viewOf(cam), 1, { bodies: { minPx: 80 } });
     for (const a of art.avatars) expect(a.size * cam.zoom).toBeCloseTo(80, 6);

@@ -4,10 +4,10 @@
 //   const runtime = createControllerRuntime({ mount, client, audio });
 //   runtime.screen.subscribe((screen) => { /* null: show the waiting view */ });
 //
-// Built in parts.ts: tap zone, big button, joystick, status panel, timer bar, and
-// a stick standing in for tilt. Each later part has a file of its own (tilt.ts,
-// choice.ts, card.ts, text.ts, draw.ts) and registers itself from there; a part
-// type nobody has registered shows a neutral placeholder:
+// Built in parts.ts: tap zone, big button, joystick, status panel and timer bar.
+// Each later part has a file of its own (tilt.ts, choice.ts, card.ts, text.ts,
+// draw.ts) and registers itself from there; a part type nobody has registered
+// shows a neutral placeholder:
 //
 //   registerPart('choice', (part, ctx) => ({ el, update, destroy }));
 
@@ -32,7 +32,6 @@ export { Frame, needsRotation, stickValue } from './geometry.ts';
 export type { Box } from './geometry.ts';
 
 registerBuiltInParts();
-// After the built-in parts, so the real tilt replaces the stand-in.
 registerTilt();
 registerChoice();
 registerCard();

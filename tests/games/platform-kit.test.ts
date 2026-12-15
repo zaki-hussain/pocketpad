@@ -10,6 +10,7 @@ import {
   JUMP_HEIGHT,
   TILE,
   addBody,
+  addForce,
   addZone,
   bodiesIn,
   bodiesNear,
@@ -531,6 +532,39 @@ describe('platform kit bodies', () => {
     const hit = run(hot, 2000).find((e) => e.type === 'hazard');
     expect(hit).toEqual({ type: 'hazard', body: 'd', cell: null, zone: 'lava', platform: null });
   });
+
+  it('caps a rise against gravity with maxRise, forces included, whichever way gravity pulls', () => {
+    const open = Array.from({ length: 40 }, (_, r) => (r === 0 || r === 39 ? '#'.repeat(40) : '#' + '.'.repeat(38) + '#'));
+    // A diver: sinks under its own gravity and lifts itself with a force twice as strong.
+    const lift = (dir: 'down' | 'up' | 'left' | 'right', maxRise: number): Body => {
+      const world = worldOf(open);
+      const b = addBody(world, { id: 'd', x: 20 * T, y: 20 * T, control: 'free', gravity: dir, tune: { gravity: 1000, maxRise } });
+      const [ux, uy] = dir === 'down' ? [0, -1] : dir === 'up' ? [0, 1] : dir === 'left' ? [1, 0] : [-1, 0];
+      run(world, 700, () => addForce(b, ux * 2000, uy * 2000));
+      return b;
+    };
+    // No cap by default: 0.7 s at a net 1000 up is about 700.
+    expect(-lift('down', 0).vy).toBeGreaterThan(650);
+    expect(-lift('down', 300).vy).toBeCloseTo(300, 6);
+    expect(lift('up', 300).vy).toBeCloseTo(300, 6);
+    expect(lift('left', 300).vx).toBeCloseTo(300, 6);
+    expect(-lift('right', 300).vx).toBeCloseTo(300, 6);
+    // It leaves falling and sideways speed alone.
+    const world = worldOf(open, { tuning: { maxRise: 100 } });
+    const faller = addBody(world, { id: 'f', x: 10 * T, y: 5 * T, control: 'free', tune: { gravity: 1000 } });
+    faller.vx = 800;
+    run(world, 300);
+    expect(faller.vy).toBeGreaterThan(250);
+    expect(faller.vx).toBeCloseTo(800, 6);
+    // A jump's take-off is a rise too.
+    const room = worldOf(['#####', '#...#', '#...#', '#...#', '#...#', '#####'], { tuning: { maxRise: 400 } });
+    const jumper = standIn(room, 'j', 2, 4);
+    run(room, 100);
+    requestJump(jumper);
+    jumper.jumpHeld = true;
+    stepWorld(room, STEP_MS);
+    expect(jumper.vy).toBeCloseTo(-400, 6);
+  });
 });
 
 // ---------------------------------------------------------------------------
@@ -634,6 +668,20 @@ describe('platform kit world', () => {
     }
     expect(JSON.stringify(saveWorld(two))).toBe(JSON.stringify(saveWorld(one)));
     expect(worldRandom(one)).toBe(worldRandom(two));
+  });
+
+  it('carries on from a save made before a tuning field existed, with its default', () => {
+    const level = parseLevel({ grid: ROOM }, makeTileset());
+    const one = createWorld(level, { seed: 3, tuning: { runSpeed: 300 } });
+    play(one);
+    const saved = JSON.parse(JSON.stringify(saveWorld(one))) as ReturnType<typeof saveWorld>;
+    delete (saved.tuning as Partial<typeof saved.tuning>).maxRise;
+    const two = createWorld(level, { state: saved });
+    expect(two.state.tuning.maxRise).toBe(0);
+    expect(two.state.tuning.runSpeed).toBe(300);
+    run(one, 500);
+    run(two, 500);
+    expect(JSON.stringify(saveWorld(two))).toBe(JSON.stringify(saveWorld(one)));
   });
 
   it('gives the same random numbers from the same seed', () => {
