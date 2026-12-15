@@ -31,7 +31,6 @@ export const DEMO_MANIFESTS: readonly GameManifest[] = [
   { id: 'copycat', name: 'Copycat', pitch: 'Copy the copy, faster', category: 'drawing', minPlayers: 3, maxPlayers: 12, minutes: 8, parts: ['draw', 'choice'], howTo: [] },
   { id: 'doodle-telephone', name: 'Doodle Telephone', pitch: 'Draw it, describe it, repeat', category: 'drawing', minPlayers: 4, maxPlayers: 12, minutes: 10, parts: ['draw', 'text'], howTo: [] },
   { id: 'colour-gates', name: 'Colour Gates', pitch: 'Open the way for each other', category: 'puzzle', minPlayers: 2, maxPlayers: 12, minutes: 10, parts: ['joystick', 'button'], howTo: [] },
-  { id: 'magnet-mates', name: 'Magnet Mates', pitch: 'Pull, push, cross together', category: 'puzzle', minPlayers: 2, maxPlayers: 12, minutes: 10, parts: ['joystick', 'button'], howTo: [] },
   { id: 'escape-crew', name: 'Escape Crew', pitch: 'Share clues, beat the clock', category: 'puzzle', minPlayers: 2, maxPlayers: 8, minutes: 15, parts: ['card', 'choice'], howTo: [] },
   { id: 'block-builders', name: 'Block Builders', pitch: 'Build it before the flood', category: 'puzzle', minPlayers: 2, maxPlayers: 12, minutes: 8, parts: ['joystick', 'button'], howTo: [] },
 ];
