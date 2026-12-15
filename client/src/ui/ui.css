@@ -352,12 +352,15 @@
   transform-origin: left center;
   transform: scaleX(var(--p, 1));
   background: var(--timer-fill, var(--player));
+  /* A rim in the fill's own dark, so a pale player colour (Snow) still shows on a pale track, in every theme. */
+  border: calc(var(--ow) * 0.6) solid var(--timer-edge, var(--player-dark));
   border-radius: var(--radius-pill);
   box-shadow: inset 0 0.16em 0 color-mix(in srgb, var(--surface) 35%, transparent);
 }
 
 .pp-timerbar.is-low .pp-timerbar__fill {
   background: var(--bad);
+  border-color: color-mix(in srgb, var(--bad) 70%, var(--ink));
 }
 
 .pp-clock {

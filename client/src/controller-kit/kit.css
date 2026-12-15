@@ -427,7 +427,10 @@
   border-radius: 50%;
   background: var(--player-light);
   border: calc(var(--ow) * 1.6) solid var(--player);
-  box-shadow: 0 var(--lp) 0 var(--player-dark);
+  /* A thin dark rim outside the ring, so a pale colour's ring (Snow) shows on a pale screen. */
+  box-shadow:
+    0 0 0 calc(var(--ow) * 0.6) var(--player-dark),
+    0 var(--lp) 0 var(--player-dark);
   pointer-events: none;
 }
 
