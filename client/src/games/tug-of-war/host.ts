@@ -10,7 +10,9 @@
 // and whenever the two clocks drift apart (a host tab that stalls).
 //
 // Each round starts from a checkpoint, and so does the break after it: a host
-// refresh replays the current round with the round wins kept.
+// refresh replays the current round with the round wins kept, after its card.
+//
+// Where everyone stands, and their name tags, is worked out in layout.ts.
 
 import type { AvatarExpression } from '../../../../shared/avatar.ts';
 import type { ControllerScreen, StatusPanelPart, Tone } from '../../../../shared/controller.ts';
@@ -26,7 +28,6 @@ import {
   LINE_DIST,
   MUD_DROP,
   PANEL_Y,
-  PIT_DEPTH,
   PIT_HALF,
   drawBeatTrack,
   drawDrum,
@@ -41,6 +42,8 @@ import {
   drawSplash,
   drawSweat,
 } from './art.ts';
+import { HEAVE_TO, TAG_FONT, avatarSize, frontGap, planTags, sinkDepth, spacing as teamSpacing, standX, tagWidth, tagX, tagY } from './layout.ts';
+import type { TagSpot } from './layout.ts';
 import { manifest } from './manifest.ts';
 import { MAX_ROUNDS, ROUND_MS, Rope, TEAMS, WINS_NEEDED, awards, balanceTeams, matchOver, placements, rebalance, tempoFor } from './rules.ts';
 import type { Feel, Puller, Team, Wins } from './rules.ts';
@@ -64,8 +67,6 @@ export const BREAK_MS = 3000;
 export const DRIFT_MS = 40;
 /** At GO and after a pause, when it is this far out. */
 const SETTLE_MS = 4;
-/** How far past the line the winners heave the rope at the end of a round. */
-const HEAVE_TO = 1.18;
 
 /** Words on the phone for how the player is pulling. */
 const MOOD_WORDS: Record<Feel | 'tired' | 'idle', { text: string | null; tone: Tone }> = {
@@ -81,14 +82,9 @@ const MOOD_WORDS: Record<Feel | 'tired' | 'idle', { text: string | null; tone: T
 const SIDE_NAME: Record<Team, string> = { 1: 'Left', 2: 'Right' };
 const TEAM_TOKEN = { 1: 'team-1', 2: 'team-2' } as const;
 
-/** Avatar size for the bigger team's head count, so six a side still fits. */
-export function avatarSize(perTeam: number): number {
-  return [200, 200, 184, 160, 142, 128, 118][clamp(Math.round(perTeam), 0, 6)]!;
-}
-
-/** The front player's distance from the marker: on the pit's rim. */
-export function frontGap(size: number): number {
-  return PIT_HALF + size * 0.3;
+/** The card before a round: its number, and word that the beat is faster than the last. */
+export function roundCard(round: number): [string, { subtitle?: string }] {
+  return [`Round ${round}`, round > 1 && tempoFor(round) < tempoFor(round - 1) ? { subtitle: 'Faster beat' } : {}];
 }
 
 /** How each player looks on the TV, kept between frames. */
@@ -104,6 +100,10 @@ interface View {
   inPit: boolean;
   /** What the phone's status says now. */
   mood: Feel | 'tired' | 'idle';
+  /** The team they pulled for in the last round, for its result: they may have swapped sides since. */
+  roundTeam: Team;
+  /** Their name tag's width at scale 1, measured at the last frame. */
+  tagWidth: number;
 }
 
 interface Blob {
@@ -152,7 +152,7 @@ export default defineGame<Saved>({
       const saved = resume?.stats[player.id];
       if (saved) [puller.taps, puller.judged, puller.qualitySum] = saved;
       puller.active = player.connected;
-      views.set(player.id, { player, x: CENTRE_X, tugAt: -1e9, tugBy: 0, sparkleAt: -1e9, inPit: false, mood: 'idle' });
+      views.set(player.id, { player, x: CENTRE_X, tugAt: -1e9, tugBy: 0, sparkleAt: -1e9, inPit: false, mood: 'idle', roundTeam: puller.team, tagWidth: 0 });
     }
 
     let stage: Stage = 'ready';
@@ -204,10 +204,12 @@ export default defineGame<Saved>({
       status: pullStatus(p),
     });
 
+    /** The round's result, for the team they pulled for in it. */
     const resultScreen = (p: Puller): ControllerScreen => {
-      const pips = { filled: wins[p.team], total: WINS_NEEDED };
+      const team = views.get(p.id)?.roundTeam ?? p.team;
+      const pips = { filled: wins[team], total: WINS_NEEDED };
       if (winner === 0) return { template: 'message', status: { type: 'status', id: 'state', title: 'Draw', pips, tone: 'neutral' } };
-      if (winner === p.team) return { template: 'message', status: { type: 'status', id: 'state', icon: 'crown', title: 'Round won', pips, tone: 'good' } };
+      if (winner === team) return { template: 'message', status: { type: 'status', id: 'state', icon: 'crown', title: 'Round won', pips, tone: 'good' } };
       return { template: 'message', status: { type: 'status', id: 'state', title: 'Round lost', pips, tone: 'bad' } };
     };
 
@@ -283,6 +285,7 @@ export default defineGame<Saved>({
         popAt = endedAt;
       }
       ctx.hud.timer(null);
+      for (const view of views.values()) view.roundTeam = rope.pullers.get(view.player.id)?.team ?? view.roundTeam;
       for (const p of rope.pullers.values()) {
         ctx.controller.set(p.id, resultScreen(p));
         if (team !== 0) ctx.controller.buzz(p.id, p.team === team ? 'win' : 'lose');
@@ -298,11 +301,9 @@ export default defineGame<Saved>({
           finishGame();
           return;
         }
-        const before = tempoFor(round);
         round += 1;
-        const faster = tempoFor(round) < before;
         // The card runs on real time, so the game may have been quit meanwhile.
-        void ctx.hud.interstitial(`Round ${round}`, faster ? { subtitle: 'Faster beat' } : {}).then(() => {
+        void ctx.hud.interstitial(...roundCard(round)).then(() => {
           if (!dead && stage === 'break') beginRound();
         });
       });
@@ -333,8 +334,9 @@ export default defineGame<Saved>({
         puller.breakRun();
         const who = ctx.player(id);
         if (who) ctx.hud.banner(`${who.name} swaps sides`, { player: who });
-        if (stage === 'pulling') ctx.controller.set(id, pullScreen(puller, phoneBeat()));
-        if (stage === 'break') ctx.controller.set(id, resultScreen(puller));
+        // Before GO and mid-round the phone turns the new team's colour at once. In a break it
+        // keeps the result of the team it pulled for, and gets the new colour with the next round.
+        if (stage === 'ready' || stage === 'pulling') ctx.controller.set(id, pullScreen(puller, phoneBeat()));
         ctx.controller.buzz(id, 'turn');
       }
     });
@@ -349,12 +351,16 @@ export default defineGame<Saved>({
 
     const perTeam = (): number => Math.max(1, ...TEAMS.map((team) => teamOf(team).length));
     const size = (): number => avatarSize(perTeam());
-    const spacing = (): number => {
-      const n = perTeam();
-      if (n <= 1) return 0;
-      const room = CENTRE_X - ctx.stage.safe.x - LINE_DIST - frontGap(size()) - size() * 0.5 - 8;
-      return Math.min(size() * 1.2, room / (n - 1));
-    };
+    /** Half the widest back player's tag, so it too stays inside the safe area. */
+    const backTag = (): number =>
+      Math.max(
+        0,
+        ...TEAMS.map((team) => {
+          const back = teamOf(team).at(-1);
+          return back ? (views.get(back.id)?.tagWidth ?? 0) / 2 : 0;
+        }),
+      );
+    const spacing = (): number => teamSpacing(perTeam(), ctx.stage.safe, backTag());
     const ropeY = (): number => GROUND_Y - size() * 0.33;
 
     /** Where the marker is drawn: the rope's, or the victory heave after a round. */
@@ -371,8 +377,7 @@ export default defineGame<Saved>({
       const puller = rope.pullers.get(id);
       if (!puller) return CENTRE_X;
       const rank = teamOf(puller.team).indexOf(puller);
-      const side = puller.team === 1 ? -1 : 1;
-      return CENTRE_X + markerAt() * LINE_DIST + side * (frontGap(size()) + rank * spacing());
+      return standX(puller.team, rank, markerAt(), size(), spacing());
     }
 
     /** How deep a player at `x` has sunk into the mud, 0..1. */
@@ -402,6 +407,13 @@ export default defineGame<Saved>({
         ctx.audio.music(null);
         if (matchOver(wins, round - 1) || round > MAX_ROUNDS) {
           finishGame();
+          return;
+        }
+        if (resume && round > 1) {
+          // Back from a refresh into a later round (or the break before it): its card first, as between rounds.
+          void ctx.hud.interstitial(...roundCard(round)).then(() => {
+            if (!dead && stage === 'ready') beginRound();
+          });
           return;
         }
         beginRound();
@@ -499,8 +511,9 @@ export default defineGame<Saved>({
 
         // The rope runs from behind one team to behind the other.
         const list = [...views.values()].sort((a, b) => a.x - b.x);
-        const x0 = Math.min(markerX - frontGap(S), ...list.map((v) => v.x)) - S * 0.55;
-        const x1 = Math.max(markerX + frontGap(S), ...list.map((v) => v.x)) + S * 0.55;
+        const safe = ctx.stage.safe;
+        const x0 = Math.max(safe.x, Math.min(markerX - frontGap(S), ...list.map((v) => v.x)) - S * 0.55);
+        const x1 = Math.min(safe.x + safe.w, Math.max(markerX + frontGap(S), ...list.map((v) => v.x)) + S * 0.55);
         drawRope(g, t, x0, x1, RY, marker * LINE_DIST);
 
         // Players, back of each team first, leaning on the rope.
@@ -511,14 +524,14 @@ export default defineGame<Saved>({
           if (!puller) continue;
           const side = puller.team === 1 ? -1 : 1;
           const tug = Math.exp(-(now - view.tugAt) / 120) * view.tugBy;
-          const depth = sunk(view.x) * S * 0.5;
+          const depth = sinkDepth(sunk(view.x), S, RY);
           const x = view.x + side * tug * 16;
           let y = RY + depth;
           let lean = side * (0.18 + 0.22 * clamp(puller.force, 0, 1.2) / 1.2 + 0.08 * tug);
           let expression: AvatarExpression = 'idle';
           if (!view.player.connected) expression = 'asleep';
           else if (stage === 'break' || stage === 'over') {
-            if (winner === puller.team) {
+            if (winner === view.roundTeam) {
               expression = 'cheer';
               y -= Math.abs(Math.sin((now - endedAt) / 140)) * 16;
               lean = side * 0.42;
@@ -566,18 +579,23 @@ export default defineGame<Saved>({
           }
         }
 
-        // Name tags last, under the feet, in staggered rows when a team is crowded.
-        const gap = spacing();
-        const rows = gap === 0 || gap >= 230 ? 1 : gap >= 115 ? 2 : 3;
-        const scale = 1;
+        // Name tags last, under the feet, in staggered rows when a team is crowded. Measured as
+        // the HUD draws them, so the rows and size can keep every tag clear of the others.
+        g.save();
+        g.font = `${t['weight-display']} ${TAG_FONT}px ${t['font-display']}`;
+        for (const view of views.values()) view.tagWidth = tagWidth(g.measureText(view.player.name).width);
+        g.restore();
+        const spots: (TagSpot & { view: View })[] = [];
         for (const team of TEAMS) {
           teamOf(team).forEach((puller, rank) => {
             const view = views.get(puller.id);
-            if (!view) return;
-            // Someone in the mud has their tag below the pit, clear of their face.
-            const depth = sunk(view.x) * (PIT_DEPTH + 10);
-            ctx.hud.nameTag(g, view.player, view.x, GROUND_Y + 52 + (rank % rows) * 46 + depth, { scale });
+            if (view) spots.push({ side: team, rank, width: view.tagWidth, view });
           });
+        }
+        const { rows, scale } = planTags(spots, S, spacing(), safe);
+        for (const spot of spots) {
+          const x = tagX(spot.view.x, spot.width, scale, safe);
+          ctx.hud.nameTag(g, spot.view.player, x, tagY(spot.rank % rows, scale), { scale });
         }
       },
 

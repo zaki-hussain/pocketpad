@@ -3,11 +3,13 @@
 
 import { afterEach, describe, expect, it } from 'vitest';
 
+import { BEAT_Y, CENTRE_X, DRUM_R, GROUND_Y, MUD_DROP, PIT_HALF } from '../../client/src/games/tug-of-war/art.ts';
 import game, { BREAK_MS } from '../../client/src/games/tug-of-war/host.ts';
 import type { Saved } from '../../client/src/games/tug-of-war/host.ts';
+import { BACK_REACH, FACE_LOW, TAG_FONT, tagWidth } from '../../client/src/games/tug-of-war/layout.ts';
 import { ROUND_MS, TEMPO_MS, WINS_NEEDED } from '../../client/src/games/tug-of-war/rules.ts';
 import type { Team } from '../../client/src/games/tug-of-war/rules.ts';
-import { STEP_MS } from '../../client/src/sdk/helpers.ts';
+import { STEP_MS, safeArea } from '../../client/src/sdk/helpers.ts';
 import type { MessageScreen, StatusPanelPart, TapScreen } from '../../shared/controller.ts';
 import { player } from '../sdk/fakes.ts';
 import { playGame, settle } from './harness.ts';
@@ -370,6 +372,156 @@ describe('Tug of War', () => {
     const at = t.ctx.time.now();
     await t.runUntil(() => t.hud.interstitials.length === 1, 20_000);
     expect(t.ctx.time.now() - at).toBeGreaterThanOrEqual(BREAK_MS - STEP_MS);
+  });
+});
+
+describe('Tug of War on the TV', () => {
+  const safe = safeArea();
+
+  /** Every frame from now on: the name tags drawn (as boxes) and the avatars, checked by `check`. */
+  function watch(t: Play, check: (tags: { name: string; left: number; right: number; top: number; bottom: number }[], avatars: ReturnType<Play['drawn']>) => void): void {
+    let tags: { name: string; left: number; right: number; top: number; bottom: number }[] = [];
+    t.ctx.hud.nameTag = (_g, p, x, y, o = {}) => {
+      const scale = o.scale ?? 1;
+      // The test canvas measures every letter 10 wide.
+      const w = tagWidth(p.name.length * 10) * scale;
+      const h = TAG_FONT * 1.5 * scale;
+      tags.push({ name: p.name, left: x - w / 2, right: x + w / 2, top: y - h / 2, bottom: y + h / 2 });
+    };
+    const begin = t.stage.onBegin;
+    t.stage.onBegin = () => {
+      if (tags.length > 0) check(tags, t.drawn());
+      tags = [];
+      begin?.();
+    };
+  }
+
+  for (const n of [2, 3, 5, 10, 11, 12]) {
+    it(`keeps everyone and every tag inside the safe area at ${n} players, tags apart, faces out of the mud`, async () => {
+      // Twelve-letter names, as long as the platform allows.
+      const people = ids(n).map((id, i) => player(id, { name: `Player${String(i + 1).padStart(2, '0')}abcd` }));
+      const t = start({ players: people, seed: n });
+      let frames = 0;
+      let sunk = 0;
+      watch(t, (tags, avatars) => {
+        frames += 1;
+        expect(tags).toHaveLength(n);
+        for (const tag of tags) {
+          expect(tag.left, tag.name).toBeGreaterThanOrEqual(safe.x);
+          expect(tag.right, tag.name).toBeLessThanOrEqual(safe.x + safe.w);
+          expect(tag.bottom, tag.name).toBeLessThanOrEqual(safe.y + safe.h);
+        }
+        for (let i = 0; i < tags.length; i++) {
+          for (let j = i + 1; j < tags.length; j++) {
+            const [p, q] = [tags[i]!, tags[j]!];
+            const apart = p.right + 1 <= q.left || q.right + 1 <= p.left || p.bottom + 1 <= q.top || q.bottom + 1 <= p.top;
+            expect(apart, `${p.name} and ${q.name}`).toBe(true);
+          }
+        }
+        for (const a of avatars) {
+          expect(a.x - a.size * BACK_REACH).toBeGreaterThanOrEqual(safe.x);
+          expect(a.x + a.size * BACK_REACH).toBeLessThanOrEqual(safe.x + safe.w);
+          if (Math.abs(a.x - CENTRE_X) < PIT_HALF - 20) {
+            sunk += 1;
+            expect(a.y + a.size * FACE_LOW).toBeLessThanOrEqual(GROUND_Y + MUD_DROP + 0.01);
+          }
+        }
+      });
+      // One team pulls the rope over its line; then the heave, through the break.
+      const winners = members(t, 1, n);
+      await play(t, Object.fromEntries(winners.map((id) => [id, 'beat' as Style])), () => roundOver(t));
+      t.run(BREAK_MS - 200);
+      expect(frames).toBeGreaterThan(200);
+      // Someone went into the mud, and was checked.
+      expect(sunk).toBeGreaterThan(0);
+    });
+  }
+
+  it('keeps the drum below where the banners go', () => {
+    // The HUD's banners start 196 px down and two of them, 14 apart, reach about 415.
+    expect(BEAT_Y - DRUM_R * 1.16).toBeGreaterThan(415);
+  });
+});
+
+describe('Tug of War when someone swaps sides', () => {
+  it('turns the phone of someone who swaps sides before GO the new colour at once', () => {
+    const t = playGame(game, { players: 5 });
+    active.push(t);
+    const big = members(t, 1, 5).length === 3 ? 1 : 2;
+    const small = members(t, big === 1 ? 2 : 1, 5);
+    t.link.remove(small[0]!);
+    t.run(100);
+    const moved = t.hud.banners.find((b) => b.endsWith('swaps sides'))!;
+    const mover = ids(5).find((id) => moved.startsWith(t.ctx.player(id)?.name ?? '?'))!;
+    expect(teamOf(t, mover)).not.toBe(big);
+    expect(zone(t, mover).beat?.everyMs).toBe(TEMPO_MS[0]);
+    const left = ids(5).filter((id) => id !== small[0]);
+    expect(left.filter((id) => teamOf(t, id) === 1)).toHaveLength(2);
+    // And keeps it at GO.
+    t.go();
+    t.run(100);
+    expect(teamOf(t, mover)).not.toBe(big);
+  });
+
+  it('leaves the result of the team they pulled for on the phone of someone who swaps in a break', async () => {
+    const t = start({ players: 5 });
+    const big: Team = members(t, 1, 5).length === 3 ? 1 : 2;
+    const bigs = members(t, big, 5);
+    const smalls = members(t, big === 1 ? 2 : 1, 5);
+    await play(t, Object.fromEntries(bigs.map((id) => [id, 'beat' as Style])), () => roundOver(t));
+    t.run(500);
+    t.link.remove(smalls[0]!);
+    t.run(100);
+    const moved = t.hud.banners.find((b) => b.endsWith('swaps sides'))!;
+    const mover = bigs.find((id) => moved.startsWith(t.ctx.player(id)!.name))!;
+    // They pulled for the winners: their phone still says so, with that team's win.
+    expect(status(t, mover)).toMatchObject({ title: 'Round won', tone: 'good', pips: { filled: 1, total: WINS_NEEDED } });
+    expect(t.link.to(mover)).toContainEqual(['b', 'turn']);
+    // The TV shows them cheering with the team they won with.
+    expect(t.avatarOf(mover)!.options.expression).toBe('cheer');
+    // The next round puts them on the new side.
+    await t.runUntil(() => t.screen(mover)?.template === 'tap', 20_000);
+    expect(teamOf(t, mover)).not.toBe(big);
+    expect(status(t, mover).pips).toEqual({ filled: 0, total: WINS_NEEDED });
+  });
+});
+
+describe('Tug of War after a host refresh', () => {
+  /** Starts from a checkpoint and records each card with its subtitle. */
+  function resumeAt(saved: Saved, n = 2): { t: Play; cards: [string, string | undefined][] } {
+    const t = playGame(game, { players: n, resume: saved });
+    active.push(t);
+    const cards: [string, string | undefined][] = [];
+    const card = t.ctx.hud.interstitial;
+    t.ctx.hud.interstitial = (title, o) => {
+      cards.push([title, o?.subtitle]);
+      return card(title, o);
+    };
+    t.go();
+    return { t, cards };
+  }
+
+  it('shows the next round\'s card before it starts, as between rounds', async () => {
+    const { t, cards } = resumeAt({ round: 2, wins: { 1: 1, 2: 0 }, teams: { p1: 1, p2: 2 }, stats: {} });
+    // Before the card has gone, the round has not started.
+    expect(t.hud.timers.filter((x) => x !== null)).toHaveLength(0);
+    await settle();
+    t.run(STEP_MS);
+    expect(cards).toEqual([['Round 2', 'Faster beat']]);
+    expect(t.hud.timers.at(-1)).toMatchObject({ totalMs: ROUND_MS });
+    expect(zone(t, 'p1').beat?.everyMs).toBe(TEMPO_MS[1]);
+    expect(status(t, 'p1').pips).toEqual({ filled: 1, total: WINS_NEEDED });
+  });
+
+  it('shows the third round\'s card too, and none for the first', async () => {
+    const third = resumeAt({ round: 3, wins: { 1: 1, 2: 1 }, teams: { p1: 1, p2: 2 }, stats: {} });
+    await settle();
+    expect(third.cards).toEqual([['Round 3', 'Faster beat']]);
+    const first = resumeAt({ round: 1, wins: { 1: 0, 2: 0 }, teams: { p1: 1, p2: 2 }, stats: {} });
+    await settle();
+    first.t.run(STEP_MS);
+    expect(first.cards).toEqual([]);
+    expect(first.t.hud.timers.at(-1)).toMatchObject({ totalMs: ROUND_MS });
   });
 });
 

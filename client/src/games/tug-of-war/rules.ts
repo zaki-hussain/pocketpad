@@ -62,10 +62,22 @@ export const TIRED_BELOW = 0.6;
 
 /** How long a pull lasts after the tap that made it (time constant, seconds). */
 export const FORCE_TAU_S = 0.45;
-/** The smaller team's pull per player is multiplied by (bigger ÷ smaller) to this power. */
-export const BOOST_EXPONENT = 0.8;
+/**
+ * The smaller team's pull per player is multiplied by (bigger ÷ smaller) to this
+ * power. At 1 the numbers cancel out: equal players on uneven teams are an even
+ * contest (tests/games/tug-of-war-fair.test.ts). 0.8 left the bigger team winning
+ * 86–99% of matches, since the round goes to whoever is ahead at the bell.
+ */
+export const BOOST_EXPONENT = 1;
 /** How far the rope moves each second, in line distances, when one side pulls perfectly and the other not at all. */
 export const ROPE_SPEED = 0.2;
+/**
+ * The rope's pull is divided by (players on the bigger team) to this power. At 1
+ * a full team moves it as fast as a lone player does; but a close contest between
+ * big teams then barely moves it, and is settled on the clock by a small lead.
+ * Lower (0.5) makes big teams' leads move the rope more: the knob to try at 10–12.
+ */
+export const CROWD_POWER = 1;
 /** How quickly the rope's speed follows the pull (per second). */
 export const ROPE_RESPONSE = 4;
 
@@ -265,8 +277,7 @@ export function rebalance(teams: Map<string, Team>, order: readonly string[]): s
 
 /**
  * How much harder each player on a team pulls: 1 for equal teams, more for
- * the smaller team, so 2 against 1 or 6 against 5 is still a contest, while
- * the bigger team keeps a small edge.
+ * the smaller team, so 2 against 1 or 6 against 5 is an even contest.
  */
 export function teamBoost(mine: number, theirs: number): number {
   if (mine <= 0 || theirs <= mine) return 1;
@@ -330,16 +341,19 @@ export class Rope {
     for (const p of this.pullers.values()) p.breakRun();
   }
 
-  /** Players on each team whose phones are here. */
-  activeSizes(): Record<Team, number> {
+  /**
+   * Players on each team: everyone in the game, asleep or not. A phone that
+   * drops still counts, so locking a phone only ever costs its team.
+   */
+  sizes(): Record<Team, number> {
     const sizes = { 1: 0, 2: 0 };
-    for (const p of this.pullers.values()) if (p.active) sizes[p.team] += 1;
+    for (const p of this.pullers.values()) sizes[p.team] += 1;
     return sizes;
   }
 
-  /** Each team's pull: its players' pulls added up, with the smaller team's boost. */
+  /** Each team's pull: its awake players' pulls added up, with the smaller team's boost. */
   forces(): Record<Team, number> {
-    const sizes = this.activeSizes();
+    const sizes = this.sizes();
     const sums = { 1: 0, 2: 0 };
     for (const p of this.pullers.values()) if (p.active) sums[p.team] += p.force;
     return { 1: sums[1] * teamBoost(sizes[1], sizes[2]), 2: sums[2] * teamBoost(sizes[2], sizes[1]) };
@@ -351,10 +365,10 @@ export class Rope {
    */
   step(dt: number): Team | null {
     for (const p of this.pullers.values()) p.step(dt);
-    const sizes = this.activeSizes();
+    const sizes = this.sizes();
     const forces = this.forces();
     // In units of one player's perfect pull per player, so a 6-a-side rope moves like a 1-a-side one.
-    const width = Math.max(1, sizes[1], sizes[2]);
+    const width = Math.max(1, sizes[1], sizes[2]) ** CROWD_POWER;
     const target = (ROPE_SPEED * (forces[2] - forces[1])) / width;
     this.velocity += (target - this.velocity) * (1 - Math.exp(-ROPE_RESPONSE * dt));
     this.marker += this.velocity * dt;

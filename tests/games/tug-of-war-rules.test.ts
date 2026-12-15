@@ -208,17 +208,20 @@ describe('Tug of War rules: teams', () => {
     expect(teamSizes(lopsided)).toEqual({ 1: 3, 2: 2 });
   });
 
-  it('gives the smaller team a boost per player, but not quite enough to cancel the numbers', () => {
+  it('gives the smaller team a boost per player that cancels the numbers out', () => {
     expect(teamBoost(3, 3)).toBe(1);
     expect(teamBoost(3, 2)).toBe(1);
     expect(teamBoost(0, 2)).toBe(1);
-    // Equal effort from every player: the bigger team keeps a small edge.
+    // Equal effort from every player: both teams pull alike (the sim in tug-of-war-fair.test.ts plays it out).
     const edge = (small: number, big: number): number => big / (small * teamBoost(small, big));
-    expect(edge(1, 2)).toBeGreaterThan(1.05);
-    expect(edge(1, 2)).toBeLessThan(1.25);
-    expect(edge(2, 3)).toBeLessThan(1.15);
-    expect(edge(5, 6)).toBeGreaterThan(1);
-    expect(edge(5, 6)).toBeLessThan(1.05);
+    for (const [small, big] of [
+      [1, 2],
+      [2, 3],
+      [3, 4],
+      [5, 6],
+    ] as const) {
+      expect(edge(small, big)).toBeCloseTo(1, 9);
+    }
   });
 });
 
@@ -277,21 +280,30 @@ describe('Tug of War rules: the rope', () => {
     expect(Math.abs(rope.marker)).toBeLessThan(0.05);
   });
 
-  it('makes two against one a contest: a steady solo beats a pair with a slacker', () => {
+  it('makes two against one a contest: a steady solo beats a pair with a slacker, and holds a steady pair', () => {
+    expect(race(ropeWith({ solo: 1, a: 2, b: 2 }), { solo: P, a: P }).winner).toBe(1);
+    // With all three steady, nobody gets anywhere.
     const rope = ropeWith({ solo: 1, a: 2, b: 2 });
-    expect(race(rope, { solo: P, a: P }).winner).toBe(1);
-    // With all three steady, the pair's small edge tells.
-    expect(race(ropeWith({ solo: 1, a: 2, b: 2 }), { solo: P, a: P, b: P }).winner).toBe(2);
+    expect(race(rope, { solo: P, a: P, b: P }, 20_000).winner).toBeNull();
+    expect(Math.abs(rope.marker)).toBeLessThan(0.05);
   });
 
-  it('counts only players whose phones are here, for the pull and the boost', () => {
+  it('counts a sleeping phone in its team, so locking a phone never helps', () => {
     const rope = ropeWith({ solo: 1, a: 2, b: 2 });
     rope.setActive('b', false);
-    expect(rope.activeSizes()).toEqual({ 1: 1, 2: 1 });
+    expect(rope.sizes()).toEqual({ 1: 1, 2: 2 });
     expect(rope.tap('b', 0)).toBeNull();
-    const result = race(rope, { solo: P, a: P }, 15_000);
-    expect(result.winner).toBeNull();
-    expect(Math.abs(rope.marker)).toBeLessThan(0.05);
+    // The solo keeps the boost for two; the pair pulls with one.
+    expect(race(rope, { solo: P, a: P }).winner).toBe(1);
+    // A sleeper on the smaller team does not hand its pull to the others either.
+    const small = ropeWith({ x: 1, y: 1, a: 2, b: 2, c: 2 });
+    small.setActive('y', false);
+    expect(race(small, { x: P, a: P, b: P, c: P }).winner).toBe(2);
+    // Gone for good (kicked), they no longer count.
+    const kicked = ropeWith({ solo: 1, a: 2, b: 2 });
+    kicked.remove('b');
+    expect(kicked.sizes()).toEqual({ 1: 1, 2: 1 });
+    expect(race(kicked, { solo: P, a: P }, 15_000).winner).toBeNull();
   });
 
   it('says which team is ahead', () => {

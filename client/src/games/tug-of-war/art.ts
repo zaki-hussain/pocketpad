@@ -17,8 +17,8 @@ export const PIT_HALF = 125;
 export const PIT_DEPTH = 118;
 /** Where the mud's surface sits below the ground line. */
 export const MUD_DROP = 26;
-/** The drum and its beat track. */
-export const BEAT_Y = 340;
+/** The drum and its beat track: below the HUD's banners (two of them reach about 415), above the tallest players. */
+export const BEAT_Y = 500;
 export const DRUM_R = 62;
 /** How far the beat dots start from the drum: two beats away. */
 export const BEAT_TRACK = 420;
@@ -247,7 +247,7 @@ export function drawDrum(g: CanvasRenderingContext2D, t: ThemeTokens, x: number,
   const line = t['outline-width'] * 2;
   if (hit > 0) {
     g.beginPath();
-    g.arc(x, y, r * (1.05 + (1 - hit) * 0.9), 0, TAU);
+    g.arc(x, y, r * (1.05 + (1 - hit) * 0.55), 0, TAU);
     g.lineWidth = line * 2 * hit;
     g.strokeStyle = t['world-wall-edge'];
     g.globalAlpha = hit * 0.7;
