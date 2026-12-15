@@ -6,12 +6,12 @@
 
 import { afterEach, describe, expect, it } from 'vitest';
 
-import game, { PAD_ASPECT } from '../../client/src/games/copycat/host.ts';
+import game, { PAD_ASPECT, padId } from '../../client/src/games/copycat/host.ts';
 import type { Saved } from '../../client/src/games/copycat/host.ts';
 import { RESULTS_MS, VOTE_MS } from '../../client/src/games/copycat/rules.ts';
 import { COPYCAT_PROMPTS } from '../../client/src/games/_doodle-kit/words.ts';
 import type { Chain, DrawingEntry } from '../../client/src/games/_doodle-kit/types.ts';
-import type { ControllerScreen, Drawing, FormScreen } from '../../shared/controller.ts';
+import type { ControllerScreen, Drawing, FormScreen, PartEvent } from '../../shared/controller.ts';
 import type { GameResult } from '../../shared/scoring.ts';
 import { player } from '../sdk/fakes.ts';
 import { playGame, settle } from './harness.ts';
@@ -553,7 +553,7 @@ describe('Copycat: refreshes, leavers and latecomers', () => {
 
   it('carries on after a host refresh on the pass card, with the step just drawn kept', async () => {
     const t = start({ players: 3 });
-    for (const id of seats(3)) t.link.event(id, 'pad', { n: 'drawing', drawing: scribble(inkOf(id, 0)) });
+    for (const id of seats(3)) t.link.event(id, padId(0), { n: 'drawing', drawing: scribble(inkOf(id, 0)) });
     // `run` lets no promise in, so the game stays on the pass card.
     t.run(2000);
     expect(t.hud.interstitials).toEqual(['Pass!']);
@@ -568,9 +568,9 @@ describe('Copycat: refreshes, leavers and latecomers', () => {
   it('draws a player whose phone has gone asleep, and gives their pad back with the picture so far', () => {
     const t = start({ players: 3 });
     const ink = '#2456ec';
-    t.link.event('p2', 'pad', { n: 'stroke-start', c: ink, w: 18, x: 100, y: 100 });
-    t.link.event('p2', 'pad', { n: 'stroke-add', p: [200, 150, 300, 220] });
-    t.link.event('p2', 'pad', { n: 'stroke-end' });
+    t.link.event('p2', padId(0), { n: 'stroke-start', c: ink, w: 18, x: 100, y: 100 });
+    t.link.event('p2', padId(0), { n: 'stroke-add', p: [200, 150, 300, 220] });
+    t.link.event('p2', padId(0), { n: 'stroke-end' });
     t.run(200);
     t.link.disconnect('p2');
     t.run(500);
@@ -580,6 +580,47 @@ describe('Copycat: refreshes, leavers and latecomers', () => {
     t.run(200);
     const pad = padOf(t.screen('p2'))!;
     expect(pad.content.type === 'draw' && pad.content.value?.strokes.map((s) => s.c)).toEqual([ink]);
+  });
+
+  it('gives each step its own pad, and hears only that step's pad', async () => {
+    const t = start({ players: 3 });
+    // The warm-up pad before GO is another pad again, so its scribble stays out of step 0.
+    expect(t.link.screensTo('p1')[0]!.screen).toMatchObject({ content: { type: 'draw', id: 'pad' } });
+    expect(padOf(t.screen('p1'))!.content.id).toBe(padId(0));
+    await playUntil(t, 'draw', 1);
+    for (const id of seats(3)) expect(padOf(t.screen(id))!.content.id).toBe(padId(1));
+    // A host refresh within the step keeps the id, so a phone keeps the picture it has.
+    const back = start({ players: 3, resume: t.saved()! });
+    for (const id of seats(3)) expect(padOf(back.screen(id))!.content.id).toBe(padId(1));
+  });
+
+  it('keeps the last step's picture out of the next step when a phone drops across the boundary', async () => {
+    const t = start({ players: 3 });
+    const ink = '#2456ec';
+    const strokes: PartEvent[] = [
+      { n: 'stroke-start', c: ink, w: 18, x: 100, y: 100 },
+      { n: 'stroke-add', p: [200, 150, 300, 220] },
+      { n: 'stroke-end' },
+    ];
+    for (const e of strokes) t.link.event('p1', padId(0), e);
+    for (const id of ['p2', 'p3']) t.link.event(id, padId(0), { n: 'drawing', drawing: scribble(inkOf(id, 0)) });
+    t.link.disconnect('p1');
+    await playUntil(t, 'draw', 1, { idle: () => true });
+    // Step 0 has p1's picture so far.
+    const byP1 = (): DrawingEntry[] => t.saved()!.chains.flatMap((c) => drawingEntries(c).filter((e) => e.author === 'p1'));
+    expect(byP1().map((e) => e.drawing.strokes.map((s) => s.c))).toEqual([[ink]]);
+    // Back in step 1, the phone still on step 0's pad sends its picture again,
+    // and the Done it pressed offline: none of it is heard.
+    t.link.reconnect('p1');
+    t.run(100);
+    for (const e of [{ n: 'clear' } as PartEvent, ...strokes]) t.link.event('p1', padId(0), e);
+    t.link.event('p1', padId(0), { n: 'drawing', drawing: scribble(ink) });
+    t.run(200);
+    expect(t.saved()!.phase!.answers.p1).toBeUndefined();
+    expect(padOf(t.screen('p1'))!.content.id).toBe(padId(1));
+    // p1 draws nothing in step 1: a blank page, so nothing of theirs is added.
+    await playUntil(t, 'draw', 2, { idle: (id) => id === 'p1' });
+    expect(byP1()).toHaveLength(1);
   });
 
   it('keeps a late joiner out as a spectator', async () => {

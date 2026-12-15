@@ -108,36 +108,61 @@ export function startChains(owners: readonly PlayerId[], prompts: readonly strin
 // The album
 // ---------------------------------------------------------------------------
 
-/** How long the album gives each page, ms: the prompt card, each drawing, and the whole chain at the end. */
+/**
+ * The album's pages: each chain's drawings only, first to last. The prompt is
+ * not a page: it is written over the pages for the whole chain (a page of
+ * words shrinks to a thumbnail too small to read from the sofa).
+ */
+export function albumPages(chains: readonly Chain[]): Chain[] {
+  return chains.map((chain) => ({ ...chain, entries: chain.entries.filter((entry) => entry.kind === 'drawing') }));
+}
+
+/** How long the album gives each page, and the whole chain at the end, ms. */
 export interface AlbumPace {
-  textMs: number;
   flipMs: number;
   holdMs: number;
 }
 
 /** Album pace with few chains, and with twelve: in between it slides from one to the other. */
-export const ALBUM_SLOW: AlbumPace = { textMs: 1800, flipMs: 1100, holdMs: 3400 };
-export const ALBUM_FAST: AlbumPace = { textMs: 1400, flipMs: 850, holdMs: 2200 };
+export const ALBUM_SLOW: AlbumPace = { flipMs: 1100, holdMs: 3400 };
+export const ALBUM_FAST: AlbumPace = { flipMs: 850, holdMs: 2200 };
 
 /** Quicker pages when there are many chains, so a full room's album does not drag. */
 export function albumPace(chainCount: number): AlbumPace {
   const k = Math.min(1, Math.max(0, (chainCount - 4) / 8));
   const mix = (a: number, b: number): number => Math.round(a + (b - a) * k);
   return {
-    textMs: mix(ALBUM_SLOW.textMs, ALBUM_FAST.textMs),
     flipMs: mix(ALBUM_SLOW.flipMs, ALBUM_FAST.flipMs),
     holdMs: mix(ALBUM_SLOW.holdMs, ALBUM_FAST.holdMs),
   };
 }
 
-/** How long the whole album runs at this pace, ms. */
+/** How long the whole album runs at this pace, ms: a flip for every drawing, a hold for every chain. */
 export function albumMs(chains: readonly Chain[], pace: AlbumPace): number {
   let total = 0;
-  for (const chain of chains) {
-    for (const entry of chain.entries) total += entry.kind === 'text' ? pace.textMs : pace.flipMs;
-    total += pace.holdMs;
-  }
+  for (const chain of chains) total += drawingsOf(chain).length * pace.flipMs + pace.holdMs;
   return total;
+}
+
+/**
+ * Where the album was, as saved: the chain, and how far into it. `page` is the
+ * number of pages showing (0 before the first), or the page count plus one
+ * once the whole chain is laid out for its hold.
+ */
+export interface AlbumSpot {
+  chain: number;
+  page: number;
+}
+
+/**
+ * How long each page of the chain resumed at `spot` gets, so the album picks up
+ * on the page it was showing: the pages before it go by at once (0), the rest
+ * at the pace. Once the chain was laid out for its hold, every page goes at
+ * once and the hold runs again. Pages of other chains: null, the pace.
+ */
+export function resumedPageMs(spot: AlbumSpot | null, chain: number, page: number): 0 | null {
+  if (!spot || chain !== spot.chain) return null;
+  return page < spot.page - 1 ? 0 : null;
 }
 
 // ---------------------------------------------------------------------------

@@ -132,7 +132,7 @@ describe('Copycat rules: the album', () => {
     expect(albumMs(three, albumPace(3))).toBeLessThan(30_000);
     const twelve = Array.from({ length: 12 }, (_, i) => chain(`p${i}`, 'x', 'a', 'b', 'c', 'd', 'e', 'f'));
     expect(albumMs(twelve, albumPace(12))).toBeLessThan(120_000);
-    expect(albumMs([chain('p1', 'x', 'a')], { textMs: 1000, flipMs: 500, holdMs: 2000 })).toBe(3500);
+    expect(albumMs([chain('p1', 'x', 'a', 'b')], { flipMs: 500, holdMs: 2000 })).toBe(3000);
   });
 });
 

@@ -7,21 +7,30 @@
 //
 // Built on the doodle kit (`_doodle-kit`): PassingOrder says who works on which
 // chain, `drawingPhase` runs each private step (screens, clock, the "who has
-// finished" panel, fallbacks), the Album plays the flipbooks and lays out the
-// board to vote from, and `choicePhase` runs the vote. The rules (steps, times,
-// what a player is handed, the album's pace, scores) are in rules.ts.
+// finished" panel, fallbacks), the Album plays the flipbooks, and `choicePhase`
+// runs the vote. The board to vote from, and the voters under it, are drawn by
+// board.ts. The rules (steps, times, what a player is handed, the album's
+// pace, scores) are in rules.ts. DESIGN.md says how it plays.
+//
+// Each step's pad has its own part id (`padId`). A phone keeps its pad when a
+// new screen has the same layout and ids, so with one id for every step a
+// phone that dropped across a step boundary would carry its old picture (or a
+// Done it pressed offline) into the next step. With a new id per step it
+// builds a fresh pad, and the step listens only to its own id; a host refresh
+// within a step keeps the id, so the picture in progress stays.
 //
 // Secrets: while people draw, the TV shows only the panel (who has finished and
 // the clock) and the row of steps. A phone is only ever sent its own prompt or
 // the one drawing it is to copy, until the album has shown everything.
 //
-// Checkpoints: at every step, at every chain of the album, at the vote, at the
+// Checkpoints: at every step, at every page of the album, at the vote, at the
 // results, on every answer, and every few seconds while a clock runs, so a host
-// refresh carries on in the same step with the answers already in.
+// refresh carries on in the same step with the answers already in, or on the
+// album page it was showing.
 
 import type { AvatarSpec } from '../../../../shared/avatar.ts';
 import { DRAW_PAD_PAPER } from '../../../../shared/controller.ts';
-import type { ControllerScreen, Drawing } from '../../../../shared/controller.ts';
+import type { ControllerScreen, Drawing, FormScreen } from '../../../../shared/controller.ts';
 import { playerColor } from '../../../../shared/palette.ts';
 import type { PlayerId } from '../../../../shared/protocol.ts';
 import type { Award } from '../../../../shared/scoring.ts';
@@ -41,30 +50,39 @@ import {
   dealFrom,
   drawScreen,
   drawingPhase,
+  fontOf,
   isBlankDrawing,
   voteScreen,
   watchScreen,
 } from '../_doodle-kit/index.ts';
 import type { Chain, PassingState, PhaseSnapshot, PrivatePhase } from '../_doodle-kit/index.ts';
 import { drawSteps } from './art.ts';
+import { BADGE_ROOM, FACES_H, MIN_TEXT, VOTERS_H, boardLayout, drawBoard, drawVoters, nameMeasure, voterTagsFit } from './board.ts';
+import type { BoardCell, BoardChain } from './board.ts';
 import { manifest } from './manifest.ts';
 import {
   RESULTS_MS,
   VOTE_MS,
   albumChains,
   albumPace,
+  albumPages,
   countVotes,
+  drawingsOf,
   handFor,
+  lastDrawing,
   leadersOf,
   paceFactor,
   placementsFor,
   pointsFor,
+  promptOf,
+  resumedPageMs,
   startChains,
   stepCount,
   stepMs,
   stepSeconds,
   strokesBy,
 } from './rules.ts';
+import type { AlbumSpot } from './rules.ts';
 
 // ---------------------------------------------------------------------------
 // Tuning
@@ -80,11 +98,26 @@ export const SAVE_EVERY_MS = 5000;
 
 /** The row of steps along the bottom of the TV while people draw. */
 const STEPS_H = 110;
-/** The row of voters under the vote board. */
-const VOTERS_H = 150;
-/** With more players than this the score strip may wrap to a second row, down to about y 226 (the guide). */
-const STRIP_ONE_ROW = 5;
-const BELOW_TWO_ROWS = 240;
+/**
+ * The boards start below the HUD's banners ("Vote!", "Ana wins": from y 196,
+ * at least 92 tall, with their lift), so a banner never covers a prompt or a
+ * vote count. That is also below the score strip's second row (y 226).
+ */
+export const BELOW_BANNER = 312;
+/** Between the vote board and the voters. */
+const VOTERS_GAP = 14;
+/** The prompt over the album's pages. */
+const ALBUM_TITLE = 56;
+
+/** Each step's pad has its own part id (see the header). The warm-up pad before GO is PAD_ID. */
+export function padId(step: number): string {
+  return `pad-${step}`;
+}
+
+/** The screen with its pad given this id. */
+function onPad(screen: FormScreen, id: string): FormScreen {
+  return { ...screen, content: { ...screen.content, id } };
+}
 
 // ---------------------------------------------------------------------------
 // The checkpoint
@@ -114,6 +147,8 @@ export interface Saved {
   phase: PhaseSnapshot<Drawing> | null;
   /** The chain the album is on. */
   albumFrom: number;
+  /** How far into it: pages showing (0 before the first), or its page count + 1 once it is laid out for its hold. */
+  albumPage: number;
   /** The vote in progress. Null before it starts. */
   vote: PhaseSnapshot<string[]> | null;
   /** Every confirmed vote, once the vote is over. */
@@ -147,6 +182,7 @@ export default defineGame<Saved>({
     let showing: Showing = resume?.stage ?? 'draw';
     let step = resume?.step ?? 0;
     let albumFrom = resume?.albumFrom ?? 0;
+    let albumPage = resume?.albumPage ?? 0;
     let ballots: Record<PlayerId, string[]> | null = resume?.ballots ?? null;
     /** The step being drawn; kept after it ends, so its panel stays up under the pass card. */
     let phase: PrivatePhase<Drawing> | null = null;
@@ -157,6 +193,10 @@ export default defineGame<Saved>({
     let album: Album | null = null;
     /** The chains in the album and on the vote board. */
     let shown: Chain[] = albumChains(chains);
+    /** Votes each chain got, by chain id, once counted. */
+    let tally: Map<string, number> | null = null;
+    /** When the board popped in (game clock). */
+    let boardSince = 0;
     let points = new Map<PlayerId, number>();
     /** The votes have been counted (once per page load). */
     let counted = false;
@@ -174,6 +214,7 @@ export default defineGame<Saved>({
         cast: castList(),
         phase: showing === 'draw' && phase?.running ? { leftMs: phase.leftMs(), answers: Object.fromEntries(answers) } : null,
         albumFrom,
+        albumPage,
         vote: showing === 'vote' && vote?.running ? { leftMs: vote.leftMs(), answers: Object.fromEntries(votesIn) } : null,
         ballots,
       });
@@ -199,10 +240,13 @@ export default defineGame<Saved>({
       answers = new Map(Object.entries(snapshot?.answers ?? {}));
       const chainOf = new Map<PlayerId, Chain>(order.assignments(step).map((a) => [a.player, chains[a.chain]!]));
       phase?.destroy();
+      const id = padId(step);
       phase = drawingPhase(ctx, {
         title: step === 0 ? 'Draw!' : 'Copy!',
         durationMs: stepMs(step, pace),
         players: ctx.players.filter((p) => chainOf.has(p.id)),
+        // Only this step's pad counts: events from an older step's pad are not heard.
+        partId: id,
         aspect: PAD_ASPECT,
         bg: DRAW_PAD_PAPER,
         resume: snapshot ?? undefined,
@@ -211,8 +255,8 @@ export default defineGame<Saved>({
         screen: (player, timer) => {
           const chain = chainOf.get(player.id);
           const hand = chain ? handFor(chain) : null;
-          if (hand?.kind === 'copy') return copyScreen({ drawing: hand.drawing, timer, pad: { bg: DRAW_PAD_PAPER } });
-          if (hand?.kind === 'draw') return drawScreen({ prompt: hand.prompt, timer, pad });
+          if (hand?.kind === 'copy') return onPad(copyScreen({ drawing: hand.drawing, timer, pad: { bg: DRAW_PAD_PAPER } }), id);
+          if (hand?.kind === 'draw') return onPad(drawScreen({ prompt: hand.prompt, timer, pad }), id);
           return watchScreen({ timer });
         },
         onAnswer: (player, drawing) => {
@@ -236,7 +280,7 @@ export default defineGame<Saved>({
       answers = new Map();
       ctx.audio.sfx('whoosh');
       if (step + 1 >= steps) {
-        startAlbum(0);
+        startAlbum();
         return;
       }
       step += 1;
@@ -251,15 +295,30 @@ export default defineGame<Saved>({
 
     // --- The album ---
 
-    const makeAlbum = (): Album => {
+    /**
+     * Flipbooks of the drawings only: the prompt is written over the pages
+     * (the TV draws it), never shown as a page of its own. `spot`: where a host
+     * refresh left it, so the album picks up on that page.
+     */
+    const makeAlbum = (spot: AlbumSpot | null): Album => {
       const timing = albumPace(shown.length);
-      return new Album(ctx, shown, {
+      const pages = albumPages(shown);
+      return new Album(ctx, pages, {
         style: 'flipbook',
-        entryMs: (entry) => (entry.kind === 'text' ? timing.textMs : timing.flipMs),
+        titles: false,
+        entryMs: (_entry, k, chain) => resumedPageMs(spot, pages.indexOf(chain), k) ?? timing.flipMs,
         holdMs: timing.holdMs,
         player: (id) => cast.get(id),
         onChainStart: (i) => {
           albumFrom = i;
+          albumPage = 0;
+        },
+        onEntry: (_i, k) => {
+          albumPage = k + 1;
+          save();
+        },
+        onChainShown: (i) => {
+          albumPage = pages[i]!.entries.length + 1;
           save();
         },
         onDone: () => {
@@ -268,20 +327,26 @@ export default defineGame<Saved>({
       });
     };
 
-    const startAlbum = (from: number): void => {
+    /** The album from the start, after its card; or, after a host refresh, straight on from where it was. */
+    const startAlbum = (spot: AlbumSpot | null = null): void => {
       showing = 'album';
-      albumFrom = from;
       shown = albumChains(chains);
       if (shown.length === 0) {
         finish();
         return;
       }
       album?.destroy();
-      album = makeAlbum();
+      album = makeAlbum(spot);
       ctx.controller.set('all', watchScreen());
+      if (spot) {
+        album.play(spot.chain);
+        return;
+      }
+      albumFrom = 0;
+      albumPage = 0;
       save();
       void ctx.hud.interstitial('Album', { ms: ALBUM_CARD_MS }).then(() => {
-        if (!dead && showing === 'album') album?.play(from);
+        if (!dead && showing === 'album') album?.play(0);
       });
     };
 
@@ -289,8 +354,8 @@ export default defineGame<Saved>({
 
     const startVote = (snapshot: PhaseSnapshot<string[]> | null = null): void => {
       showing = 'vote';
-      album ??= makeAlbum();
-      album.overview();
+      album?.destroy();
+      boardSince = ctx.time.now();
       votesIn = new Map(Object.entries(snapshot?.answers ?? {}));
       // Nobody is offered their own chain; someone with nothing to vote for just watches.
       const voters = ctx.players.filter((p) => chainOptions(shown, p.id).length > 0);
@@ -323,10 +388,9 @@ export default defineGame<Saved>({
       showing = 'results';
       ballots = picks;
       ctx.hud.timer(null);
-      album ??= makeAlbum();
-      album.overview();
+      boardSince = ctx.time.now();
       const votes = countVotes(Object.entries(picks), shown);
-      shown.forEach((chain, i) => album!.mark(i, null, votes.get(chain.id) ?? []));
+      tally = new Map(shown.map((chain) => [chain.id, votes.get(chain.id)?.length ?? 0]));
       const here = ctx.players.map((p) => p.id);
       points = pointsFor(here, votes, shown);
       ctx.hud.scores(ctx.players.map((p) => ({ playerId: p.id, value: points.get(p.id) ?? 0 })));
@@ -375,14 +439,58 @@ export default defineGame<Saved>({
 
     // --- The TV ---
 
-    const panelArea: Rect = { x: safe.x, y: BELOW_HUD, w: safe.w, h: safe.y + safe.h - STEPS_H - BELOW_HUD };
-    const stepsArea: Rect = { x: safe.x, y: safe.y + safe.h - STEPS_H, w: safe.w, h: STEPS_H };
-    const boardArea: Rect = { x: safe.x, y: BELOW_HUD, w: safe.w, h: safe.y + safe.h - VOTERS_H - BELOW_HUD };
-    const votersArea: Rect = { x: safe.x, y: safe.y + safe.h - VOTERS_H, w: safe.w, h: VOTERS_H };
-    /** Below the score strip, which the results show; the album before that has the whole safe area below the HUD. */
-    const resultsArea = (): Rect | undefined => {
-      if (showing !== 'results' || ctx.players.length <= STRIP_ONE_ROW) return undefined;
-      return { x: safe.x, y: BELOW_TWO_ROWS, w: safe.w, h: safe.y + safe.h - BELOW_TWO_ROWS };
+    const bottom = safe.y + safe.h;
+    const panelArea: Rect = { x: safe.x, y: BELOW_HUD, w: safe.w, h: bottom - STEPS_H - BELOW_HUD };
+    const stepsArea: Rect = { x: safe.x, y: bottom - STEPS_H, w: safe.w, h: STEPS_H };
+    const albumArea: Rect = { x: safe.x, y: BELOW_HUD + ALBUM_TITLE * 1.4, w: safe.w, h: bottom - BELOW_HUD - ALBUM_TITLE * 1.4 };
+
+    /** The voters, as they are now (a player who dropped shows asleep). */
+    const voters = (): Player[] => (vote ? vote.players().map((p) => ctx.player(p.id) ?? p) : []);
+    /** The vote board over the voters' row (faces only when their name tags would not fit); the results board down to the bottom. */
+    const boardAreas = (g: CanvasRenderingContext2D): { board: Rect; voters: Rect | null } => {
+      if (showing === 'results') return { board: { x: safe.x, y: BELOW_BANNER + BADGE_ROOM, w: safe.w, h: bottom - BELOW_BANNER - BADGE_ROOM }, voters: null };
+      const rowH = voterTagsFit(voters().map((p) => p.name), safe.w, nameMeasure(g, ctx.theme)) ? VOTERS_H : FACES_H;
+      return {
+        board: { x: safe.x, y: BELOW_BANNER, w: safe.w, h: bottom - rowH - VOTERS_GAP - BELOW_BANNER },
+        voters: { x: safe.x, y: bottom - rowH, w: safe.w, h: rowH },
+      };
+    };
+    // The board's layout measures every prompt: worked out again only when the area or the font changes.
+    let layoutKey = '';
+    let layout: BoardCell[] = [];
+    const boardCells = (g: CanvasRenderingContext2D, area: Rect): BoardCell[] => {
+      const t = ctx.theme;
+      const key = `${shown.length}|${area.x},${area.y},${area.w},${area.h}|${t['font-display']}|${t['weight-display']}`;
+      if (key !== layoutKey) {
+        g.save();
+        g.font = fontOf(t, MIN_TEXT);
+        layout = boardLayout(shown.map(promptOf), area, PAD_ASPECT, (text) => g.measureText(text).width);
+        g.restore();
+        layoutKey = key;
+      }
+      return layout;
+    };
+    const boardChains = (): BoardChain[] =>
+      shown.map((chain) => ({
+        prompt: promptOf(chain),
+        first: drawingsOf(chain)[0]?.drawing ?? null,
+        last: lastDrawing(chain)?.drawing ?? null,
+        votes: tally ? (tally.get(chain.id) ?? 0) : null,
+      }));
+
+    /** The prompt of the chain the album is on, over its pages. */
+    const drawAlbumTitle = (g: CanvasRenderingContext2D): void => {
+      const on = album?.state().chain ?? -1;
+      const chain = on >= 0 ? shown[on] : undefined;
+      if (!chain) return;
+      const t = ctx.theme;
+      g.save();
+      g.font = fontOf(t, ALBUM_TITLE);
+      g.textAlign = 'center';
+      g.textBaseline = 'middle';
+      g.fillStyle = t['on-bg'];
+      g.fillText(promptOf(chain), safe.x + safe.w / 2, BELOW_HUD + ALBUM_TITLE * 0.62);
+      g.restore();
     };
 
     return {
@@ -395,7 +503,8 @@ export default defineGame<Saved>({
             beginStep(resume?.phase ?? null);
             break;
           case 'album':
-            startAlbum(albumFrom);
+            // Straight on from the page it was showing: no Album card again.
+            startAlbum({ chain: albumFrom, page: albumPage });
             break;
           case 'vote':
             startVote(resume?.vote ?? null);
@@ -412,9 +521,13 @@ export default defineGame<Saved>({
           // Only who has finished, the clock and the steps: never a drawing or a prompt.
           phase?.render(g, panelArea);
           drawSteps(g, t, plan, step, stepsArea);
-        } else if (album) {
-          album.render(g, showing === 'vote' ? boardArea : resultsArea());
-          if (showing === 'vote') vote?.panel.render(g, votersArea, 'row');
+        } else if (showing === 'album') {
+          drawAlbumTitle(g);
+          album?.render(g, albumArea);
+        } else {
+          const areas = boardAreas(g);
+          drawBoard(g, t, boardChains(), boardCells(g, areas.board), ctx.time.now(), boardSince);
+          if (areas.voters && vote) drawVoters(ctx, g, voters(), (p) => vote!.has(p.id), areas.voters);
         }
       },
 
