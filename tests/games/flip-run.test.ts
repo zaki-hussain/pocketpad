@@ -1,8 +1,9 @@
 import { afterEach, describe, expect, it } from 'vitest';
 
-import game from '../../client/src/games/flip-run/host.ts';
+import { playArea } from '../../client/src/games/_platform-kit/index.ts';
+import game, { VIEWPORT } from '../../client/src/games/flip-run/host.ts';
 import type { Saved } from '../../client/src/games/flip-run/host.ts';
-import { CEILING_Y, FLOOR_Y, ROUNDS, RUNNER_SIZE, WIN_BONUS } from '../../client/src/games/flip-run/rules.ts';
+import { CEILING_Y, EDGE_X, FLOOR_Y, ROUNDS, RUNNER_SIZE, WIN_BONUS } from '../../client/src/games/flip-run/rules.ts';
 import type { MessageScreen, StatusPanelPart, TapScreen } from '../../shared/controller.ts';
 import { playGame, settle } from './harness.ts';
 
@@ -121,6 +122,16 @@ describe('Flip Run', () => {
     const outcome = t.ended[0]!;
     expect(outcome.type).toBe('finished');
     if (outcome.type === 'finished') expect(outcome.result.placements.flat().sort()).toEqual(ids(12).sort());
+  });
+
+  it('keeps the open corridor clear of the score strip and inside the TV-safe area, at any count', () => {
+    // Totals pass 99 over three rounds, so cells may show three digits. No round clock.
+    for (let n = 1; n <= 12; n++) {
+      const area = playArea({ players: n, digits: 3 });
+      expect(VIEWPORT.y + CEILING_Y, `${n} players`).toBeGreaterThanOrEqual(area.y);
+      expect(VIEWPORT.y + FLOOR_Y, `${n} players`).toBeLessThanOrEqual(area.y + area.h);
+      expect(EDGE_X).toBeGreaterThanOrEqual(area.x);
+    }
   });
 
   it('checkpoints each round with its seed and the points so far', () => {

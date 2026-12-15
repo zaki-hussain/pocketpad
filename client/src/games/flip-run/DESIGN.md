@@ -29,7 +29,7 @@ Everyone auto-runs along one long corridor and taps to flip gravity between floo
 
 ## Tuning (stage px and seconds; tiles taken as 64 px until the kit fixes the size)
 
-- Corridor 8 tiles open, 3 tiles of rock above and below (y 168 to 1064). Runner box 56 square (the kit's size), drawn 81.
+- Corridor 8 tiles open, 3 tiles of rock above and below (y 168 to 1064). Only rock goes under the score strip: the open corridor (y 360 to 872) is inside the kit's `playArea` at any count, with three-digit scores; no round clock. Runner box 56 square (the kit's size), drawn 81.
 - Gravity 4200, fall cap 1500, flip kick 240: across the corridor in about 0.45 s.
 - Screen speed 420, +4.5 a second, top 720 (at about 67 s). "Faster" at 20 s and 45 s.
 - Front line x 900: 1020 px of look-ahead (1.4 s at top speed). Catch-up +120 a second.

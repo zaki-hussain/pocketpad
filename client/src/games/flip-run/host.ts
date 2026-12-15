@@ -83,7 +83,11 @@ export interface Saved {
   closeCalls: Record<PlayerId, number>;
 }
 
-/** Where the level is drawn: the whole width, under the score strip, one world unit to a pixel. */
+/**
+ * Where the level is drawn: the whole width, one world unit to a pixel. Only
+ * rock goes under the score strip: the open corridor (stage y 360 to 872) is
+ * inside the kit's playArea for any count, with three-digit scores (tested).
+ */
 export const VIEWPORT: Readonly<Rect> = { x: 0, y: VIEW_TOP, w: STAGE_WIDTH, h: ROWS * TILE };
 const AVATAR_SIZE = RUNNER_SIZE * AVATAR_SCALE;
 /** A runner this deep in a gap, then back in the corridor, made a close call (deeper than a one-tile trench). */
