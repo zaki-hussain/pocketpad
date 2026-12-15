@@ -244,7 +244,7 @@ file in `client/src/controller-kit/` says more):
   small phone and scrolls only past that. To close the question, patch
   `{ locked: true, selected }`. To ask a new one, use a new part id, or send
   `selected: []` with `locked` off: a screen with the same id keeps the old selection.
-- `text`: `{ type: 'text', id, maxLength, placeholder?, submitLabel?, repeat?, value?, locked? }`.
+- `text`: `{ type: 'text', id, maxLength, placeholder?, submitLabel?, repeat?, value?, locked?, draft? }`.
   Sends `text`. Without `repeat` it locks itself after a send, showing what was
   sent; keep it shut by patching `{ locked: true, value }`, or the screen sent again
   at GO or a reconnect reopens it (the answer may never have arrived). With `repeat`
@@ -252,6 +252,9 @@ file in `client/src/controller-kit/` says more):
   it after a right guess, patch `locked: true` and it shows that guess. What a
   player is typing survives patches and reconnects; only a new `value` replaces it.
   `maxLength` counts characters as people see them (an emoji is one).
+  With `draft: true` it also sends `draft` with the words typed so far, unsent
+  (tidied, maybe empty), at most every `DRAFT_MS` and again when the screen comes
+  again: keep the latest and count it when time runs out before Send.
 - `card`: `{ type: 'card', id, title?, text?, icon?, tone?, players?, drawing?, reveal? }`.
   Something only this player sees. With `reveal: 'hold'` it stays covered until
   held down, and a covered card looks the same whatever it hides. `players` show
@@ -626,6 +629,10 @@ panel, sheets, replays and the album. Its `index.ts` says which file does what, 
   (strokes undone offline) is the picture `RESEND_GAP_MS` after its last stroke.
   Without `time` the waits run on the wall clock, through pauses. A resend never sends
   `drawing`: only Done does.
+- **What a leaver gave.** `drawingPhase` keeps the finished drawing of a player who
+  leaves or is kicked, or else their picture so far unless blank: `onEnd` can hold
+  answers from players no longer in the room (`leaver` changes it). They are in the
+  snapshot, and kept again on resume. Any phase takes a `leaver` of its own.
 - **Players who left.** Phones only draw players still in the room. Pass
   `{ ctx, known }` to `entryOptions` and `chainOptions` (`known` looks up the cast you
   checkpoint), and the album a `player` lookup that still knows them, so they keep
@@ -633,7 +640,8 @@ panel, sheets, replays and the album. Its `index.ts` says which file does what, 
   grid of your own pass `row: entry.author !== null` so every sheet is the same size.
 - **The album over a host refresh.** It keeps nothing: no place in the show, no likes
   or votes. Checkpoint the chain it was on and every like and vote; after a refresh,
-  `mark` them all again and `play(from)`.
+  `mark` them all again and `play(from)`. To pick up on the entry it was showing, save
+  it from `onEntry` and give the entries before it an `entryMs` of 0.
 - **Stored chains** hold thinned drawings (`compactDrawing`): smaller checkpoints, the
   same on the TV. Keep them that way, and never send one back to a pad as its `value`.
 - **TV text.** Cards never go under 28 px (`TV_TEXT_MIN`) or split a word: what does

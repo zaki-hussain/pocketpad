@@ -268,6 +268,54 @@
   object-fit: contain;
 }
 
+/* ---- Sideways: a drawing beside the field, not above it ----
+ * A sideways phone has no height for a drawing above the field (Doodle
+ * Telephone's "Describe it"), so the form is two columns: the drawing as tall
+ * as the form, up to almost half its width; the name, the timer, the words and
+ * the field beside it, at the top. The same as with the keyboard up (below), so
+ * nothing moves when it comes up. The spare height goes to the last row, empty. */
+
+.ppk-stage[data-shape='wide'] .ppk-form:has(> .ppk-form__content > .ppk-text):has(> .ppk-prompt > .ppk-drawing) {
+  container-type: size;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-rows: auto auto auto auto minmax(0, 1fr);
+  column-gap: 1.2em;
+  row-gap: 0;
+}
+
+.ppk-stage[data-shape='wide'] .ppk-form:has(> .ppk-form__content > .ppk-text):has(> .ppk-prompt > .ppk-drawing) > *,
+.ppk-stage[data-shape='wide'] .ppk-form:has(> .ppk-form__content > .ppk-text) > .ppk-prompt:has(> .ppk-drawing) > * {
+  grid-column: 2;
+  margin-bottom: 0.6em;
+}
+
+.ppk-stage[data-shape='wide'] .ppk-form:has(> .ppk-form__content > .ppk-text) > .ppk-prompt:has(> .ppk-drawing) {
+  display: contents;
+}
+
+.ppk-stage[data-shape='wide'] .ppk-form:has(> .ppk-form__content > .ppk-text) > .ppk-prompt:has(> .ppk-drawing) > .ppk-prompt__text {
+  justify-self: start;
+  text-align: start;
+}
+
+.ppk-stage[data-shape='wide'] .ppk-form:has(> .ppk-form__content > .ppk-text) > .ppk-prompt:has(> .ppk-drawing) > .pp-icon {
+  display: none;
+}
+
+.ppk-stage[data-shape='wide'] .ppk-form:has(> .ppk-form__content > .ppk-text) > .ppk-prompt > .ppk-drawing {
+  grid-column: 1;
+  grid-row: 1 / -1;
+  align-self: start;
+  width: auto;
+  /* Level with the name beside it, clear of the top edge. */
+  height: calc(100cqh - 0.6em);
+  max-width: 48cqw;
+  min-height: 0;
+  margin: 0.6em 0 0;
+  object-fit: contain;
+}
+
 /* ---- Sideways with the keyboard up: a drawing beside the field, not above it ----
  * Over the keys of a sideways phone (in either keyboard mode) there is no
  * height for a drawing above the field, so the form turns into two columns:

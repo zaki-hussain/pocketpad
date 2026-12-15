@@ -15,7 +15,9 @@
 //     waiting screen (`doneScreen` unless you give `waiting`);
 //   - everything runs on the game clock: pausing stops the phase and the
 //     phones' timer bars together;
-//   - a player who leaves is dropped at once (no answer from them); a player who
+//   - a player who leaves is dropped at once from the phase and the panel; what
+//     they gave is dropped too unless `leaver` keeps it (drawingPhase keeps a
+//     finished drawing, or a picture so far that is not blank); a player who
 //     is disconnected is drawn asleep and gets the fallback if not back in time;
 //   - a short grace (GRACE_MS) after the clock runs out lets a last-moment
 //     answer land before the fallbacks are taken;
@@ -27,6 +29,8 @@
 // The phase does not checkpoint (the game does). For a host refresh in the
 // middle of a phase, save `phase.snapshot()` from `onAnswer` and pass it back as
 // `resume`: answers already in are kept and the clock goes on from where it was.
+// With `leaver`, the answers kept from players who left are in the snapshot too,
+// and kept again on resume, though those players are no longer in the room.
 //
 //   const phase = drawingPhase(ctx, {
 //     title: 'Copy!',
@@ -84,6 +88,12 @@ export interface PrivatePhaseOptions<T> {
   answer(player: Player, event: PartEvent): T | undefined;
   /** What a player who has not answered by the end gives; undefined: nothing (left out of the answers). */
   fallback?(player: Player): T | undefined;
+  /**
+   * What to keep of a player who leaves before the end, given their answer if
+   * it is in: an answer `onEnd` gets with the rest, or undefined to drop them.
+   * Default: dropped.
+   */
+  leaver?(player: Player, answer: T | undefined): T | undefined;
   /** The screen after answering. Default `doneScreen({ timer })`. */
   waiting?(player: Player, timer: TimerBarPart): ControllerScreen;
   /** End as soon as everyone still in has answered. Default true. */
@@ -110,6 +120,8 @@ export class PrivatePhase<T> {
   private state: PhaseState = 'new';
   private members: Player[] = [];
   private readonly got = new Map<PlayerId, T>();
+  /** Answers kept (`leaver`) from players who have left. */
+  private readonly left = new Map<PlayerId, T>();
   private endsAt = 0;
   private timerBar: TimerBarPart | null = null;
   /** Things to undo at the end: listeners and game-clock timers. */
@@ -131,9 +143,11 @@ export class PrivatePhase<T> {
     this.members = (o.players ?? ctx.players).filter((p) => ctx.player(p.id) !== undefined);
     const total = Math.max(0, o.durationMs);
     const left = Math.max(0, Math.min(total, o.resume?.leftMs ?? total));
-    for (const p of this.members) {
-      const saved = o.resume?.answers[p.id];
-      if (saved !== undefined) this.got.set(p.id, saved);
+    for (const [id, saved] of Object.entries(o.resume?.answers ?? {})) {
+      if (saved === undefined) continue;
+      if (this.members.some((p) => p.id === id)) this.got.set(id, saved);
+      // Kept from a player who had left by then (or left while the host was away).
+      else if (o.leaver) this.left.set(id, saved);
     }
     this.endsAt = ctx.time.now() + left;
     this.panel.setPlayers(this.members);
@@ -170,14 +184,14 @@ export class PrivatePhase<T> {
     return [...this.members];
   }
 
-  /** Whether this player's answer is in. */
+  /** Whether this player's answer is in (or was kept when they left). */
   has(playerId: PlayerId): boolean {
-    return this.got.has(playerId);
+    return this.got.has(playerId) || this.left.has(playerId);
   }
 
-  /** The answers in so far (a copy). */
+  /** The answers in so far, those kept from players who left included (a copy). */
   answers(): Map<PlayerId, T> {
-    return new Map(this.got);
+    return new Map([...this.left, ...this.got]);
   }
 
   /** Game-clock time left, ms (0 once over). */
@@ -189,7 +203,7 @@ export class PrivatePhase<T> {
 
   /** The phase as it stands, for a checkpoint: pass it back as `resume`. */
   snapshot(): PhaseSnapshot<T> {
-    return { leftMs: this.leftMs(), answers: Object.fromEntries(this.got) };
+    return { leftMs: this.leftMs(), answers: Object.fromEntries(this.answers()) };
   }
 
   /** Ends now: fallbacks for whoever has not answered, then `onEnd`. Does nothing once ended. */
@@ -203,6 +217,7 @@ export class PrivatePhase<T> {
       if (answer === undefined) answer = this.options.fallback?.(p);
       if (answer !== undefined) answers.set(p.id, answer);
     }
+    for (const [id, answer] of this.left) if (!answers.has(id)) answers.set(id, answer);
     this.options.onEnd(answers);
   }
 
@@ -248,9 +263,11 @@ export class PrivatePhase<T> {
 
   private leave(playerId: PlayerId): void {
     if (!this.running) return;
-    const before = this.members.length;
+    const player = this.members.find((p) => p.id === playerId);
+    if (!player) return;
     this.members = this.members.filter((p) => p.id !== playerId);
-    if (this.members.length === before) return;
+    const kept = this.options.leaver?.(player, this.got.get(playerId));
+    if (kept !== undefined) this.left.set(playerId, kept);
     this.got.delete(playerId);
     this.panel.remove(playerId);
     if (this.members.length === 0 || (this.state === 'running' && this.options.endEarly !== false && this.everyoneIn())) this.closeSoon();
@@ -300,13 +317,22 @@ export interface DrawingPhaseOptions extends Omit<PrivatePhaseOptions<Drawing>, 
    * carries on where it was. Default true.
    */
   restore?: boolean;
+  /**
+   * What to keep of a player who leaves before the end. Default: their
+   * finished drawing, or else their picture so far unless it is blank, so a
+   * player kicked or gone after drawing still has their drawing in `onEnd`.
+   * `() => undefined` drops them.
+   */
+  leaver?(player: Player, answer: Drawing | undefined): Drawing | undefined;
 }
 
 /**
  * A phase where everyone draws. The answer is the drawing sent with Done,
  * sanitised. The fallback is the picture so far from the live strokes, so
  * every player still in at the end gives a drawing: a blank one if they drew
- * nothing (check with `isBlankDrawing` if that matters).
+ * nothing (check with `isBlankDrawing` if that matters). A player who leaves
+ * keeps their drawing (see `leaver`): `onEnd` may have answers from players
+ * no longer in the room.
  */
 export function drawingPhase(ctx: KitContext, options: DrawingPhaseOptions): PrivatePhase<Drawing> {
   const live = options.live ?? new LiveDrawings({ aspect: options.aspect, bg: options.bg, time: ctx.time });
@@ -338,6 +364,12 @@ export function drawingPhase(ctx: KitContext, options: DrawingPhaseOptions): Pri
       return event.n === 'drawing' && live.finished(player.id) ? cloneDrawing(live.drawing(player.id)) : undefined;
     },
     fallback: (player) => cloneDrawing(live.drawing(player.id)),
+    leaver: (player, answer) => {
+      if (options.leaver) return options.leaver(player, answer);
+      if (answer !== undefined) return answer;
+      const picture = live.drawing(player.id);
+      return isBlankDrawing(picture) ? undefined : cloneDrawing(picture);
+    },
     onReturn: (player) => {
       options.onReturn?.(player);
       if (options.restore === false) return;

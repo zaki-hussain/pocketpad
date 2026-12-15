@@ -23,6 +23,7 @@ import { manifest as rooftopRush } from './rooftop-rush/manifest.ts';
 import { manifest as tankTussle } from './tank-tussle/manifest.ts';
 import { manifest as pillowBrawl } from './pillow-brawl/manifest.ts';
 import { manifest as timer } from './timer/manifest.ts';
+import { manifest as doodleTelephone } from './doodle-telephone/manifest.ts';
 import { manifest as sketchAndGuess } from './sketch-and-guess/manifest.ts';
 import { manifest as tugOfWar } from './tug-of-war/manifest.ts';
 import { manifest as copycat } from './copycat/manifest.ts';
@@ -59,6 +60,7 @@ export const games = createRegistry([
   // The SDK's worked example (docs/game-builder-guide.md): kept for development,
   // left out of the library in a real build.
   ...(import.meta.env?.DEV ? [{ manifest: playground, load: () => import('./playground/host.ts') }] : []),
+  { manifest: doodleTelephone, load: () => import('./doodle-telephone/host.ts') },
   { manifest: sketchAndGuess, load: () => import('./sketch-and-guess/host.ts') },
   { manifest: crumbleFloor, load: () => import('./crumble-floor/host.ts') },
   { manifest: copycat, load: () => import('./copycat/host.ts') },

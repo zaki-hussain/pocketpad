@@ -309,9 +309,12 @@ export function cleanEvent(part: ControllerPart, raw: unknown): PartEvent | null
       return ids.length >= (part.min ?? 1) ? { n: 'choose', ids } : null;
     }
     case 'text': {
-      if (part.locked || e.n !== 'text' || typeof e.text !== 'string') return null;
+      if (part.locked || typeof e.text !== 'string') return null;
+      if (e.n !== 'text' && !(e.n === 'draft' && part.draft)) return null;
       const limit = Math.max(0, Math.min(part.maxLength, MAX_TEXT_INPUT_LENGTH));
       const text = [...e.text.replace(/\s+/g, ' ').trim()].slice(0, limit).join('');
+      // A draft may be empty: the words so far were all deleted.
+      if (e.n === 'draft') return { n: 'draft', text };
       return text ? { n: 'text', text } : null;
     }
     case 'draw': {

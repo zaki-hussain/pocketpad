@@ -7,7 +7,7 @@ import type { HostToPhone, PlayerPublic, RoomSnapshot } from '../../shared/proto
 import { createControllerRuntime } from '../../client/src/controller-kit/index.ts';
 import type { Box, ControllerClient, ControllerRuntime, ControllerRuntimeOptions } from '../../client/src/controller-kit/index.ts';
 import { KEYBOARD_MIN_LEFT, KEYBOARD_MIN_SQUEEZE, keyboardCut, keyboardSqueezed } from '../../client/src/controller-kit/geometry.ts';
-import { cleanText, countChars, cutChars, textLimit } from '../../client/src/controller-kit/text.ts';
+import { DRAFT_MS, cleanText, countChars, cutChars, textLimit } from '../../client/src/controller-kit/text.ts';
 import { Store } from '../../client/src/net/clients.ts';
 
 // ---------------------------------------------------------------------------
@@ -909,5 +909,97 @@ describe('keyboard fit', () => {
     expect(h.viewport.count).toBe(2);
     h.runtime.dispose();
     expect(h.viewport.count).toBe(0);
+  });
+});
+
+describe('text input with draft', () => {
+  const drafts = (h: Harness): Array<[string, number]> =>
+    h.events.filter(([, e]) => e.n === 'draft').map(([, e, rev]) => [(e as { text: string }).text, rev]);
+
+  it('sends no drafts unless asked', () => {
+    const h = start();
+    h.host(['s', form(), 1]);
+    type(h, 'A cat');
+    vi.advanceTimersByTime(DRAFT_MS * 3);
+    expect(drafts(h)).toEqual([]);
+  });
+
+  it('tells the game what is typed at most every DRAFT_MS, the latest always going', () => {
+    const h = start();
+    h.host(['s', form({ draft: true }), 1]);
+    type(h, 'A');
+    type(h, 'A c');
+    vi.advanceTimersByTime(DRAFT_MS - 1);
+    expect(drafts(h)).toEqual([]);
+    vi.advanceTimersByTime(1);
+    expect(drafts(h)).toEqual([['A c', 1]]);
+    // Typing on without a pause: a draft every DRAFT_MS, each with the words of the moment.
+    for (const text of ['A ca', 'A cat', 'A cat o', 'A cat on']) {
+      type(h, text);
+      vi.advanceTimersByTime(DRAFT_MS / 2);
+    }
+    expect(drafts(h).map(([text]) => text)).toEqual(['A c', 'A cat', 'A cat on']);
+    // Tidied as a send is; the same words again are not sent again.
+    type(h, 'A  cat on ');
+    vi.advanceTimersByTime(DRAFT_MS);
+    expect(drafts(h)).toHaveLength(3);
+    // All deleted: the game hears that too.
+    type(h, '');
+    vi.advanceTimersByTime(DRAFT_MS);
+    expect(drafts(h).at(-1)).toEqual(['', 1]);
+  });
+
+  it('sends no draft once the words are sent, or the game locks the field', () => {
+    const h = start();
+    h.host(['s', form({ draft: true }), 1]);
+    type(h, 'A cat');
+    enter(h);
+    vi.advanceTimersByTime(DRAFT_MS * 2);
+    expect(drafts(h)).toEqual([]);
+    expect(texts(h)).toEqual(['A cat']);
+
+    const g = start();
+    g.host(['s', form({ draft: true }), 1]);
+    type(g, 'A dog');
+    g.host(['p', 'guess', { locked: true }, 1]);
+    vi.advanceTimersByTime(DRAFT_MS * 2);
+    expect(drafts(g)).toEqual([]);
+  });
+
+  it('tells the game again when the screen comes again, as after a host refresh', () => {
+    const h = start();
+    const screen = form({ draft: true });
+    h.host(['s', screen, 1]);
+    type(h, 'A cat');
+    vi.advanceTimersByTime(DRAFT_MS);
+    h.host(['s', screen, 2]);
+    vi.advanceTimersByTime(DRAFT_MS);
+    expect(drafts(h)).toEqual([
+      ['A cat', 1],
+      ['A cat', 2],
+    ]);
+  });
+
+  it('sends a draft that could not go with the next change, or when the screen comes again', () => {
+    const h = start();
+    const screen = form({ draft: true });
+    h.host(['s', screen, 1]);
+    h.online = false;
+    type(h, 'A cat');
+    vi.advanceTimersByTime(DRAFT_MS);
+    expect(drafts(h)).toEqual([]);
+    h.online = true;
+    h.host(['s', screen, 2]);
+    vi.advanceTimersByTime(DRAFT_MS);
+    expect(drafts(h)).toEqual([['A cat', 2]]);
+  });
+
+  it('stops when the part goes', () => {
+    const h = start();
+    h.host(['s', form({ draft: true }), 1]);
+    type(h, 'A cat');
+    h.host(['s', { template: 'message', status: { type: 'status', id: 's', title: 'Done' } }, 2]);
+    vi.advanceTimersByTime(DRAFT_MS * 2);
+    expect(drafts(h)).toEqual([]);
   });
 });

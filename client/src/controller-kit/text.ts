@@ -12,6 +12,12 @@
 // (at GO, after practising; when the host's link returns). A send that could
 // not go at all (`emit` false) never locks: the field shakes and keeps the text.
 //
+// With `draft` the part also tells the game what is being typed, unsent: a
+// `draft` event at most every DRAFT_MS while the words change (the latest
+// always goes), and again when the screen comes again (the game may have lost
+// it: a host refresh, the link back). Doodle Telephone counts the last draft
+// as the words of a player whose time ran out before they pressed Send.
+//
 // Characters are counted as the host counts them, in code points, so an emoji
 // is one; the limit never splits what reads as one character (an emoji with
 // its joins and skin tone), it refuses the whole of it.
@@ -32,6 +38,9 @@ import type { PartFactory } from './runtime.ts';
 
 /** Sends a guessing box keeps on show, newest first. */
 const TRAIL = 3;
+
+/** With `draft`, what is typed goes to the game at most this often, ms; the latest always goes. */
+export const DRAFT_MS = 400;
 
 /** Most characters the part lets through: its own limit, never above the platform's. */
 export function textLimit(part: Pick<TextInputPart, 'maxLength'>): number {
@@ -98,6 +107,9 @@ export const textInput: PartFactory<TextInputPart> = (initial, ctx) => {
   let kept = '';
   /** An input method is building a character: leave the field alone until it is done. */
   let composing = false;
+  /** `draft`: the words the game was last told (null: not known to have them), and the report waiting to go. */
+  let drafted: string | null = null;
+  let draftTimer: ReturnType<typeof setTimeout> | null = null;
 
   const field = h('textarea', {
     class: 'ppk-text__field',
@@ -224,6 +236,22 @@ export const textInput: PartFactory<TextInputPart> = (initial, ctx) => {
     sync();
   };
 
+  /** Tells the game the words so far (`draft`), unless it has them already. */
+  const sendDraft = (): void => {
+    draftTimer = null;
+    if (part.draft !== true || locked()) return;
+    const text = cleanText(field.value, textLimit(part));
+    if (text === drafted) return;
+    // Not gone (the link is down): told again with the next change, or when the screen comes again.
+    if (ctx.emit({ n: 'draft', text }) !== false) drafted = text;
+  };
+
+  /** A draft goes within DRAFT_MS of a change, however fast the typing. */
+  const draftSoon = (): void => {
+    if (part.draft !== true || locked() || draftTimer !== null) return;
+    draftTimer = setTimeout(sendDraft, DRAFT_MS);
+  };
+
   /** Takes new props: the first, a patch, or the same screen sent again. */
   const take = (next: TextInputPart, first: boolean): void => {
     part = next;
@@ -238,6 +266,11 @@ export const textInput: PartFactory<TextInputPart> = (initial, ctx) => {
     // field opens again with the text still in it, ready to send.
     if (!first) sent = null;
     render();
+    // Sent again, the screen may be going to a game that lost the draft: tell it again.
+    if (!first && part.draft === true && field.value.trim() !== '') {
+      drafted = null;
+      draftSoon();
+    }
   };
 
   const nudge = (): void => {
@@ -311,6 +344,7 @@ export const textInput: PartFactory<TextInputPart> = (initial, ctx) => {
     composing = false;
     if (fit()) replay(left, 'is-bumped');
     sync();
+    draftSoon();
   });
   field.addEventListener('input', (event) => {
     // A pasted line break becomes a space, as it would on the way out anyway.
@@ -322,6 +356,7 @@ export const textInput: PartFactory<TextInputPart> = (initial, ctx) => {
     if (!composing && !(event as InputEvent).isComposing && fit()) replay(left, 'is-bumped');
     sync();
     if (isBreak((event as InputEvent).inputType)) submit();
+    else draftSoon();
   });
   field.addEventListener('keydown', (event) => {
     // Keys typed here belong to the field, not to shortcuts further up the page.
@@ -351,6 +386,8 @@ export const textInput: PartFactory<TextInputPart> = (initial, ctx) => {
     // A field holds nothing that needs letting go; keeping its focus keeps the keyboard up.
     resize: autosize,
     destroy() {
+      if (draftTimer !== null) clearTimeout(draftTimer);
+      draftTimer = null;
       if (document.activeElement === field) field.blur();
     },
   };

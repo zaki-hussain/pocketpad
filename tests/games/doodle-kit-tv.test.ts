@@ -292,6 +292,52 @@ describe('private phases', () => {
     expect(ends).toHaveLength(1);
   });
 
+  it('keeps what a leaver drew: a finished drawing, or a picture so far that is not blank, also over a host refresh', () => {
+    const t = room(5);
+    let got: Map<string, Drawing> | null = null;
+    const phase = drawingPhase(t.ctx, { durationMs: 10_000, screen: (_p, timer) => drawScreen({ prompt: 'x', timer }), onEnd: (d) => (got = d) });
+    phase.start();
+    // p1 finishes and leaves; p2 is kicked mid-drawing; p3 leaves with nothing drawn.
+    t.link.event('p1', PAD_ID, { n: 'drawing', drawing: pic(2) });
+    t.link.remove('p1');
+    strokes(t, 'p2', [{ n: 'stroke-start', c: INK, w: 8, x: 10, y: 10 }, { n: 'stroke-add', p: [50, 50, 90, 90] }, { n: 'stroke-end' }]);
+    t.link.remove('p2');
+    t.link.remove('p3');
+    expect(phase.players().map((p) => p.id)).toEqual(['p4', 'p5']);
+    expect(['p1', 'p2', 'p3'].map((id) => phase.has(id))).toEqual([true, true, false]);
+    const snap = JSON.parse(JSON.stringify(phase.snapshot())) as ReturnType<typeof phase.snapshot>;
+    expect(Object.keys(snap.answers).sort()).toEqual(['p1', 'p2']);
+    for (const id of ['p4', 'p5']) t.link.event(id, PAD_ID, { n: 'drawing', drawing: pic(1) });
+    t.run(LAST_TICK_MS + 100);
+    expect([...got!.keys()].sort()).toEqual(['p1', 'p2', 'p4', 'p5']);
+    expect(got!.get('p1')!.strokes).toHaveLength(2);
+    expect(got!.get('p2')!.strokes).toEqual([{ c: INK, w: 8, p: [10, 10, 50, 50, 90, 90] }]);
+
+    // A host refresh with p1 and p2 gone from the room: what they left is kept again.
+    const again = playGame(idle, { players: ['p3', 'p4', 'p5'].map((id) => player(id)) });
+    again.go();
+    let after: Map<string, Drawing> | null = null;
+    const resumed = drawingPhase(again.ctx, { durationMs: 10_000, resume: snap, screen: (_p, timer) => drawScreen({ prompt: 'x', timer }), onEnd: (d) => (after = d) });
+    resumed.start();
+    expect(resumed.players().map((p) => p.id)).toEqual(['p3', 'p4', 'p5']);
+    again.run(10_000 + GRACE_MS + 50);
+    expect(after!.get('p1')!.strokes).toHaveLength(2);
+    expect(after!.get('p2')!.strokes).toHaveLength(1);
+  });
+
+  it('drops leavers when told to', () => {
+    const t = room(3);
+    let got: Map<string, Drawing> | null = null;
+    const phase = drawingPhase(t.ctx, { durationMs: 10_000, leaver: () => undefined, screen: (_p, timer) => drawScreen({ prompt: 'x', timer }), onEnd: (d) => (got = d) });
+    phase.start();
+    t.link.event('p1', PAD_ID, { n: 'drawing', drawing: pic(2) });
+    t.link.remove('p1');
+    expect(phase.has('p1')).toBe(false);
+    for (const id of ['p2', 'p3']) t.link.event(id, PAD_ID, { n: 'drawing', drawing: pic(1) });
+    t.run(LAST_TICK_MS + 100);
+    expect([...got!.keys()]).toEqual(['p2', 'p3']);
+  });
+
   it('ends early once everyone is in, after a beat for the last tick', () => {
     const t = room(3);
     let ended = 0;
