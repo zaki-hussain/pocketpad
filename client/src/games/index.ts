@@ -14,6 +14,7 @@ import { manifest as tankTussle } from './tank-tussle/manifest.ts';
 import { manifest as timer } from './timer/manifest.ts';
 import { manifest as wallHop } from './wall-hop/manifest.ts';
 import { manifest as crackUp } from './crack-up/manifest.ts';
+import { manifest as crownGrab } from './crown-grab/manifest.ts';
 import { manifest as ropePals } from './rope-pals/manifest.ts';
 import { manifest as swingRush } from './swing-rush/manifest.ts';
 import { manifest as balloonDrift } from './balloon-drift/manifest.ts';
@@ -29,6 +30,7 @@ export const games = createRegistry([
   ...(import.meta.env?.DEV ? [{ manifest: playground, load: () => import('./playground/host.ts') }] : []),
   { manifest: wallHop, load: () => import('./wall-hop/host.ts') },
   { manifest: crackUp, load: () => import('./crack-up/host.ts') },
+  { manifest: crownGrab, load: () => import('./crown-grab/host.ts') },
   { manifest: rooftopRush, load: () => import('./rooftop-rush/host.ts') },
   { manifest: ropePals, load: () => import('./rope-pals/host.ts') },
   { manifest: swingRush, load: () => import('./swing-rush/host.ts') },
