@@ -19,7 +19,7 @@ import type { Player } from '../../sdk/types.ts';
 import { freshNudge, nudge } from './aim.ts';
 import type { Nudge } from './aim.ts';
 import {
-  POLE_H,
+  FORT_TOP,
   WIND_X,
   WIND_Y,
   drawBarrel,
@@ -38,6 +38,7 @@ import {
   drawWind,
   fxLife,
   heartsPlate,
+  skyTop,
 } from './art.ts';
 import type { Fx } from './art.ts';
 import { manifest } from './manifest.ts';
@@ -685,7 +686,9 @@ export default defineGame<Saved>({
         const size = layout.avatar;
 
         // While aiming, last volley's paths, to correct from.
-        if (stage === 'aim') for (const s of sorted()) if (s.path && s.cannon && !s.cannon.out) drawPath(g, s.path, s.player.color);
+        // The sky shows under the score strip, which is taller for more players.
+        const top = skyTop(world.islands.length);
+        if (stage === 'aim') for (const s of sorted()) if (s.path && s.cannon && !s.cannon.out) drawPath(g, s.path, s.player.color, top);
 
         const due = stage === 'aim' && volley >= CRUMBLE_FROM ? world.nextSlices() : [];
         drawLand(g, t, world.top, due, now);
@@ -729,17 +732,17 @@ export default defineGame<Saved>({
 
         for (const shot of world.shots) {
           const seat = seatOf(shot.owner);
-          if (seat) drawShot(g, t, shot.x, shot.y, shot.path, seat.player.color);
+          if (seat) drawShot(g, t, shot.x, shot.y, shot.path, seat.player.color, top);
         }
         for (const f of fx) drawFx(g, t, f, now);
 
-        // Hearts on a plate over each fort, clear of the pennant's pole.
+        // Hearts on a plate over each fort, clear of the pennant's pole and the upright barrel.
         const heart = Math.max(HEART_MIN, 20 * k);
         const plate = heartsPlate(HEARTS, heart);
         for (const s of showing) {
           const c = s.cannon!;
           if (c.out) continue;
-          drawHearts(g, t, c.x, s.drawY - POLE_H * k - 6 - plate.h / 2, c.hearts, HEARTS, heart);
+          drawHearts(g, t, c.x, s.drawY - FORT_TOP * k - 4 - plate.h / 2, c.hearts, HEARTS, heart);
           const head = s.drawY - 26 * k - size * 0.7;
           if (stage === 'aim' && s.ready) drawReady(g, t, c.x + size * 0.46, head + 10, 14, now);
         }

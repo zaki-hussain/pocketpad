@@ -6,7 +6,7 @@ import type { PlayerColor } from '../../../../shared/palette.ts';
 import type { ThemeTokens } from '../../../../shared/theme.ts';
 import { drawAvatar } from '../../avatar/index.ts';
 import { TAU } from '../../sdk/helpers.ts';
-import { COL_W, COLS, SEA_Y, STAGE_H, STAGE_W, colOf, colX } from './world.ts';
+import { BARREL, COL_W, COLS, PIVOT_H, SEA_Y, STAGE_H, STAGE_W, colOf, colX } from './world.ts';
 import type { Slice } from './world.ts';
 
 type G = CanvasRenderingContext2D;
@@ -14,6 +14,15 @@ type Ink = Pick<PlayerColor, 'base' | 'dark'>;
 
 /** Where the sky ends at the top: the score strip sits above it. */
 export const SKY_TOP = 150;
+
+/**
+ * Where the sky shows under the score strip for this many players. With hearts
+ * its cells wrap to two rows from 6 players, and to three at 11 or 12 once
+ * scores reach two digits.
+ */
+export function skyTop(count: number): number {
+  return count <= 5 ? SKY_TOP : count <= 10 ? 240 : 290;
+}
 /**
  * The wind gauge's middle: under the HUD's clock in the top right corner, which
  * the score strip (wrapping to two rows from 6 players, with hearts) and the
@@ -203,11 +212,11 @@ export function drawCrumbleWarning(g: G, t: ThemeTokens, top: readonly number[],
     if (!land) continue;
     const y0 = f.top - 24;
     g.fillStyle = t.warn;
-    g.globalAlpha = 0.12 + 0.16 * p;
+    g.globalAlpha = 0.22 + 0.28 * p;
     g.fillRect(f.x0, y0, f.x1 - f.x0, SEA_Y - y0);
-    g.globalAlpha = 0.55 + 0.45 * p;
+    g.globalAlpha = 0.6 + 0.4 * p;
     g.strokeStyle = t.warn;
-    g.lineWidth = t['outline-width'] * 1.5;
+    g.lineWidth = t['outline-width'] * 2;
     g.lineCap = 'round';
     g.setLineDash([12, 9]);
     g.beginPath();
@@ -293,8 +302,10 @@ export function drawFort(g: G, t: ThemeTokens, x: number, y: number, color: Ink,
   g.restore();
 }
 
-/** The pennant's pole reaches this far above the ground (× k): the top of a fort. */
+/** The pennant's pole reaches this far above the ground (× k). */
 export const POLE_H = 78;
+/** The top of a fort (× k): its barrel's round tip when it stands upright, over the pole. */
+export const FORT_TOP = PIVOT_H + BARREL + 9;
 
 /** A pennant on a pole at the fort's back, streaming downwind. */
 export function drawPennant(g: G, t: ThemeTokens, x: number, y: number, k: number, wind: number, color: Ink, now: number): void {
@@ -428,8 +439,8 @@ export function drawSpark(g: G, t: ThemeTokens, x: number, y: number, r: number,
 // Shots
 // ---------------------------------------------------------------------------
 
-/** A shot in the air: a fading trail in the player's colour and a ball. */
-export function drawShot(g: G, t: ThemeTokens, x: number, y: number, path: readonly number[], color: Ink): void {
+/** A shot in the air: a fading trail in the player's colour and a ball; above `top`, a marker under it. */
+export function drawShot(g: G, t: ThemeTokens, x: number, y: number, path: readonly number[], color: Ink, top = SKY_TOP): void {
   g.save();
   g.lineCap = 'round';
   g.lineJoin = 'round';
@@ -451,9 +462,9 @@ export function drawShot(g: G, t: ThemeTokens, x: number, y: number, path: reado
     py = qy;
   }
   g.globalAlpha = 1;
-  if (y < SKY_TOP) {
+  if (y < top) {
     // Above the top of the picture: a marker on the edge in its colour.
-    const my = SKY_TOP + 14;
+    const my = top + 14;
     g.beginPath();
     g.moveTo(x, my - 14);
     g.lineTo(x + 13, my + 10);
@@ -481,14 +492,14 @@ export function drawShot(g: G, t: ThemeTokens, x: number, y: number, path: reado
   g.restore();
 }
 
-/** Last volley's path, as faint dots in the player's colour. */
-export function drawPath(g: G, path: readonly number[], color: Ink): void {
+/** Last volley's path, as faint dots in the player's colour, under `top`. */
+export function drawPath(g: G, path: readonly number[], color: Ink, top = SKY_TOP): void {
   g.save();
   g.fillStyle = color.base;
   g.globalAlpha = 0.4;
   for (let i = 0; i + 1 < path.length; i += 4) {
     const y = path[i + 1]!;
-    if (y < SKY_TOP) continue;
+    if (y < top) continue;
     g.beginPath();
     g.arc(path[i]!, y, 3.5, 0, TAU);
     g.fill();

@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { LET_GO, PUSH, REPEAT_DELAY_MS, REPEAT_TOP, freshNudge, nudge } from '../../client/src/games/cannon-islands/aim.ts';
-import { drawCrumbleWarning, drawFx, drawHearts, drawPennant, drawSea } from '../../client/src/games/cannon-islands/art.ts';
+import { drawCrumbleWarning, drawFx, drawHearts, drawPennant, drawSea, drawShot, skyTop } from '../../client/src/games/cannon-islands/art.ts';
 import game, { AIM_MS, FIRST_AIM_MS, READY_GRACE_MS, ROUNDS, SETTLE_MS } from '../../client/src/games/cannon-islands/host.ts';
 import type { Saved } from '../../client/src/games/cannon-islands/host.ts';
 import {
@@ -433,6 +433,16 @@ describe('Cannon Islands drawing', () => {
     }
     // A crack line for each, too.
     expect(log.filter((l) => l.startsWith('setLineDash(') && l !== 'setLineDash([])')).toHaveLength(slices.length);
+  });
+
+  it('shows a shot above the picture as a marker under the score strip, lower when the strip wraps', () => {
+    expect(skyTop(2)).toBe(150);
+    expect(skyTop(6)).toBeGreaterThanOrEqual(240);
+    expect(skyTop(12)).toBeGreaterThanOrEqual(skyTop(6));
+    const log: string[] = [];
+    drawShot(recorder(log), TEST_THEME, 500, 260, [500, 400], { base: '#808080', dark: '#404040' }, skyTop(12));
+    // The marker's point, at the top of the sky that shows.
+    expect(log).toContain(`moveTo(500.00,${skyTop(12).toFixed(2)})`);
   });
 
   it('outlines hearts, pennants and falling chunks with the outline width of the theme', () => {
