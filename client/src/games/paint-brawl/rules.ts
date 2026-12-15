@@ -25,8 +25,15 @@ export const BODY = 1.25;
 /** The brush: every floor cell whose centre is this close to a painter takes their side's colour. */
 export const BRUSH = 1.5;
 export const SPEED = 10;
-/** The smaller side's paint is bigger by bigger ÷ smaller, at most this. */
+/** The smaller side's paint is bigger by k = bigger ÷ smaller (awake players), at most this. */
 export const BOOST_CAP = 2;
+/**
+ * The smaller side also walks faster, by k to this power. Paint alone cannot even
+ * uneven sides: a hit sends a bigger share of a small side home, and the bigger
+ * side reaches more buckets. Tried against the same AI on every painter (the
+ * fairness test), this brings the small side's round wins near half.
+ */
+export const SPEED_POW = 0.6;
 export const BLOB_SPEED = 24;
 export const BLOB_RANGE = 9;
 /** A blob's own size, for hitting a body. */
@@ -121,7 +128,7 @@ export function evenSides(sides: Sides, order: readonly string[]): string[] {
   }
 }
 
-/** How much bigger a side's paint is: bigger ÷ smaller for the smaller side (at most BOOST_CAP), else 1. */
+/** How much bigger a side's paint is: bigger ÷ smaller for the smaller side (at most BOOST_CAP), else 1. Count awake players only. */
 export function boostFor(side: Side, counts: Record<Side, number>): number {
   const mine = counts[side];
   const theirs = counts[otherSide(side)];
@@ -275,8 +282,6 @@ export class Floor {
   readonly kind: Uint8Array;
   /** Whose paint is on each cell: 0 bare, else a side. */
   readonly owner: Uint8Array;
-  /** The seat (1 to 12) that last painted each cell, 0 for none. */
-  readonly who: Uint8Array;
   /** Open cells by owner: `counts[0]` bare, `counts[1]` and `counts[2]` the sides. */
   readonly counts: Int32Array;
   /** Open floor cells: what shares are out of. */
@@ -294,7 +299,6 @@ export class Floor {
     this.rows = rows;
     this.kind = new Uint8Array(cols * rows);
     this.owner = new Uint8Array(cols * rows);
-    this.who = new Uint8Array(cols * rows);
     for (let r = 0; r < rows; r++) {
       for (let c = 0; c < cols; c++) {
         const x = c + 0.5;
@@ -330,11 +334,10 @@ export class Floor {
     return this.open > 0 ? this.counts[side]! / this.open : 0;
   }
 
-  /** Paints an open cell for `side` by `seat`. Returns true if it changed colour. */
-  set(c: number, r: number, side: Side, seat: number): boolean {
+  /** Paints an open cell for `side`. Returns true if it changed colour. */
+  set(c: number, r: number, side: Side): boolean {
     const i = r * this.cols + c;
     if (this.kind[i] !== OPEN) return false;
-    this.who[i] = seat;
     const was = this.owner[i]!;
     if (was === side) return false;
     this.owner[i] = side;
@@ -364,13 +367,6 @@ export class Floor {
       }
     }
   }
-
-  /** Open cells each seat holds now: index by seat. */
-  heldBySeat(): Int32Array {
-    const out = new Int32Array(MAX_SEATS + 1);
-    for (let i = 0; i < this.who.length; i++) if (this.owner[i] !== 0) out[this.who[i]!]! += 1;
-    return out;
-  }
 }
 
 // ---------------------------------------------------------------------------
@@ -382,7 +378,7 @@ export type Phase = 'play' | 'splat' | 'fly';
 
 export interface Painter {
   id: string;
-  /** The player's seat, 1 to 12: whose paint a cell is, for the award. */
+  /** The player's seat, 1 to 12. */
   seat: number;
   side: Side;
   x: number;
@@ -406,6 +402,8 @@ export interface Painter {
   fromY: number;
   hitBy: string | null;
   safeUntil: number;
+  /** Their phone has gone: they stand still, and their side counts one fewer for the boost. */
+  asleep: boolean;
   /** Rivals sent home this round. */
   splats: number;
   /** Cells turned to their side's colour this round. */
@@ -533,6 +531,7 @@ export class World {
       fromY: home.y,
       hitBy: null,
       safeUntil: 0,
+      asleep: false,
       splats: 0,
       painted: 0,
     };
@@ -553,10 +552,10 @@ export class World {
     this.splashes = this.splashes.filter((s) => s.by !== p);
   }
 
-  /** Painters on each side, the live count. */
+  /** Awake painters on each side, the live count: a side whose player has gone to sleep is that much smaller. */
   sizes(): Record<Side, number> {
     const counts: Record<Side, number> = { 1: 0, 2: 0 };
-    for (const p of this.painters) counts[p.side] += 1;
+    for (const p of this.painters) if (!p.asleep) counts[p.side] += 1;
     return counts;
   }
 
@@ -572,6 +571,11 @@ export class World {
   /** How much bigger a side's splats are in radius: their area grows with the boost. */
   splatScale(side: Side): number {
     return Math.sqrt(this.boost(side));
+  }
+
+  /** A side's walking speed: faster for the smaller side. */
+  speed(side: Side): number {
+    return SPEED * this.boost(side) ** SPEED_POW;
   }
 
   /** Splatted or flying home: off the floor, painting nothing, hit by nothing. */
@@ -678,6 +682,7 @@ export class World {
   }
 
   private move(dt: number): void {
+    const speed: Record<Side, number> = { 1: this.speed(1), 2: this.speed(2) };
     for (const p of this.painters) {
       if (this.down(p)) {
         p.pace = 0;
@@ -689,8 +694,8 @@ export class World {
         p.dirY = p.stickY / len;
       }
       p.pace = Math.min(1, len);
-      p.x += p.stickX * SPEED * dt;
-      p.y += p.stickY * SPEED * dt;
+      p.x += p.stickX * speed[p.side] * dt;
+      p.y += p.stickY * speed[p.side] * dt;
     }
   }
 
@@ -774,7 +779,7 @@ export class World {
           const theirs = (cx - q.x) ** 2 + (cy - q.y) ** 2;
           if (theirs <= reach[q.side] && theirs <= mine) return;
         }
-        if (this.floor.set(c, r, p.side, p.seat)) p.painted += 1;
+        if (this.floor.set(c, r, p.side)) p.painted += 1;
       });
     }
   }
@@ -782,9 +787,8 @@ export class World {
   /** A disc of a side's paint, credited to `by`. Returns the cells it turned. */
   splatAt(x: number, y: number, radius: number, side: Side, by: Painter | null): number {
     let turned = 0;
-    const seat = by?.seat ?? 0;
     this.floor.disc(x, y, radius, (c, r) => {
-      if (this.floor.set(c, r, side, seat)) turned += 1;
+      if (this.floor.set(c, r, side)) turned += 1;
     });
     if (by) by.painted += turned;
     return turned;
@@ -860,7 +864,7 @@ export class World {
           const theirs = (cx - o.x) ** 2 + (cy - o.y) ** 2;
           if (theirs <= o.radius * o.radius && theirs <= mine) return;
         }
-        if (this.floor.set(c, r, l.side, l.by.seat)) turned += 1;
+        if (this.floor.set(c, r, l.side)) turned += 1;
       });
       l.by.painted += turned;
       this.bursts.push({ x: l.x, y: l.y, radius: l.radius, side: l.side, at: now, kind: l.kind });

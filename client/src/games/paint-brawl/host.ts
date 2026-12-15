@@ -74,8 +74,10 @@ export interface Saved {
   played: number;
   /** Rivals each player sent home, for the award. */
   splats: Record<PlayerId, number>;
-  /** Each player's own share of the floor at the ends of rounds, added up, for the award. */
-  held: Record<PlayerId, number>;
+  /** Cells each player turned to their side's colour (trail, blobs, buckets), for the award. */
+  turned: Record<PlayerId, number>;
+  /** The last round's result, so a refresh once the game is decided can show it until the results. */
+  last?: { winner: Side | 0; share: Record<Side, number> };
 }
 
 // ---------------------------------------------------------------------------
@@ -102,6 +104,8 @@ export const BREAK_MS = 6200;
 const DRAWN = BODY * 2.35;
 /** How near the top or bottom wall, in cells, the middle of a flying painter may come. */
 const FLY_MARGIN = DRAWN * 0.55;
+/** The smallest name tag scale (of the HUD's 28 px tag). */
+export const TAG_MIN = 0.72;
 
 const SIDE_NAME: Record<Side, string> = { 1: 'Left', 2: 'Right' };
 const SIDE_ICON: Record<Side, IconId> = { 1: 'arrow-left', 2: 'arrow-right' };
@@ -112,11 +116,12 @@ interface Seat {
   painter: Painter | null;
   /** Rivals sent home in rounds already over. */
   splats: number;
-  /** Own floor share at the ends of rounds, added up. */
-  held: number;
+  /** Cells turned to their side's colour in rounds already over. */
+  turned: number;
 }
 
-type Stage = 'playing' | 'reveal' | 'over';
+/** `decided`: the host refreshed after the deciding whistle; the last result shows until start() goes to the results. */
+type Stage = 'playing' | 'reveal' | 'decided' | 'over';
 
 /** A share as a whole percentage, never shown as 0% when there is some. */
 const percent = (share: number): string => `${Math.max(share > 0 ? 1 : 0, Math.round(share * 100))}%`;
@@ -151,7 +156,7 @@ export default defineGame<Saved>({
         side: sides[player.id]!,
         painter: null,
         splats: resume?.splats[player.id] ?? 0,
-        held: resume?.held[player.id] ?? 0,
+        turned: resume?.turned?.[player.id] ?? 0,
       });
     }
 
@@ -162,9 +167,11 @@ export default defineGame<Saved>({
     let roundEnd = 0;
     let lastTick = 0;
     let whistleAt = 0;
+    /** When the floor stopped (the whistle, or a side emptying): painters hold still from then on. */
+    let stoppedAt = 0;
     let shownAt = 0;
     /** The last round's result, for the reveal and the phones. */
-    let result: { winner: Side | 0; share: Record<Side, number> } | null = null;
+    let result: { winner: Side | 0; share: Record<Side, number> } | null = resume?.last ?? null;
     /** Who moved across when the sides were evened out, to show at the round's start. */
     let swapped: Seat[] = [];
     /** The side bar's shares, eased towards the real ones. */
@@ -192,7 +199,8 @@ export default defineGame<Saved>({
       floor: { ...floorTotal },
       played,
       splats: Object.fromEntries(sorted().map((s) => [s.player.id, s.splats])),
-      held: Object.fromEntries(sorted().map((s) => [s.player.id, s.held])),
+      turned: Object.fromEntries(sorted().map((s) => [s.player.id, s.turned])),
+      ...(result ? { last: { winner: result.winner, share: { ...result.share } } } : {}),
     });
 
     // --- Phones ---
@@ -276,6 +284,7 @@ export default defineGame<Saved>({
         const homes = homeSpots(arena, side, list.length);
         list.forEach((s, i) => {
           s.painter = world!.add(s.player.id, s.player.index + 1, side, homes[i]!);
+          s.painter.asleep = !s.player.connected;
         });
       }
       bar[1] = 0;
@@ -283,6 +292,8 @@ export default defineGame<Saved>({
       result = null;
       shownAt = 0;
       prepared = true;
+      // The round's screens go out now: before the countdown after a refresh, so no phone is left on Time up.
+      for (const s of seats.values()) ctx.controller.set(s.player, playScreen(s));
     };
 
     const beginRound = (): void => {
@@ -292,7 +303,6 @@ export default defineGame<Saved>({
       roundEnd = ctx.time.now() + ROUND_MS;
       lastTick = 0;
       ctx.checkpoint(saved());
-      for (const s of seats.values()) ctx.controller.set(s.player, playScreen(s));
       ctx.hud.scores(null);
       ctx.hud.timer({ endsAt: roundEnd, totalMs: ROUND_MS });
       if (round > 1) ctx.audio.music('action');
@@ -306,6 +316,7 @@ export default defineGame<Saved>({
       stage = 'reveal';
       world.freeze();
       whistleAt = ctx.time.now();
+      stoppedAt = whistleAt;
       const floor = world.floor;
       const winner = roundWinner(floor.counts);
       result = { winner, share: { 1: floor.share(1), 2: floor.share(2) } };
@@ -313,11 +324,13 @@ export default defineGame<Saved>({
       floorTotal[1] += floor.share(1);
       floorTotal[2] += floor.share(2);
       played += 1;
-      const held = floor.heldBySeat();
       for (const s of seats.values()) {
-        s.held += floor.open > 0 ? held[s.player.index + 1]! / floor.open : 0;
+        s.turned += s.painter?.painted ?? 0;
         s.splats += s.painter?.splats ?? 0;
-        if (s.painter) s.painter.splats = 0;
+        if (s.painter) {
+          s.painter.painted = 0;
+          s.painter.splats = 0;
+        }
       }
       // Saved straight away, so a refresh during the reveal goes on to the next round.
       round += 1;
@@ -365,6 +378,7 @@ export default defineGame<Saved>({
       const midRound = stage === 'playing';
       stage = 'over';
       world?.freeze();
+      if (midRound) stoppedAt = ctx.time.now();
       const winner = forfeit ?? gameWinner(wins, floorTotal);
       const list = sorted();
       const placements: PlayerId[][] = [];
@@ -375,12 +389,14 @@ export default defineGame<Saved>({
         }
       } else placements.push(list.map((s) => s.player.id));
 
+      // A round cut short by a side emptying counts what was done in it.
       const splats = (s: Seat): number => s.splats + (midRound ? (s.painter?.splats ?? 0) : 0);
+      const turned = (s: Seat): number => s.turned + (midRound ? (s.painter?.painted ?? 0) : 0);
       const awards: Award[] = [];
       const top = list.slice().sort((a, b) => splats(b) - splats(a) || a.player.index - b.player.index)[0];
       if (top && splats(top) > 0) awards.push({ playerId: top.player.id, title: 'Most splats', value: String(splats(top)) });
-      const painter = list.slice().sort((a, b) => b.held - a.held || a.player.index - b.player.index)[0];
-      if (painter && painter.held > 0 && played > 0) awards.push({ playerId: painter.player.id, title: 'Most floor', value: percent(painter.held / played) });
+      const painter = list.slice().sort((a, b) => turned(b) - turned(a) || a.player.index - b.player.index)[0];
+      if (painter && turned(painter) > 0) awards.push({ playerId: painter.player.id, title: 'Most floor', value: String(turned(painter)) });
       ctx.end({ placements, awards });
     };
 
@@ -392,20 +408,40 @@ export default defineGame<Saved>({
       world.fire(p, ctx.time.now());
     });
 
+    // A sleeping player's side counts one fewer for the smaller side's boost.
+    ctx.on('playerDisconnected', (player) => {
+      const p = seats.get(player.id)?.painter;
+      if (p) p.asleep = true;
+    });
+    ctx.on('playerReconnected', (player) => {
+      const p = seats.get(player.id)?.painter;
+      if (p) p.asleep = false;
+    });
+
     ctx.on('playerLeft', (player) => {
       const s = seats.get(player.id);
       if (!s) return;
       seats.delete(player.id);
       delete sides[player.id];
       world?.remove(player.id);
-      if (stage === 'over') return;
+      // Decided before a refresh: the results come at GO anyway.
+      if (stage === 'over' || stage === 'decided') return;
       // A side left empty: the other side takes the game. Below the minimum the platform ends it instead.
       const counts = sideCounts(sides);
       if (seats.size >= manifest.minPlayers && (counts[1] === 0 || counts[2] === 0)) finishGame(counts[1] > 0 ? 1 : 2);
     });
 
-    // The countdown's frame shows the floor and everyone on their bases.
+    // The countdown's frame shows the floor and everyone on their bases, and the phones have the round's screens.
+    // Refreshed after the deciding whistle: the last result stays up (TV and phones) until GO goes to the results.
     if (!decided()) setUpRound();
+    else {
+      stage = 'decided';
+      if (result) {
+        bar[1] = result.share[1];
+        bar[2] = result.share[2];
+      }
+      for (const s of seats.values()) ctx.controller.set(s.player, resultScreen(s));
+    }
 
     // --- Drawing helpers ---
 
@@ -487,16 +523,23 @@ export default defineGame<Saved>({
         g.fillStyle = t['world-bg'];
         g.fillRect(0, 0, ctx.stage.width, ctx.stage.height);
         drawFrame(g, t, view);
-        if (!world) return;
+        if (!world) {
+          // Refreshed after the deciding whistle: the last round's reveal, until the results.
+          drawSideBar(g, t, barSide(g, 1), barSide(g, 2));
+          if (result) drawReveal(g, t, view, 1, revealSide(g, 1), revealSide(g, 2), 1, 1, now);
+          return;
+        }
         const w = world;
+        // Once the floor has stopped, so has everyone on it: no spinning, wobbling or bobbing through the reveal.
+        const still = stage === 'playing' ? now : stoppedAt;
         layer.draw(g, w.floor, t, view);
-        drawBases(g, t, view, w.arena, now);
+        drawBases(g, t, view, w.arena, still);
         drawBlocks(g, t, view, w.arena);
 
         const z = view.zoom;
         const size = DRAWN * z;
         if (w.bucket) {
-          const age = now - w.bucket.born;
+          const age = still - w.bucket.born;
           drawBucket(g, t, toX(w.bucket.x), toY(w.bucket.y), z * 2.6, age, BUCKET_LIFE_MS - age);
         }
 
@@ -513,8 +556,8 @@ export default defineGame<Saved>({
           const x = toX(p.x);
           const y = toY(p.y);
           const splat = p.phase === 'splat';
-          const step = p.pace > 0.1 && !splat ? Math.sin(now / 75 + p.seat) : 0;
-          const kick = Math.max(0, 1 - (now - p.lastShotAt) / 140);
+          const step = p.pace > 0.1 && !splat ? Math.sin(still / 75 + p.seat) : 0;
+          const kick = Math.max(0, 1 - (still - p.lastShotAt) / 140);
           const hand = { x: x + p.dirX * size * 0.36, y: y + size * 0.14 + p.dirY * size * 0.16 };
           const behind = p.dirY < -0.35;
           if (!splat && behind) drawBlaster(g, t, hand.x, hand.y, size, p.dirX, p.dirY, s.side, kick);
@@ -523,22 +566,28 @@ export default defineGame<Saved>({
             expression: !s.player.connected ? 'asleep' : splat ? 'hit' : winner || kick > 0 ? 'happy' : 'idle',
             ring: true,
             flip: p.dirX < 0,
-            rotation: splat ? Math.sin(now / 60) * 0.15 : step * 0.06,
+            rotation: splat ? Math.sin(still / 60) * 0.15 : step * 0.06,
             scaleX: splat ? 1.16 : 1 - Math.abs(step) * 0.04,
             scaleY: splat ? 0.82 : 1 + Math.abs(step) * 0.05,
           });
           if (splat) drawDrips(g, t, x, y, size, otherSide(s.side), p.seat, 1);
           else if (!behind) drawBlaster(g, t, hand.x, hand.y, size, p.dirX, p.dirY, s.side, kick);
-          if (w.safe(p, now)) drawBubble(g, t, x, y, size, p.safeUntil - now, now);
+          if (w.safe(p, still)) drawBubble(g, t, x, y, size, p.safeUntil - still, still);
         }
 
         for (const b of w.blobs) drawBlob(g, t, toX(b.x), toY(b.y) - size * 0.1, b.vx, b.vy, Math.max(6, BLOB_RADIUS * z), b.side);
+        // Droplets stay on the floor, clear of the faces under the bar.
+        g.save();
+        g.beginPath();
+        g.rect(view.x, view.y, view.w, view.h);
+        g.clip();
         for (const b of w.bursts) drawBurst(g, t, toX(b.x), toY(b.y), b.radius * z, b.side, now - b.at, b.kind);
+        g.restore();
 
         // Flung home: up and over on an arc, spinning, with a trail of dots.
         for (const s of flying) {
           const p = s.painter!;
-          const k = (now - p.downAt - SPLAT_MS) / FLY_MS;
+          const k = (still - p.downAt - SPLAT_MS) / FLY_MS;
           const trail = [];
           for (let i = 0; i < 10; i++) trail.push(flight(p, k - 0.4 + i * 0.04));
           drawFlightTrail(g, t, trail, size, s.side);
@@ -549,7 +598,8 @@ export default defineGame<Saved>({
         }
 
         // Name tags above the head, or under the feet along the top wall, clear of the faces under the bar.
-        const tag = { scale: Math.min(0.85, 0.36 + z * 0.014) };
+        // Never under TAG_MIN, about 20 px, even on the twelve-player floor.
+        const tag = { scale: clamp(0.36 + z * 0.014, TAG_MIN, 0.85) };
         for (const s of standing) {
           const x = toX(s.painter!.x);
           const y = toY(s.painter!.y);
@@ -558,7 +608,7 @@ export default defineGame<Saved>({
         }
         for (const s of flying) {
           const p = s.painter!;
-          const at = flight(p, (now - p.downAt - SPLAT_MS) / FLY_MS);
+          const at = flight(p, (still - p.downAt - SPLAT_MS) / FLY_MS);
           ctx.hud.nameTag(g, s.player, at.x, Math.max(view.y + size * 0.1, at.y - size * 0.66), tag);
         }
 

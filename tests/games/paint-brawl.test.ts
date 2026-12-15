@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
-import { AREA, BAR, FACE, FACES_Y, FRAME, TRACK, viewFor } from '../../client/src/games/paint-brawl/art.ts';
-import game, { BREAK_MS, MAX_ROUNDS, ROUND_MS, WIN_ROUNDS } from '../../client/src/games/paint-brawl/host.ts';
+import { AREA, BAR, FACE, FACES_Y, FRAME, TRACK, litColor, viewFor } from '../../client/src/games/paint-brawl/art.ts';
+import game, { BREAK_MS, MAX_ROUNDS, ROUND_MS, TAG_MIN, WIN_ROUNDS } from '../../client/src/games/paint-brawl/host.ts';
 import type { Saved } from '../../client/src/games/paint-brawl/host.ts';
 import {
   AMMO,
@@ -22,6 +22,8 @@ import {
   REFILL_MS,
   RELOAD_DELAY_MS,
   SAFE_MS,
+  SPEED,
+  SPEED_POW,
   SPLAT,
   SPLAT_MS,
   World,
@@ -38,6 +40,7 @@ import {
 import type { Arena, Painter, RuleEvents, Side } from '../../client/src/games/paint-brawl/rules.ts';
 import { createRandom } from '../../client/src/sdk/helpers.ts';
 import type { ButtonPart, GamepadScreen, MessageScreen, StatusPanelPart } from '../../shared/controller.ts';
+import type { ThemeTokens } from '../../shared/theme.ts';
 import { playGame, settle } from './harness.ts';
 
 const DT = 1 / 60;
@@ -77,7 +80,7 @@ describe('Paint Brawl floor', () => {
   });
 
   it('keeps the side bar, the faces and the floor apart, inside the TV-safe area and clear of the clock', () => {
-    expect(BAR.y).toBeGreaterThanOrEqual(1080 * 0.045);
+    expect(BAR.y).toBeGreaterThanOrEqual(1080 * 0.05);
     expect(BAR.x).toBeGreaterThanOrEqual(1920 * 0.05);
     expect(TRACK.y + TRACK.h).toBeLessThan(FACES_Y - FACE / 2);
     expect(FACES_Y + FACE / 2).toBeLessThan(AREA.y - FRAME);
@@ -88,6 +91,13 @@ describe('Paint Brawl floor', () => {
     expect(BAR.x + BAR.w).toBeLessThan(1920 - 96 - 140);
     // Six faces a side fit under the track without reaching the notch.
     expect(6 * (FACE + 8)).toBeLessThan(TRACK.w / 2 - 20);
+  });
+
+  it('lights won round pips in whichever of surface and ink stands out from the outline, light theme or dark', () => {
+    const cute = { surface: '#fff7e8', ink: '#2b2140', outline: '#2b2140' } as unknown as ThemeTokens;
+    const midnight = { surface: '#10131a', ink: '#e7eaf1', outline: '#05070a' } as unknown as ThemeTokens;
+    expect(litColor(cute)).toBe('#fff7e8');
+    expect(litColor(midnight)).toBe('#e7eaf1');
   });
 
   it('mirrors every layout left to right, bases included, so neither side has an edge', () => {
@@ -331,6 +341,27 @@ describe('Paint Brawl rules', () => {
     // Cells whose centres are within a brush of the path: 3 across, and 6 with a brush twice as wide.
     expect(even).toBe(Math.floor(BRUSH * 2));
     expect(outnumbered).toBe(even * 2);
+  });
+
+  it('walks the smaller side faster, by the boost to SPEED_POW, and counts only awake players for it', () => {
+    const { world, clock } = makeWorld(openArena(4));
+    const a = world.add('a', 1, 1, { x: 6, y: 13 });
+    const b1 = world.add('b1', 2, 2, { x: 46, y: 6 });
+    world.add('b2', 3, 2, { x: 46, y: 20 });
+    expect(world.speed(1)).toBeCloseTo(SPEED * 2 ** SPEED_POW);
+    expect(world.speed(2)).toBe(SPEED);
+    world.steer(a, 1, 0);
+    world.steer(b1, -1, 0);
+    clock.run(1000);
+    expect(a.x - 6).toBeCloseTo(SPEED * 2 ** SPEED_POW, 0);
+    expect(46 - b1.x).toBeCloseTo(SPEED, 0);
+    // One of the pair's phones goes: one against one, nobody boosted.
+    world.get('b2')!.asleep = true;
+    expect(world.sizes()).toEqual({ 1: 1, 2: 1 });
+    expect(world.brush(1)).toBe(BRUSH);
+    expect(world.speed(1)).toBe(SPEED);
+    world.get('b2')!.asleep = false;
+    expect(world.brush(1)).toBe(BRUSH * 2);
   });
 
   it('fires a blob that flies its range and splats a disc, and refills after a pause', () => {
@@ -766,7 +797,7 @@ describe('Paint Brawl game', () => {
     expect(back.hud.interstitials).toEqual([]);
   });
 
-  it('ends at once after a refresh during the last reveal', async () => {
+  it('after a refresh in the last break, keeps the last result up through the countdown and goes to the results at GO', async () => {
     const saved: Saved = {
       round: 3,
       size: 2,
@@ -775,17 +806,51 @@ describe('Paint Brawl game', () => {
       floor: { 1: 0.8, 2: 0.3 },
       played: 2,
       splats: { p1: 3, p2: 1 },
-      held: { p1: 0.8, p2: 0.3 },
+      turned: { p1: 1700, p2: 900 },
+      last: { winner: 1, share: { 1: 0.42, 2: 0.31 } },
     };
-    const t = start({ players: 2, resume: saved });
+    const t = playGame(game, { players: 2, resume: saved });
+    // The countdown: the phones still show how the round went, and the TV its reveal (each face in the bar and on the panel).
+    expect(status(t, 'p1')).toMatchObject({ icon: 'crown', title: 'Round win', text: '42%', pips: { filled: 2, total: WIN_ROUNDS } });
+    expect(status(t, 'p2')).toMatchObject({ title: 'Beaten', text: '31%' });
+    t.session.renderNow();
+    expect(t.drawn()).toHaveLength(4);
+    t.go();
     await settle();
     const outcome = t.ended[0]!;
     if (outcome.type !== 'finished') throw new Error('not finished');
     expect(outcome.result.placements).toEqual([['p1'], ['p2']]);
     expect(outcome.result.awards).toEqual([
       { playerId: 'p1', title: 'Most splats', value: '3' },
-      { playerId: 'p1', title: 'Most floor', value: '40%' },
+      { playerId: 'p1', title: 'Most floor', value: '1700' },
     ]);
+  });
+
+  it('after a refresh in a mid-game break, gives the phones the next round before the countdown', async () => {
+    const t = start({ players: 4 });
+    const sides = sidesOf(t);
+    let frame = 0;
+    await t.runUntil(() => {
+      frame += 1;
+      sweep(t, sides, 1, frame);
+      return t.saved()?.round === 2;
+    }, ROUND_MS + 5000);
+    expect(status(t, 'p1').title).toBe('Time up');
+    const saved = t.saved()!;
+    expect(saved.last?.winner).toBe(1);
+
+    const back = playGame(game, { players: 4, resume: saved });
+    for (const id of ['p1', 'p2', 'p3', 'p4']) {
+      expect(fireButton(back, id)).toMatchObject({ id: 'fire', pips: { filled: AMMO, total: AMMO } });
+      expect(status(back, id)).toMatchObject({ title: sides[id] === 1 ? 'Left' : 'Right', pips: { filled: sides[id] === 1 ? 1 : 0, total: WIN_ROUNDS } });
+    }
+    // And everyone stands on their base for the countdown's frame.
+    back.session.renderNow();
+    const view = viewFor(arenaSize(4).cols, arenaSize(4).rows);
+    for (const id of ['p1', 'p2', 'p3', 'p4']) {
+      const a = back.avatarOf(id)!;
+      expect(sides[id] === 1 ? a.x < view.x + view.w / 4 : a.x > view.x + (view.w * 3) / 4).toBe(true);
+    }
   });
 
   it('takes a kicked player off the floor at once, and plays on', () => {
@@ -843,6 +908,64 @@ describe('Paint Brawl game', () => {
     t.run(100);
     expect(t.avatarOf('p2')!.options.expression).not.toBe('asleep');
     expect(t.screen('p2')!.template).toBe('gamepad');
+  });
+
+  it('counts a sleeping player out of their side for the boost, and back in when they return', () => {
+    const t = start({ players: 3 });
+    const sides = sidesOf(t);
+    const pair = Object.keys(sides).filter((id) => sides[id] === (sideCounts(sides)[1] === 2 ? 1 : 2));
+    const lone = Object.keys(sides).find((id) => !pair.includes(id))!;
+    t.run(100);
+    t.link.disconnect(pair[0]!);
+    t.run(100);
+    // Same speed both sides now: the lone player and one of the pair walk the same distance.
+    const walk = (id: string): number => {
+      const from = t.avatarOf(id)!.x;
+      t.link.axis(id, 'move', sides[id] === 1 ? 1 : -1, 0);
+      t.run(500);
+      t.link.axis(id, 'move', 0, 0);
+      return Math.abs(t.avatarOf(id)!.x - from);
+    };
+    const even = walk(lone);
+    const mate = walk(pair[1]!);
+    expect(even).toBeCloseTo(mate, 0);
+    t.link.reconnect(pair[0]!);
+    t.run(100);
+    expect(walk(lone)).toBeGreaterThan(mate * 1.3);
+  });
+
+  it('tags every player at no less than TAG_MIN, about 20 px, even with twelve', () => {
+    const t = start({ players: 12 });
+    const scales: number[] = [];
+    t.ctx.hud.nameTag = (_g, _p, _x, _y, o) => void scales.push(o?.scale ?? 1);
+    t.run(100);
+    expect(scales.length).toBeGreaterThanOrEqual(12);
+    expect(Math.min(...scales)).toBeGreaterThanOrEqual(TAG_MIN);
+    expect(28 * TAG_MIN).toBeGreaterThanOrEqual(20);
+  });
+
+  it('holds everyone still from the whistle: nobody hit just before it keeps spinning or wobbling through the reveal', () => {
+    const t = start({ players: 2 });
+    const sides = sidesOf(t);
+    const [shooter, victim] = sides.p1 === 1 ? ['p1', 'p2'] : ['p2', 'p1'];
+    // Meet in the middle near the end, then a hit just before the whistle.
+    t.run(ROUND_MS - 3500);
+    t.link.axis(shooter, 'move', 1, 0);
+    t.link.axis(victim, 'move', -1, 0);
+    t.run(2800);
+    t.link.axis(shooter, 'move', 0, 0);
+    t.link.axis(victim, 'move', 0, 0);
+    t.run(ROUND_MS - 450 - t.ctx.time.now());
+    t.link.event(shooter, 'fire', { n: 'down' });
+    t.run(100);
+    expect(status(t, victim).title).toBe('Splat');
+    t.run(800);
+    expect(status(t, victim).title).toBe('Time up');
+    const a = t.avatarOf(victim)!;
+    t.run(450);
+    const b = t.avatarOf(victim)!;
+    expect(b.options.expression).toBe('hit');
+    expect([b.x, b.y, b.options.rotation]).toEqual([a.x, a.y, a.options.rotation]);
   });
 
   it('draws every player with their sticker ring, and nobody outside the floor', () => {

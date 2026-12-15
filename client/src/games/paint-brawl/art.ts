@@ -22,7 +22,7 @@ type G = CanvasRenderingContext2D;
  * for each side at the ends, the share track between, and each side's faces in
  * a row under the track. It stops short of the HUD clock in the top right.
  */
-export const BAR: Rect = { x: 96, y: 50, w: 1920 - 96 - 290, h: 80 };
+export const BAR: Rect = { x: 96, y: 54, w: 1920 - 96 - 290, h: 80 };
 export const CAP_W = 220;
 export const TRACK: Rect = { x: BAR.x + CAP_W + 16, y: BAR.y + 12, w: BAR.w - CAP_W * 2 - 32, h: 56 };
 /** The row of faces under the track: its middle, and a face's size. */
@@ -62,16 +62,48 @@ function roundRect(g: G, x: number, y: number, w: number, h: number, r: number):
   else g.rect(x, y, w, h);
 }
 
+/** Text in the theme's ink on a halo of its surface: reads on paint, bare floor and caps, light theme or dark. */
 function label(g: G, t: ThemeTokens, text: string, x: number, y: number, size: number, align: CanvasTextAlign = 'center'): void {
   g.font = `${t['weight-display']} ${Math.round(size)}px ${t['font-display']}`;
   g.textAlign = align;
   g.textBaseline = 'middle';
   g.lineJoin = 'round';
   g.lineWidth = num(t['outline-width'], 3) * 2.2;
-  g.strokeStyle = t.outline;
+  g.strokeStyle = t.surface;
   g.strokeText(text, x, y + size * 0.04);
-  g.fillStyle = t.surface;
+  g.fillStyle = t.ink;
   g.fillText(text, x, y + size * 0.04);
+}
+
+/** Relative luminance of a `#rgb`, `#rrggbb` or `rgb()` colour; null for any other form. */
+function luminance(color: string): number | null {
+  const text = color.trim();
+  let rgb: number[] | null = null;
+  const hex = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(text)?.[1];
+  if (hex) {
+    const full = hex.length === 3 ? [...hex].map((c) => c + c).join('') : hex;
+    rgb = [0, 2, 4].map((i) => Number.parseInt(full.slice(i, i + 2), 16));
+  } else {
+    const parts = /^rgba?\(([^)]+)\)$/i.exec(text)?.[1]?.split(/[\s,/]+/).filter(Boolean);
+    if (parts && parts.length >= 3) rgb = parts.slice(0, 3).map(Number);
+  }
+  if (!rgb || rgb.some((v) => !Number.isFinite(v))) return null;
+  const [r, g, b] = rgb.map((v) => {
+    const c = v / 255;
+    return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  }) as [number, number, number];
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
+/** A lit pip inside the outline: the surface, or the ink where the surface is as dark as the outline (dark themes). */
+export function litColor(t: ThemeTokens): string {
+  const edge = luminance(t.outline);
+  if (edge === null) return t.surface;
+  const contrast = (c: string): number => {
+    const l = luminance(c);
+    return l === null ? 0 : (Math.max(l, edge) + 0.05) / (Math.min(l, edge) + 0.05);
+  };
+  return contrast(t.ink) > contrast(t.surface) ? t.ink : t.surface;
 }
 
 /** A side's colour, darkened with the outline: rims and edges. */
@@ -362,7 +394,7 @@ export function drawSideBar(g: G, t: ThemeTokens, left: BarSide, right: BarSide)
     for (let i = 0; i < PIPS; i++) {
       g.beginPath();
       g.arc(px, BAR.y + BAR.h / 2 + (i - 0.5) * 30, 11, 0, TAU);
-      g.fillStyle = i < s.wins ? t.surface : t.outline;
+      g.fillStyle = i < s.wins ? litColor(t) : t.outline;
       g.globalAlpha = i < s.wins ? 1 : 0.35;
       g.fill();
       g.globalAlpha = 1;
@@ -411,7 +443,7 @@ export function drawSideBar(g: G, t: ThemeTokens, left: BarSide, right: BarSide)
     g.lineTo(mx + 11, ty + dir * 10);
     g.lineTo(mx, ty);
     g.closePath();
-    g.fillStyle = t.surface;
+    g.fillStyle = litColor(t);
     g.fill();
     g.lineWidth = line;
     g.lineJoin = 'round';
@@ -485,7 +517,7 @@ export function drawBlaster(g: G, t: ThemeTokens, x: number, y: number, size: nu
   g.stroke();
   g.beginPath();
   g.arc(-len * 0.14, -th * 0.86, th * 0.2, 0, TAU);
-  g.fillStyle = t.surface;
+  g.fillStyle = litColor(t);
   g.globalAlpha = 0.6;
   g.fill();
   g.restore();
@@ -568,7 +600,7 @@ export function drawBlob(g: G, t: ThemeTokens, x: number, y: number, vx: number,
   g.stroke();
   g.beginPath();
   g.arc(r * 0.3, -r * 0.35, r * 0.28, 0, TAU);
-  g.fillStyle = t.surface;
+  g.fillStyle = litColor(t);
   g.globalAlpha = 0.7;
   g.fill();
   g.restore();
@@ -690,17 +722,24 @@ export function drawBucket(g: G, t: ThemeTokens, x: number, y: number, size: num
 export function drawCountdown(g: G, t: ThemeTokens, view: View, n: number, k: number): void {
   const pop = k < 0.18 ? ease.outBack(k / 0.18) : 1;
   const size = 300 * (0.6 + 0.4 * pop);
+  const line = num(t['outline-width'], 3);
+  const x = view.x + view.w / 2;
+  const y = view.y + view.h / 2;
   g.save();
   g.globalAlpha = 0.72 - 0.3 * k;
   g.font = `${t['weight-display']} ${Math.round(size)}px ${t['font-display']}`;
   g.textAlign = 'center';
   g.textBaseline = 'middle';
   g.lineJoin = 'round';
-  g.lineWidth = num(t['outline-width'], 3) * 5;
+  // A sticker, light theme or dark: a wide halo of the surface, the outline, then the digit in ink (warn for the last three).
+  g.lineWidth = line * 10;
+  g.strokeStyle = t.surface;
+  g.strokeText(String(n), x, y);
+  g.lineWidth = line * 2.5;
   g.strokeStyle = t.outline;
-  g.strokeText(String(n), view.x + view.w / 2, view.y + view.h / 2);
-  g.fillStyle = n <= 3 ? t.warn : t.surface;
-  g.fillText(String(n), view.x + view.w / 2, view.y + view.h / 2);
+  g.strokeText(String(n), x, y);
+  g.fillStyle = n <= 3 ? t.warn : t.ink;
+  g.fillText(String(n), x, y);
   g.restore();
 }
 
