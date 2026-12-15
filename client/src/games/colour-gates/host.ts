@@ -16,6 +16,7 @@ import { STEP_MS, clamp, worldToStage } from '../../sdk/helpers.ts';
 import type { Rect } from '../../sdk/helpers.ts';
 import type { Player } from '../../sdk/types.ts';
 import {
+  TAG_MIN_SCALE,
   bodyRect,
   createCamera,
   drawMarker,
@@ -48,7 +49,7 @@ import {
 } from './art.ts';
 import type { Paint } from './art.ts';
 import { formCrews, markOf } from './crews.ts';
-import { AVATAR_SCALE, layoutFor } from './layout.ts';
+import { AVATAR_SCALE, MIN_AVATAR_PX, POINTER_PX, fanOut, layoutFor } from './layout.ts';
 import type { CopyLayout } from './layout.ts';
 import { LEVELS } from './levels.ts';
 import type { CrewSize } from './levels.ts';
@@ -102,6 +103,8 @@ export const LAST_CALL_MS = 60_000;
 export const CLOCK_SHOWN_MS = 60_000;
 /** The "Level 2" card on a copy before play. */
 export const CARD_MS = 1500;
+/** The first card waits this long after the start, for the platform's GO to go. */
+export const FIRST_CARD_DELAY_MS = 900;
 /** The pause after a level clears. */
 export const CLEAR_MS = 2500;
 /** Hold Reset this long to vote. */
@@ -147,7 +150,8 @@ export default defineGame<Saved>({
       return run.copy.members.map((m) => (m.gone ? undefined : getBody(run.copy.world, m.id))).filter((b): b is Body => !!b);
     }
 
-    const layout = layoutFor(crews.length);
+    // Sized once, for everyone the game starts with, so the views never move.
+    const layout = layoutFor(crews.length, crews.flat().length);
     const runs: Run[] = crews.map((crew, index) => {
       const levelIndex = Math.min(resume?.levels[index] ?? 0, total - 1);
       const copy = createCopy(crew, levelIndex, sizes[index]!);
@@ -164,8 +168,13 @@ export default defineGame<Saved>({
         shownNeeded: -1,
       };
       if (run.cleared >= total) run.phase = 'done';
-      // Players who left before the refresh are gone for good.
-      for (const m of copy.members) if (!ctx.player(m.id)) removeMember(copy, m.id);
+      // Players who left before the refresh are gone for good; those already
+      // disconnected are asleep from now.
+      for (const m of copy.members) {
+        const p = ctx.player(m.id);
+        if (!p) removeMember(copy, m.id);
+        else if (!p.connected) setAsleep(copy, m.id, true, clock());
+      }
       run.cam = makeCamera(run);
       return run;
     });
@@ -280,7 +289,8 @@ export default defineGame<Saved>({
       ctx.checkpoint({
         crews: runs.map((r) => r.copy.members.map((m) => m.id)),
         sizes: runs.map((r) => r.copy.size),
-        levels: runs.map((r) => (r.cleared >= total ? total : r.copy.levelIndex)),
+        // In the pause after a clear the crew is already bound for the next level.
+        levels: runs.map((r) => (r.cleared >= total ? total : r.phase === 'clear' ? r.copy.levelIndex + 1 : r.copy.levelIndex)),
         cleared: runs.map((r) => r.cleared),
         clearedAt: runs.map((r) => r.clearedAt),
         helps: { ...helps },
@@ -292,9 +302,10 @@ export default defineGame<Saved>({
 
     // --- Levels and the race ---
 
-    const beginLevel = (run: Run): void => {
+    /** The card, then play. `delay`: the card waits (the first level waits for GO). */
+    const beginLevel = (run: Run, delay = 0): void => {
       run.phase = 'card';
-      run.phaseAt = clock();
+      run.phaseAt = clock() + delay;
       snapCamera(run.cam, run.copy.world, crewBodies(run));
       sendScreens(run);
     };
@@ -455,68 +466,87 @@ export default defineGame<Saved>({
       const tile = copy.level.tile;
       const slotPaint = [0, 1, 2, 3, 4].map((s) => (s === 0 ? null : paintSlot(copy, s)));
 
-      drawScene(g, ctx, copy.world, view, alpha, {
-        backdrop: 'plain',
-        drawTile: (gg, tl, _col, _row, rect) => {
-          const slot = Number(tl.tag);
-          if (!slot) return;
-          drawGateTile(gg, t, rect, slotPaint[slot]!, markOf(slot), copy.openness[slot] ?? 0);
-        },
-        under: (gg) => {
-          for (const plate of copy.plates) {
-            const slot = Number(plate.props['slot']);
-            if (slot > copy.members.length) continue;
-            const r = thingRect(plate);
-            const on = !!copy.held[slot];
-            drawMarker(gg, t, 'plate', r.x + r.w / 2, r.y + r.h - tile * 0.12, tile * 0.8, { on, color: slotPaint[slot]!.base });
-            drawPlateMark(gg, t, r.x + r.w / 2, r.y + r.h, tile, slotPaint[slot]!, markOf(slot), on, now);
-          }
-          for (const slot of [1, 2, 3, 4]) {
-            for (const lift of liftsOf(copy, slot)) {
-              const x = lerp(lift.px, lift.x, alpha);
-              const y = lerp(lift.py, lift.y, alpha);
-              drawLiftBand(gg, t, { x, y, w: lift.w, h: lift.h }, slotPaint[slot]!, markOf(slot), !!copy.lifting[slot]);
+      // Members standing on one spot are drawn fanned out, their tags stacked.
+      const bodies = crewBodies(run);
+      const fan = fanOut(
+        bodies.map((b) => ({ x: lerp(b.px, b.x, alpha), y: lerp(b.py, b.y, alpha) })),
+        bodies[0]?.w ?? tile,
+        bodies[0]?.h ?? tile,
+      );
+      const shift = (sign: number): void =>
+        bodies.forEach((b, i) => {
+          b.x += sign * fan[i]!.dx;
+          b.px += sign * fan[i]!.dx;
+        });
+      shift(1);
+      try {
+        drawScene(g, ctx, copy.world, view, alpha, {
+          tags: false,
+          backdrop: 'plain',
+          drawTile: (gg, tl, _col, _row, rect) => {
+            const slot = Number(tl.tag);
+            if (!slot) return;
+            drawGateTile(gg, t, rect, slotPaint[slot]!, markOf(slot), copy.openness[slot] ?? 0);
+          },
+          under: (gg) => {
+            for (const plate of copy.plates) {
+              const slot = Number(plate.props['slot']);
+              if (slot > copy.members.length) continue;
+              const r = thingRect(plate);
+              const on = !!copy.held[slot];
+              drawMarker(gg, t, 'plate', r.x + r.w / 2, r.y + r.h - tile * 0.12, tile * 0.8, { on, color: slotPaint[slot]!.base });
+              drawPlateMark(gg, t, r.x + r.w / 2, r.y + r.h, tile, slotPaint[slot]!, markOf(slot), on, now);
             }
-          }
-          if (copy.exit) {
-            const r = thingRect(copy.exit);
-            const needed = counted(copy, now);
-            const full = needed.length > 0 && needed.every((m) => copy.home.has(m.id));
-            drawMarker(gg, t, 'exit', r.x + r.w / 2, r.y + r.h / 2, Math.min(r.w, r.h), { on: full || copy.cleared });
-            drawExitSlots(
-              gg,
-              t,
-              r,
-              copy.members.map((m) => ({
-                paint: slotPaint[m.slot]!,
-                mark: markOf(m.slot),
-                home: copy.home.has(m.id),
-                counted: needed.includes(m),
-              })),
-              tile,
-            );
-          }
-        },
-        over: (gg) => {
-          for (const m of copy.members) {
-            const body = m.gone ? undefined : getBody(copy.world, m.id);
-            if (!body) continue;
-            const x = lerp(body.px, body.x, alpha);
-            const y = lerp(body.py, body.y, alpha);
-            const half = (body.w * AVATAR_SCALE) / 2;
-            drawBadge(gg, t, x + half * 0.82, y - half * 0.72, tile * 0.22, slotPaint[m.slot]!, markOf(m.slot));
-            if ((copy.votes.get(m.id) ?? -1) > now && run.phase === 'play') drawVote(gg, t, x - half * 0.82, y - half * 0.72, tile * 0.2);
-          }
-        },
-        bodies: {
-          size: AVATAR_SCALE,
-          expression: (body, player) => (!player.connected ? 'asleep' : copy.home.has(body.id) || run.phase === 'clear' || run.phase === 'done' ? 'happy' : undefined),
-        },
-      });
+            for (const slot of [1, 2, 3, 4]) {
+              for (const lift of liftsOf(copy, slot)) {
+                const x = lerp(lift.px, lift.x, alpha);
+                const y = lerp(lift.py, lift.y, alpha);
+                drawLiftBand(gg, t, { x, y, w: lift.w, h: lift.h }, slotPaint[slot]!, markOf(slot), !!copy.lifting[slot]);
+              }
+            }
+            if (copy.exit) {
+              const r = thingRect(copy.exit);
+              const needed = counted(copy, now);
+              const full = needed.length > 0 && needed.every((m) => copy.home.has(m.id));
+              drawMarker(gg, t, 'exit', r.x + r.w / 2, r.y + r.h / 2, Math.min(r.w, r.h), { on: full || copy.cleared });
+              drawExitSlots(
+                gg,
+                t,
+                r,
+                copy.members.map((m) => ({
+                  paint: slotPaint[m.slot]!,
+                  mark: markOf(m.slot),
+                  home: copy.home.has(m.id),
+                  counted: needed.includes(m),
+                })),
+                tile,
+              );
+            }
+          },
+          over: (gg) => {
+            for (const m of copy.members) {
+              const body = m.gone ? undefined : getBody(copy.world, m.id);
+              if (!body) continue;
+              const x = lerp(body.px, body.x, alpha);
+              const y = lerp(body.py, body.y, alpha);
+              const half = (body.w * AVATAR_SCALE) / 2;
+              drawBadge(gg, t, x + half * 0.82, y - half * 0.72, tile * 0.22, slotPaint[m.slot]!, markOf(m.slot));
+              if ((copy.votes.get(m.id) ?? -1) > now && run.phase === 'play') drawVote(gg, t, x - half * 0.82, y - half * 0.72, tile * 0.2);
+            }
+          },
+          bodies: {
+            size: AVATAR_SCALE,
+            expression: (body, player) => (!player.connected ? 'asleep' : copy.home.has(body.id) || run.phase === 'clear' || run.phase === 'done' ? 'happy' : undefined),
+          },
+        });
+        drawTags(g, view, bodies, fan, alpha);
+      } finally {
+        shift(-1);
+      }
 
       // Members outside a following view: a pointer at its edge with their face.
       if (run.layout.mode === 'follow') {
-        const inset = 40;
+        const inset = POINTER_PX * 0.5 + 12;
         for (const m of copy.members) {
           const body = m.gone ? undefined : getBody(copy.world, m.id);
           const player = playerIn(m);
@@ -525,8 +555,8 @@ export default defineGame<Saved>({
           const v = view.viewport;
           const cx = clamp(p.x, v.x + inset, v.x + v.w - inset);
           const cy = clamp(p.y, v.y + inset, v.y + v.h - inset);
-          drawPointer(g, t, cx, cy, Math.atan2(p.y - cy, p.x - cx), 30);
-          ctx.drawAvatar(g, player, cx, cy, 44, { expression: player.connected ? 'idle' : 'asleep' });
+          drawPointer(g, t, cx, cy, Math.atan2(p.y - cy, p.x - cx), POINTER_PX * 0.55);
+          ctx.drawAvatar(g, player, cx, cy, POINTER_PX, { expression: player.connected ? 'idle' : 'asleep' });
         }
       }
 
@@ -537,7 +567,7 @@ export default defineGame<Saved>({
       // The level card, and the clear.
       const age = now - run.phaseAt;
       const big = small ? 84 : 128;
-      if (run.phase === 'card') {
+      if (run.phase === 'card' && age >= 0) {
         const k = Math.min(1, age / 220);
         const fade = age > CARD_MS - 300 ? Math.max(0, (CARD_MS - age) / 300) : 1;
         drawBigText(g, t, `Level ${copy.levelIndex + 1}`, v.x + v.w / 2, v.y + v.h / 2, big, fade, 0.7 + 0.3 * k);
@@ -568,6 +598,31 @@ export default defineGame<Saved>({
         g.fillRect(v.x, v.y, v.w, v.h);
         g.restore();
       }
+    };
+
+    /**
+     * Name tags as the kit draws them (just above the head, no smaller than its
+     * floor), except that a bunch's tags stack one above another.
+     */
+    const drawTags = (g: CanvasRenderingContext2D, view: View, bodies: readonly Body[], fan: readonly { rank: number }[], alpha: number): void => {
+      const vp = view.viewport;
+      const zoom = view.camera.zoom;
+      const scale = clamp(0.8 * zoom, Math.min(0.8, TAG_MIN_SCALE), 0.8);
+      const pill = 28 * scale * 1.5 + 4;
+      g.save();
+      g.beginPath();
+      g.rect(vp.x, vp.y, vp.w, vp.h);
+      g.clip();
+      bodies.forEach((b, i) => {
+        const player = ctx.player(b.id);
+        if (!player || !b.active) return;
+        const size = Math.max(Math.max(b.w, b.h) * AVATAR_SCALE, MIN_AVATAR_PX / zoom);
+        const x = lerp(b.px, b.x, alpha);
+        const y = lerp(b.py, b.y, alpha);
+        const head = worldToStage(view.camera, vp, { x, y: y + b.h / 2 - size });
+        ctx.hud.nameTag(g, player, head.x, head.y - 22 * scale - fan[i]!.rank * pill, { scale });
+      });
+      g.restore();
     };
 
     /** Faces of a crew in a row, each with its badge, centred on (cx, cy). */
@@ -617,7 +672,7 @@ export default defineGame<Saved>({
         started = true;
         for (const run of runs) {
           if (run.phase === 'done' || run.phase === 'empty') continue;
-          beginLevel(run);
+          beginLevel(run, FIRST_CARD_DELAY_MS);
         }
         showScores();
         save();

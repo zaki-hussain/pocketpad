@@ -11,15 +11,24 @@
 // 35 px, too small to read across a room. COPY_ZOOM keeps every avatar at
 // least MIN_AVATAR_PX, so a copy shows part of its level and follows its crew;
 // members outside the view get a pointer at its edge.
+//
+// Everything sits in the kit's playArea: clear of the score strip however many
+// rows it wraps to, and of the round clock, which can show in the last minute.
+// It is worked out once, for the players the game starts with, so the views
+// never move during a game.
 
 import type { Rect } from '../../sdk/helpers.ts';
-import { BODY_SIZE, PLAY_AREA, TILE } from '../_platform-kit/index.ts';
+import { BODY_SIZE, TILE, playArea } from '../_platform-kit/index.ts';
 import { COLS, ROWS } from './levels.ts';
 
 /** Avatar size as a multiple of the body's box (the kit's drawBodies `size`). */
 export const AVATAR_SCALE = 1.35;
 /** No avatar is drawn smaller than this on the TV. */
 export const MIN_AVATAR_PX = 56;
+/** A member outside a follow view: their face at its edge, this big. */
+export const POINTER_PX = 60;
+/** Members on one spot spread this far apart (a share of a body's width), so each face shows. */
+export const FAN = 0.6;
 /** Camera zoom for copies in a split view: the smallest that keeps avatars at MIN_AVATAR_PX. */
 export const COPY_ZOOM = Math.ceil((MIN_AVATAR_PX / (BODY_SIZE * AVATAR_SCALE)) * 100) / 100;
 
@@ -42,7 +51,18 @@ export interface Layout {
   board: Rect | null;
 }
 
-export function layoutFor(count: number, area: Rect = PLAY_AREA): Layout {
+/**
+ * Room for `count` copies with `players` faces in the score strip and the round
+ * clock showing. One crew's level is fitted whole, so it may stop short of the
+ * clock instead of going under it; split views go under it.
+ */
+export function areaFor(count: number, players: number): Rect {
+  return playArea({ players, clock: true, ...(count <= 1 ? { aspect: LEVEL_W / LEVEL_H } : {}) });
+}
+
+/** The copies of `count` crews, `players` in all (the score strip's cells). */
+export function layoutFor(count: number, players = count * 4): Layout {
+  const area = areaFor(count, players);
   if (count <= 1) {
     const zoom = Math.min(area.w / LEVEL_W, area.h / LEVEL_H);
     const w = LEVEL_W * zoom;
@@ -80,4 +100,34 @@ export function layoutFor(count: number, area: Rect = PLAY_AREA): Layout {
 /** How big an avatar is on screen in a copy drawn at `zoom`. */
 export function avatarPx(zoom: number): number {
   return BODY_SIZE * AVATAR_SCALE * zoom;
+}
+
+/**
+ * Members pass through each other, so several can stand on one spot. Bodies
+ * closer than about half a body each way form a bunch; a bunch is drawn
+ * spread sideways (FAN of a body apart, in the order given) and its name tags
+ * stack upwards. Returns, per point, the sideways shift in world units and how
+ * many tags up its tag goes.
+ */
+export function fanOut(points: readonly { x: number; y: number }[], w: number, h: number): { dx: number; rank: number }[] {
+  const n = points.length;
+  const group = points.map((_, i) => i);
+  const find = (i: number): number => (group[i] === i ? i : (group[i] = find(group[i]!)));
+  for (let i = 0; i < n; i += 1) {
+    for (let j = i + 1; j < n; j += 1) {
+      const a = points[i]!;
+      const b = points[j]!;
+      if (Math.abs(a.x - b.x) < w * 0.6 && Math.abs(a.y - b.y) < h * 0.6) group[find(j)] = find(i);
+    }
+  }
+  const out = points.map(() => ({ dx: 0, rank: 0 }));
+  const bunches = new Map<number, number[]>();
+  for (let i = 0; i < n; i += 1) bunches.set(find(i), [...(bunches.get(find(i)) ?? []), i]);
+  for (const members of bunches.values()) {
+    if (members.length < 2) continue;
+    members.forEach((i, k) => {
+      out[i] = { dx: (k - (members.length - 1) / 2) * w * FAN, rank: k };
+    });
+  }
+  return out;
 }

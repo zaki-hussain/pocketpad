@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
-import game, { GAME_CAP_MS, LAST_CALL_MS, RESET_HOLD_MS } from '../../client/src/games/colour-gates/host.ts';
+import game, { CARD_MS, CLEAR_MS, FIRST_CARD_DELAY_MS, GAME_CAP_MS, LAST_CALL_MS, RESET_HOLD_MS } from '../../client/src/games/colour-gates/host.ts';
 import type { Saved } from '../../client/src/games/colour-gates/host.ts';
+import { ASLEEP_NEUTRAL_MS } from '../../client/src/games/colour-gates/rules.ts';
 import { AVATAR_SCALE, layoutFor } from '../../client/src/games/colour-gates/layout.ts';
 import { BODY_SIZE, TILE } from '../../client/src/games/_platform-kit/index.ts';
 import type { GamepadScreen, MessageScreen } from '../../shared/controller.ts';
@@ -11,6 +12,34 @@ import { playGame, settle } from './harness.ts';
 type T = ReturnType<typeof playGame<Saved>>;
 
 const pad = (t: T, id: string): GamepadScreen => t.screen(id) as GamepadScreen;
+
+/** From GO until the crew can move: the first card waits for the platform's GO, then plays. */
+const FIRST_PLAY_MS = FIRST_CARD_DELAY_MS + CARD_MS + 100;
+
+/** Walks a player to a column through their phone, pressing Jump when they stop short. */
+async function walk(t: T, id: string, col: number): Promise<void> {
+  // Avatars are drawn in world units, centred on their body.
+  const colOf = (): number => t.avatarOf(id)!.x / TILE - 0.5;
+  let last = colOf();
+  let still = 0;
+  await t.runUntil(() => {
+    const at = colOf();
+    const dx = col - at;
+    if (Math.abs(dx) < 0.12) {
+      t.link.axis(id, 'move', 0, 0);
+      return true;
+    }
+    t.link.axis(id, 'move', Math.max(-1, Math.min(1, dx * 2)), 0);
+    still = Math.abs(at - last) < 0.005 ? still + 1 : 0;
+    last = at;
+    if (still === 6) t.link.event(id, 'jump', { n: 'down' });
+    if (still === 12) {
+      t.link.event(id, 'jump', { n: 'up', ms: 200 });
+      still = 0;
+    }
+    return false;
+  }, 20_000);
+}
 
 /** A save for `crews`, all on level `level`, with nothing else done, `elapsed` ms in. */
 function saveFor(crews: string[][], o: Partial<Saved> = {}): Saved {
@@ -67,35 +96,11 @@ describe('Colour Gates on the platform', () => {
   it('plays the first level through the phones, then moves on and saves', async () => {
     const t = playGame(game, { players: 2 });
     t.go();
-    // Avatars are drawn in world units, centred on their body.
-    const colOf = (id: string): number => t.avatarOf(id)!.x / TILE - 0.5;
-    /** Walks a player to a column through their phone, pressing Jump when they stop short. */
-    const walk = async (id: string, col: number): Promise<void> => {
-      let last = colOf(id);
-      let still = 0;
-      await t.runUntil(() => {
-        const at = colOf(id);
-        const dx = col - at;
-        if (Math.abs(dx) < 0.12) {
-          t.link.axis(id, 'move', 0, 0);
-          return true;
-        }
-        t.link.axis(id, 'move', Math.max(-1, Math.min(1, dx * 2)), 0);
-        still = Math.abs(at - last) < 0.005 ? still + 1 : 0;
-        last = at;
-        if (still === 6) t.link.event(id, 'jump', { n: 'down' });
-        if (still === 12) {
-          t.link.event(id, 'jump', { n: 'up', ms: 200 });
-          still = 0;
-        }
-        return false;
-      }, 20_000);
-    };
-    t.run(1600); // the level card
-    await walk('p2', 5);
-    await walk('p1', 15);
-    await walk('p2', 19);
-    await walk('p1', 20);
+    t.run(FIRST_PLAY_MS);
+    await walk(t, 'p2', 5);
+    await walk(t, 'p1', 15);
+    await walk(t, 'p2', 19);
+    await walk(t, 'p1', 20);
     await t.runUntil(() => t.saved()!.cleared[0] === 1, 5000);
     expect(t.sfx).toContain('score');
     expect(pad(t, 'p1').status?.pips).toEqual({ filled: 1, total: 5 });
@@ -204,7 +209,7 @@ describe('Colour Gates on the platform', () => {
   it('resets a crew when more than half of it hold Reset', () => {
     const t = playGame(game, { players: 3 });
     t.go();
-    t.run(1700);
+    t.run(FIRST_PLAY_MS);
     t.link.event('p1', 'reset', { n: 'down' });
     t.link.event('p1', 'reset', { n: 'up', ms: 300 });
     t.run(50);
@@ -224,7 +229,7 @@ describe('Colour Gates on the platform', () => {
   it('removes a kicked player at once and plays on without them', () => {
     const t = playGame(game, { players: 3 });
     t.go();
-    t.run(1700);
+    t.run(FIRST_PLAY_MS);
     const color = t.link.players.find((p) => p.id === 'p2')!.avatar.color;
     expect(t.drawn().some((d) => d.color === color)).toBe(true);
     t.link.remove('p2');
@@ -237,7 +242,7 @@ describe('Colour Gates on the platform', () => {
   it('draws a disconnected player asleep, and awake again when back', () => {
     const t = playGame(game, { players: 2 });
     t.go();
-    t.run(1700);
+    t.run(FIRST_PLAY_MS);
     t.link.disconnect('p1');
     t.run(100);
     expect(t.avatarOf('p1')!.options.expression).toBe('asleep');
@@ -245,4 +250,87 @@ describe('Colour Gates on the platform', () => {
     t.run(100);
     expect(t.avatarOf('p1')!.options.expression).not.toBe('asleep');
   });
+
+  it('keeps the crew still until the first card has played after GO', () => {
+    const t = playGame(game, { players: 2 });
+    t.go();
+    const x0 = t.avatarOf('p1')!.x;
+    t.link.axis('p1', 'move', 1, 0);
+    t.run(FIRST_CARD_DELAY_MS + CARD_MS - 100);
+    expect(t.avatarOf('p1')!.x).toBeCloseTo(x0, 5);
+    t.run(400);
+    expect(t.avatarOf('p1')!.x).toBeGreaterThan(x0 + TILE / 2);
+  });
+
+  it('saves the next level in the pause after a clear, so a refresh neither replays nor skips one', async () => {
+    const t = playGame(game, { players: 2 });
+    t.go();
+    t.run(FIRST_PLAY_MS);
+    await walk(t, 'p2', 5);
+    await walk(t, 'p1', 15);
+    await walk(t, 'p2', 19);
+    await walk(t, 'p1', 20);
+    await t.runUntil(() => t.saved()!.cleared[0] === 1, 5000);
+    t.run(500); // inside the pause
+    const during = JSON.parse(JSON.stringify(t.saved())) as Saved;
+    expect(during.levels).toEqual([1]);
+    expect(during.cleared).toEqual([1]);
+    // The game itself goes on to the same level.
+    t.run(CLEAR_MS);
+    expect(t.saved()!.levels).toEqual([1]);
+    expect(t.saved()!.cleared).toEqual([1]);
+    // A refresh in the pause starts on level 2 with one cleared, and saves just that.
+    const u = playGame(game, { players: 2, resume: during });
+    u.go();
+    u.run(300);
+    expect(u.saved()!.levels).toEqual([1]);
+    expect(u.saved()!.cleared).toEqual([1]);
+    expect(pad(u, 'p1').status?.pips).toEqual({ filled: 1, total: 5 });
+    expect(u.hud.scores.at(-1)!.map((e) => e.value)).toEqual([1, 1]);
+  });
+
+  it('treats a player already disconnected at a host refresh as asleep', () => {
+    const resume = saveFor([['p1', 'p2', 'p3', 'p4']], { elapsed: 30_000 });
+    const t = playGame(game, { players: [player('p1'), player('p2'), player('p3'), player('p4', { connected: false })], resume });
+    t.go();
+    t.run(FIRST_PLAY_MS);
+    // Three awake: two votes reset, as when p4 drops during play.
+    expect(pad(t, 'p1').right[1]!.pips).toEqual({ filled: 0, total: 2 });
+    expect(t.avatarOf('p4')!.options.expression).toBe('asleep');
+    t.link.reconnect('p4');
+    t.run(100);
+    expect(pad(t, 'p1').right[1]!.pips).toEqual({ filled: 0, total: 3 });
+  });
+
+  // A crew can be left with one player: a partner long asleep (their colour
+  // neutral), or kicked from a crew in a race. The lone player's way out is up
+  // a lift tied to the partner's plate, which now rises under a rider.
+  it('lets a player whose partner has slept 15 s finish Lift alone', async () => {
+    const t = playGame(game, { players: 2, resume: saveFor([['p1', 'p2']], { levels: [1], cleared: [1], clearedAt: [10_000], elapsed: 20_000 }) });
+    t.go();
+    t.run(FIRST_PLAY_MS);
+    t.link.disconnect('p2');
+    t.run(ASLEEP_NEUTRAL_MS + 200);
+    await walk(t, 'p1', 14);
+    t.run(2500);
+    await walk(t, 'p1', 7);
+    await t.runUntil(() => t.saved()!.cleared[0] === 2, 5000);
+  }, 30_000);
+
+  it('lets a player left alone by a kick in a race finish Trapdoors', async () => {
+    const crews = [
+      ['p1', 'p2', 'p3'],
+      ['p4', 'p5'],
+    ];
+    const t = playGame(game, { players: 5, resume: saveFor(crews, { levels: [2, 2], cleared: [2, 2], clearedAt: [10_000, 11_000], elapsed: 20_000 }) });
+    t.go();
+    t.run(FIRST_PLAY_MS);
+    t.link.remove('p5');
+    t.run(100);
+    // p5's floor stands open: p4 drops into the hall, rides the lift up and walks to the exit.
+    await walk(t, 'p4', 21);
+    t.run(2500);
+    await walk(t, 'p4', 17);
+    await t.runUntil(() => t.saved()!.cleared[1] === 3, 5000);
+  }, 30_000);
 });

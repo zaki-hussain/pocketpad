@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
 
 import { CLOSE_COLOURS, MARKS, areClose, clashes, formCrews, markOf, spreadColours } from '../../client/src/games/colour-gates/crews.ts';
-import { AVATAR_SCALE, COPY_ZOOM, LEVEL_W, MIN_AVATAR_PX, avatarPx, layoutFor } from '../../client/src/games/colour-gates/layout.ts';
+import { AVATAR_SCALE, COPY_ZOOM, LEVEL_W, MIN_AVATAR_PX, POINTER_PX, areaFor, avatarPx, fanOut, layoutFor } from '../../client/src/games/colour-gates/layout.ts';
 import { COLS, CREW_SIZES, LEVELS, ROWS, THING_TYPES } from '../../client/src/games/colour-gates/levels.ts';
 import { tileset } from '../../client/src/games/colour-gates/rules.ts';
 import { awards, placeOf, placements } from '../../client/src/games/colour-gates/scoring.ts';
-import { BODY_SIZE, PLAY_AREA, parseLevel, thingsOf, validateLevel } from '../../client/src/games/_platform-kit/index.ts';
+import { BODY_SIZE, PLAY_AREA, parseLevel, playArea, thingsOf, validateLevel } from '../../client/src/games/_platform-kit/index.ts';
 import { createRandom } from '../../client/src/sdk/helpers.ts';
 import { COLOR_IDS } from '../../shared/palette.ts';
 import type { ColorId } from '../../shared/palette.ts';
@@ -206,31 +206,71 @@ describe('Colour Gates scoring', () => {
 // ---------------------------------------------------------------------------
 
 describe('Colour Gates layout', () => {
-  const inside = (r: { x: number; y: number; w: number; h: number }): boolean =>
-    r.x >= PLAY_AREA.x - 0.5 && r.y >= PLAY_AREA.y - 0.5 && r.x + r.w <= PLAY_AREA.x + PLAY_AREA.w + 0.5 && r.y + r.h <= PLAY_AREA.y + PLAY_AREA.h + 0.5;
+  type R = { x: number; y: number; w: number; h: number };
+  const within = (r: R, a: R): boolean => r.x >= a.x - 0.5 && r.y >= a.y - 0.5 && r.x + r.w <= a.x + a.w + 0.5 && r.y + r.h <= a.y + a.h + 0.5;
+  const meet = (a: R, b: R): boolean => a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
+  /** The round clock in the TV's top-right corner, shadow and all (the kit's measurements). */
+  const CLOCK: R = { x: 1682, y: 0, w: 238, h: 198 };
+  const crewsFor = (players: number): number => Math.ceil(players / 4);
 
   it('draws every avatar at 56 px or more, in one, two and three copies', () => {
     expect(avatarPx(COPY_ZOOM)).toBeGreaterThanOrEqual(MIN_AVATAR_PX);
+    expect(POINTER_PX).toBeGreaterThanOrEqual(MIN_AVATAR_PX);
     for (const n of [1, 2, 3]) {
       const l = layoutFor(n);
       expect(l.copies).toHaveLength(n);
-      for (const c of l.copies) {
-        expect(BODY_SIZE * AVATAR_SCALE * c.zoom, `${n} copies`).toBeGreaterThanOrEqual(MIN_AVATAR_PX);
-        expect(inside(c.view), `${n} copies`).toBe(true);
-        if (c.panel) expect(inside(c.panel)).toBe(true);
-      }
-      if (l.board) expect(inside(l.board)).toBe(true);
+      for (const c of l.copies) expect(BODY_SIZE * AVATAR_SCALE * c.zoom, `${n} copies`).toBeGreaterThanOrEqual(MIN_AVATAR_PX);
     }
+  });
+
+  it('keeps every view, panel and board clear of the score strip and the round clock, at every player count', () => {
+    for (let players = 2; players <= 12; players += 1) {
+      const count = crewsFor(players);
+      const l = layoutFor(count, players);
+      const strip = playArea({ players });
+      const rects: R[] = [...l.copies.flatMap((c) => [c.view, ...(c.panel ? [c.panel] : [])]), ...(l.board ? [l.board] : [])];
+      for (const r of rects) {
+        expect(within(r, areaFor(count, players)), `${players} players`).toBe(true);
+        expect(r.y, `${players} players: under the strip`).toBeGreaterThanOrEqual(strip.y - 0.5);
+        expect(meet(r, CLOCK), `${players} players: clear of the clock`).toBe(false);
+      }
+    }
+    // Twelve players wrap the strip to two rows: the copies start lower.
+    expect(layoutFor(3, 12).copies[0]!.view.y).toBeGreaterThan(layoutFor(3, 9).copies[0]!.view.y);
   });
 
   it('shows one crew the whole level, and two crews the whole width each', () => {
     const one = layoutFor(1).copies[0]!;
     expect(one.mode).toBe('fit');
-    expect(one.zoom).toBeGreaterThan(1.1);
+    expect(one.zoom).toBeGreaterThan(1);
     for (const c of layoutFor(2).copies) {
       expect(c.mode).toBe('follow');
       expect(c.view.w).toBeGreaterThanOrEqual(Math.floor(LEVEL_W * c.zoom) - 1);
     }
     expect(layoutFor(3).board).not.toBeNull();
+  });
+
+  it('fans out members standing on one spot, and leaves the rest where they are', () => {
+    const w = BODY_SIZE;
+    const out = fanOut(
+      [
+        { x: 100, y: 100 },
+        { x: 104, y: 100 },
+        { x: 400, y: 100 },
+        { x: 100, y: 300 },
+      ],
+      w,
+      w,
+    );
+    expect(out[0]!.dx).toBeCloseTo(-w * 0.3);
+    expect(out[1]!.dx).toBeCloseTo(w * 0.3);
+    expect(out.slice(0, 2).map((o) => o.rank)).toEqual([0, 1]);
+    expect(out.slice(2)).toEqual([
+      { dx: 0, rank: 0 },
+      { dx: 0, rank: 0 },
+    ]);
+    const three = fanOut([{ x: 0, y: 0 }, { x: 0, y: 0 }, { x: 0, y: 0 }], w, w);
+    expect(three.map((o) => o.rank)).toEqual([0, 1, 2]);
+    expect(three[1]!.dx).toBe(0);
   });
 });
