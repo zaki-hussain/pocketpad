@@ -10,9 +10,9 @@
 // who stops drives no more and stands where they stopped; bumped out of place,
 // they spring back to it, so nobody can be shoved around the room.
 //
-// The ball keeps well inside the ground the avatars walk on, so wherever it
-// stops someone can get behind it; left resting against a wall it drifts back
-// out onto the open floor.
+// The ball goes right up to the walls, as far as the avatars do; left resting
+// against a wall it drifts back out onto the open floor, where someone can get
+// behind it.
 
 import type { PlayerId } from '../../../shared/protocol.ts';
 
@@ -45,12 +45,16 @@ const BALL_KICK_BOUNCE = 0.85;
 /** A body walking into the ball adds this much, so even a slow touch moves it. */
 const KICK_LIFT = 110;
 const BALL_MAX_SPEED = 1150;
-/** The ball's centre keeps this far inside the avatars' ground, so it can always be reached from behind. */
-const BALL_INSET = BODY_RADIUS;
+/** How far the ball's centre keeps inside the avatars' ground: negative, so its edge meets the same walls as theirs. */
+const BALL_INSET = BALL_RADIUS - BODY_RADIUS;
 /** A slow ball this close to a wall drifts back out (px, px/s², and below this speed, px/s). */
 const WALL_BAND = 40;
 const WALL_DRIFT = 90;
 const DRIFT_BELOW = 40;
+/** The ball's room has rounded corners of this radius, so a ball pushed into one rolls out along a wall. */
+const CORNER_ROUND = BODY_RADIUS * 2;
+/** Left against a wall by an avatar who has stopped there, the ball slips out along it at this speed (px/s). */
+const SQUEEZE_SPEED = 220;
 /** Closing speeds below these make no sound and no squash. */
 const BUMP_MIN_SPEED = 70;
 const KICK_MIN_SPEED = 90;
@@ -194,7 +198,7 @@ export class Playground {
     return { left: MARGIN.left, top: MARGIN.top, right: this.width - MARGIN.right, bottom: this.height - MARGIN.bottom };
   }
 
-  /** Where the ball's centre may go: inside the walk, so an avatar can always get round it. */
+  /** Where the ball's centre may go: as far out as an avatar's body reaches. */
   ballRoom(): Bounds {
     const walk = this.walk();
     return { left: walk.left + BALL_INSET, top: walk.top + BALL_INSET, right: walk.right - BALL_INSET, bottom: walk.bottom - BALL_INSET };
@@ -627,6 +631,9 @@ export class Playground {
       }
       this.keepIn(body);
     }
+    // Someone leaning on it holds it there; someone just standing against it does not.
+    const standing = this.list.find((body) => !body.driven && Math.hypot(ball.x - body.x, ball.y - body.y) < reach + 1);
+    if (standing) this.squeezeOut(standing);
 
     // A kick is the ball knocked free: leaving faster than it was, after the walls had their say.
     for (const touch of touches) {
@@ -635,12 +642,86 @@ export class Playground {
       touch.body.sinceKick = 0;
       events.push({ type: 'kick', id: touch.body.id, speed: Math.hypot(ball.vx, ball.vy) });
     }
+    // Pushed into a corner, it rolls out round the curve instead of being pinned there.
+    const pusher = this.list.find((body) => Math.hypot(ball.x - body.x, ball.y - body.y) < reach + 1);
+    if (pusher) this.slipFromCorner(pusher);
   }
 
-  /** Holds the ball in its room, bouncing it off the walls. */
+  /** In a corner with someone against it, the ball slides round the corner's curve, away from them. */
+  private slipFromCorner(body: Body): void {
+    const ball = this.ball;
+    const room = this.ballRoom();
+    const r = CORNER_ROUND;
+    const cx = ball.x < room.left + r ? room.left + r : ball.x > room.right - r ? room.right - r : Number.NaN;
+    const cy = ball.y < room.top + r ? room.top + r : ball.y > room.bottom - r ? room.bottom - r : Number.NaN;
+    if (Number.isNaN(cx) || Number.isNaN(cy)) return;
+    const dx = ball.x - cx;
+    const dy = ball.y - cy;
+    const d = Math.hypot(dx, dy);
+    if (d < r - BALL_RADIUS / 3) return;
+    // Along the curve, whichever way leads away from the one pushing (one way if dead on).
+    let tx = -dy / d;
+    let ty = dx / d;
+    if (tx * (ball.x - body.x) + ty * (ball.y - body.y) < 0) {
+      tx = -tx;
+      ty = -ty;
+    }
+    if (ball.vx * tx + ball.vy * ty < SQUEEZE_SPEED) {
+      ball.vx = tx * SQUEEZE_SPEED;
+      ball.vy = ty * SQUEEZE_SPEED;
+    }
+  }
+
+  /**
+   * Against a wall with someone standing on it, the ball slips out along the
+   * wall, away from them (or out of the corner it is in), so a player who has
+   * stopped cannot leave it pinned there.
+   */
+  private squeezeOut(body: Body): void {
+    const ball = this.ball;
+    const room = this.ballRoom();
+    const atLeft = ball.x - room.left < WALL_BAND;
+    const atRight = room.right - ball.x < WALL_BAND;
+    const atTop = ball.y - room.top < WALL_BAND;
+    const atBottom = room.bottom - ball.y < WALL_BAND;
+    if (atLeft || atRight) {
+      let dir = Math.sign(ball.y - body.y) || 1;
+      if ((dir < 0 && atTop) || (dir > 0 && atBottom)) dir = -dir;
+      if (ball.vy * dir < SQUEEZE_SPEED) ball.vy = dir * SQUEEZE_SPEED;
+    }
+    if (atTop || atBottom) {
+      let dir = Math.sign(ball.x - body.x) || 1;
+      if ((dir < 0 && atLeft) || (dir > 0 && atRight)) dir = -dir;
+      if (ball.vx * dir < SQUEEZE_SPEED) ball.vx = dir * SQUEEZE_SPEED;
+    }
+  }
+
+  /** Holds the ball in its room, bouncing it off the walls and round its corners. */
   private keepBallIn(): void {
     const ball = this.ball;
     const room = this.ballRoom();
+    this.keepBallInBox(room);
+    const r = CORNER_ROUND;
+    const cx = ball.x < room.left + r ? room.left + r : ball.x > room.right - r ? room.right - r : Number.NaN;
+    const cy = ball.y < room.top + r ? room.top + r : ball.y > room.bottom - r ? room.bottom - r : Number.NaN;
+    if (Number.isNaN(cx) || Number.isNaN(cy)) return;
+    const dx = ball.x - cx;
+    const dy = ball.y - cy;
+    const d = Math.hypot(dx, dy);
+    if (d <= r) return;
+    const nx = dx / d;
+    const ny = dy / d;
+    ball.x = cx + nx * r;
+    ball.y = cy + ny * r;
+    const out = ball.vx * nx + ball.vy * ny;
+    if (out > 0) {
+      ball.vx -= (1 + BALL_WALL_BOUNCE) * out * nx;
+      ball.vy -= (1 + BALL_WALL_BOUNCE) * out * ny;
+    }
+  }
+
+  private keepBallInBox(room: Bounds): void {
+    const ball = this.ball;
     if (ball.x < room.left) {
       ball.x = room.left;
       ball.vx = Math.abs(ball.vx) * BALL_WALL_BOUNCE;
