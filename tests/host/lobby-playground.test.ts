@@ -220,14 +220,15 @@ describe('the playground world', () => {
     expect(world.ball.y).toBeLessThanOrEqual(room.bottom);
   });
 
-  it('keeps the ball where an avatar can always get behind it', () => {
+  it('lets the ball go as far as the avatars do, and no further', () => {
     const world = new Playground(W, H);
     const walk = world.walk();
     const room = world.ballRoom();
-    expect(room.left - walk.left).toBeGreaterThanOrEqual(BODY_RADIUS);
-    expect(walk.right - room.right).toBeGreaterThanOrEqual(BODY_RADIUS);
-    expect(room.top - walk.top).toBeGreaterThanOrEqual(BODY_RADIUS);
-    expect(walk.bottom - room.bottom).toBeGreaterThanOrEqual(BODY_RADIUS);
+    // The ball's edge meets the same walls as an avatar's body.
+    expect(room.left - BALL_RADIUS).toBeCloseTo(walk.left - BODY_RADIUS);
+    expect(room.right + BALL_RADIUS).toBeCloseTo(walk.right + BODY_RADIUS);
+    expect(room.top - BALL_RADIUS).toBeCloseTo(walk.top - BODY_RADIUS);
+    expect(room.bottom + BALL_RADIUS).toBeCloseTo(walk.bottom + BODY_RADIUS);
     // Hard knocks every way: it never leaves its room.
     for (let i = 0; i < 16; i++) {
       const angle = (i / 16) * Math.PI * 2;
@@ -339,7 +340,6 @@ describe('the playground world', () => {
       [-1, 0],
       [0, -1],
       [0, 1],
-      [Math.SQRT1_2, Math.SQRT1_2],
     ] as const) {
       const world = new Playground(W, H);
       world.sync(roster(1));
@@ -356,7 +356,57 @@ describe('the playground world', () => {
     }
   });
 
-  it('bounces the ball off the walls', () => {
+  it('rolls the ball out of a corner someone keeps pushing it into', () => {
+    for (const [dx, dy] of [
+      [1, 1],
+      [-1, 1],
+      [1, -1],
+      [-1, -1],
+    ] as const) {
+      const world = new Playground(W, H);
+      world.sync(roster(1));
+      const room = world.ballRoom();
+      const corner = { x: dx > 0 ? room.right : room.left, y: dy > 0 ? room.bottom : room.top };
+      const start = { x: corner.x - dx * 150, y: corner.y - dy * 150 };
+      Object.assign(world.ball, { x: start.x, y: start.y, vx: 0, vy: 0 });
+      const body = world.body('p0')!;
+      Object.assign(body, { x: start.x - dx * 120, y: start.y - dy * 120, homeX: start.x - dx * 120, homeY: start.y - dy * 120 });
+      // Head straight for the corner and keep pushing.
+      let left = 0;
+      run(world, 4, () => {
+        world.setStick('p0', dx * Math.SQRT1_2, dy * Math.SQRT1_2);
+        left = Math.max(left, Math.min(Math.abs(world.ball.x - corner.x), Math.abs(world.ball.y - corner.y)));
+      });
+      // It ends up along a wall, well clear of the corner, not pinned in it.
+      const far = Math.max(Math.abs(world.ball.x - corner.x), Math.abs(world.ball.y - corner.y));
+      expect(far).toBeGreaterThan(BODY_RADIUS * 3);
+    }
+  });
+
+    it('lets the ball slip out from someone just standing against it at a wall', () => {
+    for (const [dx, dy] of [
+      [1, 0],
+      [-1, 0],
+      [0, -1],
+      [0, 1],
+    ] as const) {
+      const world = new Playground(W, H);
+      world.sync(roster(1));
+      const room = world.ballRoom();
+      const bx = dx > 0 ? room.right : dx < 0 ? room.left : W / 2;
+      const by = dy > 0 ? room.bottom : dy < 0 ? room.top : (room.top + room.bottom) / 2;
+      Object.assign(world.ball, { x: bx, y: by, vx: 0, vy: 0 });
+      // Standing right against it, not steering.
+      const reach = BODY_RADIUS + BALL_RADIUS;
+      const sx = bx - dx * reach;
+      const sy = by - dy * reach;
+      Object.assign(world.body('p0')!, { x: sx, y: sy, homeX: sx, homeY: sy, vx: 0, vy: 0 });
+      run(world, 2);
+      expect(Math.hypot(world.ball.x - bx, world.ball.y - by)).toBeGreaterThan(BALL_RADIUS);
+    }
+  });
+
+    it('bounces the ball off the walls', () => {
     const world = new Playground(W, H);
     world.ball.vx = 900;
     run(world, 1.5);
