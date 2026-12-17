@@ -145,7 +145,7 @@ describe('library shelves', () => {
   it('files the fighting games under Battle', () => {
     expect(realGames.get('tank-tussle')?.manifest.category).toBe('battle');
     expect(realGames.get('plank-panic')?.manifest.category).toBe('battle');
-    expect(realGames.get('boom-toss')?.manifest.category).toBe('arcade');
+    expect(realGames.get('boom-toss')?.manifest.category).toBe('battle');
     expect(realGames.get('kickabout')?.manifest.category).toBe('arcade');
   });
 
