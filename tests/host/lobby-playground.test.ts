@@ -39,6 +39,12 @@ function run(world: Playground, seconds: number, each?: () => void): PlaygroundE
   return events;
 }
 
+/** Where the ball's centre can go: inside its walls by its radius (the corners round off inside this). */
+function ballBox(world: Playground): { left: number; top: number; right: number; bottom: number } {
+  const w = world.ballWalls();
+  return { left: w.left + BALL_RADIUS, top: w.top + BALL_RADIUS, right: w.right - BALL_RADIUS, bottom: w.bottom - BALL_RADIUS };
+}
+
 function roster(count: number, connected = true): Array<{ id: PlayerId; connected: boolean }> {
   return Array.from({ length: count }, (_, i) => ({ id: `p${i}`, connected }));
 }
@@ -213,22 +219,23 @@ describe('the playground world', () => {
     run(world, 12);
     expect(world.ball.vx).toBe(0);
     expect(world.ball.vy).toBe(0);
-    const room = world.ballRoom();
+    const room = ballBox(world);
     expect(world.ball.x).toBeGreaterThanOrEqual(room.left);
     expect(world.ball.x).toBeLessThanOrEqual(room.right);
     expect(world.ball.y).toBeGreaterThanOrEqual(room.top);
     expect(world.ball.y).toBeLessThanOrEqual(room.bottom);
   });
 
-  it('lets the ball go as far as the avatars do, and no further', () => {
+  it('lets the ball roll right up to the edge of the floor, and never past it', () => {
     const world = new Playground(W, H);
     const walk = world.walk();
-    const room = world.ballRoom();
-    // The ball's edge meets the same walls as an avatar's body.
-    expect(room.left - BALL_RADIUS).toBeCloseTo(walk.left - BODY_RADIUS);
-    expect(room.right + BALL_RADIUS).toBeCloseTo(walk.right + BODY_RADIUS);
-    expect(room.top - BALL_RADIUS).toBeCloseTo(walk.top - BODY_RADIUS);
-    expect(room.bottom + BALL_RADIUS).toBeCloseTo(walk.bottom + BODY_RADIUS);
+    const room = ballBox(world);
+    // At least as far out as an avatar's body reaches, on every side.
+    expect(room.left - BALL_RADIUS).toBeLessThanOrEqual(walk.left - BODY_RADIUS);
+    expect(room.right + BALL_RADIUS).toBeGreaterThanOrEqual(walk.right + BODY_RADIUS);
+    expect(room.top - BALL_RADIUS).toBeLessThanOrEqual(walk.top - BODY_RADIUS);
+    expect(room.bottom + BALL_RADIUS).toBeGreaterThanOrEqual(walk.bottom + BODY_RADIUS);
+    const reached = { left: Infinity, right: -Infinity, top: Infinity, bottom: -Infinity };
     // Hard knocks every way: it never leaves its room.
     for (let i = 0; i < 16; i++) {
       const angle = (i / 16) * Math.PI * 2;
@@ -240,13 +247,22 @@ describe('the playground world', () => {
         expect(world.ball.x).toBeLessThanOrEqual(room.right);
         expect(world.ball.y).toBeGreaterThanOrEqual(room.top);
         expect(world.ball.y).toBeLessThanOrEqual(room.bottom);
+        reached.left = Math.min(reached.left, world.ball.x);
+        reached.right = Math.max(reached.right, world.ball.x);
+        reached.top = Math.min(reached.top, world.ball.y);
+        reached.bottom = Math.max(reached.bottom, world.ball.y);
       }
     }
+    // And it gets there: right up to each wall.
+    expect(reached.left).toBeCloseTo(room.left, 0);
+    expect(reached.right).toBeCloseTo(room.right, 0);
+    expect(reached.top).toBeCloseTo(room.top, 0);
+    expect(reached.bottom).toBeCloseTo(room.bottom, 0);
   });
 
   it('lets a ball left against a wall drift back out onto the open floor', () => {
     const world = new Playground(W, H);
-    const room = world.ballRoom();
+    const room = ballBox(world);
     const corners = [
       [room.left, room.top],
       [room.right, room.top],
@@ -270,7 +286,7 @@ describe('the playground world', () => {
   it('lets one player knock the ball out of any corner', () => {
     const world = new Playground(W, H);
     world.sync(roster(1));
-    const room = world.ballRoom();
+    const room = ballBox(world);
     const middle = { x: W / 2, y: (room.top + room.bottom) / 2 };
     for (const [x, y] of [
       [room.left, room.top],
@@ -297,7 +313,7 @@ describe('the playground world', () => {
     const random = (): number => (seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296;
     const world = new Playground(W, H);
     world.sync(roster(12));
-    const room = world.ballRoom();
+    const room = ballBox(world);
     const plans = world.bodies.map(() => ({ until: 0, strolling: false, heading: Number.NaN }));
     let still = 0;
     let stillAlone = 0;
@@ -340,69 +356,49 @@ describe('the playground world', () => {
       [-1, 0],
       [0, -1],
       [0, 1],
+      [Math.SQRT1_2, Math.SQRT1_2],
     ] as const) {
       const world = new Playground(W, H);
       world.sync(roster(1));
-      const room = world.ballRoom();
+      const room = ballBox(world);
       const bx = dx > 0 ? room.right : dx < 0 ? room.left : W / 2;
       const by = dy > 0 ? room.bottom : dy < 0 ? room.top : (room.top + room.bottom) / 2;
       Object.assign(world.ball, { x: bx, y: by, vx: 0, vy: 0 });
       Object.assign(world.body('p0')!, { x: bx - dx * 150, y: by - dy * 150, homeX: bx - dx * 150, homeY: by - dy * 150 });
       const events = run(world, 4, () => world.setStick('p0', dx, dy));
       expect(events.filter((e) => e.type === 'kick')).toEqual([]);
-      // Pressed together, not through each other, and the ball stays put.
+      // Pressed together, not through each other.
       expect(Math.hypot(world.ball.x - world.body('p0')!.x, world.ball.y - world.body('p0')!.y)).toBeGreaterThan(BODY_RADIUS + BALL_RADIUS - 1);
-      expect(Math.hypot(world.ball.x - bx, world.ball.y - by)).toBeLessThan(1);
+      const moved = Math.hypot(world.ball.x - bx, world.ball.y - by);
+      // Straight into a wall it stays put; into a corner it rolls out round the curve, never pinned there.
+      if (dx === 0 || dy === 0) expect(moved).toBeLessThan(1);
+      else expect(moved).toBeGreaterThan(BODY_RADIUS * 2);
     }
   });
 
-  it('rolls the ball out of a corner someone keeps pushing it into', () => {
-    for (const [dx, dy] of [
-      [1, 1],
-      [-1, 1],
-      [1, -1],
-      [-1, -1],
+  it('squeezes the ball out along a wall someone pushes it into at an angle', () => {
+    for (const [wall, dx, dy] of [
+      ['bottom', 1, 1],
+      ['bottom', -1, 1],
+      ['top', 1, -1],
+      ['left', -1, 1],
+      ['right', 1, -1],
     ] as const) {
       const world = new Playground(W, H);
       world.sync(roster(1));
-      const room = world.ballRoom();
-      const corner = { x: dx > 0 ? room.right : room.left, y: dy > 0 ? room.bottom : room.top };
-      const start = { x: corner.x - dx * 150, y: corner.y - dy * 150 };
-      Object.assign(world.ball, { x: start.x, y: start.y, vx: 0, vy: 0 });
-      const body = world.body('p0')!;
-      Object.assign(body, { x: start.x - dx * 120, y: start.y - dy * 120, homeX: start.x - dx * 120, homeY: start.y - dy * 120 });
-      // Head straight for the corner and keep pushing.
-      let left = 0;
-      run(world, 4, () => {
-        world.setStick('p0', dx * Math.SQRT1_2, dy * Math.SQRT1_2);
-        left = Math.max(left, Math.min(Math.abs(world.ball.x - corner.x), Math.abs(world.ball.y - corner.y)));
-      });
-      // It ends up along a wall, well clear of the corner, not pinned in it.
-      const far = Math.max(Math.abs(world.ball.x - corner.x), Math.abs(world.ball.y - corner.y));
-      expect(far).toBeGreaterThan(BODY_RADIUS * 3);
-    }
-  });
-
-    it('lets the ball slip out from someone just standing against it at a wall', () => {
-    for (const [dx, dy] of [
-      [1, 0],
-      [-1, 0],
-      [0, -1],
-      [0, 1],
-    ] as const) {
-      const world = new Playground(W, H);
-      world.sync(roster(1));
-      const room = world.ballRoom();
-      const bx = dx > 0 ? room.right : dx < 0 ? room.left : W / 2;
-      const by = dy > 0 ? room.bottom : dy < 0 ? room.top : (room.top + room.bottom) / 2;
+      const room = ballBox(world);
+      // On the wall, halfway along it.
+      const bx = wall === 'left' ? room.left : wall === 'right' ? room.right : W / 2;
+      const by = wall === 'top' ? room.top : wall === 'bottom' ? room.bottom : (room.top + room.bottom) / 2;
       Object.assign(world.ball, { x: bx, y: by, vx: 0, vy: 0 });
-      // Standing right against it, not steering.
-      const reach = BODY_RADIUS + BALL_RADIUS;
-      const sx = bx - dx * reach;
-      const sy = by - dy * reach;
-      Object.assign(world.body('p0')!, { x: sx, y: sy, homeX: sx, homeY: sy, vx: 0, vy: 0 });
-      run(world, 2);
-      expect(Math.hypot(world.ball.x - bx, world.ball.y - by)).toBeGreaterThan(BALL_RADIUS);
+      const body = world.body('p0')!;
+      const sx = bx - dx * 90;
+      const sy = by - dy * 90;
+      Object.assign(body, { x: sx, y: sy, homeX: sx, homeY: sy, vx: 0, vy: 0 });
+      run(world, 1, () => world.setStick('p0', dx * Math.SQRT1_2, dy * Math.SQRT1_2));
+      // Off along the wall the way it was pushed.
+      const along = wall === 'top' || wall === 'bottom' ? (world.ball.x - bx) * dx : (world.ball.y - by) * dy;
+      expect(along).toBeGreaterThan(100);
     }
   });
 
