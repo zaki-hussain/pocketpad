@@ -8,7 +8,7 @@ export const manifest: GameManifest = {
   id: 'boom-toss',
   name: 'Boom Toss',
   pitch: 'Lob bombs, grab power-ups',
-  category: 'arcade',
+  category: 'battle',
   minPlayers: 2,
   maxPlayers: 12,
   minutes: 5,
