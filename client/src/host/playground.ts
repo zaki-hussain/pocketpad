@@ -10,9 +10,10 @@
 // who stops drives no more and stands where they stopped; bumped out of place,
 // they spring back to it, so nobody can be shoved around the room.
 //
-// The ball goes right up to the walls, as far as the avatars do; left resting
-// against a wall it drifts back out onto the open floor, where someone can get
-// behind it.
+// The ball rolls right up to the edge of the floor and bounces off it, round
+// rounded corners so it never sticks in one (as Kickabout's boards do). An
+// avatar pressing it into a wall is the one that gives way. Come to rest where
+// nobody can get behind it, it drifts back out onto the open floor.
 
 import type { PlayerId } from '../../../shared/protocol.ts';
 
@@ -45,16 +46,14 @@ const BALL_KICK_BOUNCE = 0.85;
 /** A body walking into the ball adds this much, so even a slow touch moves it. */
 const KICK_LIFT = 110;
 const BALL_MAX_SPEED = 1150;
-/** How far the ball's centre keeps inside the avatars' ground: negative, so its edge meets the same walls as theirs. */
-const BALL_INSET = BALL_RADIUS - BODY_RADIUS;
-/** A slow ball this close to a wall drifts back out (px, px/s², and below this speed, px/s). */
-const WALL_BAND = 40;
+/** How far inside the floor's drawn edge the ball bounces: its border, and the lip along the bottom. */
+const EDGE = 8;
+const EDGE_BOTTOM = 18;
+/** The floor's corners are rounded this much for the ball, so it never sticks in one. */
+const CORNER_R = 110;
+/** A slow ball where nobody can get behind it drifts back out (px/s², and below this speed, px/s). */
 const WALL_DRIFT = 90;
 const DRIFT_BELOW = 40;
-/** The ball's room has rounded corners of this radius, so a ball pushed into one rolls out along a wall. */
-const CORNER_ROUND = BODY_RADIUS * 2;
-/** Left against a wall by an avatar who has stopped there, the ball slips out along it at this speed (px/s). */
-const SQUEEZE_SPEED = 220;
 /** Closing speeds below these make no sound and no squash. */
 const BUMP_MIN_SPEED = 70;
 const KICK_MIN_SPEED = 90;
@@ -198,10 +197,15 @@ export class Playground {
     return { left: MARGIN.left, top: MARGIN.top, right: this.width - MARGIN.right, bottom: this.height - MARGIN.bottom };
   }
 
-  /** Where the ball's centre may go: as far out as an avatar's body reaches. */
-  ballRoom(): Bounds {
+  /** The ball's walls: the floor's edge, where its rim stops (corners rounded, see `keepBallIn`). */
+  ballWalls(): Bounds {
+    return { left: EDGE, top: EDGE, right: this.width - EDGE, bottom: this.height - EDGE_BOTTOM };
+  }
+
+  /** Where an avatar can get behind the ball from any side. A ball that stops outside it drifts back in. */
+  openFloor(): Bounds {
     const walk = this.walk();
-    return { left: walk.left + BALL_INSET, top: walk.top + BALL_INSET, right: walk.right - BALL_INSET, bottom: walk.bottom - BALL_INSET };
+    return { left: walk.left + BODY_RADIUS, top: walk.top + BODY_RADIUS, right: walk.right - BODY_RADIUS, bottom: walk.bottom - BODY_RADIUS };
   }
 
   /** Where a tag for a body at `x` is drawn: slid inward by a wall so it is never cut off. */
@@ -587,14 +591,14 @@ export class Playground {
     const roll = Math.pow(BALL_ROLL, dt);
     ball.vx *= roll;
     ball.vy *= roll;
-    // Come to rest against a wall, it drifts back out to where it can be played.
-    const room = this.ballRoom();
+    // Come to rest where nobody can get behind it, it drifts back out to where it can be played.
+    const open = this.openFloor();
     let driftX = 0;
     let driftY = 0;
-    if (ball.x - room.left < WALL_BAND) driftX += 1;
-    if (room.right - ball.x < WALL_BAND) driftX -= 1;
-    if (ball.y - room.top < WALL_BAND) driftY += 1;
-    if (room.bottom - ball.y < WALL_BAND) driftY -= 1;
+    if (ball.x < open.left) driftX += 1;
+    if (ball.x > open.right) driftX -= 1;
+    if (ball.y < open.top) driftY += 1;
+    if (ball.y > open.bottom) driftY -= 1;
     const drifting = (driftX !== 0 || driftY !== 0) && Math.hypot(ball.vx, ball.vy) < DRIFT_BELOW && touches.length === 0;
     if (drifting) {
       ball.vx += driftX * WALL_DRIFT * dt;
@@ -631,9 +635,6 @@ export class Playground {
       }
       this.keepIn(body);
     }
-    // Someone leaning on it holds it there; someone just standing against it does not.
-    const standing = this.list.find((body) => !body.driven && Math.hypot(ball.x - body.x, ball.y - body.y) < reach + 1);
-    if (standing) this.squeezeOut(standing);
 
     // A kick is the ball knocked free: leaving faster than it was, after the walls had their say.
     for (const touch of touches) {
@@ -642,101 +643,54 @@ export class Playground {
       touch.body.sinceKick = 0;
       events.push({ type: 'kick', id: touch.body.id, speed: Math.hypot(ball.vx, ball.vy) });
     }
-    // Pushed into a corner, it rolls out round the curve instead of being pinned there.
-    const pusher = this.list.find((body) => Math.hypot(ball.x - body.x, ball.y - body.y) < reach + 1);
-    if (pusher) this.slipFromCorner(pusher);
   }
 
-  /** In a corner with someone against it, the ball slides round the corner's curve, away from them. */
-  private slipFromCorner(body: Body): void {
-    const ball = this.ball;
-    const room = this.ballRoom();
-    const r = CORNER_ROUND;
-    const cx = ball.x < room.left + r ? room.left + r : ball.x > room.right - r ? room.right - r : Number.NaN;
-    const cy = ball.y < room.top + r ? room.top + r : ball.y > room.bottom - r ? room.bottom - r : Number.NaN;
-    if (Number.isNaN(cx) || Number.isNaN(cy)) return;
-    const dx = ball.x - cx;
-    const dy = ball.y - cy;
-    const d = Math.hypot(dx, dy);
-    if (d < r - BALL_RADIUS / 3) return;
-    // Along the curve, whichever way leads away from the one pushing (one way if dead on).
-    let tx = -dy / d;
-    let ty = dx / d;
-    if (tx * (ball.x - body.x) + ty * (ball.y - body.y) < 0) {
-      tx = -tx;
-      ty = -ty;
-    }
-    if (ball.vx * tx + ball.vy * ty < SQUEEZE_SPEED) {
-      ball.vx = tx * SQUEEZE_SPEED;
-      ball.vy = ty * SQUEEZE_SPEED;
-    }
-  }
-
-  /**
-   * Against a wall with someone standing on it, the ball slips out along the
-   * wall, away from them (or out of the corner it is in), so a player who has
-   * stopped cannot leave it pinned there.
-   */
-  private squeezeOut(body: Body): void {
-    const ball = this.ball;
-    const room = this.ballRoom();
-    const atLeft = ball.x - room.left < WALL_BAND;
-    const atRight = room.right - ball.x < WALL_BAND;
-    const atTop = ball.y - room.top < WALL_BAND;
-    const atBottom = room.bottom - ball.y < WALL_BAND;
-    if (atLeft || atRight) {
-      let dir = Math.sign(ball.y - body.y) || 1;
-      if ((dir < 0 && atTop) || (dir > 0 && atBottom)) dir = -dir;
-      if (ball.vy * dir < SQUEEZE_SPEED) ball.vy = dir * SQUEEZE_SPEED;
-    }
-    if (atTop || atBottom) {
-      let dir = Math.sign(ball.x - body.x) || 1;
-      if ((dir < 0 && atLeft) || (dir > 0 && atRight)) dir = -dir;
-      if (ball.vx * dir < SQUEEZE_SPEED) ball.vx = dir * SQUEEZE_SPEED;
-    }
-  }
-
-  /** Holds the ball in its room, bouncing it off the walls and round its corners. */
+  /** Holds the ball in its room, bouncing it off the walls. */
   private keepBallIn(): void {
     const ball = this.ball;
-    const room = this.ballRoom();
-    this.keepBallInBox(room);
-    const r = CORNER_ROUND;
-    const cx = ball.x < room.left + r ? room.left + r : ball.x > room.right - r ? room.right - r : Number.NaN;
-    const cy = ball.y < room.top + r ? room.top + r : ball.y > room.bottom - r ? room.bottom - r : Number.NaN;
-    if (Number.isNaN(cx) || Number.isNaN(cy)) return;
-    const dx = ball.x - cx;
-    const dy = ball.y - cy;
-    const d = Math.hypot(dx, dy);
-    if (d <= r) return;
-    const nx = dx / d;
-    const ny = dy / d;
-    ball.x = cx + nx * r;
-    ball.y = cy + ny * r;
-    const out = ball.vx * nx + ball.vy * ny;
-    if (out > 0) {
-      ball.vx -= (1 + BALL_WALL_BOUNCE) * out * nx;
-      ball.vy -= (1 + BALL_WALL_BOUNCE) * out * ny;
+    const r = BALL_RADIUS;
+    const wall = this.ballWalls();
+    // Up to two walls at once in a corner.
+    for (let pass = 0; pass < 2; pass++) {
+      let nx = 0;
+      let ny = 0;
+      const cx = ball.x < wall.left + CORNER_R ? wall.left + CORNER_R : ball.x > wall.right - CORNER_R ? wall.right - CORNER_R : null;
+      const cy = ball.y < wall.top + CORNER_R ? wall.top + CORNER_R : ball.y > wall.bottom - CORNER_R ? wall.bottom - CORNER_R : null;
+      if (cx !== null && cy !== null) {
+        // The rounded corners.
+        const dx = ball.x - cx;
+        const dy = ball.y - cy;
+        const d = Math.hypot(dx, dy);
+        const max = CORNER_R - r;
+        if (d <= max) break;
+        ball.x = cx + (dx / d) * max;
+        ball.y = cy + (dy / d) * max;
+        nx = -dx / d;
+        ny = -dy / d;
+      } else if (ball.x < wall.left + r) {
+        ball.x = wall.left + r;
+        nx = 1;
+      } else if (ball.x > wall.right - r) {
+        ball.x = wall.right - r;
+        nx = -1;
+      } else if (ball.y < wall.top + r) {
+        ball.y = wall.top + r;
+        ny = 1;
+      } else if (ball.y > wall.bottom - r) {
+        ball.y = wall.bottom - r;
+        ny = -1;
+      } else {
+        break;
+      }
+      // Bounce off the wall, keep the speed along it.
+      const vn = ball.vx * nx + ball.vy * ny;
+      if (vn < 0) {
+        ball.vx -= (1 + BALL_WALL_BOUNCE) * vn * nx;
+        ball.vy -= (1 + BALL_WALL_BOUNCE) * vn * ny;
+      }
     }
   }
 
-  private keepBallInBox(room: Bounds): void {
-    const ball = this.ball;
-    if (ball.x < room.left) {
-      ball.x = room.left;
-      ball.vx = Math.abs(ball.vx) * BALL_WALL_BOUNCE;
-    } else if (ball.x > room.right) {
-      ball.x = room.right;
-      ball.vx = -Math.abs(ball.vx) * BALL_WALL_BOUNCE;
-    }
-    if (ball.y < room.top) {
-      ball.y = room.top;
-      ball.vy = Math.abs(ball.vy) * BALL_WALL_BOUNCE;
-    } else if (ball.y > room.bottom) {
-      ball.y = room.bottom;
-      ball.vy = -Math.abs(ball.vy) * BALL_WALL_BOUNCE;
-    }
-  }
 
   /** The avatar under a floor point, if any (the topmost, as drawn). */
   hit(x: number, y: number): Body | undefined {
