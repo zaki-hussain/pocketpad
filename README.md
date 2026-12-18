@@ -1,5 +1,7 @@
 # Pocketpad
 
+https://github.com/user-attachments/assets/973c2951-e29b-4033-9745-58bd1650090e
+
 Party games on one big screen, with phones as controllers. The design is in [PLAN.md](PLAN.md).
 
 ## Commands
