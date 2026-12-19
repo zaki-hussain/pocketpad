@@ -492,6 +492,47 @@ export function drawShot(g: G, t: ThemeTokens, x: number, y: number, path: reado
   g.restore();
 }
 
+/**
+ * Where a cannon is aiming, while everyone aims: a dashed line on from the
+ * muzzle (x, y) along `angle`, longer with more power, ending in an arrowhead.
+ */
+export function drawAim(g: G, t: ThemeTokens, x: number, y: number, angle: number, power: number, color: Ink, k: number): void {
+  const a = (angle * Math.PI) / 180;
+  const dx = Math.cos(a);
+  const dy = -Math.sin(a);
+  const len = (20 + power) * k;
+  const head = 13 * k;
+  const ex = x + dx * len;
+  const ey = y + dy * len;
+  const lx = ex - dx * head;
+  const ly = ey - dy * head;
+  g.save();
+  g.lineCap = 'round';
+  g.lineJoin = 'round';
+  g.setLineDash([9 * k, 7 * k]);
+  g.beginPath();
+  g.moveTo(x + dx * 6 * k, y + dy * 6 * k);
+  g.lineTo(lx, ly);
+  g.strokeStyle = t.outline;
+  g.lineWidth = 9 * k;
+  g.stroke();
+  g.strokeStyle = color.base;
+  g.lineWidth = 9 * k - t['outline-width'] * 2;
+  g.stroke();
+  g.setLineDash([]);
+  g.beginPath();
+  g.moveTo(ex, ey);
+  g.lineTo(lx - dy * head * 0.75, ly + dx * head * 0.75);
+  g.lineTo(lx + dy * head * 0.75, ly - dx * head * 0.75);
+  g.closePath();
+  g.fillStyle = color.base;
+  g.fill();
+  g.lineWidth = t['outline-width'];
+  g.strokeStyle = t.outline;
+  g.stroke();
+  g.restore();
+}
+
 /** Last volley's path, as faint dots in the player's colour, under `top`. */
 export function drawPath(g: G, path: readonly number[], color: Ink, top = SKY_TOP): void {
   g.save();

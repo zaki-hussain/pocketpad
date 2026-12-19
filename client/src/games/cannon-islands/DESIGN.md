@@ -1,7 +1,7 @@
 # Cannon Islands
 
-A row of little islands in a choppy sea, one cannon fort each. Everyone aims in secret on
-their phone, then every cannon fires at once. The wind turns every volley, and the
+A row of little islands in a choppy sea, one cannon fort each. Everyone aims with
+their phone, watching their barrel on the TV, then every cannon fires at once. The wind turns every volley, and the
 islands crack and crumble until nobody is left standing.
 
 ## Players
@@ -15,7 +15,7 @@ islands crack and crumble until nobody is left standing.
 - A round is a run of volleys. **Aim** (10 s for a round's first, then 8 s): the new
   wind shows; everyone sets angle and power and presses Fire to say ready; it ends 0.6 s
   after every connected cannon is ready, and anyone not ready fires what they set.
-  **Volley**: barrels swing to their aims (0.4 s), all fire on the same step; shots fly
+  **Volley**: a 0.4 s pause with the guides gone, then all fire on the same step; shots fly
   under gravity plus wind and pass through each other. **Settle** (1.2 s): marked edges
   fall, cannons left without ground sink.
 - A shot bursts on land or a cannon, splashes in the sea, or is lost off the sides. A
@@ -35,7 +35,7 @@ islands crack and crumble until nobody is left standing.
 - Joystick `aim`, nudged in steps: left/right tilts the barrel 1° (over the top to the
   other side), up/down changes power 1%. A flick is one step; holding repeats faster and
   faster. Only the stronger axis counts.
-- Status strip, the only place the aim shows: `arrow-left`/`arrow-right` for the side
+- Status strip, the aim as numbers: `arrow-left`/`arrow-right` for the side
   the barrel leans, title "52°", text "78%", hearts.
 - **Fire** (icon `fire`) says ready; it becomes **Ready** (`check`, secondary) until the
   stick moves again. Disabled while shots fly. Last 3 s of aim: strip `warn`, one
@@ -57,7 +57,11 @@ islands crack and crumble until nobody is left standing.
 - Wind gauge in the top right under the clock: 1 to 3 chevrons, a ring when calm,
   swinging to each new wind with a `whoosh`. (Not top centre: with hearts the score
   strip wraps to two rows from 6 players, and the banners drop from y 196.)
-- Aiming: barrels rest straight up, so no aim shows. A ready cannon lights its fuse with
+- Aiming: every barrel follows its player's aim live (eased, so steps look smooth), with
+  a dashed guide on from the muzzle in the player's colour, outlined, ending in an
+  arrowhead: (20 + power) × k px long, so power shows as length. Asleep cannons show no
+  guide. The barrel keeps its aim through the volley and settle (aims carry over) and
+  stands up only in the break between rounds. A ready cannon lights its fuse with
   a `ready` note in its colour. Last volley's paths stay as faint dotted lines in each
   colour to correct from. `hud.timer` counts down; slices due to crumble glow `warn` as a
   band from the sea up past the island's top, with a dashed crack where they break off.
@@ -103,7 +107,8 @@ islands crack and crumble until nobody is left standing.
   round's seed and the points banked: a refresh in the break starts the next round on
   that row, or after the last round goes to the results (the phones show places).
 
-## Secrets
+## Aims are open
 
-- Angle and power show only on the player's own phone until the volley. The TV shows
-  only who is ready; barrels stay upright until the swing.
+- The TV shows every aim as it is set: barrel angle and a guide whose length is power.
+  Only the full arc is left out, so wind and power still have to be judged. (It was
+  secret at first; in play nobody could tell where they were pointing.)

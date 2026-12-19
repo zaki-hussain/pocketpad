@@ -620,7 +620,7 @@ describe('Cannon Islands', () => {
     expect(status(t, 'p2').tone).toBeUndefined();
   });
 
-  it('keeps every aim secret: the TV and the other phones see the same whatever p1 aims, until the volley', () => {
+  it('shows every aim on the TV as it is set, but tells no other phone', () => {
     const play = (variant: 'angle' | 'power') => {
       const t = start({ players: 4 });
       const tv: string[] = [];
@@ -654,13 +654,13 @@ describe('Cannon Islands', () => {
     expect(a.p1.title).not.toBe(b.p1.title);
     expect(a.p1.text).not.toBe(b.p1.text);
     expect(a.before.toP1).not.toEqual(b.before.toP1);
-    // Nothing anyone else can see differs.
+    // Other phones, the HUD and the sounds are the same either way.
     expect(a.before.notP1).toEqual(b.before.notP1);
     expect(a.before.hud).toBe(b.before.hud);
     expect(a.before.sfx).toBe(b.before.sfx);
+    // The TV shows p1's aim while aiming, and through the volley.
     expect(a.before.tv.length).toBeGreaterThan(10_000);
-    expect(a.before.tv === b.before.tv).toBe(true);
-    // Once the volley goes, it shows.
+    expect(a.before.tv === b.before.tv).toBe(false);
     expect(a.after === b.after).toBe(false);
   });
 
