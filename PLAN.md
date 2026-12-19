@@ -958,7 +958,7 @@ Design: [`client/src/games/heavy-and-light/DESIGN.md`](client/src/games/heavy-an
 
 - **Players:** 2–12 in crews of 2–4. Each crew has Heavies and Lights (2: one each; 3: 1 and 2; 4: 2 and 2); roles move round every room, so everyone plays both.
 - **Rules:** a toy workshop, one screen per room. A **Heavy** is big and slow with a low jump: it holds plates down, breaks cracked floor, pushes crates, and is a step for Lights. A **Light** is small and quick with a high jump: it fits vents, crosses cracks, rides fans and Heavies' heads, and reaches the high switches. Wires from plates and switches light lamps on gates, bridges, lifts and fans. A room is cleared when every awake member stands in the door.
-- **Rooms:** six (host option **Rooms**, 3 or 6), 150 s each, 30 s more for the rest once a crew clears. Crews score 3, 2, 1 by clearing order; a lone crew 1 per room.
+- **Rooms:** six (host option **Rooms**, 3 or 6), 150 s each, 30 s more for the rest once a crew clears. Crews score 3, 2, 1 by clearing order; a lone crew 1 per room. Each room is a chain of four to six hand-offs with a trap or two (a bridge broken too soon, a crate left behind, a Heavy moving on too early), made harder after the first play test.
 - **Phone:** `gamepad`: joystick (left-right), **Jump**, **Reset**; the role and crew points in the strip; a role card before each room.
 - **TV:** one crew fills the screen; two side by side with a panel under each; three in a 2×2 grid with a race board. Pressed plates light their wires all the way to the lamps.
 - **Results:** by points, then total time. Awards: Plate holder, Floor breaker, Switch holder, First in.

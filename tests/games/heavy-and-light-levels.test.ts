@@ -133,7 +133,8 @@ function solve(room: CrewRoom, scripts: Step[][], limitMs = 90_000): number {
     })
     .join('; ');
   const lifts = room.world.state.platforms.map((p) => `${p.id} (${(p.x / TILE).toFixed(2)}, ${(p.y / TILE).toFixed(2)})`).join(', ');
-  throw new Error(`${room.name} (${room.members.length}) not cleared: ${where}; pressed ${[...room.pressed].join(',')}; on ${[...room.on].join(',')}; lifts ${lifts}`);
+  const boxes = room.world.state.bodies.filter((b) => b.kind === 'box').map((b) => `(${(b.x / TILE).toFixed(2)}, ${(b.y / TILE).toFixed(2)})`).join(', ');
+  throw new Error(`${room.name} (${room.members.length}) not cleared: ${where}; pressed ${[...room.pressed].join(',')}; on ${[...room.on].join(',')}; lifts ${lifts}; crates ${boxes}`);
 }
 
 /** Members in crew order: H1, H2 for Heavies and L1, L2 for Lights, in the order given. */
@@ -168,10 +169,10 @@ describe('Heavy & Light rooms', () => {
   it('adds pieces for bigger crews, and drops their links for smaller ones', () => {
     const two = levelFor(ROOMS[0]!.source, 2);
     const four = levelFor(ROOMS[0]!.source, 4);
-    expect(two.grid.join('')).not.toContain('m');
-    expect(four.grid.join('')).toContain('m');
-    expect(two.links!.some(([from]) => from === 'b')).toBe(false);
-    expect(four.links!.some(([from]) => from === 'b')).toBe(true);
+    expect(two.grid.join('')).not.toContain('n');
+    expect(four.grid.join('')).toContain('n');
+    expect(two.links!.some(([from]) => from === 'f')).toBe(false);
+    expect(four.links!.some(([from]) => from === 'f')).toBe(true);
     // The other characters stay put.
     expect(two.grid[8]!.indexOf('a')).toBe(four.grid[8]!.indexOf('a'));
   });
@@ -232,6 +233,24 @@ const lifted = (id: string): Check => liftAt(id, 1);
 const above = (...ids: string[]): Check => (r) => ids.every((id) => bodyOf(r, id).y < 5 * TILE);
 const below = (...ids: string[]): Check => (r) => ids.every((id) => bodyOf(r, id).y > 6 * TILE);
 /** These Lights stand on the top floor. */
+/** These members stand on the top shelf, left of its gate. */
+const landed = (...ids: string[]): Check => (r) => ids.every((id) => bodyOf(r, id).y < 4 * TILE && bodyOf(r, id).x > 8 * TILE && bodyOf(r, id).ground);
+/** These members are in the tunnel over Vent Run's rooms, right of a column's left edge. */
+const inTunnel = (col: number, ...ids: string[]): Check => (r) => ids.every((id) => bodyOf(r, id).y < 3 * TILE && bodyOf(r, id).x > col * TILE);
+/** The member stands on something a tile up: the crate. */
+const onCrate = (id: string): Check => (r) => bodyOf(r, id).y < 7.5 * TILE && bodyOf(r, id).ground;
+/** The member stands on the crate under Piggyback's second ledge. */
+const stacked = (id: string): Check => (r) => onCrate(id)(r) && bodyOf(r, id).x > 10 * TILE;
+/** These Lights stand on Top Floor's top floor, left of the lift. */
+const topLeft = (...ids: string[]): Check => (r) => ids.every((id) => bodyOf(r, id).y < 3 * TILE && bodyOf(r, id).x < 9 * TILE && bodyOf(r, id).ground);
+/** Every Heavy is on Top Floor's lift, with the crate for a crew with one Heavy. */
+const boarded: Check = (r) => {
+  const heavies = r.members.filter((m) => m.role === 'heavy');
+  const crate = r.world.state.bodies.find((b) => b.kind === 'box');
+  return heavies.every((m) => riding(m.id, 'lift')(r)) && (heavies.length > 1 || crate?.supportId === 'lift');
+};
+/** The member is right of a column's left edge. */
+const past = (id: string, col: number): Check => (r) => bodyOf(r, id).x > col * TILE;
 const up = (...ids: string[]): Check => (r) => ids.every((id) => bodyOf(r, id).y < 3 * TILE && bodyOf(r, id).ground);
 
 interface Run {
@@ -242,71 +261,79 @@ interface Run {
 }
 
 const RUNS: Run[] = [
-  // 1. Hold Open
+  // 1. Hold Open: H holds a, then L holds k, to get both into the middle; H
+  // holds c while L goes back to m; H goes through and holds d, which opens
+  // the vent; L crawls the tunnel.
   {
     room: 0,
     roles: ['H', 'L'],
     scripts: [
-      [go(5), pressed('k'), door],
-      [pressed('a'), go(10), jump(12), inDoor('H1'), door],
+      [go(5), pressed('k'), go(9), pressed('m'), go(14), inDoor('L1'), door],
+      [pressed('a'), go(11), jump(11), pressed('c'), go(4), jump(4), jump(6), pressed('d'), door],
     ],
   },
   {
     room: 0,
     roles: ['H', 'L', 'L'],
     scripts: [
-      [go(5), pressed('k', 'n'), door],
-      [go(6), jump(3), pressed('n'), go(10), jump(12), inDoor('H1'), door],
-      [open('g1'), go(14), jump(16), inDoor('H1'), go(18), door],
+      [go(5), pressed('k'), go(9), pressed('m'), go(14), inDoor('L1', 'L2'), door],
+      [pressed('a', 'n'), go(11), jump(11), pressed('c'), go(4), jump(4), jump(6), pressed('d'), door],
+      [go(4), jump(4), pressed('d'), jump(6), door],
     ],
   },
   {
     room: 0,
     roles: ['H', 'H', 'L', 'L'],
     scripts: [
-      [go(5), pressed('k', 'n'), go(13), inDoor('H2'), door],
-      [go(8), pressed('c'), door],
-      [go(6), jump(3), pressed('n'), go(10), jump(12), inDoor('H1', 'H2'), door],
-      [open('g1'), go(14), jump(16), inDoor('H1', 'H2'), go(18), door],
+      [go(5), pressed('k'), go(9), pressed('m'), go(16), inDoor('L1', 'L2'), door],
+      [pressed('k'), go(11), pressed('g'), go(14), inDoor('L1', 'L2'), door],
+      [pressed('a', 'n'), go(11), jump(11), pressed('c', 'f'), go(4), jump(4), jump(6), pressed('d'), door],
+      [go(4), jump(4), pressed('d'), jump(6), door],
     ],
   },
-  // 2. Crack Down
+  // 2. Crack Down: the Lights hop the crate and cross the bridge first; H
+  // pushes the crate onto it, so it drops onto a, and follows; the gate
+  // opens from up top, and the Lights drop through the hatch.
   {
     room: 1,
     roles: ['H', 'L'],
+    needs: 'push',
     scripts: [
-      [pressed('k'), go(5.5), open('g1'), go(14), inDoor('L1'), door],
-      [go(13), pressed('a'), go(17), door],
+      [pressed('k'), go(10), go(14), inDoor('L1'), door],
+      [go(4), jump(7), go(13), until(past('H1', 13)), go(15), door],
     ],
   },
   {
     room: 1,
     roles: ['H', 'L', 'L'],
+    needs: 'push',
     scripts: [
-      [pressed('k', 'n'), go(5.5), open('g1'), go(14), inDoor('L1', 'L2'), door],
-      [go(13), pressed('a'), go(17), door],
-      [go(16), pressed('a'), wait(400), go(17), door],
+      [pressed('k', 'n'), go(10), go(14), inDoor('L1', 'L2'), door],
+      [go(4), jump(7), go(13), until(past('H1', 13)), go(15), door],
+      [go(4), jump(7), go(17), until(past('H1', 13)), go(15), door],
     ],
   },
   {
     room: 1,
     roles: ['H', 'H', 'L', 'L'],
+    needs: 'push',
     scripts: [
-      [pressed('k', 'n'), go(5.5), open('g1'), go(14), inDoor('L1', 'L2'), door],
-      [pressed('k', 'n'), wait(1500), go(5.5), open('g1'), go(16), inDoor('L1', 'L2'), door],
-      [go(13), pressed('a', 'b'), go(17), door],
-      [go(16), pressed('a', 'b'), wait(400), go(17), door],
+      [pressed('k', 'n'), go(10), pressed('e'), go(14), until(past('H2', 13)), door],
+      [pressed('a'), go(6.5), go(3), until((r) => r.pressed.has('q') && r.pressed.has('g')), jump(6.5), go(13.5), door],
+      [go(4), jump(7), go(13), until((r) => past('H1', 13)(r) && r.pressed.has('e')), go(15), go(14), jump(14), until(past('H2', 13)), door],
+      [go(4), jump(7), go(17), until((r) => past('H1', 13)(r) && r.pressed.has('e')), go(15), door],
     ],
   },
-  // 3. Lift Off: the Lights board the lift, a Heavy's plate sends it up; they
-  // hold the bridge for the Heavies, then come down and leap the pit.
+  // 3. Lift Off: H on a sends the Lights up; H on b opens the gate for them;
+  // H boards the lift, and a Light past the gate sends it up with k; a Light
+  // on m opens the gate for H.
   {
     room: 2,
     roles: ['H', 'L'],
     needs: 'movers',
     scripts: [
-      [until(riding('L1', 'lift')), go(4.8), pressed('k'), door],
-      [go(4), jump(7), until(lifted('lift')), go(9), inDoor('H1'), leap(13.3, 17.5), door],
+      [go(5), until(landed('L1')), go(10), until(past('L1', 13)), go(8.5), jump(6.5), until(lifted('lift')), go(10), pressed('m'), door],
+      [go(5), jump(6.5), until(lifted('lift')), go(10.5), pressed('b'), go(14), until(riding('H1', 'lift')), go(15), until(landed('H1')), go(16), until(past('H1', 13)), door],
     ],
   },
   {
@@ -314,9 +341,9 @@ const RUNS: Run[] = [
     roles: ['H', 'L', 'L'],
     needs: 'movers',
     scripts: [
-      [until((r) => riding('L1', 'lift')(r) && riding('L2', 'lift')(r)), go(4.8), pressed('k', 'n'), door],
-      [go(4), jump(7), until(lifted('lift')), go(9), inDoor('H1'), leap(13.3, 17.5), door],
-      [go(3), jump(6), until(lifted('lift')), go(11), inDoor('H1'), wait(600), leap(13.3, 17.5), door],
+      [go(5), until(landed('L1', 'L2')), go(10), until(past('L1', 13)), go(8.5), jump(6.5), until(lifted('lift')), go(10), pressed('m', 'p'), door],
+      [go(5), jump(6.5), until(lifted('lift')), go(9), until(past('L2', 13)), pressed('p'), go(14), until(riding('H1', 'lift')), go(15), until(landed('H1')), go(16), until(past('H1', 13)), door],
+      [go(5), jump(7), until(lifted('lift')), go(10.5), pressed('b', 'n'), go(13), until(past('H1', 13)), door],
     ],
   },
   {
@@ -324,50 +351,51 @@ const RUNS: Run[] = [
     roles: ['H', 'H', 'L', 'L'],
     needs: 'movers',
     scripts: [
-      [until((r) => riding('L1', 'lift')(r) && riding('L2', 'lift')(r)), go(4.8), pressed('k', 'n'), door],
-      [go(3), jump(7), go(8.3), pressed('k', 'n'), wait(800), door],
-      [until(near('H2', 8.3)), go(4), jump(7), until(lifted('lift')), go(9), inDoor('H1', 'H2'), leap(13.3, 17.5), door],
-      [until(near('H2', 8.3)), go(3), jump(6), until(lifted('lift')), go(11), inDoor('H1', 'H2'), wait(600), leap(13.3, 17.5), door],
+      [until(past('H2', 9)), go(5), until(landed('L1', 'L2')), go(10), until(past('L1', 13)), go(8.5), jump(6.5), until(lifted('lift')), go(10), until(past('H2', 13)), pressed('m', 'p', 'e'), door],
+      [go(5), jump(9), go(13), until(past('L1', 13)), go(8.5), jump(6.5), until(lifted('lift')), until(landed('H1')), go(14), door],
+      [go(5), jump(6.5), until(lifted('lift')), go(9), until(past('L2', 13)), pressed('p'), go(14), until((r) => riding('H1', 'lift')(r) && riding('H2', 'lift')(r)), go(15), until(landed('H1', 'H2')), go(16), until(past('H1', 13)), door],
+      [go(5), jump(7), until(lifted('lift')), go(10.5), pressed('b', 'n', 'c'), go(13), until(past('H1', 13)), door],
     ],
   },
-  // 4. Vent Run
+  // 4. Vent Run: the Lights climb into the tunnel; H opens the first two
+  // vents from the start, then the gates and vents take turns.
   {
     room: 3,
     roles: ['H', 'L'],
     scripts: [
-      [go(5), pressed('k'), go(11), inDoor('L1'), door],
-      [pressed('a'), go(5), jump(7), go(10), pressed('b'), go(15), door],
+      [go(5), until(inTunnel(5, 'L1')), go(6.8), until(inTunnel(11, 'L1')), pressed('k'), go(10), pressed('m'), go(16), door],
+      [until(past('H1', 4)), go(2), jump(1), jump(2), jump(2), pressed('a'), go(8), pressed('b'), go(12), until(past('H1', 9)), pressed('c'), go(16), until(past('H1', 14)), door],
     ],
   },
   {
     room: 3,
     roles: ['H', 'L', 'L'],
     scripts: [
-      [go(5), pressed('k', 'n'), go(11), inDoor('L1', 'L2'), door],
-      [pressed('a'), go(5), jump(7), go(10), pressed('b'), go(15), door],
-      [pressed('a'), wait(300), go(5), jump(7), go(13), pressed('b'), wait(400), go(15), door],
+      [go(5), until(inTunnel(5, 'L1', 'L2')), go(6.8), until(inTunnel(11, 'L1', 'L2')), pressed('k'), go(10), pressed('m', 'n'), go(15), inDoor('L1', 'L2'), door],
+      [until(past('H1', 4)), go(2), jump(1), jump(2), jump(2), pressed('a'), go(8), pressed('b'), go(12), until(past('H1', 9)), pressed('c'), go(16), until(past('H1', 14)), door],
+      [until(past('H1', 4)), go(2), jump(1), jump(2), jump(2), pressed('a'), go(6), pressed('b'), go(13), pressed('d'), door],
     ],
   },
   {
     room: 3,
     roles: ['H', 'H', 'L', 'L'],
     scripts: [
-      [go(5), pressed('k', 'n'), go(11), inDoor('L1', 'L2'), door],
-      [go(7), pressed('k', 'n'), go(14), inDoor('L1', 'L2'), door],
-      [pressed('a', 'c'), go(5), jump(7), go(10), pressed('b', 'd'), go(15), door],
-      [pressed('a', 'c'), wait(300), go(5), jump(7), go(13), pressed('b', 'd'), wait(400), go(15), door],
+      [go(5), until(inTunnel(5, 'L1', 'L2')), go(6.8), until(inTunnel(11, 'L1', 'L2')), pressed('k', 'q'), go(12), pressed('m', 'n'), go(15), inDoor('L1', 'L2'), door],
+      [go(3), pressed('r'), go(10), pressed('m', 'n'), go(17.5), door],
+      [until(past('H1', 4)), go(2), jump(1), jump(2), jump(2), pressed('a'), go(8), pressed('b'), go(12), until((r) => past('H1', 9)(r) && past('H2', 9)(r)), pressed('c'), go(16), until((r) => past('H1', 14)(r) && past('H2', 14)(r)), door],
+      [until(past('H1', 4)), go(2), jump(1), jump(2), jump(2), pressed('a'), go(6), pressed('b'), go(13), pressed('d'), door],
     ],
   },
-  // 5. Piggyback: Lights jump onto a Heavy's head and up to the switches; a
-  // lone Heavy pushes the crate through the gate onto p and stands on q;
-  // the Lights drop through the hatch.
+  // 5. Piggyback: H on the crate, L from H's head to k; H pushes the crate
+  // onto p; L comes through; the crate goes under the second ledge, and L
+  // goes up again to m.
   {
     room: 4,
     roles: ['H', 'L'],
     needs: 'push',
     scripts: [
-      [go(3), until(above('L1')), pressed('k'), go(10.81), pressed('p'), go(9.5), jump(14), until(below('L1')), door],
-      [until(near('H1', 3)), jump(3), jump(6), go(11), pressed('p', 'q'), go(15), door],
+      [go(3.8), jump(5.5), pressed('k'), go(3.8), go(8.81), until(past('L1', 12)), go(9.81), jump(11.5), pressed('m'), go(16.5), door],
+      [until(onCrate('H1')), jump(5.5), jump(7), pressed('p'), go(5), go(8.3), jump(12.5), go(13.5), until(onCrate('H1')), jump(11.5), jump(13), until(past('H1', 16)), go(18), door],
     ],
   },
   {
@@ -375,30 +403,32 @@ const RUNS: Run[] = [
     roles: ['H', 'L', 'L'],
     needs: 'push',
     scripts: [
-      [go(3), until(above('L1', 'L2')), pressed('k', 'n'), go(10.81), pressed('p'), go(9.5), jump(14), until(below('L1', 'L2')), door],
-      [until(near('H1', 3)), jump(3), jump(6), go(11), pressed('p', 'q'), go(15), door],
-      [until((r) => near('H1', 3)(r) && above('L1')(r)), wait(300), jump(3), jump(6), go(14), pressed('p', 'q'), wait(400), go(15), door],
+      [go(3.8), jump(5.5), pressed('k', 'n'), go(3.8), go(8.81), until((r) => past('L1', 12)(r) && past('L2', 12)(r)), go(9.81), jump(11.5), pressed('m', 'o'), go(16.5), door],
+      [until(onCrate('H1')), jump(5.5), jump(7), pressed('p'), go(5), go(8.3), jump(9), until(past('L2', 12)), jump(12.5), go(13.5), until(stacked('H1')), jump(11.5), jump(13), until(past('H1', 16)), go(18), door],
+      [until(onCrate('H1')), wait(400), jump(5.5), jump(8), pressed('p', 's'), go(5), go(8.3), jump(12.5), go(14), until(stacked('H1')), wait(400), jump(11.5), jump(14), until(past('H1', 16)), go(18), door],
     ],
   },
   {
     room: 4,
     roles: ['H', 'H', 'L', 'L'],
-    needs: 'stand',
+    needs: 'push',
     scripts: [
-      [go(3), until(above('L1', 'L2')), pressed('k', 'n'), go(12), until(below('L1', 'L2')), door],
-      [pressed('k', 'n'), go(14), until(below('L1', 'L2')), door],
-      [until(near('H1', 3)), jump(3), jump(6), go(11), pressed('p', 'q'), go(15), door],
-      [until((r) => near('H1', 3)(r) && above('L1')(r)), wait(300), jump(3), jump(6), go(14), pressed('p', 'q'), wait(400), go(15), door],
+      [go(3.8), jump(5.5), pressed('k', 'n'), go(3.8), go(8.81), until((r) => past('L1', 12)(r) && past('L2', 12)(r)), go(9.81), jump(11.5), until(past('H2', 15.5)), pressed('m', 'o', 't'), go(16.5), door],
+      [pressed('k', 'n'), pressed('p'), go(8.6), jump(10.5), go(13.5), pressed('m', 'o'), go(16.5), until(past('H1', 15.5)), door],
+      [until(onCrate('H1')), jump(5.5), jump(7), pressed('p'), until(past('H2', 12)), go(5), go(8.3), jump(9), until(past('L2', 12)), jump(12.5), go(14), until(stacked('H1')), jump(11.5), jump(13), until((r) => past('H1', 16)(r) && past('H2', 16)(r)), go(18), door],
+      [until(onCrate('H1')), wait(400), jump(5.5), jump(8), pressed('p', 's'), go(5), go(8.3), jump(12.5), go(14), until(stacked('H1')), wait(400), jump(11.5), jump(14), until((r) => past('H1', 16)(r) && past('H2', 16)(r)), go(18), door],
     ],
   },
-  // 6. Top Floor: the fan carries the Lights up; the lift carries the Heavies.
+  // 6. Top Floor: the fan takes the Lights up; the lift takes H and the
+  // crate; the crate holds d against the gate while H holds c, which keeps
+  // the lift up as a bridge; a Light crosses to m; H pushes the crate through onto the cracks, and all drop.
   {
     room: 5,
     roles: ['H', 'L'],
     needs: 'movers',
     scripts: [
-      [go(7), until((r) => bodyOf(r, 'L1').y < 3 * TILE && bodyOf(r, 'L1').ground), until(lifted('lift')), jump(10.5), until((r) => !r.on.has('lift')), until(liftAt('lift', 0)), go(15), door],
-      [pressed('a'), go(5.5), until((r) => bodyOf(r, 'L1').y < 2.5 * TILE), go(8), until((r) => riding('H1', 'lift')(r)), go(9), wait(2500), go(15), door],
+      [go(7), until(topLeft('L1')), go(9.5), until(lifted('lift')), go(12.81), go(12), pressed('m'), go(17), door],
+      [pressed('b'), go(5.5), until((r) => bodyOf(r, 'L1').y < 2.5 * TILE), go(7), until(boarded), go(8), pressed('c', 'd'), go(13), jump(17), until(past('H1', 15.5)), door],
     ],
   },
   {
@@ -406,9 +436,9 @@ const RUNS: Run[] = [
     roles: ['H', 'L', 'L'],
     needs: 'movers',
     scripts: [
-      [go(7), until(up('L1', 'L2')), until(lifted('lift')), jump(10.6), until((r) => !r.on.has('lift')), until(liftAt('lift', 0)), go(15), door],
-      [pressed('a'), go(5.5), until((r) => bodyOf(r, 'L1').y < 2.5 * TILE), go(8), until(riding('H1', 'lift')), go(9), inDoor('H1'), go(14.5), door],
-      [pressed('a'), wait(300), go(5.5), until((r) => bodyOf(r, 'L2').y < 2.5 * TILE), go(12), until(riding('H1', 'lift')), wait(300), go(13), inDoor('H1'), go(14.5), door],
+      [go(7), until(topLeft('L1', 'L2')), go(9.5), until(lifted('lift')), go(12.81), go(12), pressed('m'), until(past('L2', 15.5)), go(17), door],
+      [pressed('b'), go(5.5), until((r) => bodyOf(r, 'L1').y < 2.5 * TILE), go(7), until(boarded), go(8), pressed('c', 'd'), go(13), jump(17), until(past('H1', 15.5)), door],
+      [pressed('b'), wait(300), go(5.5), until((r) => bodyOf(r, 'L2').y < 2.5 * TILE), go(7), pressed('c', 'd'), until(past('L1', 15.5)), go(13), jump(17), until(past('H1', 15.5)), door],
     ],
   },
   {
@@ -416,10 +446,10 @@ const RUNS: Run[] = [
     roles: ['H', 'H', 'L', 'L'],
     needs: 'movers',
     scripts: [
-      [go(7), until(up('L1', 'L2')), until(lifted('lift')), jump(10.6), until((r) => !r.on.has('lift')), until(liftAt('lift', 0)), go(15), door],
-      [go(9), until(up('L1', 'L2')), go(8), until(lifted('lift')), jump(10.6), until((r) => !r.on.has('lift')), until(liftAt('lift', 0)), wait(300), go(15), door],
-      [pressed('a', 'b'), go(5.5), until((r) => bodyOf(r, 'L1').y < 2.5 * TILE), go(8), until((r) => riding('H1', 'lift')(r) && riding('H2', 'lift')(r)), go(9), inDoor('H1', 'H2'), go(14.5), door],
-      [pressed('a', 'b'), wait(300), go(5.5), until((r) => bodyOf(r, 'L2').y < 2.5 * TILE), go(12), until((r) => riding('H1', 'lift')(r) && riding('H2', 'lift')(r)), wait(300), go(13), inDoor('H1', 'H2'), go(14.5), door],
+      [until(past('H2', 11.5)), go(7), until(topLeft('L1', 'L2')), go(9.5), until(lifted('lift')), go(12), pressed('m'), until(past('L2', 15.5)), go(17), door],
+      [go(11.5), go(12), until(topLeft('L1', 'L2')), go(10.5), until(lifted('lift')), go(14), pressed('m'), until(past('L2', 15.5)), go(17), door],
+      [pressed('b', 'e'), go(5.5), until((r) => bodyOf(r, 'L1').y < 2.5 * TILE), go(7), until(boarded), go(8), pressed('c', 'd'), go(13), jump(17), until((r) => past('H1', 15.5)(r) && past('H2', 15.5)(r)), door],
+      [pressed('b', 'e'), wait(300), go(5.5), until((r) => bodyOf(r, 'L2').y < 2.5 * TILE), go(7), pressed('c', 'd'), until(past('L1', 15.5)), go(13), jump(17), until((r) => past('H1', 15.5)(r) && past('H2', 15.5)(r)), door],
     ],
   },
 ];

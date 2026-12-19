@@ -70,11 +70,13 @@ export interface Room {
 }
 
 // ---------------------------------------------------------------------------
-// 1. Hold Open: a gate wired to a plate on the near side and a high switch on
-// the far side. H holds the plate, L runs through and holds the switch, then
-// H follows. One-way steps, two tiles up, lead to the ledges: easy for L, out
-// of H's reach. 3: a second lamp, fed by a high switch on either side. 4: a third
-// lamp, fed by a plate on either side.
+// 1. Hold Open: two gates, and the second gate's switch (m) is back by the
+// start, on a high perch beside a vent. H holds a, L goes through the first
+// gate and holds k for H. H holds c so L can go back to m, which opens the
+// second gate for H. On the far side H holds d, which opens the vent, and L
+// crawls the tunnel over the middle room to the door. 3: a second lamp on the
+// first gate, fed by a high switch on either side of it (n, p). 4: a second
+// lamp on the second gate, fed by a plate on either side of it (f, g).
 // ---------------------------------------------------------------------------
 
 const HOLD_OPEN: Room = {
@@ -83,48 +85,63 @@ const HOLD_OPEN: Room = {
     name: 'Hold Open',
     grid: [
       '####################',
-      '#........H.........#',
-      '#........H.........#',
-      '#........3.........#',
-      '#........2.........#',
-      '#..m.....1..k...n..#',
-      '#.HHH....G.HHH.HHH.#',
-      '#=.......G=.....EE.#',
-      '#SSSSa..bG...c..EE.#',
+      '#.......HHHHHH.....#',
+      '#.......2HHHHH.....#',
+      '#.......vHHHH4.....#',
+      '#.....m.V..........#',
+      '#.....==1HHHH3.....#',
+      '#...n...Gp.k.O.....#',
+      '#..==...G=.=.O...EE#',
+      '#SSSSa..Gc.f.Od.gEE#',
       '####################',
     ],
     legend: {
       ...COMMON,
       G: gate('g1'),
+      O: gate('g2'),
+      V: gate('vent'),
       a: plate('a'),
-      b: only('4', plate('b')),
-      c: only('4', plate('c')),
+      c: plate('c'),
+      d: plate('d'),
+      f: only('4', plate('f')),
+      g: only('4', plate('g')),
       k: button('k'),
-      m: only('34', button('m')),
+      m: button('m'),
       n: only('34', button('n')),
+      p: only('34', button('p')),
       '1': lamp('l1'),
       '2': only('34', lamp('l2'), 'H'),
-      '3': only('4', lamp('l3'), 'H'),
+      '3': lamp('l3'),
+      '4': only('4', lamp('l4'), 'H'),
+      v: lamp('lv'),
     },
     links: [
       ['a', 'l1'],
+      ['c', 'l1'],
       ['k', 'l1'],
-      ['m', 'l2'],
       ['n', 'l2'],
-      ['b', 'l3'],
-      ['c', 'l3'],
+      ['p', 'l2'],
+      ['m', 'l3'],
+      ['f', 'l4'],
+      ['g', 'l4'],
+      ['d', 'lv'],
       ['l1', 'g1'],
       ['l2', 'g1'],
-      ['l3', 'g1'],
+      ['l3', 'g2'],
+      ['l4', 'g2'],
+      ['lv', 'vent'],
     ],
   },
 };
 
 // ---------------------------------------------------------------------------
-// 2. Crack Down: L crosses a cracked bridge over spikes and holds the switch
-// for the gate below. H breaks through the cracked floor by the start, walks
-// through the gate and holds the plate that opens the hatch over the door, and
-// L drops in. 3: a second switch on the gate. 4: a second plate on the hatch.
+// 2. Crack Down: a cracked bridge over the room below. L must cross first (a
+// Heavy, or the crate, breaks it) and hold k for the gate below. H pushes the
+// crate onto the bridge so it drops onto a, which holds the hatch over the
+// door open, and drops after it; H goes through the gate, and L drops through
+// the hatch. H dropping without the crate leaves L no way down. 3: a second
+// lamp on the gate, fed by a switch up top (n) or a high one by the door (q).
+// 4: a second plate on the hatch (e), and a plate by the door (g) for the gate.
 // ---------------------------------------------------------------------------
 
 const CRACK_DOWN: Room = {
@@ -135,12 +152,12 @@ const CRACK_DOWN: Room = {
       '####################',
       '#..................#',
       '#..................#',
-      '#SSSS........k..n..#',
-      '#####xx#xxxx####3O4#',
-      '#.......^^^^G......#',
-      '#.......HH21G......#',
+      '#SSSSB.......k...n.#',
+      '######xxxxxx12#Oh4##',
+      '#...........G.q....#',
+      '#...........G.=....#',
       '#...........G....EE#',
-      '#...........G.a.bEE#',
+      '#..e..a.....G.g..EE#',
       '####################',
     ],
     legend: {
@@ -148,32 +165,38 @@ const CRACK_DOWN: Room = {
       G: gate('g1'),
       O: gate('hatch'),
       a: plate('a'),
-      b: only('4', plate('b')),
+      e: only('4', plate('e')),
+      g: only('4', plate('g')),
       k: button('k'),
       n: only('34', button('n')),
+      q: only('34', button('q')),
       '1': lamp('l1'),
-      '2': only('34', lamp('l2'), 'H'),
-      '3': lamp('l3'),
-      '4': only('4', lamp('l4'), '#'),
+      '2': only('34', lamp('l2'), '#'),
+      h: lamp('lh'),
+      '4': only('4', lamp('le'), '#'),
     },
     links: [
       ['k', 'l1'],
+      ['g', 'l1'],
       ['n', 'l2'],
-      ['a', 'l3'],
-      ['b', 'l4'],
+      ['q', 'l2'],
+      ['a', 'lh'],
+      ['e', 'le'],
       ['l1', 'g1'],
       ['l2', 'g1'],
-      ['l3', 'hatch'],
-      ['l4', 'hatch'],
+      ['lh', 'hatch'],
+      ['le', 'hatch'],
     ],
   },
 };
 
 // ---------------------------------------------------------------------------
-// 3. Lift Off: a plate raises a lift. L rides it up to the top shelf and holds
-// the switch for a bridge over the pit; H crosses, and L leaps off the end of
-// the shelf to join (too far from the floor, for anyone).
-// 3: a second switch on the bridge. 4: a second plate on the lift.
+// 3. Lift Off: the door is on the top shelf, past a gate. H holds a to send
+// L up on the lift, then holds b, under the shelf, to open the gate for L.
+// Now the lift must carry H: H boards, and L, past the gate, holds k to send
+// it up. Last, L holds m to open the gate for H. 3: a second lamp on the gate,
+// fed by a switch on either side of it (n, p). 4: a third lamp on the gate,
+// fed by a plate under the shelf (c) or on either side of it (d, e).
 // ---------------------------------------------------------------------------
 
 const LIFT_OFF: Room = {
@@ -182,48 +205,61 @@ const LIFT_OFF: Room = {
     name: 'Lift Off',
     grid: [
       '####################',
-      '#.....43...........#',
-      '#........k.n.......#',
-      '#.......HHH21H.....#',
+      '#...........G......#',
+      '#...........G....EE#',
+      '#........nd.GpekmEE#',
+      '#.......1#5#g3######',
       '#..................#',
       '#..................#',
       '#..................#',
-      '#................EE#',
-      '#SSSSaLLb........EE#',
-      '############RRRRR###',
+      '#SSSSaLL..b..c.....#',
+      '####################',
     ],
     legend: {
       ...COMMON,
-      L: { thing: 'platform', id: 'lift', merge: true, props: { dy: -5, running: false, speed: 160, wait: 0, look: 'none' } },
-      R: { tile: 'bridge', thing: 'bridge', id: 'r1', merge: true },
+      L: { thing: 'platform', id: 'lift', merge: true, props: { dy: -4, running: false, speed: 160, wait: 0, look: 'none' } },
+      G: gate('g1'),
       a: plate('a'),
-      b: only('4', plate('b')),
+      b: plate('b'),
+      c: only('4', plate('c')),
+      d: only('4', plate('d')),
+      e: only('4', plate('e')),
       k: button('k'),
+      m: button('m'),
       n: only('34', button('n')),
+      p: only('34', button('p')),
       '1': lamp('l1'),
-      '2': only('34', lamp('l2'), 'H'),
-      // The lift's lamps hang on the back wall above it, clear of its path.
-      '3': { thing: 'lamp', id: 'l3' },
-      '4': only('4', { thing: 'lamp', id: 'l4' }),
+      g: lamp('lg'),
+      '3': only('34', lamp('l3'), '#'),
+      '5': only('4', lamp('l5'), '#'),
     },
     links: [
+      ['a', 'l1'],
       ['k', 'l1'],
-      ['n', 'l2'],
-      ['a', 'l3'],
-      ['b', 'l4'],
-      ['l1', 'r1'],
-      ['l2', 'r1'],
-      ['l3', 'lift'],
-      ['l4', 'lift'],
+      ['b', 'lg'],
+      ['m', 'lg'],
+      ['n', 'l3'],
+      ['p', 'l3'],
+      ['c', 'l5'],
+      ['d', 'l5'],
+      ['e', 'l5'],
+      ['l1', 'lift'],
+      ['lg', 'g1'],
+      ['l3', 'g1'],
+      ['l5', 'g1'],
     ],
   },
 };
 
 // ---------------------------------------------------------------------------
-// 4. Vent Run: a relay. H's plate opens the vent; L climbs the ledge, crawls in
-// and holds the switch for H's gate; from the far side H holds the plate that
-// opens the hatch, and L drops out. 3: a second switch on the gate. 4: a
-// second plate on the vent and on the hatch.
+// 4. Vent Run: a relay. L climbs into the tunnel over the rooms; H, below,
+// opens its vents one by one (a, b, c) and L, in the tunnel, opens H's gates
+// (k, m). Both of the first vents' plates are by the start, so H has to stay
+// there until L is past the second; the switch in the first stretch (j) opens
+// the first gate too early, and L can't get on without b. L drops out by the
+// door. 3: a second lamp on the second gate (n, in the tunnel), and a plate by
+// the door (d) for the last vent, so H can let the second Light through. 4: a
+// second lamp on the first gate, fed by a plate on either side (q, r).
 // ---------------------------------------------------------------------------
 
 const VENT_RUN: Room = {
@@ -232,56 +268,72 @@ const VENT_RUN: Room = {
     name: 'Vent Run',
     grid: [
       '####################',
-      '#.......HHHHHHHHH..#',
-      '#.......HHHHHHHHH..#',
-      '#.......4.......H..#',
-      '#.......3.......H..#',
-      '#.......V.k..n..H..#',
-      '#.....==12HHHH5O6..#',
-      '#.......G........EE#',
-      '#SSSSa.cG..b..d..EE#',
+      '####1#####2####3####',
+      '#...U..j..W.kn.Ym..#',
+      '##=#####56##87###.##',
+      '#.......G....O.....#',
+      '#.==....G....O.....#',
+      '#.......G....O.....#',
+      '#=......G....O...EE#',
+      '#SSqSaSbG.c.rO.d.EE#',
       '####################',
     ],
     legend: {
       ...COMMON,
       G: gate('g1'),
-      V: gate('vent'),
-      O: gate('hatch'),
+      O: gate('g2'),
+      U: gate('v1'),
+      W: gate('v2'),
+      Y: gate('v3'),
       a: plate('a'),
-      c: only('4', plate('c')),
       b: plate('b'),
-      d: only('4', plate('d')),
+      c: plate('c'),
+      d: only('34', plate('d')),
+      q: only('4', plate('q')),
+      r: only('4', plate('r')),
+      j: button('j'),
       k: button('k'),
+      m: button('m'),
       n: only('34', button('n')),
-      '1': lamp('l1'),
-      '2': only('34', lamp('l2'), 'H'),
-      '3': lamp('l3'),
-      '4': only('4', lamp('l4'), 'H'),
-      '5': lamp('l5'),
-      '6': only('4', lamp('l6'), 'H'),
+      '1': lamp('lv1'),
+      '2': lamp('lv2'),
+      '3': lamp('lv3'),
+      '5': lamp('lg1'),
+      '6': only('4', lamp('lg1b'), '#'),
+      '7': lamp('lg2'),
+      '8': only('34', lamp('lg2b'), '#'),
     },
     links: [
-      ['k', 'l1'],
-      ['n', 'l2'],
-      ['a', 'l3'],
-      ['c', 'l4'],
-      ['b', 'l5'],
-      ['d', 'l6'],
-      ['l1', 'g1'],
-      ['l2', 'g1'],
-      ['l3', 'vent'],
-      ['l4', 'vent'],
-      ['l5', 'hatch'],
-      ['l6', 'hatch'],
+      ['a', 'lv1'],
+      ['b', 'lv2'],
+      ['c', 'lv3'],
+      ['d', 'lv3'],
+      ['j', 'lg1'],
+      ['k', 'lg1'],
+      ['q', 'lg1b'],
+      ['r', 'lg1b'],
+      ['m', 'lg2'],
+      ['n', 'lg2b'],
+      ['lv1', 'v1'],
+      ['lv2', 'v2'],
+      ['lv3', 'v3'],
+      ['lg1', 'g1'],
+      ['lg1b', 'g1'],
+      ['lg2', 'g2'],
+      ['lg2b', 'g2'],
     ],
   },
 };
 
 // ---------------------------------------------------------------------------
-// 5. Piggyback: a ledge too high to jump to. L rides up on H's head to hold
-// the switch for H's gate. Past the gate, the hatch that lets L down needs two
-// plates held: H pushes the crate through onto one and stands on the other.
-// 3: a second switch on the gate. 4: no crate, a Heavy on each plate.
+// 5. Piggyback: two switches on ledges too high even from a Heavy's head, so
+// the crate goes under: H stands on it and L jumps from H's head. Up the
+// first, L holds k and H pushes the crate through the gate onto p, which keeps
+// it open for L to come down and follow. Then the crate goes on under the
+// second ledge, and from it L holds m, which opens the gate by the door for H.
+// L walks along the ledge and drops in by the door. 3: second switches by
+// both (n, o) and a perch past the first gate (s). 4: a plate on either side
+// of the second gate (r, t).
 // ---------------------------------------------------------------------------
 
 const PIGGYBACK: Room = {
@@ -290,48 +342,63 @@ const PIGGYBACK: Room = {
     name: 'Piggyback',
     grid: [
       '####################',
-      '#..................#',
-      '#..................#',
-      '#..................#',
-      '#..........k..n....#',
-      '#....HHHH2HHHH3O4###',
-      '#.........1........#',
-      '#.........G........#',
-      '#SSSS.B...G.p.q..EE#',
+      '#........#.........#',
+      '#........#.........#',
+      '#......kn#...mo....#',
+      '#......21#...##345.#',
+      '#.......Gs.....O...#',
+      '#.......G=.....O...#',
+      '#.......G......O.EE#',
+      '#SSSSB..G.p..r.OtEE#',
       '####################',
     ],
     legend: {
       ...COMMON,
       G: gate('g1'),
-      O: gate('hatch'),
-      B: only('23', { thing: 'box' }),
+      O: gate('g2'),
       p: plate('p'),
-      q: plate('q'),
+      r: only('4', plate('r')),
+      t: only('4', plate('t')),
       k: button('k'),
+      m: button('m'),
       n: only('34', button('n')),
+      o: only('34', button('o')),
+      s: only('34', button('s')),
       '1': lamp('l1'),
-      '2': only('34', lamp('l2'), 'H'),
+      '2': only('34', lamp('l2'), '#'),
       '3': lamp('l3'),
-      '4': lamp('l4'),
+      '4': only('34', lamp('l4'), '#'),
+      '5': only('4', lamp('l5'), '#'),
     },
     links: [
       ['k', 'l1'],
+      ['p', 'l1'],
       ['n', 'l2'],
-      ['p', 'l3'],
-      ['q', 'l4'],
+      ['s', 'l2'],
+      ['m', 'l3'],
+      ['o', 'l4'],
+      ['r', 'l5'],
+      ['t', 'l5'],
       ['l1', 'g1'],
       ['l2', 'g1'],
-      ['l3', 'hatch'],
-      ['l4', 'hatch'],
+      ['l3', 'g2'],
+      ['l4', 'g2'],
+      ['l5', 'g2'],
     ],
   },
 };
 
 // ---------------------------------------------------------------------------
-// 6. Top Floor: H holds the plate that runs the fan; L rides it to the top
-// floor and holds the switch that brings the lift down. H steps on, L lets
-// go, the lift carries H up, and H breaks the cracked floor over the door.
-// 3: a second switch on the lift. 4: a second plate on the fan.
+// 6. Top Floor: H holds b to run the fan, and L rides it up. H pushes the
+// crate onto the lift and boards with it; L holds k to bring them up. Up top,
+// a gate needs two plates (c, d): H pushes the crate along against the gate,
+// onto d, and stands on c; those plates hold the lift up too, as a bridge. L
+// crosses, jumps the crate and holds m past the gate, which opens it by
+// itself. H pushes the crate through onto the cracked floor, and everyone
+// drops in after it, to the door. Push the crate the wrong way and it falls
+// back down the shaft. 3: a second lamp on the lift (n, or the crate on d).
+// 4: a second plate on the fan (e), and two Heavies can hold c and d
+// themselves.
 // ---------------------------------------------------------------------------
 
 const TOP_FLOOR: Room = {
@@ -340,38 +407,52 @@ const TOP_FLOOR: Room = {
     name: 'Top Floor',
     grid: [
       '####################',
-      '#....FF............#',
-      '#....FF.k...n......#',
-      '#HH21FFHHHLL34xxHHH#',
-      '#....FF.....H......#',
-      '#....FF.....H......#',
-      '#....FF.....H......#',
-      '#....FF.....H....EE#',
-      '#SSSSFFa.b..H....EE#',
+      '#....FF........G...#',
+      '#....FFnk...c.dG.m.#',
+      '#1234FFHH...H56HxxH#',
+      '#....FF........#...#',
+      '#....FF........#...#',
+      '#....FF........#.EE#',
+      '#SSSSFFbB...e..#.EE#',
+      '#########LLL########',
       '####################',
     ],
     legend: {
       ...COMMON,
       F: { thing: 'zone', id: 'fan', merge: true, props: { look: 'none' } },
-      L: { thing: 'platform', id: 'lift', merge: true, props: { dy: 5, running: false, speed: 160, wait: 0, look: 'none' } },
-      a: plate('a'),
-      b: only('4', plate('b')),
+      L: { thing: 'platform', id: 'lift', merge: true, props: { dy: -5, running: false, speed: 160, wait: 0, look: 'none' } },
+      G: gate('g1'),
+      b: plate('b'),
+      c: plate('c'),
+      d: plate('d'),
+      e: only('4', plate('e')),
       k: button('k'),
+      m: button('m'),
       n: only('34', button('n')),
-      '1': lamp('l1'),
-      '2': only('4', lamp('l2'), 'H'),
-      '3': lamp('l3'),
-      '4': only('34', lamp('l4'), 'H'),
+      '1': lamp('lf1'),
+      '2': only('4', lamp('lf2'), 'H'),
+      '3': lamp('ll1'),
+      '4': only('34', lamp('ll2'), 'H'),
+      '5': lamp('lgA'),
+      '6': lamp('lgB'),
     },
     links: [
-      ['a', 'l1'],
-      ['b', 'l2'],
-      ['k', 'l3'],
-      ['n', 'l4'],
-      ['l1', 'fan'],
-      ['l2', 'fan'],
-      ['l3', 'lift'],
-      ['l4', 'lift'],
+      ['b', 'lf1'],
+      ['e', 'lf2'],
+      ['k', 'll1'],
+      ['c', 'll1'],
+      ['n', 'll2'],
+      ['d', 'll2'],
+      ['c', 'lgA'],
+      ['m', 'lgA'],
+      ['d', 'lgB'],
+      ['m', 'lgB'],
+      ['lf1', 'fan'],
+      ['lf2', 'fan'],
+      ['ll1', 'lift'],
+      ['ll2', 'lift'],
+      ['lgA', 'g1'],
+      ['lgB', 'g1'],
     ],
   },
 };
