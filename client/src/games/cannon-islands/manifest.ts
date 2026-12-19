@@ -1,4 +1,4 @@
-// Cannon Islands: everyone aims in secret, then every cannon fires at once. The
+// Cannon Islands: everyone aims at once, then every cannon fires at once. The
 // manifest is on its own so the library can show the card without loading the game.
 
 import type { GameManifest } from '../../sdk/types.ts';

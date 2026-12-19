@@ -1,6 +1,6 @@
-// Cannon Islands: a row of islands, one cannon fort each. Everyone aims in
-// secret on their phone (the stick nudges angle and power, the strip shows
-// them), then every cannon fires at once. Bursts carve craters and cost hearts;
+// Cannon Islands: a row of islands, one cannon fort each. Everyone aims with
+// their phone (the stick nudges angle and power; the strip shows the numbers,
+// the TV the barrel and a guide line), then every cannon fires at once. Bursts carve craters and cost hearts;
 // from volley 3 the islands crumble at the edges. Out with no hearts or no
 // ground. Three rounds; points for hits and for outlasting. See DESIGN.md.
 //
@@ -14,7 +14,7 @@ import { colorIndex } from '../../../../shared/palette.ts';
 import type { ButtonPart, ControllerScreen, MessageScreen, StatusPanelPart } from '../../../../shared/controller.ts';
 import type { PlayerId } from '../../../../shared/protocol.ts';
 import { defineGame } from '../../sdk/game.ts';
-import { createRandom, ease } from '../../sdk/helpers.ts';
+import { createRandom } from '../../sdk/helpers.ts';
 import type { Player } from '../../sdk/types.ts';
 import { freshNudge, nudge } from './aim.ts';
 import type { Nudge } from './aim.ts';
@@ -22,6 +22,7 @@ import {
   FORT_TOP,
   WIND_X,
   WIND_Y,
+  drawAim,
   drawBarrel,
   drawCrumbleWarning,
   drawFort,
@@ -133,6 +134,8 @@ interface Seat {
   hitAt: number;
   /** Ground the fort is drawn on, eased towards the real ground. */
   drawY: number;
+  /** The barrel's angle as drawn, eased towards the aim. */
+  drawAngle: number;
   /** Last volley's path, as dots while aiming. */
   path: number[] | null;
 }
@@ -164,6 +167,7 @@ export default defineGame<Saved>({
         firedAt: -1e9,
         hitAt: -1e9,
         drawY: SEA_Y,
+        drawAngle: 90,
         path: null,
       });
     }
@@ -631,13 +635,12 @@ export default defineGame<Saved>({
 
     // --- The frame ---
 
-    const shownAngle = (seat: Seat, now: number): number => {
-      const fired = seat.fired;
-      if (fired === null) return 90;
-      if (stage === 'swing') return 90 + (fired - 90) * ease.outBack(Math.min(1, (now - stageAt) / SWING_MS));
-      if (stage === 'flight') return fired;
-      if (stage === 'settle' || stage === 'break') return fired + (90 - fired) * ease.inOutQuad(Math.min(1, Math.max(0, (now - stageAt - 300) / 600)));
-      return 90;
+    /** Where the barrel points: the live aim while aiming, the shot's aim until the next, upright between rounds. */
+    const barrelAngle = (seat: Seat): number => {
+      const c = seat.cannon;
+      if (!c || stage === 'idle' || stage === 'break') return 90;
+      if (stage === 'aim') return c.angle;
+      return seat.fired ?? c.angle;
     };
 
     if (round > ROUNDS) {
@@ -664,6 +667,7 @@ export default defineGame<Saved>({
         for (const seat of seats.values()) {
           if (!seat.cannon) continue;
           seat.drawY += (seat.cannon.ground - seat.drawY) * Math.min(1, dt * 10);
+          seat.drawAngle += (barrelAngle(seat) - seat.drawAngle) * Math.min(1, dt * 20);
         }
         if (fx.length > 0) fx = fx.filter((f) => now - f.at < fxLife(f));
         if (stage === 'aim') aimStep(now, dt * 1000);
@@ -709,7 +713,7 @@ export default defineGame<Saved>({
             g.translate(-c.x, -gy);
             g.globalAlpha = 1 - sinking * 0.5;
           }
-          const angle = shownAngle(s, now);
+          const angle = s.drawAngle;
           const recoil = stage === 'flight' ? Math.max(0, 1 - (now - s.firedAt) / 160) : 0;
           drawPennant(g, t, c.x, gy, k, world.wind, s.player.color, now);
           drawBarrel(g, t, c.x, gy - 30 * k, s.player.color, { k, angle, recoil });
@@ -745,6 +749,17 @@ export default defineGame<Saved>({
           drawHearts(g, t, c.x, s.drawY - FORT_TOP * k - 4 - plate.h / 2, c.hearts, HEARTS, heart);
           const head = s.drawY - 26 * k - size * 0.7;
           if (stage === 'aim' && s.ready) drawReady(g, t, c.x + size * 0.46, head + 10, 14, now);
+        }
+
+        // While aiming, everyone's aim: which way each barrel points, and how hard.
+        if (stage === 'aim') {
+          for (const s of showing) {
+            const c = s.cannon!;
+            if (c.out || !s.player.connected) continue;
+            const m = world.muzzle(c, s.drawAngle);
+            const muzzle = { x: m.x, y: m.y + (s.drawY - c.ground) };
+            drawAim(g, t, muzzle.x, muzzle.y, s.drawAngle, c.power, s.player.color, k);
+          }
         }
 
         drawWind(g, t, WIND_X, WIND_Y, world.wind, windSince, now);
