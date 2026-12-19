@@ -1,6 +1,7 @@
 // Rope Pals: crews of 2 to 4 tied together in a chain climb to the summit.
 // Grab holds on (a peg, the hook, rock) or braces on the ground; the others
-// swing from you and climb the rope. Bigger groups split into crews that race
+// swing from you, land with Grab, or swing up level with you and get hauled up
+// beside you. Ropes keep their length. Bigger groups split into crews that race
 // on their own copies of the level, side by side.
 //
 // The rules of climbing live in climb.ts (one crew on one copy, no ctx); the
@@ -155,7 +156,7 @@ const levelAt = (i: number): Level => {
 /** Camps of a level from the bottom up, as climb.ts orders them. */
 const campsOf = (level: Level) => thingsOf(level, 'camp').sort((p, q) => q.y - p.y);
 
-const emptyStats = (): Stats => ({ points: 0, timeMs: 0, catches: 0, anchorMs: 0, climbed: 0 });
+const emptyStats = (): Stats => ({ points: 0, timeMs: 0, catches: 0, anchorMs: 0, swung: 0 });
 
 /**
  * The TV for `count` crews of `players` in all: the area the columns and the
@@ -260,7 +261,7 @@ export default defineGame<Saved>({
         timeMs: t.timeMs,
         catches: t.catches + (c?.catches ?? 0),
         anchorMs: t.anchorMs + (c?.anchorMs ?? 0),
-        climbed: t.climbed + (c?.climbed ?? 0),
+        swung: t.swung + (c?.swung ?? 0),
       };
     };
     /** Moves a climb's stats into the tallies (the climb is about to go). */
@@ -271,10 +272,10 @@ export default defineGame<Saved>({
         if (!seat || !c) continue;
         seat.tally.catches += c.catches;
         seat.tally.anchorMs += c.anchorMs;
-        seat.tally.climbed += c.climbed;
+        seat.tally.swung += c.swung;
         c.catches = 0;
         c.anchorMs = 0;
-        c.climbed = 0;
+        c.swung = 0;
       }
     };
 
@@ -477,8 +478,9 @@ export default defineGame<Saved>({
         if (e.type === 'grab') {
           ctx.audio.sfx('tap', { ...note(e.id), gain: 0.7 });
           ctx.controller.buzz(e.id, 'tap');
-        } else if (e.type === 'hop' || e.type === 'pull-up') {
+        } else if (e.type === 'hop' || e.type === 'pull-up' || e.type === 'haul') {
           ctx.audio.sfx('jump', { ...note(e.id), gain: 0.6 });
+          if (e.type === 'haul') ctx.controller.buzz(e.id, 'tap');
         } else if (e.type === 'catch') {
           ctx.audio.sfx('hit', { ...note(e.faller), gain: 0.7 });
           ctx.controller.buzz(e.faller, 'hit');

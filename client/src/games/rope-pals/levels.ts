@@ -8,15 +8,20 @@
 //   - The holder hangs with their middle 2 above the plank. A partner steps off
 //     the plank and swings from them, pumping, and comes up through the next
 //     plank: 2 rows up, its near end 2.5 across from the peg, on the other side.
-//     Planks are one-way, so a swing passes up through them and lands on top.
-//   - Braced on the new plank, the swinger holds; the holder lets go, and
-//     everyone else climbs the rope and tops out beside them.
+//     Planks are one-way, so a swing passes up through them; Grab held catches
+//     the plank as the swing carries you over it (or you land on it falling).
+//   - Braced on the new plank, the swinger holds. Nobody climbs a rope (ropes
+//     keep their length): the holder lets go, level with the swinger, and is
+//     hauled up beside them; the rest hop from the plank below (it is 2 rows
+//     down, a hop rises 1.5) and are hauled up the same way. Anyone left
+//     dangling pumps a swing up level with the one above.
 //   - Planks alternate between columns 2-4 and 6-8; nothing solid comes within
 //     3.5 of a peg, so a swing is never cut short. Only column 11 is outside
 //     every swing, so a cliff can stand there.
-//   - Planks can't be held and are 2 rows apart (a hop is 1.5), so nobody
-//     climbs alone. A hook on a wire can stand in for a peg: hold it and it
-//     carries you over to the next plank, the crew dangling below.
+//   - Planks are 2 rows apart (a hop is 1.5) and are only caught from above, so
+//     nobody climbs alone: being hauled needs a teammate standing up there. A
+//     hook on a wire can stand in for a peg: hold it and it carries you over to
+//     the next plank, the crew dangling below; they swing up to the rider.
 //   - Spikes lie 13 rows below the first hold: a crew of four dangling from the
 //     top hold never reaches them; only a crew that all falls does.
 //
@@ -75,7 +80,7 @@ const level = (name: string, par: number, grid: string[], extra: Partial<LevelSo
   ...(extra.things ? { things: extra.things } : {}),
 });
 
-/** 1. Two swings to the top: hold, swing, climb, and again. */
+/** 1. Two swings to the top: hold, swing, get hauled up, and again. */
 export const FOOTHILL = level('Foothill', 30, [
   '............',
   '............',
@@ -183,7 +188,7 @@ export const CABLE_CAR = level('Cable Car', 75, [
   '############',
 ]);
 
-/** 5. Hook, swing, hook, swing: ride the wires and climb between them. */
+/** 5. Hook, swing, hook, swing: ride the wires and swing between them. */
 export const HIGH_WIRE = level('High Wire', 75, [
   '............',
   '............',

@@ -16,7 +16,7 @@ import {
   thingsOf,
   validateLevel,
 } from '../../client/src/games/_platform-kit/index.ts';
-import type { Level, LevelSource } from '../../client/src/games/_platform-kit/index.ts';
+import type { Body, Level, LevelSource } from '../../client/src/games/_platform-kit/index.ts';
 import {
   createClimb,
   crewIsUp,
@@ -33,7 +33,7 @@ import { LEVELS, LEVEL_COLS, ROPE_TILES, THING_TYPES } from '../../client/src/ga
 import { climbScreen, levelScreen, timeScreen, upScreen, waitScreen } from '../../client/src/games/rope-pals/phone.ts';
 import { awards, levelPlaces, levelPoints, liveVotes, placements, starsFor, votesNeeded } from '../../client/src/games/rope-pals/scoring.ts';
 import type { Tally } from '../../client/src/games/rope-pals/scoring.ts';
-import { BRITTLE_BACK_MS, BRITTLE_MS, LEAN_MAX, PEG_HANG, ROPE_REST } from '../../client/src/games/rope-pals/tuning.ts';
+import { BRITTLE_BACK_MS, BRITTLE_MS, LEAN_MAX, PEG_HANG, ROPE_REST, SWING_CEILING } from '../../client/src/games/rope-pals/tuning.ts';
 import { STEP_MS } from '../../client/src/sdk/helpers.ts';
 import { MAX_ACTION_BUTTONS } from '../../shared/controller.ts';
 
@@ -71,7 +71,7 @@ describe('scoring', () => {
     timeMs,
     catches: 0,
     anchorMs: 0,
-    climbed: 0,
+    swung: 0,
     ...more,
   });
 
@@ -85,13 +85,13 @@ describe('scoring', () => {
   });
 
   it('gives each award to the best, only when earned', () => {
-    const list = [tally('a', 0, 0, { catches: 2, anchorMs: 12_500 }), tally('b', 0, 0, { catches: 3, climbed: 5 * T + 10 })];
+    const list = [tally('a', 0, 0, { catches: 2, anchorMs: 12_500 }), tally('b', 0, 0, { catches: 3, swung: 5 * T + 10 })];
     expect(awards(list, T)).toEqual([
       { playerId: 'b', title: 'Safe hands', value: '3' },
       { playerId: 'a', title: 'Top anchor', value: '12 s' },
-      { playerId: 'b', title: 'Rope climber', value: '5 m' },
+      { playerId: 'b', title: 'High flyer', value: '5 m' },
     ]);
-    expect(awards([tally('a', 0, 0, { anchorMs: 900, climbed: T / 2 })], T)).toEqual([]);
+    expect(awards([tally('a', 0, 0, { anchorMs: 900, swung: T / 2 })], T)).toEqual([]);
   });
 
   it('needs a majority of the awake crew to reset, at least two', () => {
@@ -361,23 +361,124 @@ describe('a crew on the world', () => {
     expect(getBody(climb.world, 'p3')!.mass).toBe(0.5);
   });
 
-  it('climbs the rope to a teammate standing above, and tops out beside them', () => {
-    const climb = createClimb(playLevel(), ['p1', 'p2']);
+  /** p1 braced on the right end of a plank high in open air; p2 hanging still, straight below. */
+  function hangingUnder(): { climb: Climb; top: Body; low: Body } {
+    const source: LevelSource = {
+      grid: ['............', '............', '....===.....', ...Array.from({ length: 9 }, () => '............'), 'SS..........', '############'],
+      legend: { '#': 'ground', '=': 'platform' },
+    };
+    const climb = createClimb(parseLevel(source, tiles), ['p1', 'p2']);
     const top = getBody(climb.world, 'p1')!;
     const low = getBody(climb.world, 'p2')!;
-    // p1 braced at the right end of the ledge (top at row 3); p2 hanging past its edge.
-    teleport(top, 5.5 * T, 3 * T - BODY_SIZE / 2 - 1);
-    teleport(low, 6.6 * T, 5.5 * T);
-    steps(climb, 100, () => pads({ p1: { grab: true } }));
-    expect(climb.climbers.get('p1')!.hold?.kind).toBe('ground');
-    const events = steps(climb, 1500, () => pads({ p1: { grab: true }, p2: { y: -1 } }));
-    expect(events).toContainEqual({ type: 'pull-up', id: 'p2' });
-    steps(climb, 300, () => pads({ p1: { grab: true } }));
-    expect(low.ground).toBe(true);
-    expect(low.y).toBeCloseTo(top.y, 0);
-    expect(climb.climbers.get('p2')!.climbed).toBeGreaterThan(T);
-    // The rope is slack again, at its rest length.
+    teleport(top, 6.5 * T, 2 * T - BODY_SIZE / 2 - 1);
+    teleport(low, 6.5 * T, 2 * T - BODY_SIZE / 2 + ROPE_REST);
+    steps(climb, 400, () => pads({ p1: { grab: true } }));
+    return { climb, top, low };
+  }
+
+  /** The stick for pumping a swing well: with the swing's motion. */
+  const pump = (body: { vx: number }): number => (Math.abs(body.vx) < 0.5 * T ? 1 : Math.sign(body.vx));
+
+  it('keeps every rope its length: the stick never climbs or lets out rope', () => {
+    const { climb, low } = hangingUnder();
+    const rope = getLink(climb.world, ropeId('p1', 'p2'))!;
+    steps(climb, 1500, (i) => pads({ p1: { grab: true }, p2: { y: i < 45 ? -1 : 1 } }));
+    expect(rope.length).toBe(ROPE_REST);
+    // Still hanging a rope's length below: nobody climbed.
+    expect(low.ground).toBe(false);
+    expect(low.y - getBody(climb.world, 'p1')!.y).toBeGreaterThan(ROPE_REST * 0.95);
+  });
+
+  it('builds a big swing in a few pumps, but never loops over the top', () => {
+    const { climb, top, low } = hangingUnder();
+    let reached = -1;
+    let highest = -Infinity;
+    for (let i = 0; i < Math.round(8000 / STEP_MS); i++) {
+      stepClimb(climb, pads({ p1: { grab: true }, p2: { x: pump(low) } }), STEP_MS);
+      const above = top.y - low.y;
+      highest = Math.max(highest, above);
+      // Level with the one holding: a swing through a quarter circle.
+      if (reached < 0 && above > -0.5 * T) reached = i * STEP_MS;
+    }
+    expect(reached).toBeGreaterThan(0);
+    expect(reached).toBeLessThan(3000);
+    expect(highest).toBeLessThan(SWING_CEILING + 0.5 * T);
     expect(getLink(climb.world, ropeId('p1', 'p2'))!.length).toBe(ROPE_REST);
+  });
+
+  it('builds a swing with the stick simply held one way', () => {
+    const { climb, top, low } = hangingUnder();
+    let highest = -Infinity;
+    for (let i = 0; i < Math.round(5000 / STEP_MS); i++) {
+      stepClimb(climb, pads({ p1: { grab: true }, p2: { x: -1 } }), STEP_MS);
+      highest = Math.max(highest, top.y - low.y);
+    }
+    expect(highest).toBeGreaterThan(-1.2 * T);
+  });
+
+  it('hauls a hanger who swings up level with a teammate standing above, beside them', () => {
+    const { climb, top, low } = hangingUnder();
+    const events: ClimbEvent[] = [];
+    for (let i = 0; i < Math.round(5000 / STEP_MS) && !events.some((e) => e.type === 'haul'); i++) {
+      events.push(...stepClimb(climb, pads({ p1: { grab: true }, p2: { x: pump(low) } }), STEP_MS));
+    }
+    expect(events).toContainEqual({ type: 'haul', id: 'p2', by: 'p1' });
+    steps(climb, 400, () => pads({ p1: { grab: true }, p2: { grab: true } }));
+    expect(climb.climbers.get('p2')!.hold?.kind).toBe('ground');
+    expect(low.y).toBeCloseTo(top.y, 0);
+    expect(Math.abs(low.x - top.x)).toBeLessThan(1.2 * T);
+    expect(climb.climbers.get('p2')!.swung).toBeGreaterThan(2 * T);
+    expect(getLink(climb.world, ropeId('p1', 'p2'))!.length).toBe(ROPE_REST);
+  });
+
+  it('hauls a hop from just below a teammate standing above, but not a fall past them', () => {
+    const { climb, top, low } = hangingUnder();
+    // On a floor 2 tiles under the plank, beside it: a hop rises to just under p1.
+    const source: LevelSource = {
+      grid: ['............', '............', '....===.....', '............', '........###.', ...Array.from({ length: 7 }, () => '............'), 'SS..........', '############'],
+      legend: { '#': 'ground', '=': 'platform' },
+    };
+    const step = createClimb(parseLevel(source, tiles), ['p1', 'p2']);
+    const a = getBody(step.world, 'p1')!;
+    const b = getBody(step.world, 'p2')!;
+    teleport(a, 6.5 * T, 2 * T - BODY_SIZE / 2 - 1);
+    teleport(b, 9 * T, 4 * T - BODY_SIZE / 2 - 1);
+    steps(step, 300, () => pads({ p1: { grab: true } }));
+    expect(b.ground).toBe(true);
+    const events = steps(step, 600, (i) => pads({ p1: { grab: true }, p2: { y: i < 3 ? -1 : 0 } }));
+    expect(events).toContainEqual({ type: 'haul', id: 'p2', by: 'p1' });
+    steps(step, 300, () => pads({ p1: { grab: true } }));
+    expect(Math.abs(b.y - a.y)).toBeLessThan(4);
+
+    // Stepping off the plank beside p1: the rope catches the fall, nobody is hauled.
+    teleport(low, top.x + T, top.y);
+    steps(climb, 100, () => pads({ p1: { grab: true } }));
+    const fall = steps(climb, 800, () => pads({ p1: { grab: true }, p2: { x: 1 } }));
+    expect(fall.some((e) => e.type === 'haul')).toBe(false);
+    expect(low.y).toBeGreaterThan(top.y + 2 * T);
+  });
+
+  it('catches a plank with Grab held as a swing carries the swinger up over it, braced', () => {
+    // Foothill's first stage: p1 holds the peg over the start plank; p2 steps off and swings for the next plank.
+    const level = parseLevel(LEVELS[0]!, tiles);
+    const climb = createClimb(level, ['p1', 'p2']);
+    const peg = climb.pegs.find((p) => Math.floor(p.y / T) === 5)!;
+    const holder = getBody(climb.world, 'p1')!;
+    const swinger = getBody(climb.world, 'p2')!;
+    teleport(holder, peg.x, peg.y + PEG_HANG);
+    teleport(swinger, 4.5 * T, 8 * T - BODY_SIZE / 2 - 1);
+    let landed = -1;
+    for (let i = 0; i < Math.round(6000 / STEP_MS) && landed < 0; i++) {
+      // Off the plank to the right, then pump with the swing, Grab held in the air.
+      const x = i < 20 ? 1 : pump(swinger);
+      stepClimb(climb, pads({ p1: { grab: true }, p2: { x, grab: !swinger.ground && i > 30 } }), STEP_MS);
+      if (climb.climbers.get('p2')!.hold?.kind === 'ground') landed = i;
+    }
+    expect(landed).toBeGreaterThan(0);
+    // On the plank two rows up (cols 6-8), standing on it.
+    expect(swinger.y + swinger.h / 2).toBeCloseTo(6 * T, -1);
+    expect(swinger.x).toBeGreaterThan(6 * T);
+    expect(swinger.x).toBeLessThan(9 * T);
   });
 
   it('leans a hanger along their rope, and stands them upright again on the ground', () => {

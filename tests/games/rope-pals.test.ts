@@ -197,7 +197,7 @@ describe('Rope Pals', () => {
   });
 
   it('goes straight to the results after a refresh in the break after the last level', async () => {
-    const tallies = { p1: { points: 5, timeMs: 200_000, catches: 1, anchorMs: 0, climbed: 0 }, p2: { points: 5, timeMs: 200_000, catches: 0, anchorMs: 0, climbed: 0 } };
+    const tallies = { p1: { points: 5, timeMs: 200_000, catches: 1, anchorMs: 0, swung: 0 }, p2: { points: 5, timeMs: 200_000, catches: 0, anchorMs: 0, swung: 0 } };
     const t = start({ players: 2, options: { levels: 3 }, resume: saved([['p1', 'p2']], { level: 3, tallies }) });
     await t.runUntil(() => t.ended.length > 0, 2_000);
     expect(t.ended[0]).toMatchObject({ type: 'finished', result: { placements: [['p1', 'p2']], awards: [{ playerId: 'p1', title: 'Safe hands' }] } });
