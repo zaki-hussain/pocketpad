@@ -94,7 +94,7 @@ describe('Heavy & Light wiring', () => {
       { id: 'L2', role: 'light' },
     ], 1).level);
     expect(power(three, new Set(['a'])).pieces.has('g1')).toBe(false);
-    expect(power(three, new Set(['a', 'm'])).pieces.has('g1')).toBe(true);
+    expect(power(three, new Set(['a', 'n'])).pieces.has('g1')).toBe(true);
   });
 
   it('wires every switch and plate to a lamp, and every piece to a lamp, in every version', () => {
@@ -226,9 +226,11 @@ const ids = (n: number) => Array.from({ length: n }, (_, i) => `p${i + 1}`);
 const roomsStarted = (t: Play): number => t.hud.timers.filter((x) => x?.totalMs === ROOM_MS).length;
 
 /**
- * A crew of two clears Hold Open through their phones: H to the plate; L
- * through the gate, up the step and onto the ledge with the switch; then H
- * through the gate to the door, and L down the gap and in. Ends once `done`.
+ * A crew of two clears Hold Open through their phones: H holds a and L runs
+ * through to the perch with k; H goes through onto c; L goes back to the perch
+ * with m by the start; H goes through the second gate onto d, which opens the
+ * vent; L crawls the tunnel and drops in by the door, and H follows. Ends
+ * once `done`.
  */
 async function clearHoldOpen(t: Play, heavy: string, light: string, done: () => boolean): Promise<void> {
   const steer = (id: string, col: number): boolean => {
@@ -253,14 +255,19 @@ async function clearHoldOpen(t: Play, heavy: string, light: string, done: () => 
       return still >= 6;
     }, 5000);
   };
-  await t.runUntil(() => [steer(heavy, 5), steer(light, 10)].every(Boolean), 10_000);
-  await jump(light, 10);
-  await jump(light, 12);
-  expect(t.avatarOf(light)!.y).toBeLessThan(6 * TILE);
-  await t.runUntil(() => steer(heavy, 16.5), 15_000);
-  await t.runUntil(() => steer(light, 14) && t.avatarOf(light)!.y > 8 * TILE, 15_000);
+  await t.runUntil(() => [steer(heavy, 5), steer(light, 11)].every(Boolean), 10_000);
+  await jump(light, 11);
+  expect(t.avatarOf(light)!.y).toBeLessThan(7 * TILE);
+  await t.runUntil(() => steer(heavy, 9), 10_000);
+  await t.runUntil(() => steer(light, 4) && t.avatarOf(light)!.y > 8 * TILE, 15_000);
+  await jump(light, 4);
+  await jump(light, 6);
+  expect(t.avatarOf(light)!.y).toBeLessThan(5 * TILE);
+  await t.runUntil(() => steer(heavy, 14), 15_000);
   await t.runUntil(() => {
+    const through = xOf(t, light) > 14 * TILE;
     steer(light, 17);
+    steer(heavy, through ? 17 : 14);
     return done();
   }, 15_000);
   t.link.axis(heavy, 'move', 0, 0);
