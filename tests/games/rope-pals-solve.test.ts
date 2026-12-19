@@ -5,16 +5,18 @@
 //
 // The crew plays each swing stage the way levels.ts describes it: the second
 // in the chain holds the peg (or rides the hook), the first swings over and
-// braces on the next plank, then everyone else climbs the rope and tops out.
+// braces on the next plank, then everyone else is hauled up: the holder by
+// letting go, the rest by a hop from the plank below or a pumped swing. Nobody
+// climbs a rope: they keep their length.
 
 import { describe, expect, it } from 'vitest';
 
 import { TILE, getBody, getLink, getPlatform, linkDistance, makeTileset, parseLevel, thingsOf } from '../../client/src/games/_platform-kit/index.ts';
 import type { Body, Level } from '../../client/src/games/_platform-kit/index.ts';
-import { createClimb, crewIsUp, hooks, ropeAbove, stepClimb } from '../../client/src/games/rope-pals/climb.ts';
+import { createClimb, crewIsUp, hooks, stepClimb } from '../../client/src/games/rope-pals/climb.ts';
 import type { Climb, ClimbEvent, Pad } from '../../client/src/games/rope-pals/climb.ts';
 import { LEVELS, ROPE_TILES } from '../../client/src/games/rope-pals/levels.ts';
-import { ROPE_LIMIT } from '../../client/src/games/rope-pals/tuning.ts';
+import { GRAVITY, ROPE_LIMIT, ROPE_REST } from '../../client/src/games/rope-pals/tuning.ts';
 import { STEP_MS } from '../../client/src/sdk/helpers.ts';
 
 const T = TILE;
@@ -129,8 +131,11 @@ function solve(levelIndex: number, size: number, limitMs = 150_000): Run {
       hp.x = toward(holder, s.holdX, 0.08 * T);
       const hook = s.hook ? getPlatform(climb.world, s.hook)! : null;
       const hookHome = !hook || (Math.abs(hook.x - hook.stops[0]!.x) < 2 && Math.abs(hook.y - hook.stops[0]!.y) < 2);
+      // For a peg, wait until no hook hangs beside it (High Wire's ends at one).
+      const pegY = (s.from.row - 2.5) * T;
+      const hookBy = !hook && hooks(climb).some((k) => Math.hypot(k.x + k.w / 2 - s.holdX, k.y + k.h / 2 - pegY) < 2 * T);
       hp.grab = !h.ground;
-      if (h.ground && hp.x === 0 && hookHome) {
+      if (h.ground && hp.x === 0 && hookHome && !hookBy) {
         hp.y = -1;
         hp.grab = false;
       }
@@ -161,7 +166,10 @@ function solve(levelIndex: number, size: number, limitMs = 150_000): Run {
           const dy = b.y - a.y;
           const d = Math.hypot(dx, dy) || 1;
           const along = (b.vx * dy - b.vy * dx) / d;
-          sp.x = along > 0 ? 1 : -1;
+          // Pump with the swing until it can carry you a little over the plank, then ride it.
+          const reach = b.y - (b.vx * b.vx + b.vy * b.vy) / (2 * GRAVITY);
+          const enough = reach < s.to.row * T - b.h / 2 - 0.4 * T;
+          sp.x = enough ? 0 : along > 0 ? 1 : -1;
           // High on the plank's side: steer over it.
           if (b.y < a.y && Math.sign(dx) === dir) sp.x = dir;
         }
@@ -172,22 +180,38 @@ function solve(levelIndex: number, size: number, limitMs = 150_000): Run {
         phaseMs = 0;
       }
     } else if (phase === 'join') {
-      // The anchor holds; everyone else climbs to whoever is above them and tops out.
+      // The one up there braces; everyone else is hauled up by a neighbour standing
+      // above: a hop from the plank below, or a pumped swing when hanging. A holder
+      // lets go once a neighbour stands up there.
       for (const id of order) {
         const b = body(id);
         const p = pad(id);
+        const c = climb.climbers.get(id)!;
         if (on(b, s.to)) {
           p.grab = true;
           continue;
         }
-        if (climb.climbers.get(id)!.pullUp) continue;
-        const above = ropeAbove(climb, b);
-        const target = above ? above.other : body(anchor);
+        if (c.pullUp) continue;
+        const i = order.indexOf(id);
+        const mates = [order[i - 1], order[i + 1]].filter((m): m is string => !!m).map(body);
+        const up = mates.find((m) => on(m, s.to));
+        if (c.hold?.kind === 'peg' || c.hold?.kind === 'hook') {
+          p.grab = !up;
+          continue;
+        }
+        if (!up) {
+          // Hanging under a teammate who hangs too: swing along with them.
+          if (!b.ground) p.x = Math.abs(b.vx) < 0.5 * T ? 1 : Math.sign(b.vx);
+          continue;
+        }
         if (b.ground) {
-          p.x = toward(id, target.x, 0.5 * T);
-          if (p.x === 0) p.y = wasUp.has(id) ? 0 : -1;
+          p.y = wasUp.has(id) ? 0 : -1;
         } else {
-          p.y = -1;
+          const dx = b.x - up.x;
+          const dy = b.y - up.y;
+          const d = Math.hypot(dx, dy) || 1;
+          const along = (b.vx * dy - b.vy * dx) / d;
+          p.x = Math.abs(along) < 0.5 * T ? Math.sign(dx) || 1 : Math.sign(along);
         }
       }
       if (order.every((id) => on(body(id), s.to))) {
@@ -216,6 +240,7 @@ function solve(levelIndex: number, size: number, limitMs = 150_000): Run {
       const link = getLink(climb.world, r.id)!;
       const d = linkDistance(climb.world, link);
       if (!Number.isFinite(d)) return fail('a rope went NaN');
+      if (link.length !== ROPE_REST) return fail('a rope changed its length');
       maxStretch = Math.max(maxStretch, d);
     }
     for (const id of order) {

@@ -995,12 +995,12 @@ Design: [`client/src/games/magnet-mates/DESIGN.md`](client/src/games/magnet-mate
 
 Design: [`client/src/games/rope-pals/DESIGN.md`](client/src/games/rope-pals/DESIGN.md).
 
-- **Players:** 2–12 in crews of 2–4, tied in a chain (A–B, A–B–C, A–B–C–D). Each link is a bungee: slack under 3 tiles, a hard stop at 4.
-- **Rules:** walk, hop, climb your rope, pump to swing. Hold **Grab** to hold rock or a peg: while held you are an anchor no rope can move, and a fall is caught by whoever is holding. Slick rock can't be held; brittle pegs drop. Touching the spikes sends the whole crew back to its last camp. A crew is up when every awake member is in the summit zone.
+- **Players:** 2–12 in crews of 2–4, tied in a chain (A–B, A–B–C, A–B–C–D). Each link is a bungee of a fixed length: slack under 3 tiles, a hard stop at 4.
+- **Rules:** walk, hop, pump to swing (nobody climbs or lets out rope). Hold **Grab** to hold rock or a peg, or to catch a plank a swing carries you over: while held you are an anchor no rope can move, and a fall is caught by whoever is holding. Swing (or hop) up level with a teammate standing above and they haul you up beside them. Slick rock can't be held; brittle pegs drop. Touching the spikes sends the whole crew back to its last camp. A crew is up when every awake member is in the summit zone.
 - **Levels:** six (host option **Levels**, 3–6), 120 s each, 30 s more once a crew is up. First up 3, second 2, third 1; a lone crew gets stars for its time.
 - **Phone:** `gamepad`: joystick, **Grab**, **Reset**; points and level pips.
 - **TV:** a column per crew, scrolling up with it; ropes sag, thin and flash at the stop; a race bar down the right edge.
-- **Results:** by points, then total time. Awards: Safe hands, Top anchor, Rope climber.
+- **Results:** by points, then total time. Awards: Safe hands, Top anchor, High flyer.
 - **Joining and leaving:** a dropped player lets go and hangs limp at half weight, not needed at the summit. A kick closes the chain round the gap. Saved at camps and every 10 s, so a host refresh puts each crew back at its last camp.
 - **Tuning to try:** gravity and hop, the link's rest length, stretch and stop, pump force, grab reach, the level clock.
 

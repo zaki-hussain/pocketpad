@@ -10,8 +10,9 @@
 // What the kit does: bodies, gravity, hops, tiles, the hook's mover, the ropes
 // (pull-only links with a hard stop, pinned bodies left alone). What this adds:
 // holding on (pegs, the hook, rock, bracing on the ground), pulling up over a
-// lip, pumping a swing, climbing the rope, brittle pegs, and keeping the ropes
-// from ever fighting the world (a hold lets go before a rope can tear).
+// lip, pumping a swing, being hauled up by a teammate standing above, brittle
+// pegs, and keeping the ropes from ever fighting the world (a hold lets go
+// before a rope can tear). Ropes keep their length: nobody climbs them.
 
 import {
   BODY_SIZE,
@@ -44,23 +45,30 @@ import {
   BRITTLE_BACK_MS,
   BRITTLE_MS,
   CATCH_SPEED,
-  CLIMB_SPEED,
   GRAB_REACH,
+  GRAVITY,
+  HAUL_FALL,
+  HAUL_MIN,
+  HAUL_MS,
+  HAUL_REACH,
   LEAN_MAX,
   LEAN_RATE,
+  LEDGE_AFTER_MS,
+  LEDGE_REACH,
   PEG_HANG,
   PEG_REACH,
   PULL_UP_MS,
   PULL_UP_REACH,
   PUMP,
+  PUMP_AGAINST,
   PUSH_OFF,
+  RETIE_SHRINK,
   ROPE_LIMIT,
-  ROPE_MIN,
-  TOP_OUT_REACH,
   ROPE_REST,
   ROPE_STIFFNESS,
   STICK_PUSH,
   STICK_UP,
+  SWING_CEILING,
   TAUT,
   WALK,
   WORLD_TUNING,
@@ -101,8 +109,9 @@ export interface PullUp {
   fromY: number;
   toX: number;
   toY: number;
-  /** Ms gone of PULL_UP_MS. */
+  /** Ms gone, of `total`. */
   ms: number;
+  total: number;
 }
 
 export interface Climber {
@@ -113,10 +122,10 @@ export interface Climber {
   /** Last step's Grab and stick-up, for presses. */
   grabWas: boolean;
   upWas: boolean;
-  /** Stats for the awards. */
+  /** Stats for the awards: falls caught, ms anchoring, units travelled swinging on a rope. */
   catches: number;
   anchorMs: number;
-  climbed: number;
+  swung: number;
 }
 
 export interface Peg {
@@ -155,6 +164,8 @@ export interface Climb {
   /** Camps from the bottom up; the summit area. */
   camps: Thing[];
   summit: Thing | null;
+  /** Bodies a pump has pushed this step: each is pushed once, by the highest swinger. */
+  pumped: Set<string>;
 }
 
 export type ClimbEvent =
@@ -162,6 +173,8 @@ export type ClimbEvent =
   | { type: 'let-go'; id: string; torn: boolean }
   | { type: 'hop'; id: string }
   | { type: 'pull-up'; id: string }
+  /** Swung up to a teammate standing above (`by`): pulled up beside them. */
+  | { type: 'haul'; id: string; by: string }
   | { type: 'land'; id: string; speed: number }
   /** A rope stopped a fall: `anchor` is holding, `faller` was falling. */
   | { type: 'catch'; anchor: string; faller: string }
@@ -193,12 +206,13 @@ export function createClimb(level: Level, ids: readonly string[], options: Climb
     pegs: thingsOf(level, 'peg').map((t) => ({ id: t.id, x: t.x, y: t.y, brittle: t.props.brittle === true, crackedAt: null, goneUntil: 0 })),
     camps,
     summit: thingsOf(level, 'summit')[0] ?? null,
+    pumped: new Set(),
   };
   const spots = options.area ? spotsIn(options.area, ids.length) : spawnSpots(level, ids.length);
   ids.forEach((id, i) => {
     const spot = spots[i]!;
     addBody(world, { id, x: spot.x, y: spot.y, facing: 1 });
-    climb.climbers.set(id, { id, awake: true, hold: null, pullUp: null, grabWas: false, upWas: false, catches: 0, anchorMs: 0, climbed: 0 });
+    climb.climbers.set(id, { id, awake: true, hold: null, pullUp: null, grabWas: false, upWas: false, catches: 0, anchorMs: 0, swung: 0 });
   });
   for (let i = 0; i + 1 < ids.length; i++) tie(climb, ids[i]!, ids[i + 1]!, ROPE_REST);
   return climb;
@@ -370,6 +384,7 @@ export function stepClimb(climb: Climb, pads: ReadonlyMap<string, Pad>, dtMs: nu
   const tile = climb.level.tile;
 
   stepPegs(climb, now, events);
+  climb.pumped.clear();
 
   for (const id of climb.order) {
     const c = climb.climbers.get(id);
@@ -386,7 +401,7 @@ export function stepClimb(climb: Climb, pads: ReadonlyMap<string, Pad>, dtMs: nu
   for (const r of climb.ropes) {
     const link = getLink(world, r.id);
     if (!link) continue;
-    if (link.length > ROPE_REST) link.length = Math.max(ROPE_REST, link.length - (CLIMB_SPEED / 3) * dt);
+    if (link.length > ROPE_REST) link.length = Math.max(ROPE_REST, link.length - RETIE_SHRINK * dt);
     if (link.limit > ROPE_LIMIT) link.limit = Math.max(ROPE_LIMIT, Math.min(link.limit, link.length + tile));
   }
 
@@ -426,7 +441,7 @@ function control(climb: Climb, c: Climber, body: Body, pad: Pad, up: boolean, dt
   if (c.pullUp) {
     const p = c.pullUp;
     p.ms += dt * 1000;
-    const t = Math.min(1, p.ms / PULL_UP_MS);
+    const t = Math.min(1, p.ms / p.total);
     // Up first, then over.
     const rise = Math.min(1, t * 1.6);
     const over = Math.max(0, (t - 0.45) / 0.55);
@@ -456,16 +471,11 @@ function control(climb: Climb, c: Climber, body: Body, pad: Pad, up: boolean, dt
 
   const stick = Math.abs(pad.x) < 0.12 ? 0 : pad.x;
   if (body.ground) {
-    // Standing, rope you climbed in pays back out to its rest length.
-    for (const r of climb.ropes) {
-      if (r.a !== c.id && r.b !== c.id) continue;
-      const link = getLink(world, r.id);
-      if (link && link.length < ROPE_REST) link.length = Math.min(ROPE_REST, link.length + CLIMB_SPEED * dt);
-    }
     body.control = 'run';
     body.move = holdsBack(climb, body, stick) ? 0 : stick;
     body.jumpHeld = true;
-    body.drop = pad.y > 0.6;
+    // Never down through a plank: no level needs it, and a stick held a little low while walking would do it.
+    body.drop = false;
     if (up && !c.upWas) {
       requestJump(body);
       events.push({ type: 'hop', id: c.id });
@@ -482,30 +492,66 @@ function control(climb: Climb, c: Climber, body: Body, pad: Pad, up: boolean, dt
     const rx = (body.x - hang.other.x) / dist;
     const ry = (body.y - hang.other.y) / dist;
     // Along the swing, positive to the right at the bottom of the arc.
-    addForce(body, ry * PUMP * stick, -rx * PUMP * stick);
+    const along = (body.vx - hang.other.vx) * ry - (body.vy - hang.other.vy) * rx;
+    // With the swing (or from still) a full push, up to the ceiling; against it, a little.
+    const withIt = stick === 0 || Math.abs(along) < climb.level.tile * 0.5 || Math.sign(stick) === Math.sign(along);
+    const reach = hang.other.y - body.y + (along * along) / (2 * GRAVITY);
+    const push = withIt ? (reach < SWING_CEILING ? 1 : 0) : PUMP_AGAINST;
+    // Everyone hanging under you swings with you, so a chain pumps like one long swing.
+    for (const swinger of [body, ...hangingBelow(climb, body, hang.other)]) {
+      if (climb.pumped.has(swinger.id)) continue;
+      if (stick !== 0) climb.pumped.add(swinger.id);
+      addForce(swinger, ry * PUMP * stick * push, -rx * PUMP * stick * push);
+    }
+    if (c.awake) c.swung += Math.abs(along) * dt;
   } else if ((stick > 0 && body.vx < WALK) || (stick < 0 && body.vx > -WALK)) {
     addForce(body, stick * AIR_CONTROL, 0);
   }
 
-  // Up climbs the rope towards whoever holds you; down lets rope out again.
-  if (hang && Math.abs(pad.y) > 0.3) {
-    const before = hang.link.length;
-    const next = before + pad.y * CLIMB_SPEED * dt;
-    hang.link.length = Math.min(Math.max(ROPE_MIN, next), Math.max(ROPE_REST, before));
-    if (hang.link.length < before) c.climbed += before - hang.link.length;
-    // At the top of the rope, below someone standing: climb up beside them.
-    if (up && hang.link.length <= ROPE_MIN + 1) tryTopOut(climb, c, body, hang.other, events);
+  tryHaul(climb, c, body, events);
+}
+
+/** The teammates hanging free below `body` along the chain, away from `above`: in the air, holding nothing. */
+function hangingBelow(climb: Climb, body: Body, above: Body): Body[] {
+  const out: Body[] = [];
+  const i = climb.order.indexOf(body.id);
+  const j = climb.order.indexOf(above.id);
+  const step = j < i ? 1 : -1;
+  for (let k = i + step; k >= 0 && k < climb.order.length; k += step) {
+    const next = getBody(climb.world, climb.order[k]!);
+    if (!next || next.ground || next.pinned || next.y < body.y) break;
+    out.push(next);
+  }
+  return out;
+}
+
+/**
+ * Swung (or hopped) up level with a teammate who stands on something: they
+ * haul you up beside them. Only rising or at the top of a swing, so a fall past
+ * them is caught by the rope instead.
+ */
+function tryHaul(climb: Climb, c: Climber, body: Body, events: ClimbEvent[]): void {
+  const world = climb.world;
+  if (body.vy > HAUL_FALL) return;
+  for (const rope of climb.ropes) {
+    if (rope.a !== c.id && rope.b !== c.id) continue;
+    const other = getBody(world, rope.a === c.id ? rope.b : rope.a);
+    const mate = other ? climb.climbers.get(other.id) : undefined;
+    if (!other || !mate || mate.pullUp) continue;
+    const standing = (other.ground && !mate.hold) || mate.hold?.kind === 'ground';
+    const below = body.y - other.y;
+    if (!standing || below < HAUL_MIN || below > HAUL_REACH) continue;
+    if (topOut(climb, c, body, other)) {
+      events.push({ type: 'haul', id: c.id, by: other.id });
+      return;
+    }
   }
 }
 
-/** Climbed to a teammate who stands on something: up and over onto it, beside them. */
-function tryTopOut(climb: Climb, c: Climber, body: Body, other: Body, events: ClimbEvent[]): void {
+/** Up and over onto whatever a teammate stands on, beside them (your side first), or right where they are. */
+function topOut(climb: Climb, c: Climber, body: Body, other: Body): boolean {
   const world = climb.world;
-  const holder = climb.climbers.get(other.id);
-  const standing = other.ground || holder?.hold?.kind === 'ground';
-  if (!standing || other.y > body.y || other.y < body.y - TOP_OUT_REACH) return;
   const tile = climb.level.tile;
-  // The surface under the teammate's feet, one body-width either side (yours first), or right where they are.
   const feet = other.y + other.h / 2 + 1;
   const side = Math.sign(body.x - other.x) || 1;
   for (const dx of [side * body.w, -side * body.w, 0]) {
@@ -518,13 +564,10 @@ function tryTopOut(climb: Climb, c: Climber, body: Body, other: Body, events: Cl
     c.hold = null;
     body.pinned = true;
     body.attachedTo = null;
-    c.pullUp = { fromX: body.x, fromY: body.y, toX, toY, ms: 0 };
-    // Beside them now: the rope between you goes slack again.
-    const link = getLink(world, ropeId(c.id, other.id));
-    if (link) link.length = Math.max(link.length, ROPE_REST);
-    events.push({ type: 'pull-up', id: c.id });
-    return;
+    c.pullUp = { fromX: body.x, fromY: body.y, toX, toY, ms: 0, total: HAUL_MS };
+    return true;
   }
+  return false;
 }
 
 /** Walking can't haul a teammate up: away from someone hanging below on a taut rope, the walker just leans. */
@@ -587,18 +630,33 @@ function takeHold(climb: Climb, c: Climber, body: Body, events: ClimbEvent[]): v
 
   // Rock in reach: move into contact with it and hold on.
   const rock = rockInReach(world, body, GRAB_REACH);
-  if (!rock) return;
-  moveBody(world, body, rock.dx, rock.dy);
-  const hand =
-    rock.side !== 0
-      ? { x: rock.side < 0 ? body.x - body.w / 2 : body.x + body.w / 2, y: body.y - body.h * 0.25 }
-      : { x: body.x, y: body.y - body.h / 2 };
-  c.hold = { kind: 'rock', id: null, col: rock.col, row: rock.row, side: rock.side, at: now, hand };
-  body.pinned = true;
-  body.attachedTo = null;
-  body.vx = 0;
-  body.vy = 0;
-  events.push({ type: 'grab', id: c.id, kind: 'rock' });
+  if (rock) {
+    moveBody(world, body, rock.dx, rock.dy);
+    const hand =
+      rock.side !== 0
+        ? { x: rock.side < 0 ? body.x - body.w / 2 : body.x + body.w / 2, y: body.y - body.h * 0.25 }
+        : { x: body.x, y: body.y - body.h / 2 };
+    c.hold = { kind: 'rock', id: null, col: rock.col, row: rock.row, side: rock.side, at: now, hand };
+    body.pinned = true;
+    body.attachedTo = null;
+    body.vx = 0;
+    body.vy = 0;
+    events.push({ type: 'grab', id: c.id, kind: 'rock' });
+    return;
+  }
+
+  // A plank or rock top just under your feet as a swing carries you over it: land on it, braced.
+  // Not in the first moments of a hop, or a hop with Grab held would stick to the plank it left.
+  const ledge = now - body.jumpedAt >= LEDGE_AFTER_MS ? ledgeInReach(world, body) : null;
+  if (ledge !== null) {
+    body.y = ledge - body.h / 2 - 1;
+    c.hold = { kind: 'ground', id: null, col: -1, row: -1, side: 0, at: now, hand: null };
+    body.pinned = true;
+    body.attachedTo = null;
+    body.vx = 0;
+    body.vy = 0;
+    events.push({ type: 'grab', id: c.id, kind: 'ground' });
+  }
 }
 
 /** Holding a peg or the hook: ease the body to hang just under it. */
@@ -668,8 +726,28 @@ function tryPullUp(climb: Climb, c: Climber, body: Body, events: ClimbEvent[]): 
   c.hold = null;
   body.pinned = true;
   body.attachedTo = null;
-  c.pullUp = { fromX: body.x, fromY: body.y, toX, toY, ms: 0 };
+  c.pullUp = { fromX: body.x, fromY: body.y, toX, toY, ms: 0, total: PULL_UP_MS };
   events.push({ type: 'pull-up', id: c.id });
+}
+
+/**
+ * The top of a plank or rock under the middle of the body, at most LEDGE_REACH
+ * below its feet (never above them), with room to stand on it: its height, or null.
+ */
+export function ledgeInReach(world: World, body: Body): number | null {
+  const t = world.level.tile;
+  const feet = body.y + body.h / 2;
+  const row = Math.ceil(feet / t);
+  const top = row * t;
+  if (top - feet > LEDGE_REACH) return null;
+  for (let col = Math.floor((body.x - body.w / 4) / t); col <= Math.floor((body.x + body.w / 4) / t); col++) {
+    const tile = tileAt(world, col, row);
+    const holdable = tile.kind === 'oneway' || (tile.kind === 'solid' && tile.tag === 'rock');
+    if (!holdable || tileAt(world, col, row - 1).kind !== 'empty') continue;
+    const target = { x: body.x - body.w / 2, y: top - body.h - 1, w: body.w, h: body.h };
+    if (!overlapsSolid(world, body, target)) return top;
+  }
+  return null;
 }
 
 interface RockReach {

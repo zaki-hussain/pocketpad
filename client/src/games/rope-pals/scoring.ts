@@ -49,8 +49,8 @@ export interface Tally {
   timeMs: number;
   catches: number;
   anchorMs: number;
-  /** World units of rope climbed. */
-  climbed: number;
+  /** World units travelled swinging on a rope. */
+  swung: number;
 }
 
 /**
@@ -77,7 +77,7 @@ export interface Award {
   value: string;
 }
 
-/** Safe hands, Top anchor and Rope climber: each to the best, only when earned. Ties go to the earlier seat. */
+/** Safe hands, Top anchor and High flyer: each to the best, only when earned. Ties go to the earlier seat. */
 export function awards(tallies: readonly Tally[], unitsPerMetre: number): Award[] {
   const best = (score: (t: Tally) => number): Tally | null => {
     let top: Tally | null = null;
@@ -89,8 +89,8 @@ export function awards(tallies: readonly Tally[], unitsPerMetre: number): Award[
   if (hands) out.push({ playerId: hands.id, title: 'Safe hands', value: String(hands.catches) });
   const anchor = best((t) => Math.floor(t.anchorMs / 1000));
   if (anchor) out.push({ playerId: anchor.id, title: 'Top anchor', value: `${Math.floor(anchor.anchorMs / 1000)} s` });
-  const climber = best((t) => Math.floor(t.climbed / unitsPerMetre));
-  if (climber) out.push({ playerId: climber.id, title: 'Rope climber', value: `${Math.floor(climber.climbed / unitsPerMetre)} m` });
+  const flyer = best((t) => Math.floor(t.swung / unitsPerMetre));
+  if (flyer) out.push({ playerId: flyer.id, title: 'High flyer', value: `${Math.floor(flyer.swung / unitsPerMetre)} m` });
   return out;
 }
 
